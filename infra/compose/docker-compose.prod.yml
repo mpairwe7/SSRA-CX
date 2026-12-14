@@ -71,7 +71,9 @@ services:
 
   # Default text-to-text model (ADR-0031): Sunflower-Qwen3.5-9B bnb-4bit with the pinned weights
   # embedded in the image, so the sovereign host needs no Hugging Face egress at runtime.
-  # Runs on CPU; add docker-compose.sunflower-gpu.yml on NVIDIA hosts.
+  # CPU-only image (ADR-0032); GPU hosts use the FP8 vLLM profile below instead. No `image:` key
+  # (the verifier requires digest pins), so Compose tags the local build
+  # `<project>-sunflower-llm:latest`, i.e. `ssra-cx-sunflower-llm:latest` with the default project name.
   sunflower-llm:
     build:
       context: ../..
@@ -92,7 +94,7 @@ services:
     environment:
       HF_HUB_OFFLINE: "1"
       TRANSFORMERS_OFFLINE: "1"
-      SUNFLOWER_DEVICE: ${SUNFLOWER_DEVICE:-auto}
+      SUNFLOWER_PRELOAD: "1"
     expose:
       - "8001"
     networks:
@@ -117,6 +119,16 @@ services:
         max-file: "5"
 
   # Opt-in alternative (`--profile vllm-fp8`): full-precision Sunflower on vLLM with FP8.
+  # Select it *instead of* the default server (a second profile does not exclude sunflower-llm).
+  # Both settings below apply together: the runtime calls agentgateway, and agentgateway mounts the
+  # route set whose `llm.upstream` is vllm-sovereign (routes.yaml targets sunflower-llm, scaled to 0).
+  # OQ-021: the vendored agentgateway v0.11.2 is not yet started with this file (it runs with an
+  # empty config), so this procedure only takes effect once OQ-021 is resolved. Until then use the
+  # GPU stack, whose reference `ssra-agentgateway` enforces the route (docker-compose.gpu.yml).
+  #   SSRA_LLM_GATEWAY_URL=http://agentgateway:8088/v1 \
+  #   SSRA_GATEWAY_ROUTES_FILE=../gateway/routes.vllm-fp8.yaml \
+  #   docker compose -f docker-compose.yml -f docker-compose.prod.yml --profile prod --profile vllm-fp8 \
+  #     --scale sunflower-llm=0 up -d
   # `--guided-decoding-backend` was removed upstream; vLLM's structured-output backend defaults to xgrammar.
   vllm-sovereign:
     image: vllm/vllm-openai:v0.33.0@sha256:d825baf9ce4b1b6bfc5ecc7b79880c7e6748c65a72d697ce3d47607aafa84c6e

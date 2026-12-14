@@ -509,7 +509,7 @@ def test_conversation_replay_forensic_reconstruction_endpoint() -> None:
     assert len(records) == 1
     rec = records[0]
     assert rec["thread_id"] == "thr_replay_99"
-    assert rec["prompt_version"] == "2026.10.1"
+    assert rec["prompt_version"] == "2026.12.1"
     assert rec["knowledge_snapshot_version"] == "2026.10.1"
     assert rec["tool_calls"][0]["tool"] == "calculate_paye_estimate"
     assert len(rec["audit_event_hash"]) == 64

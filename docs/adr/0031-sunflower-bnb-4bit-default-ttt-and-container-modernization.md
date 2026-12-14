@@ -4,6 +4,7 @@
 - **Date:** 2026-12-14
 - **Deciders:** SSRA Assist engineering maintainers
 - **Reversal Cost:** Low–Medium
+- **Amended by:** [ADR-032](./0032-governed-sunflower-llm-route-and-cpu-only-images.md) (2026-12-14): the app now calls the model through agentgateway, the model images are CPU-only, `OQ-020` is closed (Apache-2.0) and the private-repository gate is removed. Decisions 6, 8 and 9 below are superseded where they differ.
 - **Related:** [ADR-015](./0015-supply-chain-hardening-and-sovereign-gitops.md), [ADR-016](./0016-docker-compose-2026-and-sunflower-qwen35-9b.md), [ADR-022](./0022-sast-dast-trivy-trufflehog-cicd-modelling-pipeline.md), `OQ-012`, `OQ-018`, `OQ-020`
 
 ## Context and Problem Statement

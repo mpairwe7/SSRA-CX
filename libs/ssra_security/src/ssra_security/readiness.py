@@ -40,6 +40,8 @@ SOVEREIGN_ENDPOINT_ENV_VARS: tuple[str, ...] = (
     "SSRA_QDRANT_URL",
     "VLLM_BASE_URL",
     "REASONER_BASE_URL",
+    "SSRA_LLM_GATEWAY_URL",
+    "SSRA_LLM_UPSTREAM_URL",
 )
 
 PROTECTED_SECURITY_FLAGS: frozenset[str] = frozenset(

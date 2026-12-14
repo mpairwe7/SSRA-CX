@@ -6,33 +6,74 @@ Enforces:
 - Per-invocation OPA policy, OAuth 2.1 RFC 8693 token exchange, and tool description SHA-256 hash pinning
 - Daily USD spend cap (`daily_usd_cap = 150.00`) with alert/cutoff (`RATE_LIMITED`)
 - Reserved A2A v1.0 boundary (`/a2a/v1`) blocked while stub `"enabled": false` (ADR-014)
+- Governed LLM route (`/v1/chat/completions`, ADR-0032): policy-gate tier header required (`T4`
+  refused), minimal sanitized body, forced model, `max_tokens` cap, sovereign-only upstream
+  (`SSRA_LLM_UPSTREAM_URL`), and upstream error text never echoed back
 """
 
 from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import math
+import os
 import re
 import time
 from typing import Any
+from urllib.parse import urlparse
 
+import httpx
 from fastapi import FastAPI, Header, Request, Response
 from fastapi.responses import JSONResponse
 from ssra_core import AuthLevel, McpErrorCode, RiskTier, SSRAError
+from ssra_llm import (
+    DEFAULT_MAX_TOKENS_CAP,
+    RISK_TIER_HEADER,
+    VllmServingGuard,
+    parse_risk_tier,
+    sanitize_chat_egress_request,
+)
 from ssra_mcp import (
     MCP_PROTOCOL_VERSION,
     read_bounded_mcp_json_body,
     validate_mcp_transport_headers,
 )
-from ssra_security import compute_least_privilege_mcp_scope
+from ssra_security import compute_least_privilege_mcp_scope, is_allowed_sovereign_host
 
 from ssra_runtime.tools import GovernedMcpGatewayClient
 
 _SAFE_SUBJECT_REF_RE = re.compile(r"^[A-Za-z0-9_:-]{3,64}$")
+_logger = logging.getLogger("ssra_runtime.agentgateway")
 
 
-def create_agentgateway_app(*, daily_usd_cap: float = 150.0) -> FastAPI:
+def _llm_error(status: int, code: McpErrorCode, message: str) -> JSONResponse:
+    return JSONResponse(
+        status_code=status, content={"error": {"code": code.value, "message": message}}
+    )
+
+
+def _env_int(name: str, default: int) -> int:
+    try:
+        value = int(os.environ.get(name, "") or default)
+    except ValueError:
+        return default
+    return value if value > 0 else default
+
+
+def _env_float(name: str, default: float) -> float:
+    try:
+        value = float(os.environ.get(name, "") or default)
+    except ValueError:
+        return default
+    return value if value > 0 else default
+
+
+def create_agentgateway_app(
+    *,
+    daily_usd_cap: float = 150.0,
+    llm_transport: httpx.AsyncBaseTransport | None = None,
+) -> FastAPI:
     """Create the governed AI Gateway FastAPI application enforcing MCP 2026-07-28 and spend caps."""
     app = FastAPI(title="SSRA Assist AI Gateway (agentgateway)", version="1.0.0")
     gateway = GovernedMcpGatewayClient()
@@ -323,6 +364,71 @@ def create_agentgateway_app(*, daily_usd_cap: float = 150.0) -> FastAPI:
                 content={"error": {"code": err.code.value, "message": err.message}},
                 headers=err_headers,
             )
+
+    @app.post("/v1/chat/completions")
+    async def route_llm_chat(
+        request: Request,
+        risk_tier: str | None = Header(default=None, alias=RISK_TIER_HEADER),
+    ) -> JSONResponse:
+        """Forward a governed, sanitized chat completion to the sovereign text model (ADR-0032)."""
+        upstream = (os.environ.get("SSRA_LLM_UPSTREAM_URL") or "").strip()
+        parsed = urlparse(upstream)
+        if not upstream or parsed.scheme not in {"http", "https"}:
+            return _llm_error(503, McpErrorCode.UPSTREAM_UNAVAILABLE, "LLM route is not configured")
+        if not is_allowed_sovereign_host(parsed.hostname):
+            return _llm_error(
+                403,
+                McpErrorCode.NOT_AUTHORIZED,
+                "LLM upstream must be a sovereign (local/private) endpoint",
+            )
+        try:
+            tier = parse_risk_tier(risk_tier)
+            body = await read_bounded_mcp_json_body(request)
+            forwarded = sanitize_chat_egress_request(
+                body,
+                forced_model=(os.environ.get("SSRA_LLM_MODEL") or "").strip() or None,
+                max_tokens_cap=_env_int("SSRA_LLM_MAX_TOKENS_CAP", DEFAULT_MAX_TOKENS_CAP),
+            )
+        except SSRAError as exc:
+            return _llm_error(exc.status_code, exc.code, exc.message)
+        if state["daily_spend_usd"] >= daily_usd_cap:
+            return _llm_error(
+                429,
+                McpErrorCode.RATE_LIMITED,
+                f"Daily gateway spend cap ({daily_usd_cap} USD) exceeded",
+            )
+        started = time.monotonic()
+        try:
+            async with httpx.AsyncClient(
+                timeout=httpx.Timeout(
+                    _env_float("SSRA_LLM_UPSTREAM_TIMEOUT_SECONDS", 10.0), connect=5.0
+                ),
+                trust_env=False,
+                transport=llm_transport,
+            ) as client:
+                resp = await client.post(
+                    upstream.rstrip("/") + "/chat/completions",
+                    json=forwarded,
+                    headers={"traceparent": request.headers.get("traceparent", "")}
+                    if request.headers.get("traceparent")
+                    else None,
+                )
+            payload = resp.json()
+        except (httpx.HTTPError, ValueError) as exc:
+            _logger.warning(
+                "llm_upstream_error tier=%s error=%s",
+                tier.value,
+                VllmServingGuard.sanitize_upstream_error(type(exc).__name__),
+            )
+            return _llm_error(502, McpErrorCode.UPSTREAM_UNAVAILABLE, "LLM upstream unavailable")
+        latency_ms = int((time.monotonic() - started) * 1000)
+        if resp.status_code != 200 or not isinstance(payload, dict):
+            _logger.warning("llm_upstream_status tier=%s status=%d", tier.value, resp.status_code)
+            return _llm_error(
+                502, McpErrorCode.UPSTREAM_UNAVAILABLE, "LLM upstream returned an error"
+            )
+        _logger.info("llm_route_ok tier=%s latency_ms=%d", tier.value, latency_ms)
+        return JSONResponse(status_code=200, content=payload)
 
     @app.post("/a2a/v1")
     async def a2a_boundary_stub() -> JSONResponse:

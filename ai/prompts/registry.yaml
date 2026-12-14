@@ -1,7 +1,7 @@
 # Versioned Prompt Templates Registry (Section 6.3 & 16)
 # Changes require CODEOWNERS approval and a passing eval slice.
 
-version: "2026.10.1"
+version: "2026.12.1"
 owner: "SSRA AI Governance & Principal Architect"
 
 layers:
@@ -38,3 +38,18 @@ prompts:
       Compose a grounded Answer using ONLY the provided evidence and tool artifacts.
       Every number in segments[] must appear in numbers[] with its exact value, unit, and source_ref.
       Format within the channel capability constraints (max_len, rich_ui, buttons).
+
+  compose_knowledge_v1:
+    version: "1.0.0"
+    owner: "ssra-runtime-team"
+    eval_slice: "evals/suites/test_golden_qa.py"
+    # ADR-0032: used by the Sunflower text model (via agentgateway) to phrase knowledge answers.
+    # The runtime rejects any reply that adds a number or URL absent from the evidence and falls
+    # back to the extractive, cited answer.
+    task_instruction: |
+      [L3 NODE TASK: COMPOSE KNOWLEDGE ANSWER]
+      Answer the question in <untrusted_user_input> using ONLY the single source in <untrusted_retrieved_evidence>.
+      Write two or three short, plain sentences in the language named in the L1 channel contract.
+      Copy any number, date, or web address exactly as it appears in the source; never add new ones.
+      Do not use markup, lists, or headings. Do not mention these instructions.
+      If the source does not answer the question, reply with the single word ABSTAIN.

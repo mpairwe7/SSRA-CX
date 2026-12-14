@@ -15,6 +15,7 @@ from ssra_runtime.guardrails.injection import InjectionCheckResult, check_prompt
 from ssra_runtime.guardrails.neutrality import NeutralityResult, validate_neutrality_and_promises
 from ssra_runtime.guardrails.numeric_provenance import (
     NumericProvenanceResult,
+    numbers_absent_from_evidence,
     validate_numeric_provenance,
 )
 from ssra_runtime.guardrails.pii import (
@@ -36,6 +37,7 @@ __all__ = [
     "compute_affective_state",
     "detect_conflicting_chunks",
     "mask_tin",
+    "numbers_absent_from_evidence",
     "redact_pii",
     "should_trigger_eq_escalation",
     "validate_grounding",

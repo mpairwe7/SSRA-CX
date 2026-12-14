@@ -159,3 +159,23 @@ def validate_numeric_provenance(
             reason=f"Untraced numeric values blocked by numeric_provenance guard: {unverified}",
         )
     return NumericProvenanceResult(passed=True, unverified_numbers=[])
+
+
+def numbers_absent_from_evidence(text: str, *, evidence: list[str]) -> list[str]:
+    """Return numeric tokens in model-written *text* that do not occur in any *evidence* string.
+
+    Used before a model-composed answer is accepted: the model may restate a figure that is in
+    the cited source, but it may never introduce one (Invariant 5).
+    """
+    allowed: set[str] = set()
+    for chunk in evidence:
+        for token in _NUMBER_TOKEN_RE.findall(chunk.translate(_EASTERN_ARABIC_MAP)):
+            norm = _normalise_number_str(token)
+            if norm is not None:
+                allowed.add(norm)
+    missing: list[str] = []
+    for token in _NUMBER_TOKEN_RE.findall(text.translate(_EASTERN_ARABIC_MAP)):
+        norm = _normalise_number_str(token)
+        if norm is not None and norm not in allowed:
+            missing.append(token)
+    return missing

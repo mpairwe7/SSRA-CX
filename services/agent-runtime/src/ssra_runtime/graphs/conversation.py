@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import re
 import threading
+import time
 from typing import Any
 
 from langgraph.checkpoint.memory import InMemorySaver
@@ -31,7 +32,7 @@ from ssra_core import (
     RiskTier,
     SSRAError,
 )
-from ssra_llm import AnonymousT0SemanticCache, SovereignModelRouter
+from ssra_llm import AnonymousT0SemanticCache, PromptRegistry, SovereignModelRouter
 from ssra_security import HashChainedAuditLedger, redact_pii
 
 from ssra_runtime.graphs.handoff import execute_handoff_subgraph
@@ -55,6 +56,9 @@ from ssra_runtime.replay import ConversationReplayStore, ReconstructedTurnRecord
 from ssra_runtime.schemas import PendingConfirmation, RuntimeTurnResponse
 from ssra_runtime.state import ConversationGraphState
 from ssra_runtime.tools import GovernedMcpGatewayClient
+
+# The web BFF aborts /api/turns after 15 s (apps/web/server.js); answer inside 13 s.
+TURN_DEADLINE_SECONDS = 13.0
 
 _CARRYOVER_SLOT_KEYS: tuple[str, ...] = (
     "amount_ssp",
@@ -411,7 +415,7 @@ class SSRAConversationRuntime:
                 intent_name="safe_mode_fallback",
                 risk_tier=resp.tier,
                 policy_decision=resp.policy_decision,
-                prompt_version="2026.10.1",
+                prompt_version=PromptRegistry.load_default().version,
                 model_route=route_decision.selected_model,
                 knowledge_snapshot_version="2026.10.1",
                 tool_calls=[],
@@ -453,6 +457,12 @@ class SSRAConversationRuntime:
             "safety_flags": [],
             "pending_confirmation": restored_pending,
             "handoff_state": None,
+            # Degradation ladder decides whether the text model may be called at all this turn.
+            "llm_enabled": self.model_router.select_route(
+                node_name="compose", tier=RiskTier.T0
+            ).llm_enabled,
+            "generation_trace": None,
+            "turn_deadline_monotonic": time.monotonic() + TURN_DEADLINE_SECONDS,
         }
         if restored_intent is not None:
             initial_state["intent"] = restored_intent
@@ -624,8 +634,11 @@ class SSRAConversationRuntime:
             intent_name=resp.intent.intent.value if resp.intent else "deterministic",
             risk_tier=resp.tier,
             policy_decision=resp.policy_decision,
-            prompt_version="2026.10.1",
-            model_route=route_decision.selected_model,
+            prompt_version=PromptRegistry.load_default().version,
+            model_route=str(
+                (final_state.get("generation_trace") or {}).get("model_route")
+                or route_decision.selected_model
+            ),
             knowledge_snapshot_version="2026.10.1",
             tool_calls=[
                 {
