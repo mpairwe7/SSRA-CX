@@ -10,7 +10,8 @@
 - **App connected to the model:** knowledge answers are phrased by Sunflower through the agentgateway `/v1/chat/completions` route (`GovernedLlmClient`, `ssra_llm.egress`, prompt `compose_knowledge_v1`, registry `2026.12.1`). Replies are accepted only if every number and URL is traceable to the cited chunk and the neutrality/PII guards pass; otherwise the extractive cited answer is used. Turn audit records a `generation` trace; replay records the real model route.
 - **Where:** the Space runs the reference gateway on `127.0.0.1:8090`; the GPU stack adds `ssra-agentgateway`; the base stack leaves `SSRA_LLM_GATEWAY_URL` empty.
 - **CPU-only images:** `torch 2.15.0+cpu` pinned by URL and sha256 (`f089c949…a723`, resolved 2026-12-14 in CI); 19 `nvidia-*`/`cuda-*`/`triton` wheels removed; `docker-compose.sunflower-gpu.yml` removed; weights preload at start.
-- **Licence:** Apache-2.0 (project owner, parent model card); `OQ-020` closed; Docker Hub images public during development.
+- **Licence:** Apache-2.0 (project owner, parent model card); `OQ-020` closed; Docker Hub images public during development (the publish workflow sets them public).
+- **Space CI/CD:** `docker-publish` gains `deploy-space`, which points the Hugging Face Space at the just-published `ssra-cx` digest and waits for a healthy `RUNNING` Space.
 - **Fix:** `SovereignModelRouter` now copies the cached routing config, so one router's kill-switch no longer leaks into others (order-dependent test failure).
 
 ## 0.23 [Sunflower bnb-4bit Default Text Model, December 2026 Container Baseline & Docker Hub Publishing](./adr/0031-sunflower-bnb-4bit-default-ttt-and-container-modernization.md) (2026-12-14)
