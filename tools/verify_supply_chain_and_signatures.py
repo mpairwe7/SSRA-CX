@@ -489,6 +489,12 @@ def main() -> None:
         and f"ARG SUNFLOWER_REPO={routing['hf_cache']['models']['llm_primary']['repo_id']}"
         in sunflower_df
     ), "services/llm-sunflower/Dockerfile must pin the llm_primary repo and revision"
+    space_df = (ROOT / "Dockerfile").read_text(encoding="utf-8")
+    assert (
+        f"ARG SUNFLOWER_REVISION={routing['hf_cache']['models']['llm_primary']['revision']}"
+        in space_df
+        and "--require-hashes" in space_df
+    ), "Space Dockerfile must embed the pinned llm_primary revision from hash-locked requirements"
     assert "--require-hashes" in sunflower_df, (
         "services/llm-sunflower/Dockerfile must install hash-locked requirements"
     )

@@ -3,6 +3,8 @@
 #
 # Serves Sunbird/Sunflower-Qwen3.5-9B-bnb-4bit (bitsandbytes NF4, double quant, bf16 compute)
 # through `transformers serve`, an OpenAI-compatible API (/v1/chat/completions, /v1/models, /health).
+# Runs on CPU by default; uses an NVIDIA GPU when one is visible (bitsandbytes 0.50 ships native
+# CPU NF4 kernels, so the same weights work on both). Set SUNFLOWER_DEVICE to cpu or cuda:0 to force.
 # vLLM cannot load bitsandbytes checkpoints for the qwen3_5 architecture (see the model card),
 # so this image uses Transformers; the FP8 vLLM server stays available as an opt-in profile.
 #
@@ -85,7 +87,9 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     SUNFLOWER_MODEL="${SUNFLOWER_REPO}@${SUNFLOWER_REVISION}" \
     SUNFLOWER_PORT=8001 \
     SUNFLOWER_MAX_MODEL_LEN=32768 \
-    SUNFLOWER_REASONING=auto
+    SUNFLOWER_REASONING=auto \
+    SUNFLOWER_DEVICE=auto \
+    SUNFLOWER_DTYPE=bfloat16
 WORKDIR /srv
 EXPOSE 8001
 STOPSIGNAL SIGTERM
@@ -93,14 +97,18 @@ STOPSIGNAL SIGTERM
 HEALTHCHECK --interval=15s --timeout=5s --start-period=300s --retries=5 \
   CMD ["python", "-c", "import os,sys,urllib.request;sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:%s/health' % os.environ.get('SUNFLOWER_PORT','8001'), timeout=4).status == 200 else 1)"]
 # Pre-quantized checkpoint: no --quantization flag (the bnb config ships in config.json).
-CMD ["sh", "-c", "exec transformers serve \"$SUNFLOWER_MODEL\" --host 0.0.0.0 --port \"$SUNFLOWER_PORT\" --continuous-batching --attn-implementation sdpa --dtype bfloat16 --max-model-len \"$SUNFLOWER_MAX_MODEL_LEN\" --reasoning \"$SUNFLOWER_REASONING\""]
+# The entrypoint picks CUDA when a GPU is visible and falls back to the CPU otherwise.
+COPY --chmod=0555 services/llm-sunflower/entrypoint.sh /usr/local/bin/sunflower-serve
+CMD ["/usr/local/bin/sunflower-serve"]
 
 # ---------------------------------------------------------------------------
 # embedded: weights baked in (lower layer) - for air-gapped / sovereign hosts
 # ---------------------------------------------------------------------------
 FROM base AS embedded
-COPY --link --from=model --chown=10001:10001 /models/hub /models/hub
+# Baked weights live outside /models so a Compose volume mounted there cannot shadow them.
+COPY --link --from=model --chown=10001:10001 /models/hub /opt/models/hub
 COPY --link --from=deps /opt/venv /opt/venv
+ENV HF_HUB_CACHE=/opt/models/hub
 USER 10001:10001
 
 # ---------------------------------------------------------------------------

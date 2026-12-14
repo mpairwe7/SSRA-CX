@@ -71,12 +71,13 @@ services:
 
   # Default text-to-text model (ADR-0031): Sunflower-Qwen3.5-9B bnb-4bit with the pinned weights
   # embedded in the image, so the sovereign host needs no Hugging Face egress at runtime.
+  # Runs on CPU; add docker-compose.sunflower-gpu.yml on NVIDIA hosts.
   sunflower-llm:
     build:
       context: ../..
       dockerfile: services/llm-sunflower/Dockerfile
       target: embedded
-    profiles: ["prod", "gpu"]
+    profiles: ["prod", "gpu", "llm"]
     init: true
     user: "10001:10001"
     read_only: true
@@ -87,11 +88,11 @@ services:
       - no-new-privileges:true
     cap_drop:
       - ALL
-    pids_limit: 512
     restart: on-failure:3
     environment:
       HF_HUB_OFFLINE: "1"
       TRANSFORMERS_OFFLINE: "1"
+      SUNFLOWER_DEVICE: ${SUNFLOWER_DEVICE:-auto}
     expose:
       - "8001"
     networks:
@@ -101,19 +102,14 @@ services:
       interval: 15s
       timeout: 5s
       retries: 5
-      start_period: 5m
-      start_interval: 5s
+      start_period: 10m
+      start_interval: 10s
     deploy:
       resources:
         limits:
           cpus: "8.0"
           memory: 24G
           pids: 512
-        reservations:
-          devices:
-            - driver: nvidia
-              device_ids: ["0"]
-              capabilities: [gpu]
     logging:
       driver: json-file
       options:

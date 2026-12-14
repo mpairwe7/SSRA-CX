@@ -16,6 +16,7 @@ on:
     paths:
       - "Dockerfile"
       - ".dockerignore"
+      - "infra/space/**"
       - "services/llm-sunflower/**"
       - "apps/**"
       - "packages/**"
@@ -29,6 +30,7 @@ on:
     paths:
       - "Dockerfile"
       - ".dockerignore"
+      - "infra/space/**"
       - "services/llm-sunflower/**"
       - ".github/workflows/docker-publish.yml"
   workflow_dispatch:
@@ -59,7 +61,7 @@ jobs:
             dockerfile: Dockerfile
             target: runtime
             suffix: ""
-            heavy: false
+            heavy: true
           - name: ssra-sunflower-llm
             dockerfile: services/llm-sunflower/Dockerfile
             target: runtime
@@ -150,6 +152,7 @@ jobs:
           sbom: ${{ env.PUSH == 'true' }}
           secret-envs: |
             hf_token=HF_TOKEN
+            HF_TOKEN=HF_TOKEN
           cache-from: |
             type=registry,ref=${{ env.IMAGE }}:buildcache${{ matrix.suffix }}
           cache-to: ${{ env.PUSH == 'true' && format('type=registry,ref={0}:buildcache{1},mode={2},image-manifest=true,oci-mediatypes=true', env.IMAGE, matrix.suffix, matrix.target == 'embedded' && 'min' || 'max') || '' }}
