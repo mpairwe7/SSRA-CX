@@ -46,8 +46,9 @@ MAX_TIMEOUT_SECONDS = 10.0
 DEFAULT_MAX_TOKENS = 256
 
 # httpx timeouts are per operation (connect, write, each read), not a total deadline, so the whole
-# request runs on a worker thread and the caller stops waiting at the wall-clock budget. A request
-# abandoned that way still ends by itself within httpx's per-operation timeouts.
+# request runs on a worker thread and the caller stops waiting at the wall-clock budget. The worker
+# itself stops reading and closes the connection once the budget is spent (`_post`), so an
+# abandoned request frees its worker within one read timeout.
 _REQUEST_POOL = concurrent.futures.ThreadPoolExecutor(
     max_workers=4, thread_name_prefix="ssra-llm-request"
 )
@@ -184,12 +185,26 @@ class GovernedLlmClient:
         )
 
     def _post(self, body: dict[str, Any], headers: dict[str, str], budget: float) -> httpx.Response:
-        with httpx.Client(
-            timeout=httpx.Timeout(budget, connect=min(5.0, budget)),
-            transport=self._transport,
-            trust_env=False,
-        ) as client:
-            return client.post(self.endpoint, json=body, headers=headers)
+        """Send the request and stop reading the body once the wall-clock budget is spent.
+
+        The body is streamed so the worker checks the deadline between chunks and closes the
+        connection itself; a response that keeps trickling bytes cannot hold the worker.
+        """
+        deadline = time.monotonic() + budget
+        with (
+            httpx.Client(
+                timeout=httpx.Timeout(budget, connect=min(5.0, budget)),
+                transport=self._transport,
+                trust_env=False,
+            ) as client,
+            client.stream("POST", self.endpoint, json=body, headers=headers) as resp,
+        ):
+            chunks: list[bytes] = []
+            for chunk in resp.iter_bytes():
+                if time.monotonic() > deadline:
+                    raise httpx.TimeoutException("LLM response exceeded the wall-clock budget")
+                chunks.append(chunk)
+            return httpx.Response(resp.status_code, headers=resp.headers, content=b"".join(chunks))
 
 
 @functools.lru_cache(maxsize=1)

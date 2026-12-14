@@ -516,3 +516,30 @@ def test_compose_is_off_by_default(monkeypatch: pytest.MonkeyPatch) -> None:
     assert outcome.text is None
     assert outcome.trace["outcome"] == "COMPOSE_DISABLED"
     assert not seen
+
+
+def test_timed_out_request_closes_its_connection_and_frees_the_worker() -> None:
+    import threading
+    import time
+
+    closed = threading.Event()
+    sent: list[int] = []
+
+    class Trickle(httpx.SyncByteStream):
+        def __iter__(self):  # pyright: ignore[reportImplicitOverride]
+            for _ in range(40):  # 40 x 0.1 s: never a single slow read, never a total timeout
+                time.sleep(0.1)
+                sent.append(1)
+                yield b" "
+
+        def close(self) -> None:  # pyright: ignore[reportImplicitOverride]
+            closed.set()
+
+    client = GovernedLlmClient(
+        gateway_base_url="http://127.0.0.1:8090/v1",
+        transport=httpx.MockTransport(lambda _: httpx.Response(200, stream=Trickle())),
+    )
+    with pytest.raises(SSRAError):
+        client.complete(system_prompt="s", user_prompt="u", tier=RiskTier.T0, timeout_seconds=0.5)
+    assert closed.wait(timeout=1.0)  # the worker closed the stream shortly after the budget
+    assert len(sent) < 40
