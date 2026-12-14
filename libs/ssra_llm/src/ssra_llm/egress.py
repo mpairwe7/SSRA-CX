@@ -13,6 +13,7 @@ route. This module holds the pure, network-free rules that both ends enforce:
 
 from __future__ import annotations
 
+import math
 from typing import Any
 
 from ssra_core import McpErrorCode, RiskTier, SSRAError
@@ -79,6 +80,14 @@ def sanitize_chat_egress_request(
     max_tokens_cap: int = DEFAULT_MAX_TOKENS_CAP,
 ) -> dict[str, Any]:
     """Validate a chat request at agentgateway and return the exact body forwarded upstream."""
+    if not forced_model:
+        # The route forces the operator-pinned checkpoint; without a pin the upstream default
+        # would pick the model, so the route counts as not configured.
+        raise SSRAError(
+            McpErrorCode.UPSTREAM_UNAVAILABLE,
+            "LLM route has no pinned model (SSRA_LLM_MODEL)",
+            status_code=503,
+        )
     unexpected = set(body) - _ALLOWED_KEYS
     if unexpected:
         raise SSRAError(
@@ -123,6 +132,12 @@ def sanitize_chat_egress_request(
                 status_code=413,
             )
         clean = VllmServingGuard.strip_special_tokens(content)
+        if not clean.strip():
+            raise SSRAError(
+                McpErrorCode.VALIDATION_FAILED,
+                "messages must contain text after special tokens are removed",
+                status_code=400,
+            )
         messages.append({"role": str(role), "content": clean})
 
     raw_max = body.get("max_tokens", max_tokens_cap)
@@ -139,17 +154,26 @@ def sanitize_chat_egress_request(
             "temperature must be a number",
             status_code=400,
         )
+    try:
+        temperature = float(raw_temp)
+    except OverflowError:
+        temperature = math.inf
+    if not math.isfinite(temperature):
+        raise SSRAError(
+            McpErrorCode.VALIDATION_FAILED,
+            "temperature must be a finite number",
+            status_code=400,
+        )
 
     forwarded: dict[str, Any] = {
         "messages": messages,
         "max_tokens": min(raw_max, max_tokens_cap),
-        "temperature": min(max(float(raw_temp), 0.0), 1.0),
+        "temperature": min(max(temperature, 0.0), 1.0),
         "stream": False,
         # Qwen3.5 chat template: answer directly, no <think> trace on the governed route.
         "chat_template_kwargs": {"enable_thinking": False},
     }
-    if forced_model:
-        forwarded["model"] = forced_model
+    forwarded["model"] = forced_model
     return forwarded
 
 

@@ -8,8 +8,14 @@ runtime keeps the extractive, cited answer it has always produced:
    locale is one the model is declared for, and this is not a guard-requested regeneration.
 2. The reply is non-empty plain text (no markup, code fences, or JSON) and not `ABSTAIN`.
 3. Every number in the reply occurs in the cited evidence (numeric provenance, Invariant 5).
-4. Every web address in the reply occurs in the evidence or is an official SSRA portal.
-5. Political-neutrality / no-promises and PII guards pass.
+4. Every web address in the reply is a complete address found in the evidence, or is on an
+   official SSRA portal host (`etax.nra.gov.ss`, `customs.eservices.gov.ss`).
+5. Claim support: an English reply adds no negation the evidence lacks and at least
+   `_MIN_CONTENT_COVERAGE` of its content words occur in the evidence. Replies in other locales
+   cannot be checked this way, so they are kept only for locales the operator lists in
+   `SSRA_LLM_UNVERIFIED_LOCALES` (empty by default: the extractive answer is shown).
+6. Political-neutrality / no-promises and PII guards pass.
+7. The model call ends before the turn deadline (the web BFF aborts turns after 15 s).
 
 The citation stays the retrieved chunk, so the Stage 11 output guard re-validates grounding,
 numeric provenance, PII, and neutrality on the final Answer as before.
@@ -18,7 +24,9 @@ numeric provenance, PII, and neutrality on the final Answer as before.
 from __future__ import annotations
 
 import logging
+import os
 import re
+import time
 from dataclasses import dataclass
 from typing import Any
 
@@ -45,6 +53,29 @@ _LOCALE_NAMES: dict[LocaleCode, str] = {
 _OFFICIAL_URL_HOSTS = ("etax.nra.gov.ss", "customs.eservices.gov.ss")
 _URL_RE = re.compile(r"https?://[^\s)\]>\"']+", flags=re.IGNORECASE)
 _MARKUP_RE = re.compile(r"[<>{}]|```|^\s*#", flags=re.MULTILINE)
+_URL_TRAILING = ".,;:!?"
+_WORD_RE = re.compile(r"[a-z]+(?:'[a-z]+)?")
+_NEGATIONS = frozenset(
+    {
+        "not", "no", "never", "without", "cannot", "can't", "don't", "doesn't", "didn't",
+        "isn't", "aren't", "wasn't", "weren't", "won't", "shouldn't", "mustn't", "needn't",
+        "nor", "neither", "none", "nothing", "nobody", "unless", "except",
+    }
+)  # fmt: skip
+_STOPWORDS = frozenset(
+    {
+        "about", "also", "been", "being", "can", "could", "does", "each", "from", "have",
+        "here", "into", "more", "most", "must", "need", "only", "should", "some", "such",
+        "than", "that", "their", "them", "then", "there", "these", "they", "this", "those",
+        "through", "using", "very", "what", "when", "where", "which", "while", "will", "with",
+        "would", "your", "yours", "you", "please", "first", "next", "after", "before",
+    }
+)  # fmt: skip
+_MIN_CONTENT_COVERAGE = 0.8
+_STEM_CHARS = 5
+# Leave the web BFF time to run guards and return the extractive answer after the model gives up.
+_DEADLINE_RESERVE_SECONDS = 2.0
+_MIN_MODEL_SECONDS = 1.0
 PROMPT_ID = "compose_knowledge_v1"
 MODEL_ROUTE_LLM = "agentgateway:llm_primary"
 MODEL_ROUTE_RETRIEVAL_ONLY = "none:retrieval-only-cards"
@@ -65,15 +96,62 @@ def _model_locales() -> frozenset[str]:
     return frozenset(str(x) for x in raw)
 
 
+def _normalize_url(url: str) -> str:
+    clean = url.rstrip(_URL_TRAILING)
+    match = re.match(r"^(https?)://([^/?#]+)(.*)$", clean, flags=re.IGNORECASE)
+    if match is None:
+        return clean
+    scheme, host, rest = match.groups()
+    return f"{scheme.lower()}://{host.lower()}{rest.rstrip('/')}"
+
+
+def _url_host(url: str) -> str:
+    return re.sub(r"^https?://", "", url, flags=re.IGNORECASE).split("/", 1)[0].lower()
+
+
 def _url_allowed(url: str, evidence: str) -> bool:
-    clean = url.rstrip(".,;:")
-    if clean in evidence:
+    """Accept a complete address found in the evidence, or any address on an official portal host."""
+    normalized = _normalize_url(url)
+    if normalized in {_normalize_url(u) for u in _URL_RE.findall(evidence)}:
         return True
-    host = re.sub(r"^https?://", "", clean, flags=re.IGNORECASE).split("/", 1)[0].lower()
-    return host in _OFFICIAL_URL_HOSTS
+    return _url_host(normalized) in _OFFICIAL_URL_HOSTS
 
 
-def check_model_reply(reply: str, *, evidence: str) -> str | None:
+def _words(text: str) -> list[str]:
+    return _WORD_RE.findall(_URL_RE.sub(" ", text).lower().replace("’", "'"))
+
+
+def claim_support_issue(reply: str, *, evidence: str) -> str | None:
+    """Lexical claim-support check for an English reply against its single cited chunk.
+
+    It cannot prove entailment; it rejects the cheap failure modes of a rephrase: a negation the
+    source does not contain (which can flip an instruction) and wording the source does not support.
+    """
+    reply_words = _words(reply)
+    evidence_words = set(_words(evidence))
+    if any(w in _NEGATIONS and w not in evidence_words for w in reply_words):
+        return "UNSUPPORTED_NEGATION"
+    content = [w for w in reply_words if len(w) >= 4 and w not in _STOPWORDS]
+    if not content:
+        return None
+    # Match inflections ("file"/"filed", "returns"/"return") on a shared 4-5 letter prefix.
+    stems = {e[:n] for e in evidence_words for n in (_STEM_CHARS - 1, _STEM_CHARS)}
+    supported = sum(
+        1 for w in content if w in evidence_words or w[: min(_STEM_CHARS, len(w))] in stems
+    )
+    if supported / len(content) < _MIN_CONTENT_COVERAGE:
+        return "UNSUPPORTED_CLAIM"
+    return None
+
+
+def _unverified_locales() -> frozenset[str]:
+    raw = os.environ.get("SSRA_LLM_UNVERIFIED_LOCALES", "")
+    return frozenset(x.strip() for x in raw.split(",") if x.strip())
+
+
+def check_model_reply(
+    reply: str, *, evidence: str, locale: LocaleCode = LocaleCode.EN
+) -> str | None:
     """Return a rejection reason for a model reply, or None when it may be shown to the user."""
     text = reply.strip()
     if not text:
@@ -87,6 +165,12 @@ def check_model_reply(reply: str, *, evidence: str) -> str | None:
         return "UNTRACED_NUMBER"
     if any(not _url_allowed(u, evidence) for u in _URL_RE.findall(text)):
         return "UNTRACED_URL"
+    if locale == LocaleCode.EN:
+        unsupported = claim_support_issue(text, evidence=evidence)
+        if unsupported is not None:
+            return unsupported
+    elif locale.value not in _unverified_locales():
+        return "CLAIM_SUPPORT_UNVERIFIABLE_LOCALE"
     if not validate_neutrality_and_promises(text).passed:
         return "NEUTRALITY"
     if not verify_no_cross_subject_or_unmasked_pii(text).passed:
@@ -103,15 +187,16 @@ def compose_with_llm(
     tier: RiskTier,
     llm_enabled_by_ladder: bool,
     is_regeneration: bool,
+    deadline_monotonic: float | None = None,
     client: GovernedLlmClient | None = None,
 ) -> LlmComposeOutcome:
     """Try to phrase a grounded answer from *chunk* with the text model; never raises."""
-    active = client if client is not None else get_default_llm_client()
     base: dict[str, Any] = {"prompt_id": PROMPT_ID, "model_route": MODEL_ROUTE_RETRIEVAL_ONLY}
     skip_reason: str | None = None
-    if active is None:
-        skip_reason = "LLM_ROUTE_NOT_CONFIGURED"
-    elif not llm_enabled_by_ladder:
+    remaining: float | None = None
+    if deadline_monotonic is not None:
+        remaining = deadline_monotonic - time.monotonic() - _DEADLINE_RESERVE_SECONDS
+    if not llm_enabled_by_ladder:
         skip_reason = "DEGRADATION_LADDER"
     elif is_regeneration:
         skip_reason = "GUARD_REGENERATION"
@@ -121,8 +206,18 @@ def compose_with_llm(
         skip_reason = "LOCALE_NOT_DECLARED_FOR_MODEL"
     elif not question.strip():
         skip_reason = "EMPTY_QUESTION"
-    if skip_reason is not None or active is None:
+    elif remaining is not None and remaining < _MIN_MODEL_SECONDS:
+        skip_reason = "TURN_DEADLINE"
+    if skip_reason is not None:
         return LlmComposeOutcome(text=None, trace={**base, "outcome": skip_reason})
+    try:
+        active = client if client is not None else get_default_llm_client()
+    except SSRAError as exc:
+        # An unsafe or invalid SSRA_LLM_GATEWAY_URL stays rejected; the turn keeps its extractive answer.
+        logger.warning("llm_compose_misconfigured code=%s", exc.code.value)
+        return LlmComposeOutcome(text=None, trace={**base, "outcome": "LLM_ROUTE_MISCONFIGURED"})
+    if active is None:
+        return LlmComposeOutcome(text=None, trace={**base, "outcome": "LLM_ROUTE_NOT_CONFIGURED"})
 
     evidence_text = str(chunk.get("content", ""))
     registry = PromptRegistry.load_default()
@@ -152,13 +247,14 @@ def compose_with_llm(
             system_prompt=system_prompt,
             user_prompt=envelope.spotlighted_data_block,
             tier=tier,
+            timeout_seconds=remaining,
         )
     except SSRAError as exc:
         logger.warning("llm_compose_unavailable code=%s", exc.code.value)
         return LlmComposeOutcome(text=None, trace={**trace, "outcome": "UPSTREAM_UNAVAILABLE"})
 
     trace["latency_ms"] = completion.latency_ms
-    rejection = check_model_reply(completion.text, evidence=evidence_text)
+    rejection = check_model_reply(completion.text, evidence=evidence_text, locale=locale)
     if rejection is not None:
         logger.info("llm_compose_rejected reason=%s", rejection)
         return LlmComposeOutcome(text=None, trace={**trace, "outcome": f"REJECTED:{rejection}"})

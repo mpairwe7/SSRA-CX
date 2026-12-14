@@ -165,7 +165,8 @@ services:
     expose:
       - "8088"
     volumes:
-      - ../gateway/routes.yaml:/etc/agentgateway/routes.yaml:ro
+      # ADR-0032: SSRA_GATEWAY_ROUTES_FILE selects the route set; the FP8 vLLM profile uses routes.vllm-fp8.yaml.
+      - ${SSRA_GATEWAY_ROUTES_FILE:-../gateway/routes.yaml}:/etc/agentgateway/routes.yaml:ro
     networks:
       - sovereign_internal_net
     healthcheck:

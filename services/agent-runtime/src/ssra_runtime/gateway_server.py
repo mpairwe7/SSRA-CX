@@ -401,7 +401,7 @@ def create_agentgateway_app(
         try:
             async with httpx.AsyncClient(
                 timeout=httpx.Timeout(
-                    _env_float("SSRA_LLM_UPSTREAM_TIMEOUT_SECONDS", 180.0), connect=5.0
+                    _env_float("SSRA_LLM_UPSTREAM_TIMEOUT_SECONDS", 10.0), connect=5.0
                 ),
                 trust_env=False,
                 transport=llm_transport,

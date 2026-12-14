@@ -59,6 +59,8 @@ class ConversationGraphState(TypedDict, total=False):
     answer: Answer | None
     regeneration_count: int
     llm_enabled: bool
+    # time.monotonic() by which the turn must answer (web BFF deadline minus delivery margin).
+    turn_deadline_monotonic: float
     generation_trace: dict[str, Any] | None
     validator_feedback: str | None
     running_summary: str

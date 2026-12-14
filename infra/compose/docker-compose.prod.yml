@@ -119,8 +119,11 @@ services:
         max-file: "5"
 
   # Opt-in alternative (`--profile vllm-fp8`): full-precision Sunflower on vLLM with FP8.
-  # Select it *instead of* the default server (a second profile does not exclude sunflower-llm):
-  #   SSRA_LLM_UPSTREAM_URL=http://vllm-sovereign:8000/v1 SSRA_LLM_MODEL=ssra-sovereign/sunflower-qwen3.5-9b \
+  # Select it *instead of* the default server (a second profile does not exclude sunflower-llm).
+  # Both settings below apply together: the runtime calls agentgateway, and agentgateway mounts the
+  # route set whose `llm.upstream` is vllm-sovereign (routes.yaml targets sunflower-llm, scaled to 0):
+  #   SSRA_LLM_GATEWAY_URL=http://agentgateway:8088/v1 \
+  #   SSRA_GATEWAY_ROUTES_FILE=../gateway/routes.vllm-fp8.yaml \
   #   docker compose -f docker-compose.yml -f docker-compose.prod.yml --profile prod --profile vllm-fp8 \
   #     --scale sunflower-llm=0 up -d
   # `--guided-decoding-backend` was removed upstream; vLLM's structured-output backend defaults to xgrammar.

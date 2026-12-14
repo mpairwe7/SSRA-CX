@@ -37,7 +37,10 @@ from ssra_llm import (
 )
 from ssra_security import is_allowed_sovereign_host
 
-DEFAULT_TIMEOUT_SECONDS = 120.0
+# The web BFF aborts a turn after 15 s (apps/web/server.js, /api/turns), so the model call must end
+# well before that, leaving time for retrieval, guards, and delivery of the extractive answer.
+DEFAULT_TIMEOUT_SECONDS = 9.0
+MAX_TIMEOUT_SECONDS = 10.0
 DEFAULT_MAX_TOKENS = 256
 
 
@@ -85,7 +88,7 @@ class GovernedLlmClient:
                 status_code=503,
             )
         self.endpoint = gateway_base_url.rstrip("/") + "/chat/completions"
-        self.timeout_seconds = timeout_seconds
+        self.timeout_seconds = min(timeout_seconds, MAX_TIMEOUT_SECONDS)
         self.max_tokens = max_tokens
         self._transport = transport
         self.breaker = UpstreamCircuitBreaker(
@@ -117,9 +120,16 @@ class GovernedLlmClient:
         user_prompt: str,
         tier: RiskTier,
         traceparent: str | None = None,
+        timeout_seconds: float | None = None,
     ) -> LlmCompletion:
-        """Return the model's answer text, or raise `SSRAError` so the caller can degrade safely."""
+        """Return the model's answer text, or raise `SSRAError` so the caller can degrade safely.
+
+        *timeout_seconds* narrows the configured timeout to what is left of the turn's deadline.
+        """
         parse_risk_tier(tier.value)  # T4 and unknown tiers never leave the runtime
+        budget = self.timeout_seconds
+        if timeout_seconds is not None:
+            budget = min(budget, timeout_seconds)
         self.breaker.acquire_call_permission()
         body = build_grounded_chat_request(
             system_prompt=system_prompt,
@@ -133,7 +143,7 @@ class GovernedLlmClient:
         started = time.monotonic()
         try:
             with httpx.Client(
-                timeout=httpx.Timeout(self.timeout_seconds, connect=5.0),
+                timeout=httpx.Timeout(budget, connect=min(5.0, budget)),
                 transport=self._transport,
                 trust_env=False,
             ) as client:

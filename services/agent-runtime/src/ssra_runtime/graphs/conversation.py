@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import re
 import threading
+import time
 from typing import Any
 
 from langgraph.checkpoint.memory import InMemorySaver
@@ -55,6 +56,9 @@ from ssra_runtime.replay import ConversationReplayStore, ReconstructedTurnRecord
 from ssra_runtime.schemas import PendingConfirmation, RuntimeTurnResponse
 from ssra_runtime.state import ConversationGraphState
 from ssra_runtime.tools import GovernedMcpGatewayClient
+
+# The web BFF aborts /api/turns after 15 s (apps/web/server.js); answer inside 13 s.
+TURN_DEADLINE_SECONDS = 13.0
 
 _CARRYOVER_SLOT_KEYS: tuple[str, ...] = (
     "amount_ssp",
@@ -458,6 +462,7 @@ class SSRAConversationRuntime:
                 node_name="compose", tier=RiskTier.T0
             ).llm_enabled,
             "generation_trace": None,
+            "turn_deadline_monotonic": time.monotonic() + TURN_DEADLINE_SECONDS,
         }
         if restored_intent is not None:
             initial_state["intent"] = restored_intent

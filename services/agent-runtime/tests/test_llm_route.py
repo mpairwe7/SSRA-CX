@@ -70,14 +70,36 @@ def test_egress_policy_rejects_t4_tools_streaming_and_caps_tokens() -> None:
         {**body, "messages": [{"role": "user", "content": "x", "name": "y"}]},
     ):
         with pytest.raises(SSRAError):
-            sanitize_chat_egress_request(bad, forced_model=None)
+            sanitize_chat_egress_request(bad, forced_model="m")
 
 
 def test_egress_policy_strips_special_tokens() -> None:
     body = {"messages": [{"role": "user", "content": "hi <|image_pad|> there"}]}
-    out = sanitize_chat_egress_request(body, forced_model=None)
+    out = sanitize_chat_egress_request(body, forced_model="m")
     assert "<|image_pad|>" not in out["messages"][0]["content"]
-    assert "model" not in out
+    assert out["model"] == "m"
+
+
+def test_egress_policy_requires_pinned_model_and_real_text() -> None:
+    body = {"messages": [{"role": "user", "content": "q"}], "model": "caller-choice"}
+    for pin in (None, ""):
+        with pytest.raises(SSRAError) as unpinned:
+            sanitize_chat_egress_request(body, forced_model=pin)
+        assert unpinned.value.status_code == 503
+    token_only = {"messages": [{"role": "user", "content": "<|image_pad|>"}]}
+    with pytest.raises(SSRAError) as empty:
+        sanitize_chat_egress_request(token_only, forced_model="m")
+    assert empty.value.status_code == 400
+
+
+@pytest.mark.parametrize("temperature", [10**400, float("inf"), float("nan")])
+def test_egress_policy_rejects_non_finite_temperature(temperature: float) -> None:
+    body = {"messages": [{"role": "user", "content": "q"}], "temperature": temperature}
+    with pytest.raises(SSRAError) as exc:
+        sanitize_chat_egress_request(body, forced_model="m")
+    assert exc.value.status_code == 400
+    ok = {"messages": [{"role": "user", "content": "q"}], "temperature": 3}
+    assert sanitize_chat_egress_request(ok, forced_model="m")["temperature"] == 1.0
 
 
 # --- agentgateway LLM route -----------------------------------------------------------------
@@ -137,6 +159,7 @@ def test_gateway_llm_route_hides_upstream_errors(monkeypatch: pytest.MonkeyPatch
         return httpx.Response(500, text="boom at 0x7fdeadbeef00")
 
     monkeypatch.setenv("SSRA_LLM_UPSTREAM_URL", "http://127.0.0.1:8002/v1")
+    monkeypatch.setenv("SSRA_LLM_MODEL", "repo@rev")
     gw = AsgiTestClient(create_agentgateway_app(llm_transport=httpx.MockTransport(upstream)))
     body = build_grounded_chat_request(system_prompt="s", user_prompt="q", max_tokens=8)
     resp = gw.post("/v1/chat/completions", json=body, headers={"X-SSRA-Risk-Tier": "T0"})
@@ -191,6 +214,14 @@ def test_client_sends_tier_header_and_opens_breaker() -> None:
     [
         ("File PAYE monthly by day 15 on https://etax.nra.gov.ss/.", None),
         ("File PAYE by day 20.", "UNTRACED_NUMBER"),
+        ("Visit https://etax.nra.gov.s for PAYE.", "UNTRACED_URL"),
+        ("File PAYE monthly at https://etax.nra.gov.ss/paye/returns.", None),
+        ("PAYE returns are not filed monthly.", "UNSUPPORTED_NEGATION"),
+        ("Businesses can obtain registration without validation.", "UNSUPPORTED_NEGATION"),
+        (
+            "Employers deposit withholding certificates quarterly with commercial banks.",
+            "UNSUPPORTED_CLAIM",
+        ),
         ("Pay at https://pay-ssra.example.com now.", "UNTRACED_URL"),
         ("<b>File</b> monthly.", "MARKUP"),
         ("ABSTAIN", "MODEL_ABSTAINED"),
@@ -232,6 +263,14 @@ def test_compose_with_llm_accepts_grounded_reply_and_skips_when_unsafe() -> None
     assert _compose(_client_returning("x"), is_regeneration=True).text is None
     assert _compose(_client_returning("x"), llm_enabled_by_ladder=False).text is None
     assert _compose(_client_returning("x"), tier=RiskTier.T4).text is None
+
+
+def test_non_english_replies_need_operator_opt_in(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("SSRA_LLM_UNVERIFIED_LOCALES", raising=False)
+    din = _compose(_client_returning("PAYE ka thiec aköl 15."), locale=LocaleCode.DIN)
+    assert din.text is None
+    assert din.trace["outcome"] == "REJECTED:CLAIM_SUPPORT_UNVERIFIABLE_LOCALE"
+    monkeypatch.setenv("SSRA_LLM_UNVERIFIED_LOCALES", "din, bfa")
     din = _compose(_client_returning("PAYE ka thiec aköl 15."), locale=LocaleCode.DIN)
     assert din.trace["outcome"] == "ACCEPTED"
 
@@ -242,7 +281,7 @@ def test_runtime_knowledge_turn_uses_model_text_with_original_citation(
     monkeypatch.setattr(
         llm_compose,
         "get_default_llm_client",
-        lambda: _client_returning("Late filing attracts a penalty; see the cited guidance."),
+        lambda: _client_returning("Under the Taxation Act 2009 and Tax Act Regulations 2012."),
     )
     runtime = SSRAConversationRuntime()
     turn = runtime.run_turn(
@@ -251,7 +290,7 @@ def test_runtime_knowledge_turn_uses_model_text_with_original_citation(
     assert turn.answer is not None
     assert not turn.answer.abstained
     assert turn.answer.segments[0].text.endswith(
-        "Late filing attracts a penalty; see the cited guidance."
+        "Under the Taxation Act 2009 and Tax Act Regulations 2012."
     )
     assert turn.answer.citations
     assert turn.answer.segments[0].citation_ids == [turn.answer.citations[0].id]
@@ -289,7 +328,7 @@ def test_runtime_knowledge_turn_falls_back_when_model_invents_numbers(
 )
 def test_egress_policy_rejects_malformed_bodies(body: dict[str, Any]) -> None:
     with pytest.raises(SSRAError):
-        sanitize_chat_egress_request(body, forced_model=None)
+        sanitize_chat_egress_request(body, forced_model="m")
 
 
 @pytest.mark.parametrize(
@@ -311,7 +350,12 @@ def test_client_env_parsing_defaults_and_upstream_status() -> None:
     )
     assert client is not None
     assert client.max_tokens == 256
-    assert client.timeout_seconds == 120.0
+    assert client.timeout_seconds == 9.0
+    slow = GovernedLlmClient.from_env(
+        {"SSRA_LLM_GATEWAY_URL": "http://127.0.0.1:8090/v1", "SSRA_LLM_TIMEOUT_SECONDS": "150"}
+    )
+    assert slow is not None
+    assert slow.timeout_seconds == 10.0  # capped below the 15 s web BFF turn deadline
 
     bad_status = GovernedLlmClient(
         gateway_base_url="http://127.0.0.1:8090/v1",
@@ -329,6 +373,7 @@ def test_client_env_parsing_defaults_and_upstream_status() -> None:
 
 def test_gateway_llm_route_json_error_status_and_bad_env(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("SSRA_LLM_UPSTREAM_URL", "http://127.0.0.1:8002/v1")
+    monkeypatch.setenv("SSRA_LLM_MODEL", "repo@rev")
     monkeypatch.setenv("SSRA_LLM_MAX_TOKENS_CAP", "lots")
     monkeypatch.setenv("SSRA_LLM_UPSTREAM_TIMEOUT_SECONDS", "never")
     gw = AsgiTestClient(
@@ -345,8 +390,8 @@ def test_gateway_llm_route_json_error_status_and_bad_env(monkeypatch: pytest.Mon
 
 
 def test_reply_checks_neutrality_pii_and_unavailable_upstream() -> None:
-    evidence = str(_CHUNK["content"])
-    assert check_model_reply("Your penalty will be waived.", evidence=evidence) == "NEUTRALITY"
+    waived = "Your penalty will be waived."
+    assert check_model_reply(waived, evidence=waived) == "NEUTRALITY"
     phone_text = "Call +211912345678 for help."
     assert check_model_reply(phone_text, evidence=phone_text) == "PII"
     assert _compose(_client_returning("x"), question="  ").trace["outcome"] == "EMPTY_QUESTION"
@@ -356,3 +401,83 @@ def test_reply_checks_neutrality_pii_and_unavailable_upstream() -> None:
         transport=httpx.MockTransport(lambda _: httpx.Response(500, json={})),
     )
     assert _compose(down).trace["outcome"] == "UPSTREAM_UNAVAILABLE"
+
+
+def test_compose_checks_eligibility_before_building_the_client(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def misconfigured() -> GovernedLlmClient | None:
+        raise SSRAError(McpErrorCode.NOT_AUTHORIZED, "public gateway URL", status_code=503)
+
+    monkeypatch.setattr(llm_compose, "get_default_llm_client", misconfigured)
+    assert _compose(None, llm_enabled_by_ladder=False).trace["outcome"] == "DEGRADATION_LADDER"
+    outcome = _compose(None)
+    assert outcome.text is None
+    assert outcome.trace["outcome"] == "LLM_ROUTE_MISCONFIGURED"
+    monkeypatch.setattr(llm_compose, "get_default_llm_client", lambda: None)
+    assert _compose(None).trace["outcome"] == "LLM_ROUTE_NOT_CONFIGURED"
+
+
+def test_compose_respects_the_turn_deadline() -> None:
+    import time
+
+    seen: list[httpx.Request] = []
+    late = _compose(
+        _client_returning("PAYE returns are filed monthly.", seen),
+        deadline_monotonic=time.monotonic() + 2.5,
+    )
+    assert late.trace["outcome"] == "TURN_DEADLINE"
+    assert not seen
+    ok = _compose(
+        _client_returning("PAYE returns are filed monthly.", seen),
+        deadline_monotonic=time.monotonic() + 6.0,
+    )
+    assert ok.trace["outcome"] == "ACCEPTED"
+    read_timeout = seen[0].extensions["timeout"]["read"]
+    assert 0 < read_timeout <= 4.0
+
+
+def test_gateway_llm_route_refuses_unpinned_model(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("SSRA_LLM_UPSTREAM_URL", "http://127.0.0.1:8002/v1")
+    monkeypatch.delenv("SSRA_LLM_MODEL", raising=False)
+    gw = AsgiTestClient(
+        create_agentgateway_app(
+            llm_transport=httpx.MockTransport(lambda _: httpx.Response(200, json=_completion("x")))
+        )
+    )
+    body = build_grounded_chat_request(system_prompt="s", user_prompt="q", max_tokens=8)
+    resp = gw.post("/v1/chat/completions", json=body, headers={"X-SSRA-Risk-Tier": "T0"})
+    assert resp.status_code == 503
+
+
+def test_fp8_gateway_routes_differ_only_in_llm_upstream_and_model() -> None:
+    from pathlib import Path
+
+    import yaml
+
+    root = Path(__file__).resolve().parents[3] / "infra" / "gateway"
+    base = yaml.safe_load((root / "routes.yaml").read_text(encoding="utf-8"))
+    fp8 = yaml.safe_load((root / "routes.vllm-fp8.yaml").read_text(encoding="utf-8"))
+    assert fp8["spec"]["llm"]["upstream"] == "http://vllm-sovereign:8000/v1"
+    assert fp8["spec"]["llm"]["forcedModel"] == "ssra-sovereign/sunflower-qwen3.5-9b"
+    for doc in (base, fp8):
+        doc["spec"]["llm"].pop("upstream")
+        doc["spec"]["llm"].pop("forcedModel")
+    assert base == fp8
+
+
+def test_claim_support_and_url_helpers_edge_cases(monkeypatch: pytest.MonkeyPatch) -> None:
+    assert llm_compose.claim_support_issue("Pay it now.", evidence="unrelated") is None
+    assert not llm_compose._url_allowed("https://", "no links here")  # pyright: ignore[reportPrivateUsage]
+
+    monkeypatch.setenv("SSRA_LLM_UPSTREAM_URL", "http://127.0.0.1:8002/v1")
+    monkeypatch.setenv("SSRA_LLM_MODEL", "repo@rev")
+    capped = AsgiTestClient(
+        create_agentgateway_app(
+            daily_usd_cap=0.0,
+            llm_transport=httpx.MockTransport(lambda _: httpx.Response(200, json=_completion("x"))),
+        )
+    )
+    body = build_grounded_chat_request(system_prompt="s", user_prompt="q", max_tokens=8)
+    resp = capped.post("/v1/chat/completions", json=body, headers={"X-SSRA-Risk-Tier": "T0"})
+    assert resp.status_code == 429
