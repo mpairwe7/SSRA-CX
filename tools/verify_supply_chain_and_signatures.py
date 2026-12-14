@@ -379,6 +379,9 @@ def main() -> None:
     assert isinstance(pnpm_overrides, dict) and pnpm_overrides.get("basic-ftp") == "6.2.3", (
         "pnpm-workspace.yaml must pin overrides.basic-ftp to 6.2.3 (CVE-2026-102990 remediation)"
     )
+    assert pnpm_overrides.get("tar") == "8.1.4", (
+        "pnpm-workspace.yaml must pin overrides.tar to 8.1.4 (CVE-2026-140118 node-tar remediation)"
+    )
     root_package = json.loads((ROOT / "package.json").read_text(encoding="utf-8"))
     assert root_package.get("packageManager") == f"pnpm@{_PNPM_VERSION}+{_PNPM_INTEGRITY}", (
         "package.json must pin the verified pnpm package-manager artifact"

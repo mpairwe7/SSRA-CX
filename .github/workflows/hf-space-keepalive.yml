@@ -20,7 +20,7 @@ concurrency:
 jobs:
   ping:
     name: Ping Hugging Face Space
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions: {}
     env:
