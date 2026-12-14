@@ -188,6 +188,7 @@ services:
       # ADR-0032: agentgateway LLM route (e.g. http://agentgateway:8088/v1). Empty keeps answers
       # retrieval-only; the GPU stack (docker-compose.gpu.yml) sets it by default.
       SSRA_LLM_GATEWAY_URL: ${SSRA_LLM_GATEWAY_URL:-}
+      SSRA_LLM_COMPOSE_MODE: ${SSRA_LLM_COMPOSE_MODE:-off}
     expose:
       - "8001"
     # Principle 8: Attached only to internal network; zero direct host port exposure or outbound internet access

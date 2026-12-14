@@ -4,6 +4,10 @@ The Sunflower text model may only *rephrase* the single cited knowledge chunk fo
 question and language. Its reply is accepted only when every check below passes; otherwise the
 runtime keeps the extractive, cited answer it has always produced:
 
+0. Phrasing is switched on: `SSRA_LLM_COMPOSE_MODE=rephrase`. The default, `off`, keeps the
+   extractive answer, because the checks below are lexical and cannot prove that a rephrase is
+   entailed by the source (for example, a reply can name the wrong ministry using only words
+   that occur in the chunk).
 1. The LLM route is configured, the degradation ladder allows generation, the tier is T0-T3, the
    locale is one the model is declared for, and this is not a guard-requested regeneration.
 2. The reply is non-empty plain text (no markup, code fences, or JSON) and not `ABSTAIN`.
@@ -144,6 +148,11 @@ def claim_support_issue(reply: str, *, evidence: str) -> str | None:
     return None
 
 
+def compose_mode() -> str:
+    """`rephrase` lets the model phrase knowledge answers; anything else (default `off`) keeps them extractive."""
+    return os.environ.get("SSRA_LLM_COMPOSE_MODE", "off").strip().lower()
+
+
 def _unverified_locales() -> frozenset[str]:
     raw = os.environ.get("SSRA_LLM_UNVERIFIED_LOCALES", "")
     return frozenset(x.strip() for x in raw.split(",") if x.strip())
@@ -196,7 +205,9 @@ def compose_with_llm(
     remaining: float | None = None
     if deadline_monotonic is not None:
         remaining = deadline_monotonic - time.monotonic() - _DEADLINE_RESERVE_SECONDS
-    if not llm_enabled_by_ladder:
+    if compose_mode() != "rephrase":
+        skip_reason = "COMPOSE_DISABLED"
+    elif not llm_enabled_by_ladder:
         skip_reason = "DEGRADATION_LADDER"
     elif is_regeneration:
         skip_reason = "GUARD_REGENERATION"

@@ -490,6 +490,7 @@ services:
       VLLM_BASE_URL: ${VLLM_BASE_URL:-http://ssra-sunflower-llm:8001/v1}
       SSRA_LLM_GATEWAY_URL: ${SSRA_LLM_GATEWAY_URL:-http://ssra-agentgateway:8090/v1}
       SSRA_LLM_TIMEOUT_SECONDS: ${SSRA_LLM_TIMEOUT_SECONDS:-9}
+      SSRA_LLM_COMPOSE_MODE: ${SSRA_LLM_COMPOSE_MODE:-off}
       REASONER_BASE_URL: ${REASONER_BASE_URL:-http://ssra-vllm-reasoner:8001/v1}
       REASONER_MODEL: "${REASONER_MODEL:-Qwen/Qwen3.8-27B-FP8}"
       SSRA_ENABLE_THINKING: "${SSRA_ENABLE_THINKING:-true}"

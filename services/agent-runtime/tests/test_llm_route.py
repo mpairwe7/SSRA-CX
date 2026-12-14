@@ -30,6 +30,12 @@ _CHUNK: dict[str, Any] = {
 }
 
 
+@pytest.fixture(autouse=True)
+def _rephrase_mode(monkeypatch: pytest.MonkeyPatch) -> None:
+    """These tests exercise the opt-in phrasing path; production defaults to `off`."""
+    monkeypatch.setenv("SSRA_LLM_COMPOSE_MODE", "rephrase")
+
+
 def _completion(text: str) -> dict[str, Any]:
     return {"choices": [{"index": 0, "message": {"role": "assistant", "content": text}}]}
 
@@ -501,3 +507,12 @@ def test_slow_model_hits_the_wall_clock_deadline_and_keeps_the_extractive_answer
     assert outcome.text is None
     assert outcome.trace["outcome"] == "UPSTREAM_UNAVAILABLE"
     assert elapsed < 2.2  # stopped at the 1.4 s budget, not after the 3 s response
+
+
+def test_compose_is_off_by_default(monkeypatch: pytest.MonkeyPatch) -> None:
+    seen: list[httpx.Request] = []
+    monkeypatch.delenv("SSRA_LLM_COMPOSE_MODE")
+    outcome = _compose(_client_returning("PAYE returns are filed monthly.", seen))
+    assert outcome.text is None
+    assert outcome.trace["outcome"] == "COMPOSE_DISABLED"
+    assert not seen
