@@ -1,0 +1,7 @@
+# Sunflower text-generation server (transformers serve + bitsandbytes 4-bit).
+# Compiled to requirements.txt with hashes; every pin is at least 7 days old (AGENTS.md section 3).
+transformers[serving]==5.26.0
+bitsandbytes==0.50.2
+torch==2.15.0
+accelerate==1.16.0
+huggingface-hub[hf-xet]==2.6.0

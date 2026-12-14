@@ -28,6 +28,7 @@
 | **OQ-017** | **Document scanning, OCR, and evidence guidance:** approved malware scanner, OCR provenance, retention, source citations, and legal review for any document-derived numeric guidance | Phase 2 | SSRA ICT, SecOps & Legal | 🔴 Open | Document precheck and analysis APIs return 503. Do not report a clean scan, OCR result, statutory rate, deadline, or portal instruction without the corresponding approved provider and source snapshot. |
 | **OQ-018** | **Artifact and model trust:** approved registry, signing identity, certificate or Sigstore trust roots, provenance policy, and verification point for images and model artifacts | R1 residual risk and R4 | SSRA ICT, SecOps & Procurement | 🔴 Open | Do not deploy or load a new image or model artifact from an unapproved registry. Keep the production runtime fail closed; use only existing local reference artifacts for development. Gate R1 approval does not close this question. |
 | **OQ-019** | **Offline statutory snapshot lifecycle:** publication authority, signed format, legal effective dates, expiry, emergency revocation, and user-facing unavailable state | R2 | SSRA Legal, Domestic Tax, Communications & SecOps | 🔴 Open | Do not ship or expose existing or new browser-side statutory values or official-channel claims until an SSRA-approved signed, versioned, expiring snapshot exists. When current cited evidence is unavailable, direct the user to reconnect or request human assistance. |
+| **OQ-020** | **Default text model licence:** `Sunbird/Sunflower-Qwen3.5-9B-bnb-4bit` (ADR-031) declares no licence on its model card; confirm the licence inherited from `Sunbird/Sunflower-Qwen3.5-9B` and `Qwen/Qwen3.5-9B` and whether redistribution inside a container image is permitted | R4 | SSRA Procurement, Legal & AI Governance | 🔴 Open | Use the model only in reference and development stacks. Keep embedded-weight images private or internal until the licence and redistribution terms are confirmed under `OQ-012`. |
 
 ---
 
@@ -41,6 +42,13 @@
   2. Which identities may sign images, provenance, and models; which certificate or Sigstore roots, expiry rules, and revocation process must consumers trust?
   3. Where must verification occur before an image pull, Compose start, or model load, and what is the approved response to an unsigned, re-tagged, expired, or revoked artifact?
   4. Which security-fix exception process may temporarily override the dependency cooldown, and who approves, records, and expires it?
+
+### OQ-020 — Default Text Model Licence & Redistribution
+- **Blocks:** production use and public redistribution of the embedded Sunflower image (ADR-031).
+- **Context:** On 2026-12-14 the Hugging Face card for `Sunbird/Sunflower-Qwen3.5-9B-bnb-4bit` (revision `37246b26caf4e8ed8f883fbff1e51dbf00815104`) showed no licence field. It is a 4-bit build of `Sunbird/Sunflower-Qwen3.5-9B`, which is fine-tuned from `Qwen/Qwen3.5-9B`.
+- **Specific Questions for SSRA Procurement, Legal & AI Governance:**
+  1. Which licence governs the bnb-4bit checkpoint, and does it permit redistributing the weights inside a container image?
+  2. May the `ssra-sunflower-llm:*-embedded` image be public on Docker Hub, or must it stay private or move to an approved registry (`OQ-018`)?
 
 ### OQ-019 — Offline Statutory Snapshot Lifecycle
 - **Blocks:** R2 offline statutory experience

@@ -1,0 +1,119 @@
+# syntax=docker/dockerfile:1.29.0@sha256:572cebbc2b15e6f84c077742952674889cb63cd5e9b80abdffcbe587b6f19183
+# SSRA Assist default text-to-text (TTT) model server.
+#
+# Serves Sunbird/Sunflower-Qwen3.5-9B-bnb-4bit (bitsandbytes NF4, double quant, bf16 compute)
+# through `transformers serve`, an OpenAI-compatible API (/v1/chat/completions, /v1/models, /health).
+# Runs on CPU by default; uses an NVIDIA GPU when one is visible (bitsandbytes 0.50 ships native
+# CPU NF4 kernels, so the same weights work on both). Set SUNFLOWER_DEVICE to cpu or cuda:0 to force.
+# vLLM cannot load bitsandbytes checkpoints for the qwen3_5 architecture (see the model card),
+# so this image uses Transformers; the FP8 vLLM server stays available as an opt-in profile.
+#
+# Targets (ADR-0031):
+#   runtime   (default) - server only, ~6 GB. Weights come from a read-only volume that the
+#                         `sunflower-model-init` Compose service fills once from the pinned revision.
+#   embedded            - runtime + the pinned weights baked in (~14 GB) for air-gapped hosts.
+#                         The weights are the lowest application layer, so their 7.9 GB layer is
+#                         reused across rebuilds and deduplicated by the registry.
+#
+# Build:  docker buildx build -f services/llm-sunflower/Dockerfile --target embedded \
+#           --secret id=hf_token,env=HF_TOKEN -t ssra-sunflower-llm:embedded .
+
+ARG PYTHON_IMAGE=python:3.14.10-slim-trixie@sha256:f57c4c23b985d95deea5bc5249e2f9c8a512b4cc9d5d3fd31900cbd2f5f0a604
+ARG SUNFLOWER_REPO=Sunbird/Sunflower-Qwen3.5-9B-bnb-4bit
+ARG SUNFLOWER_REVISION=37246b26caf4e8ed8f883fbff1e51dbf00815104
+
+# ---------------------------------------------------------------------------
+# deps: hash-locked virtualenv (torch CUDA 13 wheels, transformers serve, bitsandbytes)
+# ---------------------------------------------------------------------------
+FROM ${PYTHON_IMAGE} AS deps
+# Bytecode is compiled at install time on purpose: the runtime root filesystem is read-only.
+ENV PIP_DISABLE_PIP_VERSION_CHECK=1 \
+    VIRTUAL_ENV=/opt/venv \
+    PATH=/opt/venv/bin:$PATH
+COPY services/llm-sunflower/requirements.txt /tmp/requirements.txt
+RUN --mount=type=cache,target=/root/.cache/pip,sharing=locked \
+    python -m venv /opt/venv && \
+    pip install --require-hashes --no-deps -r /tmp/requirements.txt
+
+# ---------------------------------------------------------------------------
+# model: download the pinned revision once (BuildKit cache mount keeps it across builds)
+# ---------------------------------------------------------------------------
+FROM deps AS model
+ARG SUNFLOWER_REPO
+ARG SUNFLOWER_REVISION
+ENV HF_HUB_DISABLE_TELEMETRY=1 \
+    HF_HUB_CACHE=/models/hub
+# The token is optional (the repo is public) and is passed as a BuildKit secret, never an ARG/ENV.
+RUN --mount=type=secret,id=hf_token,required=false \
+    --mount=type=cache,target=/root/.cache/huggingface,sharing=locked \
+    set -eu; \
+    if [ -s /run/secrets/hf_token ]; then HF_TOKEN="$(cat /run/secrets/hf_token)"; export HF_TOKEN; fi; \
+    repo_dir="models--$(echo "${SUNFLOWER_REPO}" | sed 's#/#--#g')"; \
+    hf download "${SUNFLOWER_REPO}" --revision "${SUNFLOWER_REVISION}" \
+      --cache-dir /root/.cache/huggingface/hub --exclude ".gitattributes"; \
+    mkdir -p /models/hub; \
+    cp -a "/root/.cache/huggingface/hub/${repo_dir}" /models/hub/; \
+    test -f "/models/hub/${repo_dir}/snapshots/${SUNFLOWER_REVISION}/config.json"
+
+# ---------------------------------------------------------------------------
+# base: shared, non-root runtime layout
+# ---------------------------------------------------------------------------
+FROM ${PYTHON_IMAGE} AS base
+ARG SUNFLOWER_REPO
+ARG SUNFLOWER_REVISION
+LABEL org.opencontainers.image.title="ssra-sunflower-llm" \
+      org.opencontainers.image.description="Sunflower-Qwen3.5-9B bnb-4bit default text model for SSRA Assist (transformers serve, OpenAI-compatible)" \
+      org.opencontainers.image.vendor="South Sudan Revenue Authority (SSRA)" \
+      org.opencontainers.image.source="https://github.com/mpairwe7/SSRA-CX" \
+      org.opencontainers.image.licenses="NOASSERTION" \
+      ai.ssra.model.repo="${SUNFLOWER_REPO}" \
+      ai.ssra.model.revision="${SUNFLOWER_REVISION}"
+RUN groupadd --gid 10001 ssra && \
+    useradd --uid 10001 --gid 10001 --shell /usr/sbin/nologin --no-create-home --no-log-init ssra && \
+    install -d -o 10001 -g 10001 -m 0750 /models /models/hub
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PYTHONFAULTHANDLER=1 \
+    VIRTUAL_ENV=/opt/venv \
+    PATH=/opt/venv/bin:$PATH \
+    HF_HUB_CACHE=/models/hub \
+    HF_HOME=/tmp/hf_home \
+    XDG_CACHE_HOME=/tmp/.cache \
+    HF_XET_CHUNK_CACHE_SIZE_BYTES=0 \
+    HF_HUB_OFFLINE=1 \
+    HF_HUB_DISABLE_TELEMETRY=1 \
+    TRANSFORMERS_OFFLINE=1 \
+    DO_NOT_TRACK=1 \
+    SUNFLOWER_MODEL="${SUNFLOWER_REPO}@${SUNFLOWER_REVISION}" \
+    SUNFLOWER_PORT=8001 \
+    SUNFLOWER_MAX_MODEL_LEN=32768 \
+    SUNFLOWER_REASONING=auto \
+    SUNFLOWER_DEVICE=auto \
+    SUNFLOWER_DTYPE=bfloat16
+WORKDIR /srv
+EXPOSE 8001
+STOPSIGNAL SIGTERM
+# /health answers 503 if the model process dies; allow up to 5 minutes for the 7.9 GB load.
+HEALTHCHECK --interval=15s --timeout=5s --start-period=300s --retries=5 \
+  CMD ["python", "-c", "import os,sys,urllib.request;sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:%s/health' % os.environ.get('SUNFLOWER_PORT','8001'), timeout=4).status == 200 else 1)"]
+# Pre-quantized checkpoint: no --quantization flag (the bnb config ships in config.json).
+# The entrypoint picks CUDA when a GPU is visible and falls back to the CPU otherwise.
+COPY --chmod=0555 services/llm-sunflower/entrypoint.sh /usr/local/bin/sunflower-serve
+CMD ["/usr/local/bin/sunflower-serve"]
+
+# ---------------------------------------------------------------------------
+# embedded: weights baked in (lower layer) - for air-gapped / sovereign hosts
+# ---------------------------------------------------------------------------
+FROM base AS embedded
+# Baked weights live outside /models so a Compose volume mounted there cannot shadow them.
+COPY --link --from=model --chown=10001:10001 /models/hub /opt/models/hub
+COPY --link --from=deps /opt/venv /opt/venv
+ENV HF_HUB_CACHE=/opt/models/hub
+USER 10001:10001
+
+# ---------------------------------------------------------------------------
+# runtime (default, last stage): weights mounted read-only at /models/hub
+# ---------------------------------------------------------------------------
+FROM base AS runtime
+COPY --link --from=deps /opt/venv /opt/venv
+USER 10001:10001

@@ -276,13 +276,98 @@ services:
       api:
         condition: service_healthy
 
+  # Default text-to-text model (ADR-031), CPU inference: Sunflower-Qwen3.5-9B bnb-4bit via
+  # `transformers serve`. Opt in with `--profile llm`; needs ~12 GB RAM. GPU hosts add
+  # docker-compose.sunflower-gpu.yml. The init job downloads the pinned weights once.
+  sunflower-model-init:
+    <<: *hardened-defaults
+    profiles: ["llm"]
+    build: &sunflower-build
+      context: ../..
+      dockerfile: services/llm-sunflower/Dockerfile
+      target: ${SUNFLOWER_IMAGE_TARGET:-runtime}
+    restart: "no"
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=64m
+    environment:
+      HF_HUB_OFFLINE: "0"
+      SUNFLOWER_REPO: Sunbird/Sunflower-Qwen3.5-9B-bnb-4bit
+      SUNFLOWER_REVISION: 37246b26caf4e8ed8f883fbff1e51dbf00815104
+    command:
+      - sh
+      - -ec
+      - |
+        # A marker written only after a complete download; an interrupted run simply resumes.
+        marker="/models/hub/.ssra-complete-$$SUNFLOWER_REVISION"
+        if [ -f "$$marker" ]; then echo "Sunflower weights already complete ($$SUNFLOWER_REVISION)"; exit 0; fi
+        hf download "$$SUNFLOWER_REPO" --revision "$$SUNFLOWER_REVISION" --cache-dir /models/hub --exclude .gitattributes
+        touch "$$marker"
+    volumes:
+      - sunflower_models:/models/hub:rw
+    # Only this one-shot job may reach Hugging Face; the server itself stays on the internal network.
+    networks:
+      - model_egress_net
+
+  sunflower-llm:
+    profiles: ["llm"]
+    build: *sunflower-build
+    init: true
+    user: "10001:10001"
+    read_only: true
+    tmpfs:
+      - /tmp:rw,nosuid,size=2g
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    restart: on-failure:5
+    environment:
+      SUNFLOWER_DEVICE: ${SUNFLOWER_DEVICE:-auto}
+      SUNFLOWER_DTYPE: ${SUNFLOWER_DTYPE:-bfloat16}
+      SUNFLOWER_MAX_MODEL_LEN: ${SUNFLOWER_MAX_MODEL_LEN:-32768}
+      HF_HUB_OFFLINE: "1"
+      TRANSFORMERS_OFFLINE: "1"
+    volumes:
+      - sunflower_models:/models/hub:ro
+    expose:
+      - "8001"
+    networks:
+      - sovereign_internal_net
+    depends_on:
+      sunflower-model-init:
+        condition: service_completed_successfully
+        required: false
+    healthcheck:
+      test: ["CMD", "python", "-c", "import sys,urllib.request;sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8001/health', timeout=4).status == 200 else 1)"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 10m
+      start_interval: 10s
+    deploy:
+      resources:
+        limits:
+          cpus: "${SUNFLOWER_CPUS:-8.0}"
+          memory: ${SUNFLOWER_MEMORY:-16G}
+          pids: 512
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
 networks:
   edge_net:
     driver: bridge
   sovereign_internal_net:
     driver: bridge
     internal: true
+  model_egress_net:
+    driver: bridge
 
 volumes:
   pgdata:
+    driver: local
+  sunflower_models:
     driver: local

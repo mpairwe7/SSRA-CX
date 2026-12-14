@@ -1,8 +1,41 @@
+# syntax=docker/dockerfile:1.29.0@sha256:572cebbc2b15e6f84c077742952674889cb63cd5e9b80abdffcbe587b6f19183
 # Hardened Multi-Stage Container for SSRA Assist Unified Space Runtime (CIS Docker Benchmark v1.7)
-FROM node:24.19.0-bookworm-slim@sha256:a9f5f7c91a432850b2a8a7797adf5eadb6c733ceed61167806cee7ea7fbc29df AS node_runtime
+# CPU image for the Hugging Face Space (ADR-0031). Alongside the API, runtime and web BFF it runs the
+# default text model, Sunbird/Sunflower-Qwen3.5-9B-bnb-4bit, on CPU via `transformers serve` on
+# 127.0.0.1:8002 (bitsandbytes 0.50 ships native CPU NF4 kernels). The pinned weights are embedded
+# at build time so a Space restart does not re-download 7.9 GB. Set the Space variable
+# SSRA_SUNFLOWER_ENABLED=0 to skip starting the model (it needs ~10 GB of the Space's 16 GB RAM).
+ARG SUNFLOWER_REPO=Sunbird/Sunflower-Qwen3.5-9B-bnb-4bit
+ARG SUNFLOWER_REVISION=37246b26caf4e8ed8f883fbff1e51dbf00815104
+
+FROM node:24.23.0-trixie-slim@sha256:83079001d4ca6bf276035aa1c7b819b9542fc87a858a4fdc52ccc014bbf92143 AS node_runtime
 RUN mkdir -p /opt/node-libs && cp -a /usr/lib/*/libstdc++.so.6* /opt/node-libs/
 
-FROM python:3.14.7-slim-bookworm@sha256:82bc3c539b8813ada9d68c63b40158fa002f7f33de9bf3312a3dfdc0620dff56 AS runtime
+# Hash-locked model-server virtualenv, isolated from the application's own Python packages.
+FROM python:3.14.10-slim-trixie@sha256:f57c4c23b985d95deea5bc5249e2f9c8a512b4cc9d5d3fd31900cbd2f5f0a604 AS llm_deps
+COPY services/llm-sunflower/requirements.txt /tmp/requirements.txt
+RUN --mount=type=cache,target=/root/.cache/pip,sharing=locked \
+    python -m venv /opt/llm-venv && \
+    /opt/llm-venv/bin/pip install --disable-pip-version-check --require-hashes --no-deps -r /tmp/requirements.txt
+
+# Pinned Sunflower weights (public repo; an optional HF_TOKEN build secret only lifts rate limits).
+FROM llm_deps AS llm_model
+ARG SUNFLOWER_REPO
+ARG SUNFLOWER_REVISION
+RUN --mount=type=secret,id=HF_TOKEN,required=false \
+    --mount=type=cache,target=/root/.cache/huggingface,sharing=locked \
+    set -eu; \
+    if [ -s /run/secrets/HF_TOKEN ]; then HF_TOKEN="$(cat /run/secrets/HF_TOKEN)"; export HF_TOKEN; fi; \
+    repo_dir="models--$(echo "${SUNFLOWER_REPO}" | sed 's#/#--#g')"; \
+    /opt/llm-venv/bin/hf download "${SUNFLOWER_REPO}" --revision "${SUNFLOWER_REVISION}" \
+      --cache-dir /root/.cache/huggingface/hub --exclude ".gitattributes"; \
+    mkdir -p /opt/models/hub; \
+    cp -a "/root/.cache/huggingface/hub/${repo_dir}" /opt/models/hub/; \
+    test -f "/opt/models/hub/${repo_dir}/snapshots/${SUNFLOWER_REVISION}/config.json"
+
+FROM python:3.14.10-slim-trixie@sha256:f57c4c23b985d95deea5bc5249e2f9c8a512b4cc9d5d3fd31900cbd2f5f0a604 AS runtime
+ARG SUNFLOWER_REPO
+ARG SUNFLOWER_REVISION
 
 LABEL org.opencontainers.image.title="ssra-cx-space" \
       org.opencontainers.image.vendor="South Sudan Revenue Authority (SSRA)" \
@@ -10,6 +43,11 @@ LABEL org.opencontainers.image.title="ssra-cx-space" \
 
 COPY --from=node_runtime /usr/local/bin/node /usr/local/bin/node
 COPY --from=node_runtime /opt/node-libs/ /usr/local/lib/
+# Weights first (rarely change), then the model-server venv, so app edits reuse both layers.
+COPY --link --from=llm_model --chown=10001:10001 /opt/models/hub /opt/models/hub
+COPY --link --from=llm_deps /opt/llm-venv /opt/llm-venv
+COPY --chmod=0555 services/llm-sunflower/entrypoint.sh /usr/local/bin/sunflower-serve
+COPY --chmod=0555 infra/space/start.sh /usr/local/bin/ssra-space-start
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
@@ -22,13 +60,27 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PORT=7860 \
     INTERNAL_API_URL="http://127.0.0.1:8000" \
     INTERNAL_RUNTIME_URL="http://127.0.0.1:8001" \
+    LLM_MODEL="${SUNFLOWER_REPO}@${SUNFLOWER_REVISION}" \
+    SSRA_SUNFLOWER_ENABLED=1 \
+    SSRA_VLLM_SUNFLOWER_URL="http://127.0.0.1:8002/v1" \
+    SUNFLOWER_MODEL="${SUNFLOWER_REPO}@${SUNFLOWER_REVISION}" \
+    SUNFLOWER_PORT=8002 \
+    SUNFLOWER_DEVICE=cpu \
+    SUNFLOWER_DTYPE=bfloat16 \
+    SUNFLOWER_MAX_MODEL_LEN=4096 \
+    SUNFLOWER_REASONING=off \
+    HF_HUB_CACHE=/opt/models/hub \
+    HF_HOME=/tmp/hf_home \
+    HF_HUB_DISABLE_TELEMETRY=1 \
+    MALLOC_ARENA_MAX=2 \
     PYTHONPATH="/app/libs/ssra_core/src:/app/libs/ssra_security/src:/app/libs/ssra_rules/src:/app/libs/ssra_llm/src:/app/libs/ssra_mcp/src:/app/libs/ssra_adapters/src:/app/libs/ssra_testing/src:/app/mcp-servers/knowledge/src:/app/mcp-servers/tax-facts/src:/app/mcp-servers/official-channels/src:/app/mcp-servers/taxpayer/src:/app/mcp-servers/ledger/src:/app/mcp-servers/payments-info/src:/app/mcp-servers/tcc/src:/app/mcp-servers/customs/src:/app/mcp-servers/cases/src:/app/mcp-servers/appointments/src:/app/mcp-servers/notifications/src:/app/services/api/src:/app/services/agent-runtime/src:/app/services/channel-gateway/src:/app/services/voice/src:/app/services/workers/src"
 
-RUN ldconfig && \
+RUN --mount=type=cache,target=/root/.cache/pip,sharing=locked \
+    ldconfig && \
     node --version && \
     groupadd --gid 10001 ssra && \
     useradd --uid 10001 --gid 10001 --shell /usr/sbin/nologin --no-create-home ssra && \
-    pip install --no-cache-dir "fastapi==0.139.2" "uvicorn==0.54.0" "pydantic==2.14.0" "pydantic-settings==2.15.0" "pyyaml==6.0.2" "langgraph==1.2.14" "httpx==0.28.1" "jsonschema==4.25.1" "sqlalchemy==2.1.4" "structlog==26.1.0" "stamina==26.1.0" "tenacity==9.2.1" "orjson==3.13.0" "cryptography==50.0.2"
+    pip install --disable-pip-version-check "fastapi==0.139.2" "uvicorn==0.54.0" "pydantic==2.14.0" "pydantic-settings==2.15.0" "pyyaml==6.0.2" "langgraph==1.2.14" "httpx==0.28.1" "jsonschema==4.25.1" "sqlalchemy==2.1.4" "structlog==26.1.0" "stamina==26.1.0" "tenacity==9.2.1" "orjson==3.13.0" "cryptography==50.0.2"
 
 WORKDIR /app
 COPY --chown=10001:10001 package.json pnpm-lock.yaml pnpm-workspace.yaml pyproject.toml uv.lock ./
@@ -45,4 +97,4 @@ USER 10001:10001
 EXPOSE 7860
 HEALTHCHECK --interval=15s --timeout=5s --start-period=10s --retries=5 \
   CMD ["python3", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:7860/healthz')"]
-CMD ["sh", "-c", "uvicorn ssra_api.main:app --host 127.0.0.1 --port 8000 --no-access-log & API_PID=$!; uvicorn ssra_runtime.main:app --host 127.0.0.1 --port 8001 --no-access-log & RT_PID=$!; node apps/web/server.js & WEB_PID=$!; trap 'kill -TERM $API_PID $RT_PID $WEB_PID 2>/dev/null || true; wait $API_PID $RT_PID $WEB_PID 2>/dev/null || true; exit 0' TERM INT; wait $WEB_PID; STATUS=$?; kill -TERM $API_PID $RT_PID 2>/dev/null || true; wait $API_PID $RT_PID 2>/dev/null || true; exit $STATUS"]
+CMD ["/usr/local/bin/ssra-space-start"]

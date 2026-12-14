@@ -69,16 +69,65 @@ services:
         max-size: "10m"
         max-file: "5"
 
+  # Default text-to-text model (ADR-0031): Sunflower-Qwen3.5-9B bnb-4bit with the pinned weights
+  # embedded in the image, so the sovereign host needs no Hugging Face egress at runtime.
+  # Runs on CPU; add docker-compose.sunflower-gpu.yml on NVIDIA hosts.
+  sunflower-llm:
+    build:
+      context: ../..
+      dockerfile: services/llm-sunflower/Dockerfile
+      target: embedded
+    profiles: ["prod", "gpu", "llm"]
+    init: true
+    user: "10001:10001"
+    read_only: true
+    tmpfs:
+      - /tmp:rw,nosuid,size=2G
+    shm_size: 2gb
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    restart: on-failure:3
+    environment:
+      HF_HUB_OFFLINE: "1"
+      TRANSFORMERS_OFFLINE: "1"
+      SUNFLOWER_DEVICE: ${SUNFLOWER_DEVICE:-auto}
+    expose:
+      - "8001"
+    networks:
+      - sovereign_internal_net
+    healthcheck:
+      test: ["CMD", "python", "-c", "import sys,urllib.request;sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8001/health', timeout=4).status == 200 else 1)"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 10m
+      start_interval: 10s
+    deploy:
+      resources:
+        limits:
+          cpus: "8.0"
+          memory: 24G
+          pids: 512
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "5"
+
+  # Opt-in alternative (`--profile vllm-fp8`): full-precision Sunflower on vLLM with FP8.
+  # `--guided-decoding-backend` was removed upstream; vLLM's structured-output backend defaults to xgrammar.
   vllm-sovereign:
-    image: vllm/vllm-openai:v0.26.0@sha256:32e7226d272852735948f506253b6f750317c91097d72801941279c958173688
-    profiles: ["prod", "gpu"]
+    image: vllm/vllm-openai:v0.33.0@sha256:d825baf9ce4b1b6bfc5ecc7b79880c7e6748c65a72d697ce3d47607aafa84c6e
+    profiles: ["vllm-fp8"]
     command:
       - "--model"
       - "/home/developer/huggingface_cache/hub/models--Sunbird--Sunflower-Qwen3.5-9B/snapshots/c56081c5024b1c11186a69898f5f6a7a2dabe454"
       - "--served-model-name"
       - "ssra-sovereign/sunflower-qwen3.5-9b"
-      - "--guided-decoding-backend"
-      - "xgrammar"
+      - "--quantization"
+      - "fp8"
       - "--enable-prefix-caching"
     user: "1000:1000"
     read_only: true

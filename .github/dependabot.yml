@@ -34,3 +34,32 @@ updates:
     cooldown:
       default-days: 7
     open-pull-requests-limit: 5
+
+  # Digest-pinned base images (FROM ... @sha256) across every Dockerfile.
+  - package-ecosystem: "docker"
+    directories:
+      - "/"
+      - "/apps/*"
+      - "/services/*"
+      - "/mcp-servers/*"
+      - "/infra/keycloak"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+      time: "02:45"
+      timezone: "Africa/Juba"
+    cooldown:
+      default-days: 7
+    open-pull-requests-limit: 5
+
+  # Digest-pinned service images in the Compose stacks.
+  - package-ecosystem: "docker-compose"
+    directory: "/infra/compose"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+      time: "03:00"
+      timezone: "Africa/Juba"
+    cooldown:
+      default-days: 7
+    open-pull-requests-limit: 5
