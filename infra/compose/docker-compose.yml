@@ -298,9 +298,11 @@ services:
       - sh
       - -ec
       - |
-        snap="/models/hub/models--$$(echo "$$SUNFLOWER_REPO" | sed 's#/#--#g')/snapshots/$$SUNFLOWER_REVISION"
-        if [ -f "$$snap/config.json" ]; then echo "Sunflower weights already present: $$snap"; exit 0; fi
-        exec hf download "$$SUNFLOWER_REPO" --revision "$$SUNFLOWER_REVISION" --cache-dir /models/hub --exclude .gitattributes
+        # A marker written only after a complete download; an interrupted run simply resumes.
+        marker="/models/hub/.ssra-complete-$$SUNFLOWER_REVISION"
+        if [ -f "$$marker" ]; then echo "Sunflower weights already complete ($$SUNFLOWER_REVISION)"; exit 0; fi
+        hf download "$$SUNFLOWER_REPO" --revision "$$SUNFLOWER_REVISION" --cache-dir /models/hub --exclude .gitattributes
+        touch "$$marker"
     volumes:
       - sunflower_models:/models/hub:rw
     # Only this one-shot job may reach Hugging Face; the server itself stays on the internal network.

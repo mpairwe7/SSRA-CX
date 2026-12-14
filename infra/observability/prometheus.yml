@@ -55,7 +55,7 @@ scrape_configs:
 
   - job_name: "vllm"
     dns_sd_configs:
-      - names: ["ssra-vllm-sunflower", "ssra-vllm-reasoner"]
+      - names: ["ssra-vllm-sunflower-fp8", "ssra-vllm-reasoner"]  # vLLM servers only; `transformers serve` has no /metrics
         type: A
         port: 8001
     relabel_configs:

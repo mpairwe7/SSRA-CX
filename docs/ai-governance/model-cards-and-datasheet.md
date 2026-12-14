@@ -8,9 +8,9 @@
 
 ## 1. Sovereign Model Cards
 
-### 1.1 Model Card 1: Fast Guard & Intent Router (`ssra-sovereign/sunflower-qwen3.5-9b` / `Sunbird/Sunflower-Qwen3.5-9B`)
+### 1.1 Model Card 1: Fast Guard & Intent Router (`ssra-sovereign/sunflower-qwen3.5-9b` / `Sunbird/Sunflower-Qwen3.5-9B-bnb-4bit`)
 - **Role in Graph:** Nodes 3 (`input_guard`) and 4 (`understand`).
-- **Hosting:** In-country NCA Docker Compose GPU host via vLLM (`ADR-007`, offline cache `/home/developer/huggingface_cache`, revision `c56081c5024b1c11186a69898f5f6a7a2dabe454`).
+- **Hosting:** In-country NCA Docker Compose host via `transformers serve` (`services/llm-sunflower`, `ADR-007`, `ADR-031`; CPU by default, GPU when present; pinned revision `37246b26caf4e8ed8f883fbff1e51dbf00815104`, offline cache or embedded weights). The p95 latency target below assumes a GPU host; CPU hosts such as the Hugging Face Space are functional but far slower.
 - **Inputs & Outputs:** Receives Presidio-redacted user input; emits strictly validated `Intent` JSON Schema (`intent`, `slots`, `language`, `confidence`). Supports deterministic multi-turn anaphoric slot carry-over (`_resolve_multiturn_followup` in `en`, `ar`, and `pga`), CIF-isolated SSP amount extraction, and `_STEP_CONTINUATION_ELIGIBLE` guided-journey progression (`ADR-028`).
 - **Safety Constraint:** Never assigns risk tiers; risk tiers are resolved deterministically from `ai/policies/risk-tiers.yaml`.
 - **Target Latency:** p95 ≤ 300 ms.

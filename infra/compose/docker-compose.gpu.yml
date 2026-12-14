@@ -62,10 +62,12 @@ services:
       - sh
       - -ec
       - |
-        snap="/models/hub/models--$$(echo "$$SUNFLOWER_REPO" | sed 's#/#--#g')/snapshots/$$SUNFLOWER_REVISION"
-        if [ -f "$$snap/config.json" ]; then echo "Sunflower weights already present: $$snap"; exit 0; fi
+        # A marker written only after a complete download; an interrupted run simply resumes.
+        marker="/models/hub/.ssra-complete-$$SUNFLOWER_REVISION"
+        if [ -f "$$marker" ]; then echo "Sunflower weights already complete ($$SUNFLOWER_REVISION)"; exit 0; fi
         if [ -s /run/secrets/hf_token ]; then HF_TOKEN="$$(cat /run/secrets/hf_token)"; export HF_TOKEN; fi
-        exec hf download "$$SUNFLOWER_REPO" --revision "$$SUNFLOWER_REVISION" --cache-dir /models/hub --exclude .gitattributes
+        hf download "$$SUNFLOWER_REPO" --revision "$$SUNFLOWER_REVISION" --cache-dir /models/hub --exclude .gitattributes
+        touch "$$marker"
     volumes:
       - ssra_sunflower_models:/models/hub:rw
     networks:
@@ -126,9 +128,13 @@ services:
     networks:
       ssra_sovereign_net:
         aliases:
-          - ssra-vllm-sunflower  # keeps existing VLLM_BASE_URL / Prometheus targets resolving
+          - ssra-vllm-sunflower  # legacy DNS name kept for existing VLLM_BASE_URL overrides
 
-  # Opt-in alternative: full-precision Sunflower on vLLM with on-the-fly FP8 (`--profile vllm-fp8`).
+  # Opt-in alternative: full-precision Sunflower on vLLM with on-the-fly FP8. Select it *instead of*
+  # the default server so both never compete for the same GPU:
+  #   VLLM_BASE_URL=http://ssra-vllm-sunflower-fp8:8001/v1 LLM_MODEL=Sunbird/Sunflower-Qwen3.5-9B \
+  #   docker compose -f infra/compose/docker-compose.gpu.yml --profile vllm-fp8 up -d --build --wait \
+  #     --scale ssra-sunflower-llm=0 --scale ssra-sunflower-model-init=0
   ssra-vllm-sunflower-fp8:
     image: vllm/vllm-openai:v0.33.0@sha256:d825baf9ce4b1b6bfc5ecc7b79880c7e6748c65a72d697ce3d47607aafa84c6e
     profiles: ["vllm-fp8"]
@@ -453,7 +459,7 @@ services:
       HF_HUB_OFFLINE: "${HF_HUB_OFFLINE:-1}"
       TRANSFORMERS_OFFLINE: "${TRANSFORMERS_OFFLINE:-1}"
       LLM_BACKEND: ${LLM_BACKEND:-vllm}
-      LLM_MODEL: "${SUNFLOWER_REPO:-Sunbird/Sunflower-Qwen3.5-9B-bnb-4bit}@${SUNFLOWER_REVISION:-37246b26caf4e8ed8f883fbff1e51dbf00815104}"
+      LLM_MODEL: "${LLM_MODEL:-Sunbird/Sunflower-Qwen3.5-9B-bnb-4bit@37246b26caf4e8ed8f883fbff1e51dbf00815104}"
       VLLM_BASE_URL: ${VLLM_BASE_URL:-http://ssra-sunflower-llm:8001/v1}
       REASONER_BASE_URL: ${REASONER_BASE_URL:-http://ssra-vllm-reasoner:8001/v1}
       REASONER_MODEL: "${REASONER_MODEL:-Qwen/Qwen3.8-27B-FP8}"
