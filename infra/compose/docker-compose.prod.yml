@@ -71,7 +71,9 @@ services:
 
   # Default text-to-text model (ADR-0031): Sunflower-Qwen3.5-9B bnb-4bit with the pinned weights
   # embedded in the image, so the sovereign host needs no Hugging Face egress at runtime.
-  # CPU-only image (ADR-0032); GPU hosts use the FP8 vLLM profile below instead.
+  # CPU-only image (ADR-0032); GPU hosts use the FP8 vLLM profile below instead. No `image:` key
+  # (the verifier requires digest pins), so Compose tags the local build
+  # `<project>-sunflower-llm:latest`, i.e. `ssra-cx-sunflower-llm:latest` with the default project name.
   sunflower-llm:
     build:
       context: ../..
@@ -117,6 +119,10 @@ services:
         max-file: "5"
 
   # Opt-in alternative (`--profile vllm-fp8`): full-precision Sunflower on vLLM with FP8.
+  # Select it *instead of* the default server (a second profile does not exclude sunflower-llm):
+  #   SSRA_LLM_UPSTREAM_URL=http://vllm-sovereign:8000/v1 SSRA_LLM_MODEL=ssra-sovereign/sunflower-qwen3.5-9b \
+  #   docker compose -f docker-compose.yml -f docker-compose.prod.yml --profile prod --profile vllm-fp8 \
+  #     --scale sunflower-llm=0 up -d
   # `--guided-decoding-backend` was removed upstream; vLLM's structured-output backend defaults to xgrammar.
   vllm-sovereign:
     image: vllm/vllm-openai:v0.33.0@sha256:d825baf9ce4b1b6bfc5ecc7b79880c7e6748c65a72d697ce3d47607aafa84c6e
