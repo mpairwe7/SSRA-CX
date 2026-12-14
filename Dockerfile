@@ -8,7 +8,7 @@
 ARG SUNFLOWER_REPO=Sunbird/Sunflower-Qwen3.5-9B-bnb-4bit
 ARG SUNFLOWER_REVISION=37246b26caf4e8ed8f883fbff1e51dbf00815104
 
-FROM node:24.23.0-trixie-slim@sha256:83079001d4ca6bf276035aa1c7b819b9542fc87a858a4fdc52ccc014bbf92143 AS node_runtime
+FROM node:26.14.0-trixie-slim@sha256:0266f6c9d930c7e62881a56f737231ea23fc02b0e96703da0784a09032f71389 AS node_runtime
 RUN mkdir -p /opt/node-libs && cp -a /usr/lib/*/libstdc++.so.6* /opt/node-libs/
 
 # Hash-locked model-server virtualenv, isolated from the application's own Python packages.
