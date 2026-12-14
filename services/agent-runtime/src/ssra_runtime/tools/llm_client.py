@@ -14,11 +14,13 @@ Safety properties:
 
 from __future__ import annotations
 
+import concurrent.futures
 import functools
 import os
 import time
 from collections.abc import Mapping
 from dataclasses import dataclass
+from typing import Any
 from urllib.parse import urlparse
 
 import httpx
@@ -42,6 +44,13 @@ from ssra_security import is_allowed_sovereign_host
 DEFAULT_TIMEOUT_SECONDS = 9.0
 MAX_TIMEOUT_SECONDS = 10.0
 DEFAULT_MAX_TOKENS = 256
+
+# httpx timeouts are per operation (connect, write, each read), not a total deadline, so the whole
+# request runs on a worker thread and the caller stops waiting at the wall-clock budget. A request
+# abandoned that way still ends by itself within httpx's per-operation timeouts.
+_REQUEST_POOL = concurrent.futures.ThreadPoolExecutor(
+    max_workers=4, thread_name_prefix="ssra-llm-request"
+)
 
 
 @dataclass(frozen=True)
@@ -142,12 +151,14 @@ class GovernedLlmClient:
         }
         started = time.monotonic()
         try:
-            with httpx.Client(
-                timeout=httpx.Timeout(budget, connect=min(5.0, budget)),
-                transport=self._transport,
-                trust_env=False,
-            ) as client:
-                resp = client.post(self.endpoint, json=body, headers=headers)
+            future = _REQUEST_POOL.submit(self._post, body, headers, budget)
+            try:
+                resp = future.result(timeout=budget)
+            except concurrent.futures.TimeoutError as exc:
+                future.cancel()
+                raise httpx.TimeoutException(
+                    "LLM request exceeded the turn's wall-clock budget"
+                ) from exc
             if resp.status_code != 200:
                 raise SSRAError(
                     McpErrorCode.UPSTREAM_UNAVAILABLE,
@@ -171,6 +182,14 @@ class GovernedLlmClient:
             latency_ms=int((time.monotonic() - started) * 1000),
             max_tokens=self.max_tokens,
         )
+
+    def _post(self, body: dict[str, Any], headers: dict[str, str], budget: float) -> httpx.Response:
+        with httpx.Client(
+            timeout=httpx.Timeout(budget, connect=min(5.0, budget)),
+            transport=self._transport,
+            trust_env=False,
+        ) as client:
+            return client.post(self.endpoint, json=body, headers=headers)
 
 
 @functools.lru_cache(maxsize=1)

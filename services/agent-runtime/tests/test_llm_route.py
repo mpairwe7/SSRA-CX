@@ -481,3 +481,23 @@ def test_claim_support_and_url_helpers_edge_cases(monkeypatch: pytest.MonkeyPatc
     body = build_grounded_chat_request(system_prompt="s", user_prompt="q", max_tokens=8)
     resp = capped.post("/v1/chat/completions", json=body, headers={"X-SSRA-Risk-Tier": "T0"})
     assert resp.status_code == 429
+
+
+def test_slow_model_hits_the_wall_clock_deadline_and_keeps_the_extractive_answer() -> None:
+    import time
+
+    def slow(request: httpx.Request) -> httpx.Response:
+        time.sleep(
+            3.0
+        )  # e.g. a slow connect followed by a slow body: no single httpx timeout fires
+        return httpx.Response(200, json=_completion("PAYE returns are filed monthly."))
+
+    client = GovernedLlmClient(
+        gateway_base_url="http://127.0.0.1:8090/v1", transport=httpx.MockTransport(slow)
+    )
+    started = time.monotonic()
+    outcome = _compose(client, deadline_monotonic=time.monotonic() + 3.4)
+    elapsed = time.monotonic() - started
+    assert outcome.text is None
+    assert outcome.trace["outcome"] == "UPSTREAM_UNAVAILABLE"
+    assert elapsed < 2.2  # stopped at the 1.4 s budget, not after the 3 s response

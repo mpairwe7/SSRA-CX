@@ -121,7 +121,10 @@ services:
   # Opt-in alternative (`--profile vllm-fp8`): full-precision Sunflower on vLLM with FP8.
   # Select it *instead of* the default server (a second profile does not exclude sunflower-llm).
   # Both settings below apply together: the runtime calls agentgateway, and agentgateway mounts the
-  # route set whose `llm.upstream` is vllm-sovereign (routes.yaml targets sunflower-llm, scaled to 0):
+  # route set whose `llm.upstream` is vllm-sovereign (routes.yaml targets sunflower-llm, scaled to 0).
+  # OQ-021: the vendored agentgateway v0.11.2 is not yet started with this file (it runs with an
+  # empty config), so this procedure only takes effect once OQ-021 is resolved. Until then use the
+  # GPU stack, whose reference `ssra-agentgateway` enforces the route (docker-compose.gpu.yml).
   #   SSRA_LLM_GATEWAY_URL=http://agentgateway:8088/v1 \
   #   SSRA_GATEWAY_ROUTES_FILE=../gateway/routes.vllm-fp8.yaml \
   #   docker compose -f docker-compose.yml -f docker-compose.prod.yml --profile prod --profile vllm-fp8 \
