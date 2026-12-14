@@ -157,7 +157,7 @@ services:
 
   agentgateway:
     <<: *hardened-defaults
-    image: ghcr.io/agentgateway/agentgateway:0.11.2@sha256:6c133b6e5951a9d63f1d0b7c7742a9573f5b107c7026d8d4a7c8759467e19b47
+    image: ghcr.io/agentgateway/agentgateway:v1.8.1@sha256:d6298255637ec9712b02287d7eb097dc419dd2093b0946567714b51838b9b695
     user: "10001:10001"
     read_only: true
     tmpfs:
