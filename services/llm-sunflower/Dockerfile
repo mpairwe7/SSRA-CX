@@ -3,15 +3,15 @@
 #
 # Serves Sunbird/Sunflower-Qwen3.5-9B-bnb-4bit (bitsandbytes NF4, double quant, bf16 compute)
 # through `transformers serve`, an OpenAI-compatible API (/v1/chat/completions, /v1/models, /health).
-# Runs on CPU by default; uses an NVIDIA GPU when one is visible (bitsandbytes 0.50 ships native
-# CPU NF4 kernels, so the same weights work on both). Set SUNFLOWER_DEVICE to cpu or cuda:0 to force.
+# CPU-only (ADR-0032): torch is the +cpu wheel, so no CUDA, cuDNN, NCCL or Triton libraries are
+# installed; bitsandbytes 0.50 ships native CPU NF4 kernels. GPU hosts use the FP8 vLLM profile.
 # vLLM cannot load bitsandbytes checkpoints for the qwen3_5 architecture (see the model card),
 # so this image uses Transformers; the FP8 vLLM server stays available as an opt-in profile.
 #
 # Targets (ADR-0031):
-#   runtime   (default) - server only, ~6 GB. Weights come from a read-only volume that the
+#   runtime   (default) - server only, ~1.5 GB. Weights come from a read-only volume that the
 #                         `sunflower-model-init` Compose service fills once from the pinned revision.
-#   embedded            - runtime + the pinned weights baked in (~14 GB) for air-gapped hosts.
+#   embedded            - runtime + the pinned weights baked in (~9.5 GB) for air-gapped hosts.
 #                         The weights are the lowest application layer, so their 7.9 GB layer is
 #                         reused across rebuilds and deduplicated by the registry.
 #
@@ -23,7 +23,7 @@ ARG SUNFLOWER_REPO=Sunbird/Sunflower-Qwen3.5-9B-bnb-4bit
 ARG SUNFLOWER_REVISION=37246b26caf4e8ed8f883fbff1e51dbf00815104
 
 # ---------------------------------------------------------------------------
-# deps: hash-locked virtualenv (torch CUDA 13 wheels, transformers serve, bitsandbytes)
+# deps: hash-locked virtualenv (CPU-only torch, transformers serve, bitsandbytes)
 # ---------------------------------------------------------------------------
 FROM ${PYTHON_IMAGE} AS deps
 # Bytecode is compiled at install time on purpose: the runtime root filesystem is read-only.
@@ -88,7 +88,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     SUNFLOWER_PORT=8001 \
     SUNFLOWER_MAX_MODEL_LEN=32768 \
     SUNFLOWER_REASONING=auto \
-    SUNFLOWER_DEVICE=auto \
+    SUNFLOWER_PRELOAD=1 \
     SUNFLOWER_DTYPE=bfloat16
 WORKDIR /srv
 EXPOSE 8001
@@ -97,7 +97,7 @@ STOPSIGNAL SIGTERM
 HEALTHCHECK --interval=15s --timeout=5s --start-period=300s --retries=5 \
   CMD ["python", "-c", "import os,sys,urllib.request;sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:%s/health' % os.environ.get('SUNFLOWER_PORT','8001'), timeout=4).status == 200 else 1)"]
 # Pre-quantized checkpoint: no --quantization flag (the bnb config ships in config.json).
-# The entrypoint picks CUDA when a GPU is visible and falls back to the CPU otherwise.
+# The entrypoint serves on CPU and preloads the weights in the background.
 COPY --chmod=0555 services/llm-sunflower/entrypoint.sh /usr/local/bin/sunflower-serve
 CMD ["/usr/local/bin/sunflower-serve"]
 

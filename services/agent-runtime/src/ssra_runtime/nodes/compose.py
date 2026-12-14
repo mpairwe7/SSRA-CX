@@ -15,11 +15,13 @@ from ssra_core import (
     LocaleCode,
     NumericClaim,
     NumericUnit,
+    RiskTier,
     fit_text,
 )
 from ssra_llm import PromptRegistry
 
 from ssra_runtime.guardrails.eq_detector import build_empathetic_preamble
+from ssra_runtime.nodes.llm_compose import compose_with_llm
 from ssra_runtime.state import ConversationGraphState
 
 
@@ -965,6 +967,7 @@ def compose_node(state: ConversationGraphState) -> dict[str, Any]:
                         )
                     )
         ui_props: dict[str, Any] = {"citations": [cit.model_dump(mode="json")]}
+        generation_trace: dict[str, Any] | None = None
         if intent_name in (
             IntentName.GUIDED_TIN_REGISTRATION,
             IntentName.GUIDED_TCC,
@@ -992,6 +995,21 @@ def compose_node(state: ConversationGraphState) -> dict[str, Any]:
                 content_text = (
                     f"Step {chosen_step.step_number} ({chosen_step.title}) — {content_text}"
                 )
+        else:
+            # ADR-0032: let the Sunflower text model phrase the cited chunk for the user's question and
+            # language; any unverifiable reply falls back to the extractive text above.
+            llm_outcome = compose_with_llm(
+                question=state.get("redacted_user_text", ""),
+                chunk=top,
+                locale=locale,
+                capabilities=capabilities,
+                tier=state.get("tier", RiskTier.T0),
+                llm_enabled_by_ladder=state.get("llm_enabled", False),
+                is_regeneration=bool(state.get("validator_feedback")),
+            )
+            generation_trace = llm_outcome.trace
+            if llm_outcome.text is not None:
+                content_text = llm_outcome.text
         wf_stack = state.get("workflow_stack") or []
         if wf_stack:
             ui_props["resumable_workflow"] = wf_stack[-1]
@@ -1008,6 +1026,7 @@ def compose_node(state: ConversationGraphState) -> dict[str, Any]:
         )
         return {
             "citations": [cit],
+            "generation_trace": generation_trace,
             "answer": Answer(
                 segments=[
                     AnswerSegment(

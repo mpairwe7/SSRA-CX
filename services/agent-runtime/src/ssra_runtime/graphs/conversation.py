@@ -31,7 +31,7 @@ from ssra_core import (
     RiskTier,
     SSRAError,
 )
-from ssra_llm import AnonymousT0SemanticCache, SovereignModelRouter
+from ssra_llm import AnonymousT0SemanticCache, PromptRegistry, SovereignModelRouter
 from ssra_security import HashChainedAuditLedger, redact_pii
 
 from ssra_runtime.graphs.handoff import execute_handoff_subgraph
@@ -411,7 +411,7 @@ class SSRAConversationRuntime:
                 intent_name="safe_mode_fallback",
                 risk_tier=resp.tier,
                 policy_decision=resp.policy_decision,
-                prompt_version="2026.10.1",
+                prompt_version=PromptRegistry.load_default().version,
                 model_route=route_decision.selected_model,
                 knowledge_snapshot_version="2026.10.1",
                 tool_calls=[],
@@ -453,6 +453,11 @@ class SSRAConversationRuntime:
             "safety_flags": [],
             "pending_confirmation": restored_pending,
             "handoff_state": None,
+            # Degradation ladder decides whether the text model may be called at all this turn.
+            "llm_enabled": self.model_router.select_route(
+                node_name="compose", tier=RiskTier.T0
+            ).llm_enabled,
+            "generation_trace": None,
         }
         if restored_intent is not None:
             initial_state["intent"] = restored_intent
@@ -624,8 +629,11 @@ class SSRAConversationRuntime:
             intent_name=resp.intent.intent.value if resp.intent else "deterministic",
             risk_tier=resp.tier,
             policy_decision=resp.policy_decision,
-            prompt_version="2026.10.1",
-            model_route=route_decision.selected_model,
+            prompt_version=PromptRegistry.load_default().version,
+            model_route=str(
+                (final_state.get("generation_trace") or {}).get("model_route")
+                or route_decision.selected_model
+            ),
             knowledge_snapshot_version="2026.10.1",
             tool_calls=[
                 {

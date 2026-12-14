@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from ssra_llm import PromptRegistry
 from ssra_security import HashChainedAuditLedger
 
 from ssra_runtime.state import ConversationGraphState
@@ -33,7 +34,8 @@ def egress_node(
             "citation_ids": [c.id for c in (answer.citations if answer else [])],
             "abstained": answer.abstained if answer else True,
             "knowledge_snapshot": "2026.10.1",
-            "prompt_version": "2026.10.1",
+            "prompt_version": PromptRegistry.load_default().version,
+            "generation": state.get("generation_trace"),
         },
     )
 

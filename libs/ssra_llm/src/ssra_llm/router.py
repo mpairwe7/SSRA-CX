@@ -14,6 +14,7 @@ Enforces:
 
 from __future__ import annotations
 
+import copy
 import hashlib
 import re
 from collections import OrderedDict
@@ -64,7 +65,8 @@ class SovereignModelRouter:
     def __init__(self, *, force_degradation_level: int = 1) -> None:
         if not (1 <= force_degradation_level <= 5):
             raise ValueError("force_degradation_level must be in 1..5")
-        self._config = load_routing_config()
+        # Copy: the loaded config is cached process-wide, and kill-switches must stay per-router.
+        self._config = copy.deepcopy(load_routing_config())
         self._level = force_degradation_level
 
     @property
@@ -302,6 +304,11 @@ class VllmServingGuard:
             return (clean_think or (str(reasoning).strip() if reasoning else None), "")
 
         return (str(reasoning).strip() if reasoning else None, raw_content.strip())
+
+    @staticmethod
+    def strip_special_tokens(text: str) -> str:
+        """Remove multimodal/control special-token placeholders from text (CVE-2026-44222)."""
+        return _VLLM_SPECIAL_TOKEN_RE.sub("", text).strip()
 
     @staticmethod
     def sanitize_upstream_error(raw_message: str) -> str:

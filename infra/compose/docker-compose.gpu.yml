@@ -1,6 +1,7 @@
 # SSRA Assist Local Sovereign GPU Stack (Following ~/Mpairwe7/FinalYearProject Pattern)
 # Orchestrates:
-# - ssra-sunflower-llm  (DEFAULT TTT: Sunbird/Sunflower-Qwen3.5-9B-bnb-4bit via transformers serve, GPU 4, port 8011)
+# - ssra-sunflower-llm  (DEFAULT TTT: Sunbird/Sunflower-Qwen3.5-9B-bnb-4bit via transformers serve, CPU-only, port 8011)
+# - ssra-agentgateway   (governed LLM route the runtime uses to reach the text model, ADR-0032)
 # - ssra-sunflower-model-init (one-shot pinned weight download into the ssra_sunflower_models volume)
 # - ssra-vllm-sunflower-fp8   (opt-in `--profile vllm-fp8`: full-precision Sunflower on vLLM FP8, port 8013)
 # - ssra-vllm-reasoner  (Qwen/Qwen3.8-27B-FP8 on GPU 7, port 8012)
@@ -80,12 +81,11 @@ services:
     container_name: ssra-sunflower-llm
     init: true
     restart: unless-stopped
-    # CUDA needs the runtime's default seccomp profile, so only privilege and capability hardening here.
+    # CPU-only image (ADR-0032): no GPU reservation; the FP8 vLLM profile below is the GPU option.
     security_opt:
       - no-new-privileges:true
     cap_drop:
       - ALL
-    pids_limit: 512
     logging:
       driver: json-file
       options:
@@ -98,10 +98,9 @@ services:
       SUNFLOWER_MODEL: ${SUNFLOWER_REPO:-Sunbird/Sunflower-Qwen3.5-9B-bnb-4bit}@${SUNFLOWER_REVISION:-37246b26caf4e8ed8f883fbff1e51dbf00815104}
       SUNFLOWER_MAX_MODEL_LEN: ${SUNFLOWER_MAX_MODEL_LEN:-32768}
       SUNFLOWER_REASONING: ${SUNFLOWER_REASONING:-auto}
-      SUNFLOWER_DEVICE: ${SUNFLOWER_DEVICE:-auto}
+      SUNFLOWER_PRELOAD: ${SUNFLOWER_PRELOAD:-1}
       HF_HUB_OFFLINE: "1"
       TRANSFORMERS_OFFLINE: "1"
-      NVIDIA_VISIBLE_DEVICES: ${SUNFLOWER_GPU_ID:-4}
     volumes:
       - ssra_sunflower_models:/models/hub:ro
     ports:
@@ -120,11 +119,10 @@ services:
         required: false
     deploy:
       resources:
-        reservations:
-          devices:
-            - driver: nvidia
-              device_ids: ["${SUNFLOWER_GPU_ID:-4}"]
-              capabilities: [gpu]
+        limits:
+          cpus: "${SUNFLOWER_CPUS:-8}"
+          memory: ${SUNFLOWER_MEMORY:-16g}
+          pids: 512
     networks:
       ssra_sovereign_net:
         aliases:
@@ -392,6 +390,35 @@ services:
       ssra-qdrant:
         condition: service_healthy
 
+  # Governed LLM route (ADR-0032): the runtime reaches the text model only through this gateway,
+  # which enforces the tier header, a sanitized body, the forced model and a max_tokens cap.
+  ssra-agentgateway:
+    <<: *hardened-gpu-defaults
+    build:
+      context: ../..
+      dockerfile: services/agent-runtime/Dockerfile
+    container_name: ssra-agentgateway
+    init: true
+    command: ["uvicorn", "ssra_runtime.gateway_server:gateway_app", "--host", "0.0.0.0", "--port", "8090", "--no-access-log"]
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=32m
+    environment:
+      SSRA_RUNTIME_MODE: reference
+      SSRA_LLM_UPSTREAM_URL: ${VLLM_BASE_URL:-http://ssra-sunflower-llm:8001/v1}
+      SSRA_LLM_MODEL: "${LLM_MODEL:-Sunbird/Sunflower-Qwen3.5-9B-bnb-4bit@37246b26caf4e8ed8f883fbff1e51dbf00815104}"
+      SSRA_LLM_MAX_TOKENS_CAP: ${SSRA_LLM_MAX_TOKENS_CAP:-1024}
+      SSRA_LLM_UPSTREAM_TIMEOUT_SECONDS: ${SSRA_LLM_UPSTREAM_TIMEOUT_SECONDS:-180}
+    expose:
+      - "8090"
+    networks:
+      - ssra_sovereign_net
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8090/healthz')"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
   ssra-agent-runtime:
     <<: *hardened-gpu-defaults
     build:
@@ -461,6 +488,8 @@ services:
       LLM_BACKEND: ${LLM_BACKEND:-vllm}
       LLM_MODEL: "${LLM_MODEL:-Sunbird/Sunflower-Qwen3.5-9B-bnb-4bit@37246b26caf4e8ed8f883fbff1e51dbf00815104}"
       VLLM_BASE_URL: ${VLLM_BASE_URL:-http://ssra-sunflower-llm:8001/v1}
+      SSRA_LLM_GATEWAY_URL: ${SSRA_LLM_GATEWAY_URL:-http://ssra-agentgateway:8090/v1}
+      SSRA_LLM_TIMEOUT_SECONDS: ${SSRA_LLM_TIMEOUT_SECONDS:-120}
       REASONER_BASE_URL: ${REASONER_BASE_URL:-http://ssra-vllm-reasoner:8001/v1}
       REASONER_MODEL: "${REASONER_MODEL:-Qwen/Qwen3.8-27B-FP8}"
       SSRA_ENABLE_THINKING: "${SSRA_ENABLE_THINKING:-true}"
@@ -496,6 +525,8 @@ services:
       ssra-sunflower-llm:
         condition: service_healthy
         required: false
+      ssra-agentgateway:
+        condition: service_healthy
     deploy:
       resources:
         reservations:

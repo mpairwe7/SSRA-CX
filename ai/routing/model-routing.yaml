@@ -1,6 +1,6 @@
 # Sovereign Model Routing, vLLM Serving, HuggingFace Offline Cache & 5-Step Degradation Ladder (Section 6.4, 11 & 13)
 
-version: "2026.12.1"
+version: "2026.12.2"
 gateway_url: "http://localhost:8090"
 
 budgets:
@@ -26,15 +26,17 @@ hf_cache:
     # Default text-to-text (TTT) model (ADR-0031). bitsandbytes NF4 checkpoint of
     # Sunbird/Sunflower-Qwen3.5-9B; vLLM cannot load bnb weights for qwen3_5, so it is served by
     # `transformers serve` (services/llm-sunflower). Runs on CPU (bitsandbytes CPU NF4 kernels,
-    # e.g. the Hugging Face Space) or GPU. Full-precision FP8 vLLM stays as llm_primary_fp8.
+    # e.g. the Hugging Face Space). The image is CPU-only (ADR-0032); GPU hosts use llm_primary_fp8.
+    # The runtime calls it only through the agentgateway LLM route (SSRA_LLM_GATEWAY_URL).
     # Text locales: Dinka (din) and Bari (bfa) are supported by the model per the project owner
     # (2026-12-14); en is the base model's language. Other Tier C locales are not claimed here.
+    # Licence: Apache-2.0 (parent Sunbird/Sunflower-Qwen3.5-9B; OQ-020 closed 2026-12-14).
     llm_primary:
       repo_id: "Sunbird/Sunflower-Qwen3.5-9B-bnb-4bit"
       revision: "37246b26caf4e8ed8f883fbff1e51dbf00815104"
       engine: "transformers-serve"
       quantization: "bitsandbytes-nf4-double-quant"
-      devices: ["cpu", "cuda"]
+      devices: ["cpu"]
       locales: ["en", "din", "bfa"]
     llm_primary_fp8:
       repo_id: "Sunbird/Sunflower-Qwen3.5-9B"
@@ -48,7 +50,7 @@ hf_cache:
       repo_id: "Sunbird/Sunflower-Qwen3.5-9B-bnb-4bit"
       revision: "37246b26caf4e8ed8f883fbff1e51dbf00815104"
       engine: "transformers-serve"
-      devices: ["cpu", "cuda"]
+      devices: ["cpu"]
       locales: ["en", "din", "bfa"]
     llm_secondary:
       repo_id: "Qwen/Qwen3-8B"

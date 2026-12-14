@@ -5,6 +5,15 @@ from ssra_llm.compaction import (
     compact_context_for_node,
     estimate_token_count,
 )
+from ssra_llm.egress import (
+    DEFAULT_MAX_TOKENS_CAP,
+    LLM_ALLOWED_TIERS,
+    RISK_TIER_HEADER,
+    build_grounded_chat_request,
+    extract_completion_text,
+    parse_risk_tier,
+    sanitize_chat_egress_request,
+)
 from ssra_llm.prompts import (
     LayeredPromptEnvelope,
     PromptRegistry,
@@ -20,6 +29,9 @@ from ssra_llm.router import (
 )
 
 __all__ = [
+    "DEFAULT_MAX_TOKENS_CAP",
+    "LLM_ALLOWED_TIERS",
+    "RISK_TIER_HEADER",
     "AnonymousT0SemanticCache",
     "CompactedPromptContext",
     "DegradationMode",
@@ -28,8 +40,12 @@ __all__ = [
     "PromptRegistry",
     "SovereignModelRouter",
     "VllmServingGuard",
+    "build_grounded_chat_request",
     "compact_context_for_node",
     "estimate_token_count",
+    "extract_completion_text",
     "load_routing_config",
     "load_termbase",
+    "parse_risk_tier",
+    "sanitize_chat_egress_request",
 ]

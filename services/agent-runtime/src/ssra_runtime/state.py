@@ -58,6 +58,8 @@ class ConversationGraphState(TypedDict, total=False):
     handoff_envelope: HandoffEnvelope | None
     answer: Answer | None
     regeneration_count: int
+    llm_enabled: bool
+    generation_trace: dict[str, Any] | None
     validator_feedback: str | None
     running_summary: str
     audit_event_hash: str

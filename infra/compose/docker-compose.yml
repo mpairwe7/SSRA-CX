@@ -184,6 +184,9 @@ services:
       - /tmp:rw,noexec,nosuid,size=64m
     environment:
       SSRA_RUNTIME_MODE: reference
+      # ADR-0032: agentgateway LLM route (e.g. http://agentgateway:8088/v1). Empty keeps answers
+      # retrieval-only; the GPU stack (docker-compose.gpu.yml) sets it by default.
+      SSRA_LLM_GATEWAY_URL: ${SSRA_LLM_GATEWAY_URL:-}
     expose:
       - "8001"
     # Principle 8: Attached only to internal network; zero direct host port exposure or outbound internet access
@@ -277,8 +280,8 @@ services:
         condition: service_healthy
 
   # Default text-to-text model (ADR-031), CPU inference: Sunflower-Qwen3.5-9B bnb-4bit via
-  # `transformers serve`. Opt in with `--profile llm`; needs ~12 GB RAM. GPU hosts add
-  # docker-compose.sunflower-gpu.yml. The init job downloads the pinned weights once.
+  # `transformers serve` on CPU-only torch (ADR-0032). Opt in with `--profile llm`; needs ~12 GB RAM.
+  # The init job downloads the pinned weights once.
   sunflower-model-init:
     <<: *hardened-defaults
     profiles: ["llm"]
@@ -323,7 +326,7 @@ services:
       - ALL
     restart: on-failure:5
     environment:
-      SUNFLOWER_DEVICE: ${SUNFLOWER_DEVICE:-auto}
+      SUNFLOWER_PRELOAD: ${SUNFLOWER_PRELOAD:-1}
       SUNFLOWER_DTYPE: ${SUNFLOWER_DTYPE:-bfloat16}
       SUNFLOWER_MAX_MODEL_LEN: ${SUNFLOWER_MAX_MODEL_LEN:-32768}
       HF_HUB_OFFLINE: "1"
