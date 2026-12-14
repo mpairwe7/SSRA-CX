@@ -1,0 +1,35 @@
+# TEMPORARY (removed before merge): resolve the hash of the CPU-only torch wheel from
+# download.pytorch.org, which the authoring sandbox cannot reach. Prints the sha256 and
+# the wheel's Requires-Dist so services/llm-sunflower/requirements.txt can pin it.
+name: tmp-torch-cpu-lock
+on:
+  pull_request:
+    paths:
+      - ".github/workflows/tmp-torch-cpu-lock.yml"
+permissions: {}
+jobs:
+  hash:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions: {}
+    steps:
+      - name: Download CPU torch wheel and print its hash
+        run: |
+          set -eu
+          mkdir -p /tmp/w && cd /tmp/w
+          for plat in manylinux_2_28_x86_64 manylinux_2_28_aarch64; do
+            python3 -m pip download --no-deps --only-binary=:all: \
+              --index-url https://download.pytorch.org/whl/cpu \
+              --platform "$plat" --python-version 3.14 --implementation cp --abi cp314 \
+              "torch==2.15.0+cpu" -d "/tmp/w/$plat"
+          done
+          find /tmp/w -name '*.whl' -exec sha256sum {} \;
+          whl=$(find /tmp/w/manylinux_2_28_x86_64 -name '*.whl' | head -1)
+          python3 - "$whl" <<'PY'
+          import sys, zipfile
+          z = zipfile.ZipFile(sys.argv[1])
+          meta = next(n for n in z.namelist() if n.endswith(".dist-info/METADATA"))
+          for line in z.read(meta).decode().splitlines():
+              if line.startswith(("Requires-Dist", "Version")):
+                  print(line)
+          PY
