@@ -12,7 +12,7 @@ FROM node:24.23.0-trixie-slim@sha256:83079001d4ca6bf276035aa1c7b819b9542fc87a858
 RUN mkdir -p /opt/node-libs && cp -a /usr/lib/*/libstdc++.so.6* /opt/node-libs/
 
 # Hash-locked model-server virtualenv, isolated from the application's own Python packages.
-FROM python:3.14.10-slim-trixie@sha256:f57c4c23b985d95deea5bc5249e2f9c8a512b4cc9d5d3fd31900cbd2f5f0a604 AS llm_deps
+FROM python:3.15.2-slim-trixie@sha256:08a4c22c92b79ec821a7ad49768480039ee5b7accac3955228e75366e30abc8e AS llm_deps
 COPY services/llm-sunflower/requirements.txt /tmp/requirements.txt
 RUN --mount=type=cache,target=/root/.cache/pip,sharing=locked \
     python -m venv /opt/llm-venv && \
@@ -33,7 +33,7 @@ RUN --mount=type=secret,id=HF_TOKEN,required=false \
     cp -a "/root/.cache/huggingface/hub/${repo_dir}" /opt/models/hub/; \
     test -f "/opt/models/hub/${repo_dir}/snapshots/${SUNFLOWER_REVISION}/config.json"
 
-FROM python:3.14.10-slim-trixie@sha256:f57c4c23b985d95deea5bc5249e2f9c8a512b4cc9d5d3fd31900cbd2f5f0a604 AS runtime
+FROM python:3.15.2-slim-trixie@sha256:08a4c22c92b79ec821a7ad49768480039ee5b7accac3955228e75366e30abc8e AS runtime
 ARG SUNFLOWER_REPO
 ARG SUNFLOWER_REVISION
 
