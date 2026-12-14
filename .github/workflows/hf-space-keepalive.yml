@@ -1,0 +1,80 @@
+# Hugging Face Space keep-alive (free-tier Spaces sleep after ~48h without traffic).
+# Pings the unauthenticated web liveness probe (`apps/web/server.js` GET /healthz) every
+# 6 hours. If the Space is asleep or paused-by-sleep and an `HF_TOKEN` secret is set, it
+# asks the Hub to restart it, then waits for /healthz to answer 200.
+# Supply-chain rule: no third-party actions; only runner-provided curl/jq.
+
+name: hf-space-keepalive
+
+on:
+  schedule:
+    - cron: "17 */6 * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: hf-space-keepalive
+  cancel-in-progress: false
+
+jobs:
+  ping:
+    name: Ping Hugging Face Space
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions: {}
+    env:
+      # Override with repository variables HF_SPACE_ID / HF_SPACE_URL if the Space moves.
+      SPACE_ID: ${{ vars.HF_SPACE_ID || 'landwind22/ssra-assist' }}
+      SPACE_URL: ${{ vars.HF_SPACE_URL || 'https://landwind22-ssra-assist.hf.space' }}
+      HF_TOKEN: ${{ secrets.HF_TOKEN }}
+    steps:
+      - name: Check Space runtime stage
+        id: stage
+        run: |
+          set -euo pipefail
+          auth=()
+          if [ -n "${HF_TOKEN:-}" ]; then auth=(-H "Authorization: Bearer ${HF_TOKEN}"); fi
+          stage="$(curl --fail --silent --show-error --max-time 30 --proto '=https' --tlsv1.2 \
+            "${auth[@]}" "https://huggingface.co/api/spaces/${SPACE_ID}/runtime" | jq -r '.stage // "UNKNOWN"' || echo UNKNOWN)"
+          echo "Space ${SPACE_ID} stage: ${stage}"
+          echo "stage=${stage}" >> "$GITHUB_OUTPUT"
+
+      - name: Restart sleeping Space (requires HF_TOKEN secret)
+        if: steps.stage.outputs.stage == 'SLEEPING' || steps.stage.outputs.stage == 'PAUSED'
+        env:
+          STAGE: ${{ steps.stage.outputs.stage }}
+        run: |
+          set -euo pipefail
+          if [ "${STAGE}" = "PAUSED" ]; then
+            echo "::warning::Space is PAUSED by its owner; not restarting. Resume it on huggingface.co."
+            exit 0
+          fi
+          if [ -z "${HF_TOKEN:-}" ]; then
+            echo "::warning::Space is SLEEPING and no HF_TOKEN secret is set; relying on the HTTP ping to wake it."
+            exit 0
+          fi
+          curl --fail --silent --show-error --max-time 60 --proto '=https' --tlsv1.2 -X POST \
+            -H "Authorization: Bearer ${HF_TOKEN}" \
+            "https://huggingface.co/api/spaces/${SPACE_ID}/restart" > /dev/null
+          echo "Restart requested for ${SPACE_ID}."
+
+      - name: Ping /healthz until the Space answers
+        run: |
+          set -euo pipefail
+          auth=()
+          # Private Spaces need the token on *.hf.space too; public Spaces ignore it.
+          if [ -n "${HF_TOKEN:-}" ]; then auth=(-H "Authorization: Bearer ${HF_TOKEN}"); fi
+          for attempt in $(seq 1 20); do
+            code="$(curl --silent --output /tmp/healthz.json --write-out '%{http_code}' \
+              --max-time 30 --proto '=https' --tlsv1.2 "${auth[@]}" \
+              -H 'User-Agent: ssra-cx-keepalive' "${SPACE_URL%/}/healthz" || echo 000)"
+            if [ "$code" = "200" ]; then
+              echo "Attempt ${attempt}: HTTP 200 $(head -c 200 /tmp/healthz.json)"
+              exit 0
+            fi
+            echo "Attempt ${attempt}: HTTP ${code}; Space may be building or waking. Retrying in 30s."
+            sleep 30
+          done
+          echo "::error::${SPACE_URL}/healthz did not return 200 within ~10 minutes."
+          exit 1
