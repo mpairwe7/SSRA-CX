@@ -8,7 +8,12 @@ from typing import Any
 import httpx
 import pytest
 from ssra_core import ChannelCapabilities, LocaleCode, McpErrorCode, RiskTier, SSRAError
-from ssra_llm import build_grounded_chat_request, parse_risk_tier, sanitize_chat_egress_request
+from ssra_llm import (
+    build_grounded_chat_request,
+    extract_completion_text,
+    parse_risk_tier,
+    sanitize_chat_egress_request,
+)
 from ssra_runtime import SSRAConversationRuntime
 from ssra_runtime.gateway_server import create_agentgateway_app
 from ssra_runtime.nodes import llm_compose
@@ -266,3 +271,88 @@ def test_runtime_knowledge_turn_falls_back_when_model_invents_numbers(
     )
     assert turn.answer is not None
     assert "99.5" not in turn.answer.segments[0].text
+
+
+# --- edge cases (validation, malformed upstream payloads, config parsing) -----------------------
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        {"messages": []},
+        {"messages": "hi"},
+        {"messages": [{"role": "user", "content": "x" * 32_001}]},
+        {"messages": [{"role": "user", "content": "q"}], "max_tokens": 0},
+        {"messages": [{"role": "user", "content": "q"}], "max_tokens": True},
+        {"messages": [{"role": "user", "content": "q"}], "temperature": "hot"},
+    ],
+)
+def test_egress_policy_rejects_malformed_bodies(body: dict[str, Any]) -> None:
+    with pytest.raises(SSRAError):
+        sanitize_chat_egress_request(body, forced_model=None)
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [{}, {"choices": []}, {"choices": ["x"]}, {"choices": [{"message": "x"}]}],
+)
+def test_extract_completion_text_rejects_malformed_payloads(payload: dict[str, Any]) -> None:
+    with pytest.raises(SSRAError):
+        extract_completion_text(payload)
+
+
+def test_client_env_parsing_defaults_and_upstream_status() -> None:
+    client = GovernedLlmClient.from_env(
+        {
+            "SSRA_LLM_GATEWAY_URL": "http://127.0.0.1:8090/v1",
+            "SSRA_LLM_TIMEOUT_SECONDS": "soon",
+            "SSRA_LLM_MAX_TOKENS": "many",
+        }
+    )
+    assert client is not None
+    assert client.max_tokens == 256
+    assert client.timeout_seconds == 120.0
+
+    bad_status = GovernedLlmClient(
+        gateway_base_url="http://127.0.0.1:8090/v1",
+        transport=httpx.MockTransport(lambda _: httpx.Response(429, json={"error": {}})),
+    )
+    with pytest.raises(SSRAError):
+        bad_status.complete(system_prompt="s", user_prompt="u", tier=RiskTier.T0)
+    malformed = GovernedLlmClient(
+        gateway_base_url="http://127.0.0.1:8090/v1",
+        transport=httpx.MockTransport(lambda _: httpx.Response(200, json={"choices": []})),
+    )
+    with pytest.raises(SSRAError):
+        malformed.complete(system_prompt="s", user_prompt="u", tier=RiskTier.T0)
+
+
+def test_gateway_llm_route_json_error_status_and_bad_env(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("SSRA_LLM_UPSTREAM_URL", "http://127.0.0.1:8002/v1")
+    monkeypatch.setenv("SSRA_LLM_MAX_TOKENS_CAP", "lots")
+    monkeypatch.setenv("SSRA_LLM_UPSTREAM_TIMEOUT_SECONDS", "never")
+    gw = AsgiTestClient(
+        create_agentgateway_app(
+            llm_transport=httpx.MockTransport(
+                lambda _: httpx.Response(503, json={"error": {"message": "loading"}})
+            )
+        )
+    )
+    body = build_grounded_chat_request(system_prompt="s", user_prompt="q", max_tokens=8)
+    resp = gw.post("/v1/chat/completions", json=body, headers={"X-SSRA-Risk-Tier": "T0"})
+    assert resp.status_code == 502
+    assert "loading" not in resp.text
+
+
+def test_reply_checks_neutrality_pii_and_unavailable_upstream() -> None:
+    evidence = str(_CHUNK["content"])
+    assert check_model_reply("Your penalty will be waived.", evidence=evidence) == "NEUTRALITY"
+    phone_text = "Call +211912345678 for help."
+    assert check_model_reply(phone_text, evidence=phone_text) == "PII"
+    assert _compose(_client_returning("x"), question="  ").trace["outcome"] == "EMPTY_QUESTION"
+
+    down = GovernedLlmClient(
+        gateway_base_url="http://127.0.0.1:8090/v1",
+        transport=httpx.MockTransport(lambda _: httpx.Response(500, json={})),
+    )
+    assert _compose(down).trace["outcome"] == "UPSTREAM_UNAVAILABLE"
