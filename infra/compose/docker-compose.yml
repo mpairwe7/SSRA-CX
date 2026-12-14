@@ -54,7 +54,7 @@ services:
 
   nats:
     <<: *hardened-defaults
-    image: nats:2.11-alpine@sha256:94964f02bc4f73d1c1660812f9b32b8d57072e1146b7d318d19e7e467710a224
+    image: nats:2.15-alpine@sha256:558394a23dd3c36f2d3a64b51865fd09908010e80a542cea5e75c2af543ed62a
     read_only: true
     tmpfs:
       - /tmp:rw,noexec,nosuid,size=64m
