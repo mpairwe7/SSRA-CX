@@ -24,15 +24,14 @@ ARG SUNFLOWER_REVISION=37246b26caf4e8ed8f883fbff1e51dbf00815104
 # deps: hash-locked virtualenv (torch CUDA 13 wheels, transformers serve, bitsandbytes)
 # ---------------------------------------------------------------------------
 FROM ${PYTHON_IMAGE} AS deps
+# Bytecode is compiled at install time on purpose: the runtime root filesystem is read-only.
 ENV PIP_DISABLE_PIP_VERSION_CHECK=1 \
-    PIP_NO_COMPILE=0 \
     VIRTUAL_ENV=/opt/venv \
     PATH=/opt/venv/bin:$PATH
 COPY services/llm-sunflower/requirements.txt /tmp/requirements.txt
 RUN --mount=type=cache,target=/root/.cache/pip,sharing=locked \
     python -m venv /opt/venv && \
-    pip install --require-hashes --no-deps -r /tmp/requirements.txt && \
-    find /opt/venv -name '__pycache__' -prune -o -name '*.pyc' -delete
+    pip install --require-hashes --no-deps -r /tmp/requirements.txt
 
 # ---------------------------------------------------------------------------
 # model: download the pinned revision once (BuildKit cache mount keeps it across builds)
