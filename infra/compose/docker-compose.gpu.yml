@@ -1,6 +1,8 @@
 # SSRA Assist Local Sovereign GPU Stack (Following ~/Mpairwe7/FinalYearProject Pattern)
 # Orchestrates:
-# - ssra-vllm-sunflower (Sunbird/Sunflower-Qwen3.5-9B FP8 on GPU 4, port 8011)
+# - ssra-sunflower-llm  (DEFAULT TTT: Sunbird/Sunflower-Qwen3.5-9B-bnb-4bit via transformers serve, GPU 4, port 8011)
+# - ssra-sunflower-model-init (one-shot pinned weight download into the ssra_sunflower_models volume)
+# - ssra-vllm-sunflower-fp8   (opt-in `--profile vllm-fp8`: full-precision Sunflower on vLLM FP8, port 8013)
 # - ssra-vllm-reasoner  (Qwen/Qwen3.8-27B-FP8 on GPU 7, port 8012)
 # - ssra-orpheus-tts    (Orpheus-3B Multilingual TTS on GPU 3, port 18100)
 # - ssra-postgres       (PostgreSQL 18 + pgvector/pgaudit, port 25432)
@@ -30,24 +32,119 @@ x-hardened-gpu-defaults: &hardened-gpu-defaults
       max-file: "3"
 
 services:
-  ssra-vllm-sunflower:
-    image: vllm/vllm-openai:v0.17.1@sha256:0dc46f74eb0e630675d83101dc66c6441c4475cceedcf9235ee42b87c3affd23
-    container_name: ssra-vllm-sunflower
+  # One-shot: fills the ssra_sunflower_models volume with the pinned bnb-4bit revision (~7.9 GB),
+  # then exits. Skipped on later runs because the snapshot is already present. Not needed when
+  # SUNFLOWER_IMAGE_TARGET=embedded, which bakes the same weights into the image.
+  ssra-sunflower-model-init:
+    <<: *hardened-gpu-defaults
+    image: ${SUNFLOWER_IMAGE:-ssra-sunflower-llm}:${SUNFLOWER_IMAGE_TAG:-local}
+    build: &sunflower-build
+      context: ../..
+      dockerfile: services/llm-sunflower/Dockerfile
+      target: ${SUNFLOWER_IMAGE_TARGET:-runtime}
+      args:
+        SUNFLOWER_REPO: ${SUNFLOWER_REPO:-Sunbird/Sunflower-Qwen3.5-9B-bnb-4bit}
+        SUNFLOWER_REVISION: ${SUNFLOWER_REVISION:-37246b26caf4e8ed8f883fbff1e51dbf00815104}
+      secrets:
+        - hf_token
+    container_name: ssra-sunflower-model-init
+    restart: "no"
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=64m
+    environment:
+      HF_HUB_OFFLINE: "0"
+      SUNFLOWER_REPO: ${SUNFLOWER_REPO:-Sunbird/Sunflower-Qwen3.5-9B-bnb-4bit}
+      SUNFLOWER_REVISION: ${SUNFLOWER_REVISION:-37246b26caf4e8ed8f883fbff1e51dbf00815104}
+    secrets:
+      - hf_token
+    command:
+      - sh
+      - -ec
+      - |
+        snap="/models/hub/models--$$(echo "$$SUNFLOWER_REPO" | sed 's#/#--#g')/snapshots/$$SUNFLOWER_REVISION"
+        if [ -f "$$snap/config.json" ]; then echo "Sunflower weights already present: $$snap"; exit 0; fi
+        if [ -s /run/secrets/hf_token ]; then HF_TOKEN="$$(cat /run/secrets/hf_token)"; export HF_TOKEN; fi
+        exec hf download "$$SUNFLOWER_REPO" --revision "$$SUNFLOWER_REVISION" --cache-dir /models/hub --exclude .gitattributes
+    volumes:
+      - ssra_sunflower_models:/models/hub:rw
+    networks:
+      - ssra_model_egress_net
+
+  # Default text-to-text model: Sunflower-Qwen3.5-9B bnb-4bit via `transformers serve` (OpenAI API).
+  ssra-sunflower-llm:
+    image: ${SUNFLOWER_IMAGE:-ssra-sunflower-llm}:${SUNFLOWER_IMAGE_TAG:-local}
+    build: *sunflower-build
+    container_name: ssra-sunflower-llm
+    init: true
+    restart: unless-stopped
+    # CUDA needs the runtime's default seccomp profile, so only privilege and capability hardening here.
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    pids_limit: 512
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    read_only: true
+    tmpfs:
+      - /tmp:rw,nosuid,size=2g
+    environment:
+      SUNFLOWER_MODEL: ${SUNFLOWER_REPO:-Sunbird/Sunflower-Qwen3.5-9B-bnb-4bit}@${SUNFLOWER_REVISION:-37246b26caf4e8ed8f883fbff1e51dbf00815104}
+      SUNFLOWER_MAX_MODEL_LEN: ${SUNFLOWER_MAX_MODEL_LEN:-32768}
+      SUNFLOWER_REASONING: ${SUNFLOWER_REASONING:-auto}
+      HF_HUB_OFFLINE: "1"
+      TRANSFORMERS_OFFLINE: "1"
+      NVIDIA_VISIBLE_DEVICES: ${SUNFLOWER_GPU_ID:-4}
+    volumes:
+      - ssra_sunflower_models:/models/hub:ro
+    ports:
+      - "127.0.0.1:${SSRA_SUNFLOWER_PORT:-8011}:8001"
+    shm_size: 2gb
+    healthcheck:
+      test: ["CMD", "python", "-c", "import sys,urllib.request;sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8001/health', timeout=4).status == 200 else 1)"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 5m
+      start_interval: 5s
+    depends_on:
+      ssra-sunflower-model-init:
+        condition: service_completed_successfully
+        required: false
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              device_ids: ["${SUNFLOWER_GPU_ID:-4}"]
+              capabilities: [gpu]
+    networks:
+      ssra_sovereign_net:
+        aliases:
+          - ssra-vllm-sunflower  # keeps existing VLLM_BASE_URL / Prometheus targets resolving
+
+  # Opt-in alternative: full-precision Sunflower on vLLM with on-the-fly FP8 (`--profile vllm-fp8`).
+  ssra-vllm-sunflower-fp8:
+    image: vllm/vllm-openai:v0.33.0@sha256:d825baf9ce4b1b6bfc5ecc7b79880c7e6748c65a72d697ce3d47607aafa84c6e
+    profiles: ["vllm-fp8"]
+    container_name: ssra-vllm-sunflower-fp8
     command:
       - --model
       - /model
       - --served-model-name
-      - "${SUNFLOWER_MODEL:-Sunbird/Sunflower-Qwen3.5-9B}"
+      - "Sunbird/Sunflower-Qwen3.5-9B"
       - --quantization
       - "${SUNFLOWER_QUANTIZATION:-fp8}"
       - --kv-cache-dtype
       - "${SUNFLOWER_KV_CACHE_DTYPE:-fp8}"
-      - --dtype
-      - "${SUNFLOWER_DTYPE:-auto}"
       - --port
       - "8001"
       - --max-model-len
-      - "${SUNFLOWER_MAX_MODEL_LEN:-262144}"
+      - "${SUNFLOWER_VLLM_MAX_MODEL_LEN:-262144}"
       - --gpu-memory-utilization
       - "${SUNFLOWER_GPU_MEM_UTIL:-0.90}"
       - --max-num-seqs
@@ -56,13 +153,11 @@ services:
       - '{"image": 0, "video": 0}'
       - --enable-prefix-caching
       - --enable-chunked-prefill
-      - --max-num-batched-tokens
-      - "${SUNFLOWER_MAX_BATCH_TOKENS:-16384}"
       - --enable-auto-tool-choice
       - --tool-call-parser
       - hermes
     ports:
-      - "${SSRA_SUNFLOWER_PORT:-8011}:8001"
+      - "127.0.0.1:${SSRA_SUNFLOWER_FP8_PORT:-8013}:8001"
     volumes:
       - ${SUNFLOWER_LOCAL_MODEL_DIR:-/mnt/nas1/caches/huggingface_cache/hub/models--Sunbird--Sunflower-Qwen3.5-9B/snapshots/c56081c5024b1c11186a69898f5f6a7a2dabe454}:/model:ro
     ipc: host
@@ -72,7 +167,7 @@ services:
       - VLLM_NO_USAGE_STATS=1
       - DO_NOT_TRACK=1
     healthcheck:
-      test: ["CMD", "python3", "-c", "import urllib.request,sys;sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8001/v1/models', timeout=5).status == 200 else 1)"]
+      test: ["CMD", "python3", "-c", "import urllib.request,sys;sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8001/health', timeout=5).status == 200 else 1)"]
       interval: 15s
       timeout: 10s
       retries: 30
@@ -89,7 +184,7 @@ services:
       - ssra_sovereign_net
 
   ssra-vllm-reasoner:
-    image: vllm/vllm-openai:v0.17.1@sha256:0dc46f74eb0e630675d83101dc66c6441c4475cceedcf9235ee42b87c3affd23
+    image: vllm/vllm-openai:v0.33.0@sha256:d825baf9ce4b1b6bfc5ecc7b79880c7e6748c65a72d697ce3d47607aafa84c6e
     container_name: ssra-vllm-reasoner
     command:
       - --model
@@ -357,8 +452,8 @@ services:
       HF_HUB_OFFLINE: "${HF_HUB_OFFLINE:-1}"
       TRANSFORMERS_OFFLINE: "${TRANSFORMERS_OFFLINE:-1}"
       LLM_BACKEND: ${LLM_BACKEND:-vllm}
-      LLM_MODEL: "${SUNFLOWER_MODEL:-Sunbird/Sunflower-Qwen3.5-9B}"
-      VLLM_BASE_URL: ${VLLM_BASE_URL:-http://ssra-vllm-sunflower:8001/v1}
+      LLM_MODEL: "${SUNFLOWER_REPO:-Sunbird/Sunflower-Qwen3.5-9B-bnb-4bit}@${SUNFLOWER_REVISION:-37246b26caf4e8ed8f883fbff1e51dbf00815104}"
+      VLLM_BASE_URL: ${VLLM_BASE_URL:-http://ssra-sunflower-llm:8001/v1}
       REASONER_BASE_URL: ${REASONER_BASE_URL:-http://ssra-vllm-reasoner:8001/v1}
       REASONER_MODEL: "${REASONER_MODEL:-Qwen/Qwen3.8-27B-FP8}"
       SSRA_ENABLE_THINKING: "${SSRA_ENABLE_THINKING:-true}"
@@ -391,6 +486,9 @@ services:
         condition: service_healthy
       ssra-valkey:
         condition: service_healthy
+      ssra-sunflower-llm:
+        condition: service_healthy
+        required: false
     deploy:
       resources:
         reservations:
@@ -462,9 +560,19 @@ services:
 networks:
   ssra_sovereign_net:
     driver: bridge
+  # Only the one-shot model downloader joins this network (Hugging Face egress at init time).
+  ssra_model_egress_net:
+    driver: bridge
+
+secrets:
+  # Optional Hugging Face token file (the Sunflower repo is public); defaults to an empty file.
+  hf_token:
+    file: ${SSRA_HF_TOKEN_FILE:-/dev/null}
 
 volumes:
   ssra_pgdata:
     driver: local
   ssra_qdrant_data:
+    driver: local
+  ssra_sunflower_models:
     driver: local

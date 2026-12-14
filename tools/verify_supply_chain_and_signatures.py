@@ -476,6 +476,22 @@ def main() -> None:
     assert "vllm-sovereign" in prod_compose.get("services", {}), (
         "docker-compose.prod.yml must define hardened vllm-sovereign service"
     )
+    # ADR-0031: the default text-to-text model is the bnb-4bit Sunflower server, built from the
+    # hash-locked services/llm-sunflower image with its pinned weights embedded for production.
+    sunflower_prod = prod_compose.get("services", {}).get("sunflower-llm", {})
+    assert sunflower_prod.get("build", {}).get("target") == "embedded", (
+        "docker-compose.prod.yml must define sunflower-llm built from the embedded image target"
+    )
+    sunflower_df = (ROOT / "services" / "llm-sunflower" / "Dockerfile").read_text(encoding="utf-8")
+    assert (
+        f"ARG SUNFLOWER_REVISION={routing['hf_cache']['models']['llm_primary']['revision']}"
+        in sunflower_df
+        and f"ARG SUNFLOWER_REPO={routing['hf_cache']['models']['llm_primary']['repo_id']}"
+        in sunflower_df
+    ), "services/llm-sunflower/Dockerfile must pin the llm_primary repo and revision"
+    assert "--require-hashes" in sunflower_df, (
+        "services/llm-sunflower/Dockerfile must install hash-locked requirements"
+    )
     assert "secrets" in prod_compose, (
         "docker-compose.prod.yml must define top-level file-based secrets"
     )
@@ -553,6 +569,7 @@ def main() -> None:
         "infra/keycloak/Dockerfile",
         "apps/web/Dockerfile",
         "apps/console/Dockerfile",
+        "services/llm-sunflower/Dockerfile",
     ):
         df_txt = (ROOT / df_rel).read_text(encoding="utf-8")
         assert "USER 10001:10001" in df_txt, (

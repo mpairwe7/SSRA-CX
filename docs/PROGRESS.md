@@ -1,9 +1,18 @@
 # SSRA Assist — Delivery Progress Across Phases 0–4 (`docs/PROGRESS.md`)
 
-**Last Updated:** 2026-10-29
+**Last Updated:** 2026-12-14
 
 **Current Status:** Phases 0–4 contain reference implementations; Gates R0 and R1 are approved for non-production remediation. Production readiness remains blocked by provider, staff identity, analytics provenance, durable-state questions, artifact/model trust, and later phase gates. Local verification is separate from production approval.
 **Single Source of Truth:** [`docs/00-master-prompt.md`](./00-master-prompt.md)
+
+## 0.23 [Sunflower bnb-4bit Default Text Model, December 2026 Container Baseline & Docker Hub Publishing](./adr/0031-sunflower-bnb-4bit-default-ttt-and-container-modernization.md) (2026-12-14)
+
+- **Default text-to-text model:** `ai/routing/model-routing.yaml` (`2026.12.1`) sets `llm_primary` and `llm_fast_router` to `Sunbird/Sunflower-Qwen3.5-9B-bnb-4bit` @ `37246b26caf4e8ed8f883fbff1e51dbf00815104` (engine `transformers-serve`) and keeps the full-precision FP8 vLLM model as `llm_primary_fp8`. The model card, CycloneDX ML-BOM and SLSA statement were regenerated to match.
+- **New image `services/llm-sunflower`:** hash-locked `transformers serve` server with `runtime` (volume-mounted weights) and `embedded` (weights baked in) targets; GPU Compose adds `ssra-sunflower-model-init` and `ssra-sunflower-llm` and moves FP8 vLLM to `--profile vllm-fp8`; the production overlay adds `sunflower-llm` from the embedded target.
+- **Container baseline:** digest-pinned `docker/dockerfile:1.29.0` frontend, `python:3.14.10-slim-trixie`, `node:24.23.0` (`trixie-slim`, `alpine3.24`), `vllm/vllm-openai:v0.33.0`, BuildKit pip cache mounts, pinned MCP server bases, and Dependabot `docker` / `docker-compose` updates with a 7-day cooldown.
+- **Publishing:** `.github/workflows/docker-publish.yml` pushes `ssra-cx`, `ssra-sunflower-llm` and `ssra-sunflower-llm:*-embedded` to Docker Hub with provenance and SBOM attestations, using the `DOCKERHUB_USERNAME` / `DOCKERHUB_TOKEN` secrets.
+- **Dependency verification (2026-12-14):** PyPI upload dates checked for `transformers 5.26.0` (2026-12-04), `bitsandbytes 0.50.2` (2026-08-27), `torch 2.15.0` (2026-10-28), `accelerate 1.16.0` (2026-11-16) and `huggingface-hub 2.6.0` (2026-12-04), all past the 7-day cooldown; the full transitive set is hash-locked with `--exclude-newer 2026-12-07`. Docker Hub tag dates checked for `python:3.14.10-slim-trixie` (2026-11-27), `node:24.23.0-*` (2026-12-01), `docker/dockerfile:1.29.0` (2026-11-11) and `vllm/vllm-openai:v0.33.0` (2026-11-02). Action commits checked: `docker/login-action` v4.8.0 (2026-11-05), `docker/setup-buildx-action` v4.4.1 (2026-09-16), `docker/metadata-action` v6.2.0 (2026-07-02), `docker/build-push-action` v7.4.0 (2026-09-15).
+- **Open questions:** `OQ-020` (bnb-4bit model licence and redistribution); Docker Hub remains unapproved for production pulls under `OQ-018`.
 
 ## 0.22 [Document Intake Preflight, BiDi/PDF/Macro Guards & Truthful OQ-017 Inspection UX](./adr/0029-document-intake-preflight-and-truthful-inspection-ux.md) (2026-10-24)
 

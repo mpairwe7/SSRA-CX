@@ -1,0 +1,168 @@
+# Build and publish SSRA Assist container images to Docker Hub (ADR-0031).
+# Supply-chain rule: every action is pinned by 40-char commit SHA; images are pushed with
+# BuildKit SLSA provenance (mode=max) and an SPDX SBOM attestation. Pull requests build only:
+# no registry login, no push, and no repository secrets are exposed to PR code.
+#
+# Required repository secrets: DOCKERHUB_USERNAME, DOCKERHUB_TOKEN (a Docker Hub access token
+# with Read & Write scope). Optional: HF_TOKEN (the Sunflower repo is public; the token only
+# raises Hugging Face rate limits when the embedded image downloads the weights).
+
+name: docker-publish
+
+on:
+  push:
+    branches: ["main"]
+    tags: ["v*"]
+    paths:
+      - "Dockerfile"
+      - ".dockerignore"
+      - "services/llm-sunflower/**"
+      - "apps/**"
+      - "packages/**"
+      - "libs/**"
+      - "services/**"
+      - "mcp-servers/**"
+      - "ai/**"
+      - "knowledge/**"
+      - ".github/workflows/docker-publish.yml"
+  pull_request:
+    paths:
+      - "Dockerfile"
+      - ".dockerignore"
+      - "services/llm-sunflower/**"
+      - ".github/workflows/docker-publish.yml"
+  workflow_dispatch:
+    inputs:
+      embed_model:
+        description: "Also build and push the Sunflower image with weights embedded (~14 GB)"
+        type: boolean
+        default: true
+
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  image:
+    name: Build ${{ matrix.name }}${{ matrix.suffix }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: ssra-cx
+            dockerfile: Dockerfile
+            target: runtime
+            suffix: ""
+            heavy: false
+          - name: ssra-sunflower-llm
+            dockerfile: services/llm-sunflower/Dockerfile
+            target: runtime
+            suffix: ""
+            heavy: true
+          - name: ssra-sunflower-llm
+            dockerfile: services/llm-sunflower/Dockerfile
+            target: embedded
+            suffix: "-embedded"
+            heavy: true
+    env:
+      PUSH: ${{ github.event_name != 'pull_request' }}
+      # The embedded variant downloads 7.9 GB of weights; skip it on PRs and when dispatch opts out.
+      SKIP: ${{ matrix.target == 'embedded' && (github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && !inputs.embed_model)) }}
+    steps:
+      - name: Report skipped embedded build
+        if: env.SKIP == 'true'
+        run: echo "Embedded-weights image is built on pushes to main, tags, and opted-in manual runs only."
+
+      - name: Free runner disk for CUDA wheels and model weights
+        if: env.SKIP != 'true' && matrix.heavy
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL /usr/local/share/boost
+          sudo docker image prune --all --force
+          df -h /
+
+      - name: Checkout repository
+        if: env.SKIP != 'true'
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+
+      - name: Set up Docker Buildx
+        if: env.SKIP != 'true'
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Log in to Docker Hub
+        if: env.SKIP != 'true' && env.PUSH == 'true'
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - name: Resolve image name
+        if: env.SKIP != 'true'
+        env:
+          DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+          IMAGE_NAME: ${{ matrix.name }}
+        run: |
+          namespace="${DOCKERHUB_USERNAME:-ssra-local}"
+          printf 'IMAGE=docker.io/%s/%s\n' "${namespace}" "${IMAGE_NAME}" >> "$GITHUB_ENV"
+
+      - name: Compute tags and OCI labels
+        if: env.SKIP != 'true'
+        id: meta
+        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
+        with:
+          images: ${{ env.IMAGE }}
+          flavor: |
+            latest=false
+            suffix=${{ matrix.suffix }},onlatest=true
+          tags: |
+            type=raw,value=latest,enable={{is_default_branch}}
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}}
+            type=sha,format=long
+            type=ref,event=pr
+          labels: |
+            org.opencontainers.image.vendor=South Sudan Revenue Authority (SSRA)
+
+      - name: Build${{ env.PUSH == 'true' && ' and push' || '' }} ${{ matrix.name }}${{ matrix.suffix }}
+        if: env.SKIP != 'true'
+        id: build
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+        with:
+          context: .
+          file: ${{ matrix.dockerfile }}
+          target: ${{ matrix.target }}
+          platforms: linux/amd64
+          pull: true
+          push: ${{ env.PUSH == 'true' }}
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          annotations: ${{ steps.meta.outputs.annotations }}
+          provenance: ${{ env.PUSH == 'true' && 'mode=max' || 'false' }}
+          sbom: ${{ env.PUSH == 'true' }}
+          secret-envs: |
+            hf_token=HF_TOKEN
+          cache-from: |
+            type=registry,ref=${{ env.IMAGE }}:buildcache${{ matrix.suffix }}
+          cache-to: ${{ env.PUSH == 'true' && format('type=registry,ref={0}:buildcache{1},mode={2},image-manifest=true,oci-mediatypes=true', env.IMAGE, matrix.suffix, matrix.target == 'embedded' && 'min' || 'max') || '' }}
+
+      - name: Summarise published image
+        if: env.SKIP != 'true' && env.PUSH == 'true'
+        env:
+          DIGEST: ${{ steps.build.outputs.digest }}
+          TAGS: ${{ steps.meta.outputs.tags }}
+        run: |
+          {
+            printf '### %s\n\n' "${IMAGE}"
+            printf -- '- Digest: `%s`\n' "${DIGEST}"
+            printf -- '- Tags:\n'
+            printf '%s\n' "${TAGS}" | sed 's/^/  - `/; s/$/`/'
+          } >> "$GITHUB_STEP_SUMMARY"
