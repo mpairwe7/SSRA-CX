@@ -178,6 +178,21 @@
           "approach": {
             "type": "supervised"
           },
+          "architectureFamily": "faster-whisper-ctranslate2",
+          "task": "asr_primary_cpu"
+        }
+      },
+      "name": "Sunbird/faster-whisper-51-african-languages",
+      "purl": "pkg:huggingface/Sunbird/faster-whisper-51-african-languages@fcb165d5fa98b771e745ffcb0b8c886771038da9",
+      "type": "machine-learning-model",
+      "version": "fcb165d5fa98b771e745ffcb0b8c886771038da9"
+    },
+    {
+      "modelCard": {
+        "modelParameters": {
+          "approach": {
+            "type": "supervised"
+          },
           "architectureFamily": "vllm-audio",
           "task": "asr_whisper"
         }
