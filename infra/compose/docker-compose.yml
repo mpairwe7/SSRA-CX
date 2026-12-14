@@ -71,7 +71,7 @@ services:
 
   keycloak:
     <<: *hardened-defaults
-    image: quay.io/keycloak/keycloak:26.4.11@sha256:f8f53f5990775d2b3056f5d5e19538909887821b6064232d032a27a4d5014140
+    image: quay.io/keycloak/keycloak:26.8.2-5@sha256:8671e6d0c04be1cbad611282a4f01180c548af08a2b028686b00245e90c24406
     tmpfs:
       - /tmp:rw,noexec,nosuid,size=64m
       - /opt/keycloak/data/tmp:rw,noexec,nosuid,size=64m
