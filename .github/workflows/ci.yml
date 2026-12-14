@@ -20,7 +20,7 @@ concurrency:
 jobs:
   verify:
     name: Lint, Typecheck, Unit, Contract, Schema & Eval Slice
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
       contents: read
@@ -83,7 +83,7 @@ jobs:
 
   secret-history:
     name: Full Git history secret scan (Gitleaks + TruffleHog v3)
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
       contents: read
@@ -114,7 +114,7 @@ jobs:
 
   workflow-security:
     name: GitHub Actions workflow security
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
       actions: read
@@ -134,7 +134,7 @@ jobs:
 
   trivy-security:
     name: Trivy SCA, Container Dockerfile, OpenTofu IaC & CycloneDX SBOM Scan
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
       contents: read
@@ -160,7 +160,7 @@ jobs:
 
   sast-dast:
     name: Polyglot AST/Agentic SAST, Live ASGI DAST & SARIF v2.1.0 Gate
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
       contents: read
@@ -194,7 +194,7 @@ jobs:
 
   frontend-security:
     name: Frontend CSP/Trusted-Types SAST, Low-Bandwidth Budget & Browser Assurance
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
       contents: read
