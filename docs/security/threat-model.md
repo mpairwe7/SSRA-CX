@@ -1,6 +1,6 @@
 # SSRA Assist — Threat Model v1 & Controls Matrix (`docs/security/threat-model.md`)
 
-**Status:** v1.3 (Phase 0–4 Reference Baseline + December 2026 GGUF/CPU Runtime Threat Delta)
+**Status:** v1.4 (Phase 0–4 Reference Baseline + December 2026 GGUF Publication Containment)
 **Date:** 2026-12-15
 **Frameworks:** STRIDE, OWASP Top 10 for Agentic Applications 2026 (`ASI01`–`ASI10`), OWASP Top 10 for LLM Applications 2025, OWASP MCP Top 10, NSA AI Security Center MCP Guidance (May 2026), OWASP ASVS 5.0 (L2/L3), OpenID FAPI 2.0, RFC 9207, SLSA v1 Build Level 3  
 **References:** [`docs/00-master-prompt.md`](../00-master-prompt.md) Sections 4, 8.2, 12.1–12.4
@@ -26,7 +26,7 @@
 | **`apps/web` & `apps/console` (public BFF + staff preview)** | Phishing / fake SSRA domain; session hijacking; browser-selected staff persona | CSRF on state-changing BFF routes; DOM XSS via generative UI; spoofed `X-SSRA-Staff-Id` | Unlogged staff console approval or false success feedback | OAuth tokens leaked to browser JS; shared-device PWA cache leak; fabricated/stale metrics mistaken as live | Bot scraping / chat flood (denial-of-wallet) | Client-selected role or subject ref treated as identity; staff API access before approved IdP/session integration |
 | **`services/agent-runtime` (LangGraph)** | Confused-deputy subject spoofing in tool args | Indirect prompt injection via uploaded PDF or retrieved doc | Non-reconstructable LLM turn | Cross-taxpayer context bleed; PII leaked in OTel traces/logs | Infinite agent loop / recursive tool calls | Model bypassing `T4` human-only restriction |
 | **`agentgateway` & `mcp-servers/*`** | Rogue MCP server or tool description rug-pull | Replaying a `T2`/`T3` write call without fresh confirmation | Missing audit link between trace and tool call | Verbose upstream error leaking stack traces or other TINs | Upstream e-Tax exhaustion | Calling a `T1`–`T3` tool with `T0` anonymous session |
-| **`ssra-sunflower-llm` CPU model image** | Untrusted Hub publisher or compromised build artifact | Changed GGUF, runtime archive, or native library; malicious model exploits GGUF parser | Missing source/conversion approval or artifact-to-build trace | Prompt or output exposure through an unintended listener/log | Oversized or malformed GGUF exhausts memory/CPU | Model output attempts tool use outside its no-tools API contract |
+| **`ssra-sunflower-llm` CPU model image** | Untrusted Hub publisher or compromised build artifact | Changed GGUF, runtime archive, or native library; malicious model exploits GGUF parser | Missing source/conversion approval or artifact-to-build trace | Prompt/output exposure through an unintended listener/log; public GGUF or model-bearing cache while OQ-020 is open | Oversized or malformed GGUF exhausts memory/CPU | Model output attempts tool use outside its no-tools API contract |
 | **Data & Knowledge Pipeline (`PostgreSQL 18`, `workers`)** | Unauthorized knowledge snapshot publication | Knowledge-base or `TaxFact` poisoning; tampering with `AuditEvent` | Unattributed rate change in `tax_facts` | Backup or non-prod dump containing real taxpayer data | Vector scan starvation | Bypassing office/region RLS in staff queries |
 
 ---

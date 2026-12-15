@@ -36,6 +36,7 @@ This file is the authoritative engineering and safety rulebook for all coding ag
 - **7-Day Cooldown:** Never adopt a package release younger than 7 days (`pnpm` `minimumReleaseAge: 10080`, `uv` `exclude-newer`), unless it is a reviewed security patch.
 - **Verify & Pin:** Before adding or upgrading any dependency, check its official release notes, pin the exact version and cryptographic hash in lockfiles, and record the verification date in `docs/PROGRESS.md`.
 - **CI Digest Pinning:** Pin every GitHub Action, container image, and scanner tool by immutable SHA-256 digest or commit SHA.
+- **GGUF publication gate:** While OQ-020 is open, no CI workflow may build, publish, sign, or deploy the `embedded` Sunflower GGUF target or export its model layers to a public cache. Embedded targets are local/reference only. The `docker-publish` cleanup input is restricted to the recorded artifacts and must verify their digests before deletion.
 
 ---
 
