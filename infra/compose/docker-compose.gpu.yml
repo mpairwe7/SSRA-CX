@@ -89,7 +89,7 @@ services:
   #   docker compose -f infra/compose/docker-compose.gpu.yml --profile vllm-fp8 up -d --build --wait \
   #     --scale ssra-sunflower-llm=0
   ssra-vllm-sunflower-fp8:
-    image: vllm/vllm-openai:v0.33.0@sha256:d825baf9ce4b1b6bfc5ecc7b79880c7e6748c65a72d697ce3d47607aafa84c6e
+    image: vllm/vllm-openai:v0.34.0@sha256:20fdb089454afbb324efa4110a2c025ff7b27cc1a086e07aa580b18df8ad1ce1
     profiles: ["vllm-fp8"]
     container_name: ssra-vllm-sunflower-fp8
     command:
@@ -144,7 +144,7 @@ services:
       - ssra_sovereign_net
 
   ssra-vllm-reasoner:
-    image: vllm/vllm-openai:v0.33.0@sha256:d825baf9ce4b1b6bfc5ecc7b79880c7e6748c65a72d697ce3d47607aafa84c6e
+    image: vllm/vllm-openai:v0.34.0@sha256:20fdb089454afbb324efa4110a2c025ff7b27cc1a086e07aa580b18df8ad1ce1
     container_name: ssra-vllm-reasoner
     command:
       - --model
