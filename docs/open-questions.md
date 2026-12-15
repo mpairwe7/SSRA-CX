@@ -122,6 +122,7 @@
 - **Specific Questions for SSRA Management & Legal:**
   1. Are any external frontier LLM providers (Anthropic, OpenAI, Google) approved for anonymous `T0` queries under Zero-Data-Retention (ZDR) agreements?
   2. What are each provider's availability and contractual terms for a South Sudan government authority?
+- **Status note (2026-12-15, issue #211):** cloud speech (Cloudflare Workers AI, Gemini) is off in production unless `SSRA_OQ004_CLOUD_SPEECH_APPROVED` is set; when a cloud engine does answer, the response carries a caller-facing disclosure. The public Space still sets the approval variable, which is a project-owner setting, not an SSRA approval. See [`issue-211-traceability.md`](./ai-governance/issue-211-traceability.md).
 
 ### OQ-005 — Taxpayer & Staff Identity Proofing
 - **Blocks:** Phase 2

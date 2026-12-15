@@ -5,6 +5,15 @@
 **Current Status:** Phases 0–4 contain reference implementations; Gates R0 and R1 are approved for non-production remediation. Production readiness remains blocked by provider, staff identity, analytics provenance, durable-state questions, artifact/model trust, and later phase gates. Local verification is separate from production approval.
 **Single Source of Truth:** [`docs/00-master-prompt.md`](./00-master-prompt.md)
 
+## 0.28 Speech Engine Disclosure & Availability (issue #211 phase 1, 2026-12-15)
+
+- **Contract:** `/v1/voice/tts`, `/v1/voice/asr` and the receptionist turn's `tts` payload now carry `engine` (`kind`, `tier` = `local`/`cloud`/`none`, `backend`, `fallback_used`, `disclosure`). A cloud engine (`cf_workers_ai`, `gemini`, `gemini_tts`) always comes with a caller-facing sentence (English only until `OQ-009`), which the receptionist turn also lists in `speech_disclosures`.
+- **Availability:** `/v1/voice/status` reports `speech_engines.{stt,tts}.{local,cloud_fallback,available}`. A client hides the speaker control when `tts.available` is false. With no local voice and no approved cloud fallback, the receptionist turn returns `tts.status = "unavailable"` and `tts_available: false` without calling out (the Space showed `ConnectTimeout` then `audio_bytes_len: 0`).
+- **Fix:** `cloud_speech_egress_allowed` now decides from an explicit environment mapping alone (a mapping with `SSRA_RUNTIME_MODE=production` and no OQ-004 approval is denied), and its two callers pass the caller's mapping instead of `os.environ`, so a process with no `SSRA_RUNTIME_MODE` no longer allows cloud speech by default.
+- **Tests:** `services/agent-runtime/tests/test_speech_engine_disclosure.py`; `tools/run_call_receptionist_hf_regression.py` fails when a cloud engine answered without a disclosure.
+- **Traceability:** [`docs/ai-governance/issue-211-traceability.md`](./ai-governance/issue-211-traceability.md) maps every issue #211 gap to its PR, open question and owner.
+- **Threat-model delta:** less cross-border audio by default (closed default hole); no new egress. Responses add engine metadata only (no provider error text, no credentials).
+
 ## 0.27 CPU-Only Images: No GPU Libraries (2026-12-15)
 
 - **Audit (both published images, `ssra-cx` and `ssra-sunflower-llm`):** every wheel in `services/llm-sunflower/requirements.txt` and `services/asr-whisper/requirements.txt` was downloaded from PyPI and listed. `torch 2.15.0+cpu` and `torchvision 0.29.2+cpu` are the CPU builds; no `nvidia-*` or `triton` package is locked; the application packages in the runtime stage are pure CPU. The one finding: the `bitsandbytes 0.50.2` wheel ships GPU builds of its kernels (`libbitsandbytes_cuda118`–`cuda132`, `rocm64`–`rocm72`, `xpu2025`/`xpu2026`; about 170 MB) next to `libbitsandbytes_cpu.so`.

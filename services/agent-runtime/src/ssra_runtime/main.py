@@ -46,9 +46,11 @@ from ssra_voice import (
     VoiceWerEvidence,
     build_voice_catalogue_payload,
     clean_text_for_speech,
+    describe_speech_engine,
     get_cloudflare_voice_fallback_config,
     get_local_asr_transcriber,
     resolve_voice_fallback_chain,
+    speech_engine_availability,
     synthesize_with_cloudflare_fallback,
     transcribe_with_cloudflare_fallback,
 )
@@ -636,6 +638,11 @@ def create_runtime_app(
             "service": "ssra-voice-receptionist",
             "fallback_chain": resolve_voice_fallback_chain(LocaleCode.EN),
             "cloudflare_fallback": get_cloudflare_voice_fallback_config().to_public_dict(),
+            # Issue #211: clients hide a speech control whose `available` is false.
+            "speech_engines": speech_engine_availability(
+                local_asr=local_asr_transcriber is not None,
+                local_tts=local_tts_synthesizer is not None,
+            ),
             "catalogue": build_voice_catalogue_payload(wer_evidence=status_wer),
         }
 
@@ -661,6 +668,7 @@ def create_runtime_app(
             "audio_bytes_len": len(res.audio),
             "latency_ms": res.latency_ms,
             "error": res.error,
+            "engine": describe_speech_engine(res.backend, "tts"),
         }
 
     @app.post("/v1/voice/asr")
@@ -674,12 +682,14 @@ def create_runtime_app(
                 "Invalid base64 audio payload",
                 status_code=400,
             ) from exc
-        return transcribe_with_cloudflare_fallback(
+        result = transcribe_with_cloudflare_fallback(
             raw_audio,
             locale=body.locale,
             duration_seconds=body.duration_seconds,
             local_transcriber=local_asr_transcriber,
         )
+        result["engine"] = describe_speech_engine(str(result.get("backend") or ""), "stt")
+        return result
 
     @app.post("/v1/voice/receptionist/turn")
     def voice_receptionist_turn(
@@ -778,7 +788,25 @@ def create_runtime_app(
             sess.record_assistant_reply(spoken_reply)
 
         tts_payload: dict[str, Any] | None = None
-        if body.synthesize_tts and spoken_reply:
+        speech_disclosures: list[str] = []
+        tts_available = speech_engine_availability(
+            local_asr=local_asr_transcriber is not None,
+            local_tts=local_tts_synthesizer is not None,
+        )["tts"]["available"]
+        if body.synthesize_tts and spoken_reply and not tts_available:
+            # Issue #211: no local voice and no approved cloud fallback. Say so instead of
+            # attempting a synthesis that can only time out.
+            tts_payload = {
+                "status": "unavailable",
+                "backend": "none",
+                "voice": sess.voice_id,
+                "audio_bytes_len": 0,
+                "audio_base64": "",
+                "latency_ms": 0.0,
+                "error": "No local speech synthesiser and no approved cloud fallback",
+                "engine": describe_speech_engine("none", "tts"),
+            }
+        elif body.synthesize_tts and spoken_reply:
             tts_res = synthesize_with_cloudflare_fallback(
                 spoken_reply,
                 locale=body.locale,
@@ -794,7 +822,10 @@ def create_runtime_app(
                 else "",
                 "latency_ms": tts_res.latency_ms,
                 "error": tts_res.error,
+                "engine": describe_speech_engine(tts_res.backend, "tts"),
             }
+            if tts_payload["engine"]["disclosure"]:
+                speech_disclosures.append(tts_payload["engine"]["disclosure"])
 
         return {
             "session_id": sess.session_id,
@@ -816,6 +847,8 @@ def create_runtime_app(
             "heard_assistant_context": sess.last_assistant_spoken_text,
             "call_state": sess.build_call_state_frame(),
             "tts": tts_payload,
+            "tts_available": tts_available,
+            "speech_disclosures": speech_disclosures,
         }
 
     return app

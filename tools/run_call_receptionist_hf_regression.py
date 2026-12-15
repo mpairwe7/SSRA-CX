@@ -107,12 +107,18 @@ def run_regression_suite(base_url: str, *, require_primary_asr: bool = True) -> 
     assert tts_body.get("status") == "ok", f"TTS synthesis failed: {tts_body}"
     assert int(tts_body.get("audio_bytes_len") or 0) > 1000, f"TTS audio too short: {tts_body}"
     audio_b64 = str(tts_body.get("audio_base64") or "")
+    tts_engine = tts_body.get("engine") or {}
+    # Issue #211: a cloud engine must come with a caller-facing disclosure.
+    assert not tts_engine.get("fallback_used") or tts_engine.get("disclosure"), (
+        f"Cloud TTS used without a disclosure: {tts_body}"
+    )
     assert len(audio_b64) > 1000, "Missing audio_base64 in TTS response"
     results.append(
         {
             "check": "2_cloudflare_tts_synthesis",
             "status": "PASS",
             "backend": tts_body.get("backend"),
+            "engine_tier": tts_engine.get("tier"),
             "voice": tts_body.get("voice"),
             "audio_bytes_len": tts_body.get("audio_bytes_len"),
             "latency_ms": tts_body.get("latency_ms"),
@@ -191,6 +197,8 @@ def run_regression_suite(base_url: str, *, require_primary_asr: bool = True) -> 
         f"Expected PAYE 25000 SSP and day 15 deadline in spoken reply: {spoken_qna}"
     )
     tts_turn = c2.get("tts") or {}
+    if (tts_turn.get("engine") or {}).get("fallback_used"):
+        assert c2.get("speech_disclosures"), f"Cloud TTS used without a disclosure: {c2}"
     assert int(tts_turn.get("audio_bytes_len") or 0) > 1000, f"Missing turn TTS audio: {tts_turn}"
     results.append(
         {

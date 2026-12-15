@@ -4626,8 +4626,10 @@ def cloud_speech_egress_allowed(env: Mapping[str, str] | None = None) -> bool:
     oq004_val = src.get("SSRA_OQ004_CLOUD_SPEECH_APPROVED", "").strip().lower()
     if oq004_val in ("1", "true", "yes", "on") or mode_val == "reference":
         return True
-    if env is not None and "SSRA_RUNTIME_MODE" not in env:
-        return True
+    if env is not None:
+        # An explicit mapping decides for itself: with no mode it is a synthetic/test mapping; with
+        # a non-reference mode (production) cloud speech stays off until OQ-004 is approved.
+        return "SSRA_RUNTIME_MODE" not in env
     return is_reference_mode()
 
 
@@ -4756,7 +4758,7 @@ def get_cloudflare_voice_fallback_config(
         tts_model_secondary=tts_m2,
         neuron_daily_budget=budget,
         neurons_used_today=get_cloudflare_neurons_used_today(),
-        cloud_egress_allowed=cloud_speech_egress_allowed(src),
+        cloud_egress_allowed=cloud_speech_egress_allowed(env),
     )
 
 
@@ -4887,7 +4889,7 @@ def build_cf_workers_ai_targets(
                 },
             )
         )
-    allow_direct_default = "true" if cloud_speech_egress_allowed(src) else "false"
+    allow_direct_default = "true" if cloud_speech_egress_allowed(env) else "false"
     allow_direct = src.get("CF_ALLOW_DIRECT_REST_FALLBACK", allow_direct_default).strip().lower()
     if not (gw and aig_tok) or allow_direct in ("1", "true", "yes", "on"):
         targets.append(
@@ -5328,11 +5330,78 @@ def transcribe_with_cloudflare_fallback(
     }
 
 
+# Issue #211 (OQ-004): a caller must be told when an outside cloud engine handled their speech.
+# These are the backend names the cloud fallback paths above return; every other non-empty,
+# non-error backend runs on SSRA's own host.
+CLOUD_SPEECH_BACKENDS: frozenset[str] = frozenset({"cf_workers_ai", "gemini", "gemini_tts"})
+_NO_SPEECH_BACKENDS: frozenset[str] = frozenset({"", "error", "unavailable", "none"})
+# English only until Legal approves the wording and its Juba Arabic and Arabic forms (OQ-009).
+CLOUD_SPEECH_DISCLOSURE: dict[str, str] = {
+    "stt": (
+        "SSRA's own speech recognizer was not available, so an outside cloud service "
+        "turned your speech into text for this turn."
+    ),
+    "tts": (
+        "SSRA's own voice was not available, so an outside cloud service read this answer aloud."
+    ),
+}
+
+
+def describe_speech_engine(backend: str | None, kind: Literal["stt", "tts"]) -> dict[str, Any]:
+    """Classify the engine that handled one speech request as local, cloud or none.
+
+    `fallback_used` is true only for a cloud engine, and then `disclosure` carries the sentence the
+    caller must be shown or told. No raw provider error or credential is included.
+    """
+    name = (backend or "").strip().lower()
+    if name in CLOUD_SPEECH_BACKENDS:
+        tier = "cloud"
+    elif name in _NO_SPEECH_BACKENDS:
+        tier = "none"
+    else:
+        tier = "local"
+    return {
+        "kind": kind,
+        "tier": tier,
+        "backend": name or "none",
+        "fallback_used": tier == "cloud",
+        "disclosure": CLOUD_SPEECH_DISCLOSURE[kind] if tier == "cloud" else None,
+    }
+
+
+def speech_engine_availability(
+    *,
+    local_asr: bool,
+    local_tts: bool,
+    env: Mapping[str, str] | None = None,
+) -> dict[str, dict[str, bool]]:
+    """Report, per direction, whether a local engine and an approved cloud fallback can serve.
+
+    A client hides its speaker (or microphone) control when `available` is false instead of
+    offering a control that can only fail (issue #211).
+    """
+    cf_cfg = get_cloudflare_voice_fallback_config(env)
+    return {
+        "stt": {
+            "local": local_asr,
+            "cloud_fallback": cf_cfg.stt_fallback_active,
+            "available": local_asr or cf_cfg.stt_fallback_active,
+        },
+        "tts": {
+            "local": local_tts,
+            "cloud_fallback": cf_cfg.tts_fallback_active,
+            "available": local_tts or cf_cfg.tts_fallback_active,
+        },
+    }
+
+
 __all__ = [
     "APPROVED_VOICE_WER_EVIDENCE",
     "ASR_MODEL_BY_LOCALE",
     "CALLER_RECONNECT_GRACE_SECONDS",
     "CARRYOVER_TTL_SECONDS",
+    "CLOUD_SPEECH_BACKENDS",
+    "CLOUD_SPEECH_DISCLOSURE",
     "DEFAULT_CF_STT_MODEL",
     "DEFAULT_CF_STT_MODEL_2",
     "DEFAULT_CF_TTS_MODEL",
@@ -5411,6 +5480,7 @@ __all__ = [
     "cloud_speech_egress_allowed",
     "compute_transfer_queue_position",
     "consume_cloudflare_neurons",
+    "describe_speech_engine",
     "detect_explicit_language_request",
     "detect_ssra_entity_mishear",
     "evaluate_live_call_risk",
@@ -5453,6 +5523,7 @@ __all__ = [
     "route_voice_turn",
     "select_hybrid_voice_execution_mode",
     "should_drop_ai_frame_when_bridged",
+    "speech_engine_availability",
     "split_receptionist_spoken_sentences",
     "split_tts_sentences",
     "sync_affective_state_to_call_lobby",
