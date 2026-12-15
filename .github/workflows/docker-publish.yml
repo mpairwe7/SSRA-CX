@@ -232,6 +232,8 @@ jobs:
       DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
       COMMIT_SHA: ${{ github.sha }}
       CERT_IDENTITY: https://github.com/${{ github.repository }}/.github/workflows/docker-publish.yml@${{ github.ref }}
+      # The embedded image is optional only when a manual run opted out of building it.
+      EMBEDDED_REQUIRED: ${{ !(github.event_name == 'workflow_dispatch' && !inputs.embed_model) }}
     steps:
       - name: Install pinned cosign
         run: |
@@ -253,14 +255,23 @@ jobs:
           set -euo pipefail
           cosign="${RUNNER_TEMP}/cosign"
           signed=0
-          for spec in "ssra-cx:" "ssra-sunflower-llm:" "ssra-sunflower-llm:-embedded"; do
+          specs=("ssra-cx:" "ssra-sunflower-llm:")
+          if [ "${EMBEDDED_REQUIRED}" = "true" ]; then
+            specs+=("ssra-sunflower-llm:-embedded")
+          else
+            echo "This manual run skipped the embedded image; it is not signed."
+          fi
+          # Every image in specs was pushed by the image job, so a failed lookup or a
+          # missing digest fails the job instead of leaving a published image unsigned.
+          for spec in "${specs[@]}"; do
             name="${spec%%:*}"; suffix="${spec#*:}"; tag="sha-${COMMIT_SHA}${suffix}"
-            meta="$(curl --silent --proto '=https' --tlsv1.2 \
+            meta="$(curl --fail --silent --show-error --retry 5 --retry-all-errors --retry-delay 10 \
+              --proto '=https' --tlsv1.2 \
               "https://hub.docker.com/v2/namespaces/${DOCKERHUB_USERNAME}/repositories/${name}/tags/${tag}")"
             digest="$(printf '%s' "${meta}" | jq -r '.digest // empty')"
-            if [ -z "${digest}" ]; then
-              echo "No ${name}:${tag} was pushed by this run; nothing to sign."
-              continue
+            if [[ ! "${digest}" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+              echo "::error::Could not resolve the digest of ${name}:${tag}; refusing to leave it unsigned."
+              exit 1
             fi
             ref="docker.io/${DOCKERHUB_USERNAME}/${name}@${digest}"
             "${cosign}" sign --yes "${ref}"
@@ -270,8 +281,8 @@ jobs:
             printf -- '- Signed and verified `%s`\n' "${ref}" >> "$GITHUB_STEP_SUMMARY"
             signed=$((signed + 1))
           done
-          if [ "${signed}" -eq 0 ]; then
-            echo "::error::No image from this run was found to sign."
+          if [ "${signed}" -ne "${#specs[@]}" ]; then
+            echo "::error::Signed ${signed} of ${#specs[@]} images."
             exit 1
           fi
 
