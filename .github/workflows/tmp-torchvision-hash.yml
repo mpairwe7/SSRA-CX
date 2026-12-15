@@ -1,0 +1,31 @@
+# TEMPORARY (issue #211): resolve the CPU torchvision wheel hash; removed in the next commit.
+name: tmp-torchvision-hash
+on:
+  push:
+    branches: ["claude/project-thread-efxpzx"]
+    paths: [".github/workflows/tmp-torchvision-hash.yml"]
+permissions:
+  contents: read
+jobs:
+  hash:
+    runs-on: ubuntu-24.04
+    container: python:3.14.10-slim-trixie@sha256:f57c4c23b985d95deea5bc5249e2f9c8a512b4cc9d5d3fd31900cbd2f5f0a604
+    steps:
+      - name: Resolve torchvision for torch 2.15.0+cpu
+        run: |
+          set -eu
+          apt-get update -qq && apt-get install -y -qq binutils >/dev/null
+          mkdir /w && cd /w
+          pip download --quiet --no-deps --only-binary=:all: --index-url https://download.pytorch.org/whl/cpu "torch==2.15.0+cpu"
+          for v in 0.29.2 0.30.0 0.29.1; do
+            pip download --quiet --no-deps --only-binary=:all: --index-url https://download.pytorch.org/whl/cpu "torchvision==${v}+cpu" && break || true
+          done
+          ls -la
+          sha256sum *.whl
+          for w in torchvision-*.whl; do
+            python -m zipfile -e "$w" tv
+            unzip_meta=$(find tv -name METADATA); grep -E "^(Version|Requires-Dist)" "$unzip_meta"
+            find tv -name "*.so*" -exec sh -c 'echo "== $1"; readelf -d "$1" | grep NEEDED' _ {} \;
+          done
+          python -m venv /v && /v/bin/pip install --quiet --no-deps ./torch-*.whl ./torchvision-*.whl numpy pillow typing_extensions sympy filelock jinja2 networkx fsspec mpmath markupsafe setuptools
+          /v/bin/python -c "import torch, torchvision; from torchvision.transforms.v2 import functional as F; print('import ok', torch.__version__, torchvision.__version__)"
