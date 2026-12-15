@@ -253,18 +253,17 @@ class Handler(BaseHTTPRequestHandler):
         if not _busy.acquire(blocking=False):
             self._json(503, {"error": "busy"})
             return
+        # Release the slot before replying, so a client's next request never sees a stale "busy".
         try:
-            result = transcribe(audio, language)
+            status, payload = HTTPStatus.OK, transcribe(audio, language)
         except AudioTooLongError:
-            self._json(413, {"error": "audio_too_long", "max_seconds": MAX_AUDIO_SECONDS})
-            return
+            status, payload = 413, {"error": "audio_too_long", "max_seconds": MAX_AUDIO_SECONDS}
         except Exception as exc:
             log.warning("transcribe failed: %s", type(exc).__name__)
-            self._json(500, {"error": "transcription_failed"})
-            return
+            status, payload = 500, {"error": "transcription_failed"}
         finally:
             _busy.release()
-        self._json(HTTPStatus.OK, result)
+        self._json(status, payload)
 
 
 def main() -> None:
