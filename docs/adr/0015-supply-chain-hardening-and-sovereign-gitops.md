@@ -37,7 +37,7 @@ We adopt Option 2 as a repository safety baseline:
    - Reject `pull_request_target`, require checkout without persisted credentials, run a full-reachable-history Gitleaks gate, and run the pinned zizmor workflow audit.
 3. **Artifact Provenance and SBOM:**
    - Generate the existing CycloneDX SBOM and provenance evidence as repository artifacts, while treating them as evidence targets rather than verified production attestations.
-   - Do not claim image, model, or knowledge-manifest signing; do not select a registry, trust root, or pre-run verification point until OQ-018 is decided.
+   - Do not claim production image, model, or knowledge-manifest signing; do not select a production registry, trust root, or pre-run verification point until OQ-018 is decided. The development-only image signing in Section 7 is the one recorded exception.
 4. **Portable CI:**
    - Keep CI pipeline logic in `Taskfile.yml` so `.github/workflows/ci.yml` remains a thin wrapper that can be reviewed and ported to an SSRA-approved runner environment.
 
@@ -50,3 +50,11 @@ We adopt Option 2 as a repository safety baseline:
 ## 6. Reversal Cost & Migration Path
 
 - **Reversal Cost:** Medium. Because all CI steps invoke `task <target>`, migrating between GitHub Actions, GitLab CI, or Forgejo requires changing only the thin pipeline YAML wrapper.
+
+## 7. Amendment (2026-12-15, issue #211): Development-Only Image Signing
+
+- **Scope:** Container images that `.github/workflows/docker-publish.yml` pushes to the project's development Docker Hub namespace, and the reference Hugging Face Space that `deploy-space` updates. It does not cover production releases, model weights, or knowledge manifests.
+- **Interim trust root:** Keyless cosign `v2.6.6` signatures bound to the GitHub OIDC identity `https://github.com/<repo>/.github/workflows/docker-publish.yml@<ref>`, issuer `https://token.actions.githubusercontent.com`, recorded in the Sigstore public-good Fulcio/Rekor instance.
+- **Verification point:** The `sign` job signs and verifies every digest the run pushed and fails if any required digest cannot be resolved. `deploy-space` refuses an `ssra-cx` digest whose signature does not verify for `docker-publish.yml@refs/heads/main`.
+- **Approval:** Chosen by the project owner as a development control while OQ-018 is open. It is not SSRA's answer to OQ-018 questions 1–3 and must not be cited as production artifact trust.
+- **Exit:** When SSRA ICT, SecOps & Procurement answer OQ-018, replace this identity, root, and verification point with the approved ones and close this amendment. Reversal cost is low: removing the `sign` job and the `deploy-space` verify step restores the previous state.

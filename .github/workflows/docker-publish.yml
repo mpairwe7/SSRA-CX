@@ -11,6 +11,11 @@
 # Images are public during development (OQ-020 closed, Apache-2.0). After main pushes `ssra-cx`,
 # `deploy-space` points the Space at that exact digest with a one-line Dockerfile, so the Space
 # pulls the CI-built image instead of rebuilding from source.
+#
+# Signing (issue #211, interim for OQ-018): `sign` signs every pushed digest keylessly with cosign
+# (GitHub OIDC identity of this workflow, Sigstore public-good Fulcio/Rekor) and verifies it.
+# `deploy-space` refuses to deploy an `ssra-cx` digest whose signature does not verify against this
+# workflow on main. An SSRA-approved registry and signing identity still replace this (OQ-018).
 
 name: docker-publish
 
@@ -211,9 +216,79 @@ jobs:
             printf '%s\n' "${TAGS}" | sed 's/^/  - `/; s/$/`/'
           } >> "$GITHUB_STEP_SUMMARY"
 
+  sign:
+    name: Sign and verify published images
+    needs: image
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      id-token: write # keyless cosign signature bound to this workflow's OIDC identity
+    env:
+      COSIGN_VERSION: v2.6.6
+      # sha256 of cosign-linux-amd64 v2.6.6 (released 2026-12-03; matches cosign_checksums.txt, verified 2026-12-15)
+      COSIGN_SHA256: 5fa3aa8eb78b8bdb29f129ee080a7581b411fa2240e270174f8b0ce18ef78905
+      DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+      COMMIT_SHA: ${{ github.sha }}
+      CERT_IDENTITY: https://github.com/${{ github.repository }}/.github/workflows/docker-publish.yml@${{ github.ref }}
+      # The embedded image is optional only when a manual run opted out of building it.
+      EMBEDDED_REQUIRED: ${{ !(github.event_name == 'workflow_dispatch' && !inputs.embed_model) }}
+    steps:
+      - name: Install pinned cosign
+        run: |
+          set -euo pipefail
+          curl --fail --silent --show-error --location --proto '=https' --tlsv1.2 -o "${RUNNER_TEMP}/cosign" \
+            "https://github.com/sigstore/cosign/releases/download/${COSIGN_VERSION}/cosign-linux-amd64"
+          echo "${COSIGN_SHA256}  ${RUNNER_TEMP}/cosign" | sha256sum --check --strict -
+          chmod 0755 "${RUNNER_TEMP}/cosign"
+          "${RUNNER_TEMP}/cosign" version
+
+      - name: Log in to Docker Hub
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - name: Sign and verify each pushed digest
+        run: |
+          set -euo pipefail
+          cosign="${RUNNER_TEMP}/cosign"
+          signed=0
+          specs=("ssra-cx:" "ssra-sunflower-llm:")
+          if [ "${EMBEDDED_REQUIRED}" = "true" ]; then
+            specs+=("ssra-sunflower-llm:-embedded")
+          else
+            echo "This manual run skipped the embedded image; it is not signed."
+          fi
+          # Every image in specs was pushed by the image job, so a failed lookup or a
+          # missing digest fails the job instead of leaving a published image unsigned.
+          for spec in "${specs[@]}"; do
+            name="${spec%%:*}"; suffix="${spec#*:}"; tag="sha-${COMMIT_SHA}${suffix}"
+            meta="$(curl --fail --silent --show-error --retry 5 --retry-all-errors --retry-delay 10 \
+              --proto '=https' --tlsv1.2 \
+              "https://hub.docker.com/v2/namespaces/${DOCKERHUB_USERNAME}/repositories/${name}/tags/${tag}")"
+            digest="$(printf '%s' "${meta}" | jq -r '.digest // empty')"
+            if [[ ! "${digest}" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+              echo "::error::Could not resolve the digest of ${name}:${tag}; refusing to leave it unsigned."
+              exit 1
+            fi
+            ref="docker.io/${DOCKERHUB_USERNAME}/${name}@${digest}"
+            "${cosign}" sign --yes "${ref}"
+            "${cosign}" verify "${ref}" \
+              --certificate-identity "${CERT_IDENTITY}" \
+              --certificate-oidc-issuer https://token.actions.githubusercontent.com > /dev/null
+            printf -- '- Signed and verified `%s`\n' "${ref}" >> "$GITHUB_STEP_SUMMARY"
+            signed=$((signed + 1))
+          done
+          if [ "${signed}" -ne "${#specs[@]}" ]; then
+            echo "::error::Signed ${signed} of ${#specs[@]} images."
+            exit 1
+          fi
+
   deploy-space:
     name: Deploy ssra-cx to the Hugging Face Space
-    needs: image
+    needs: [image, sign]
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 60
@@ -245,6 +320,22 @@ jobs:
           fi
           printf 'IMAGE_REF=docker.io/%s/ssra-cx@%s\n' "${DOCKERHUB_USERNAME}" "${digest}" >> "$GITHUB_ENV"
           echo "Deploying docker.io/${DOCKERHUB_USERNAME}/ssra-cx:${tag} (${digest})"
+
+      - name: Verify the image signature before deploying
+        env:
+          COSIGN_VERSION: v2.6.6
+          COSIGN_SHA256: 5fa3aa8eb78b8bdb29f129ee080a7581b411fa2240e270174f8b0ce18ef78905
+          CERT_IDENTITY: https://github.com/${{ github.repository }}/.github/workflows/docker-publish.yml@refs/heads/main
+        run: |
+          set -euo pipefail
+          curl --fail --silent --show-error --location --proto '=https' --tlsv1.2 -o "${RUNNER_TEMP}/cosign" \
+            "https://github.com/sigstore/cosign/releases/download/${COSIGN_VERSION}/cosign-linux-amd64"
+          echo "${COSIGN_SHA256}  ${RUNNER_TEMP}/cosign" | sha256sum --check --strict -
+          chmod 0755 "${RUNNER_TEMP}/cosign"
+          "${RUNNER_TEMP}/cosign" verify "${IMAGE_REF}" \
+            --certificate-identity "${CERT_IDENTITY}" \
+            --certificate-oidc-issuer https://token.actions.githubusercontent.com > /dev/null
+          echo "Signature on ${IMAGE_REF} verified for ${CERT_IDENTITY}."
 
       - name: Point the Space at the image
         run: |

@@ -44,6 +44,7 @@
   2. Which identities may sign images, provenance, and models; which certificate or Sigstore roots, expiry rules, and revocation process must consumers trust?
   3. Where must verification occur before an image pull, Compose start, or model load, and what is the approved response to an unsigned, re-tagged, expired, or revoked artifact?
   4. Which security-fix exception process may temporarily override the dependency cooldown, and who approves, records, and expires it?
+- **Interim control (2026-12-15, issue #211):** `docker-publish` signs every pushed image digest keylessly with cosign `v2.6.6` (GitHub OIDC identity of `docker-publish.yml`, Sigstore public-good Fulcio/Rekor) and verifies it; `deploy-space` refuses an `ssra-cx` digest whose signature does not verify for `docker-publish.yml@refs/heads/main`. This is a development trust root chosen by the project and recorded as the one exception in [ADR-015 Section 7](./adr/0015-supply-chain-hardening-and-sovereign-gitops.md#7-amendment-2026-12-15-issue-211-development-only-image-signing), not an SSRA answer to questions 1–3; model weights are still not signed.
 
 ### OQ-020 — Default Text Model Licence & Redistribution (Closed 2026-12-14)
 - **Blocks:** nothing now; previously production use and public redistribution of the embedded Sunflower image (ADR-031).
