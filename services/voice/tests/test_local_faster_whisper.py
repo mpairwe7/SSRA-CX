@@ -86,6 +86,10 @@ def test_local_asr_config_and_chain() -> None:
         {"SSRA_LOCAL_ASR_URL": "http://127.0.0.1:8003", "SSRA_LOCAL_ASR_TIMEOUT_SECONDS": "7"}
     )
     assert tuned is not None and tuned.timeout_seconds == 7.0
+    capped = get_local_asr_transcriber(
+        {"SSRA_LOCAL_ASR_URL": "http://127.0.0.1:8003", "SSRA_LOCAL_ASR_TIMEOUT_SECONDS": "20"}
+    )  # an override can only shorten the local share of the 45 s BFF budget
+    assert capped is not None and capped.timeout_seconds == 8.0
     with pytest.raises(ValueError):
         LocalWhisperAsrClient("https://asr.example.com")
 

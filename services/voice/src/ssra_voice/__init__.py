@@ -5170,9 +5170,9 @@ def get_local_asr_transcriber(
         timeout = float(src.get("SSRA_LOCAL_ASR_TIMEOUT_SECONDS", "") or 0)
     except ValueError:
         timeout = 0.0
-    return LocalWhisperAsrClient(
-        url, timeout_seconds=timeout if timeout > 0 else DEFAULT_LOCAL_ASR_TIMEOUT_SECONDS
-    )
+    # Capped at the default: a larger override would push the fallback chain past the BFF deadline.
+    capped = min(timeout, DEFAULT_LOCAL_ASR_TIMEOUT_SECONDS) if timeout > 0 else 0.0
+    return LocalWhisperAsrClient(url, timeout_seconds=capped or DEFAULT_LOCAL_ASR_TIMEOUT_SECONDS)
 
 
 def transcribe_with_cloudflare_fallback(
