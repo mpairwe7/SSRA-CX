@@ -2,7 +2,8 @@
 #   --python-platform x86_64-manylinux_2_28 --exclude-newer 2026-12-07T00:00:00Z
 # then made CPU-only (ADR-0032): the CUDA build of torch and every nvidia-*/cuda-*/triton wheel it
 # pulled in are removed, and torch is pinned to the CPU wheel from the official PyTorch index by
-# URL and sha256 (resolved 2026-12-14). x86_64 only, like the rest of this lock.
+# URL and sha256 (resolved 2026-12-14). torchvision 0.29.2+cpu is pinned the same way (resolved
+# 2026-12-15 in CI; links only libtorch/libc10, no CUDA libraries). x86_64 only, like the rest of this lock.
 # Install with: pip install --require-hashes --no-deps -r requirements.txt
 accelerate==1.16.0 \
     --hash=sha256:180885b6d7b05a19dc2dd6f722c5ce930f615e81e9e5f79d3ca910ddb9e6859e \
@@ -1075,6 +1076,10 @@ torch @ https://download.pytorch.org/whl/cpu/torch-2.15.0%2Bcpu-cp314-cp314-many
     #   accelerate
     #   bitsandbytes
     #   transformers
+    #   torchvision
+torchvision @ https://download.pytorch.org/whl/cpu/torchvision-0.29.2%2Bcpu-py3-none-manylinux_2_28_x86_64.whl \
+    --hash=sha256:87631236a47be98ab21301e8cb4fc1cbb9325fe0aa7a022e18d2f894087b68c3
+    # via -r requirements.in
 tqdm==4.70.1 \
     --hash=sha256:c293e525e6fef9c20e8728fd4612df02a0aa31bb5fe91ecd93e123b1b7bffa73 \
     --hash=sha256:cefd0eca11b2a37a3aee776544d4f4ae913f02688135b5556b8788dfa474afc4
