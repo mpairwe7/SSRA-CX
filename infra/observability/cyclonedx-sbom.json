@@ -218,34 +218,46 @@
       "version": "b1c0e112f8a52c2b750a31f44b82e18193d45a71"
     },
     {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "ab91ba1bdc43f24c768b1269ee48a2ca8e5942e328a7826534a0deae456143fc"
+        }
+      ],
       "modelCard": {
         "modelParameters": {
           "approach": {
             "type": "supervised"
           },
-          "architectureFamily": "transformers-serve",
+          "architectureFamily": "llama.cpp-server",
           "task": "llm_fast_router"
         }
       },
-      "name": "Sunbird/Sunflower-Qwen3.5-9B-bnb-4bit",
-      "purl": "pkg:huggingface/Sunbird/Sunflower-Qwen3.5-9B-bnb-4bit@37246b26caf4e8ed8f883fbff1e51dbf00815104",
+      "name": "landwind22/ssra-assist-sunflower-qwen3.5-9b-q4-k-m",
+      "purl": "pkg:huggingface/landwind22/ssra-assist-sunflower-qwen3.5-9b-q4-k-m@d35ef9911900abbdd8890598148cc4bc8638ddc8",
       "type": "machine-learning-model",
-      "version": "37246b26caf4e8ed8f883fbff1e51dbf00815104"
+      "version": "d35ef9911900abbdd8890598148cc4bc8638ddc8"
     },
     {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "ab91ba1bdc43f24c768b1269ee48a2ca8e5942e328a7826534a0deae456143fc"
+        }
+      ],
       "modelCard": {
         "modelParameters": {
           "approach": {
             "type": "supervised"
           },
-          "architectureFamily": "transformers-serve",
+          "architectureFamily": "llama.cpp-server",
           "task": "llm_primary"
         }
       },
-      "name": "Sunbird/Sunflower-Qwen3.5-9B-bnb-4bit",
-      "purl": "pkg:huggingface/Sunbird/Sunflower-Qwen3.5-9B-bnb-4bit@37246b26caf4e8ed8f883fbff1e51dbf00815104",
+      "name": "landwind22/ssra-assist-sunflower-qwen3.5-9b-q4-k-m",
+      "purl": "pkg:huggingface/landwind22/ssra-assist-sunflower-qwen3.5-9b-q4-k-m@d35ef9911900abbdd8890598148cc4bc8638ddc8",
       "type": "machine-learning-model",
-      "version": "37246b26caf4e8ed8f883fbff1e51dbf00815104"
+      "version": "d35ef9911900abbdd8890598148cc4bc8638ddc8"
     },
     {
       "modelCard": {

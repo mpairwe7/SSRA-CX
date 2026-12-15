@@ -5,6 +5,15 @@
 **Current Status:** Phases 0–4 contain reference implementations; Gates R0 and R1 are approved for non-production remediation. Production readiness remains blocked by provider, staff identity, analytics provenance, durable-state questions, artifact/model trust, and later phase gates. Local verification is separate from production approval.
 **Single Source of Truth:** [`docs/00-master-prompt.md`](./00-master-prompt.md)
 
+## 0.30 [Sunflower GGUF Primary & Lean CPU Model Containers](./adr/0034-sunflower-gguf-primary-and-cpu-runtime.md) (2026-12-15)
+
+- **Primary local/reference TTT artifact:** `ai/routing/model-routing.yaml` (`2026.12.3`) routes `llm_primary` and `llm_fast_router` to the supplied `Sunflower-Qwen3.5-9B-Q4_K_M.gguf`, pinned at `landwind22/ssra-assist-sunflower-qwen3.5-9b-q4-k-m` commit `d35ef9911900abbdd8890598148cc4bc8638ddc8`, SHA-256 `ab91ba1bdc43f24c768b1269ee48a2ca8e5942e328a7826534a0deae456143fc`, served by CPU llama.cpp b12464.
+- **CPU model image trim:** removed the TTT image's Transformers, Torch, bitsandbytes, torchvision, Pillow, and related Python model dependency stack; multi-stage builds retain the native `llama-server`, its CPU backend libraries, and OpenMP runtime. The model image has no CUDA/cuDNN/NCCL or GPU reservation. ASR's independent CPU dependencies are unchanged.
+- **Reproducible artifact build:** BuildKit fetches the GGUF from an immutable Hub commit using `ADD --checksum`; the llama.cpp archive and OCI image are pinned and the archive checksum is verified against upstream provenance. CycloneDX ML-BOM includes the GGUF SHA-256. `assert-cpu-only.sh` now checks the native model runtimes and final Space image for GPU libraries.
+- **Default Space and production gates:** root `Dockerfile`'s `default` target excludes both the 5.3 GB model and llama.cpp runtime and sets `SSRA_SUNFLOWER_ENABLED=0`; the explicit `space-with-sunflower` and service `embedded` targets are for local/reference use. The production Compose profile does not start this model. `OQ-018` trust/signing and `OQ-020` provenance/license/redistribution remain open; the previous bnb checkpoint's license status does not apply to this GGUF.
+- **Evaluation status:** no build, inference, latency, locale, or golden evaluation was run for this exact artifact. Existing parent-checkpoint language claims do not establish behavior of this conversion.
+- **Threat-model delta:** smaller Python/native dependency surface reduces package exposure; the llama.cpp HTTP server and GGUF parser are now part of the model TCB. A matching digest establishes bytes only, not publisher trust, source lineage, or redistribution rights.
+
 ## 0.29 Signed Images Before Deployment (issue #211 phase 2, 2026-12-15)
 
 - **Sign:** a new `sign` job in `.github/workflows/docker-publish.yml` (pushes only; `id-token: write` on that job alone) installs cosign `v2.6.6` from the official release by sha256 (`5fa3aa8e…8905`, released 2026-12-03, checksum matched `cosign_checksums.txt` in a temporary CI job, verified 2026-12-15), signs each digest this run pushed (`ssra-cx`, `ssra-sunflower-llm`, `ssra-sunflower-llm` `-embedded`) keylessly, and verifies the signature against the workflow identity. It fails if any required digest cannot be resolved (Docker Hub lookups retry, then error); the embedded image is optional only on a manual run that opted out of building it.
@@ -21,7 +30,7 @@
 - **Traceability:** [`docs/ai-governance/issue-211-traceability.md`](./ai-governance/issue-211-traceability.md) maps every issue #211 gap to its PR, open question and owner.
 - **Threat-model delta:** less cross-border audio by default (closed default hole); no new egress. Responses add engine metadata only (no provider error text, no credentials).
 
-## 0.27 CPU-Only Images: No GPU Libraries (2026-12-15)
+## 0.27 CPU-Only Images: No GPU Libraries (2026-12-15; implementation superseded for Sunflower by 0.30)
 
 - **Audit (both published images, `ssra-cx` and `ssra-sunflower-llm`):** every wheel in `services/llm-sunflower/requirements.txt` and `services/asr-whisper/requirements.txt` was downloaded from PyPI and listed. `torch 2.15.0+cpu` and `torchvision 0.29.2+cpu` are the CPU builds; no `nvidia-*` or `triton` package is locked; the application packages in the runtime stage are pure CPU. The one finding: the `bitsandbytes 0.50.2` wheel ships GPU builds of its kernels (`libbitsandbytes_cuda118`–`cuda132`, `rocm64`–`rocm72`, `xpu2025`/`xpu2026`; about 170 MB) next to `libbitsandbytes_cpu.so`.
 - **Fix:** both Dockerfiles delete every `libbitsandbytes_*.so` except the CPU one right after install, then import `bitsandbytes` with CPU torch to prove it still loads.
@@ -29,7 +38,7 @@
 - **Known limit:** `ctranslate2 4.9.2` (ASR) has CUDA code compiled into `libctranslate2` but bundles no CUDA library; it would only `dlopen` `libcublas` on a GPU host, which these images never are. No CPU-only CTranslate2 wheel is published.
 - **Out of scope:** the GPU Compose profile's `vllm-fp8` service pulls the upstream vLLM image for GPU hosts; nothing from this repository publishes it.
 
-## 0.26 Sunflower Processor Dependency & December 2026 Governance Review (issue #211, 2026-12-15)
+## 0.26 Sunflower Processor Dependency & December 2026 Governance Review (issue #211, 2026-12-15; superseded for the text-model runtime by 0.30)
 
 - **Fix:** on the Space, `transformers serve` exited at start-up because Qwen3.5 checkpoints ship a multimodal processor (`Qwen3VLProcessor`: tokenizer, `Qwen2VLImageProcessor`, `Qwen3VLVideoProcessor`) that the server loads even for text-only chat, its image processor needs Pillow, and its video processor needs torchvision. `services/llm-sunflower/requirements.txt` now pins `pillow 13.0.0` (released 2026-10-16, hashes from PyPI through `uv pip compile --exclude-newer 2026-12-07`) and `torchvision 0.29.2+cpu` (released 2026-10-28 with `torch 2.15.0`) from `download.pytorch.org/whl/cpu` by URL and sha256 (`87631236…68c3`), both verified 2026-12-15. The hash was resolved by a temporary CI job, which also showed the wheel links only `libtorch`/`libc10` (no CUDA libraries) and imports with `torch 2.15.0+cpu`. The PyPI torchvision wheel is not used because it bundles `libcudart` and `libnvjpeg`.
 - **Regression guard:** the Space `Dockerfile` (`llm_model` stage) and `services/llm-sunflower/Dockerfile` (`model` stage) load the pinned revision's processor offline with `AutoProcessor` at build time, so a missing dependency fails the build instead of killing the model server after deployment. Phrasing stays off (`SSRA_LLM_COMPOSE_MODE=off`).

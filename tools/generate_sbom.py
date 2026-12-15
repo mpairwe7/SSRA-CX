@@ -50,7 +50,7 @@ def build_sbom() -> dict[str, Any]:
             }
         )
 
-    # CycloneDX 1.6 ML-BOM: Include sovereign vLLM & HuggingFace cache models
+    # CycloneDX 1.6 ML-BOM: Include models and their SHA-256 artifact digests when available.
     hf_models = routing_data.get("hf_cache", {}).get("models", {})
     for model_key, cfg in sorted(hf_models.items()):
         if not isinstance(cfg, dict):
@@ -58,21 +58,23 @@ def build_sbom() -> dict[str, Any]:
         repo_id = cfg.get("repo_id")
         revision = str(cfg.get("revision") or "unknown")
         if repo_id:
-            components.append(
-                {
-                    "type": "machine-learning-model",
-                    "name": str(repo_id),
-                    "version": revision,
-                    "purl": f"pkg:huggingface/{repo_id}@{revision}",
-                    "modelCard": {
-                        "modelParameters": {
-                            "approach": {"type": "supervised"},
-                            "task": model_key,
-                            "architectureFamily": str(cfg.get("engine", "vllm")),
-                        }
-                    },
-                }
-            )
+            model_component: dict[str, Any] = {
+                "type": "machine-learning-model",
+                "name": str(repo_id),
+                "version": revision,
+                "purl": f"pkg:huggingface/{repo_id}@{revision}",
+                "modelCard": {
+                    "modelParameters": {
+                        "approach": {"type": "supervised"},
+                        "task": model_key,
+                        "architectureFamily": str(cfg.get("engine", "vllm")),
+                    }
+                },
+            }
+            sha256 = cfg.get("sha256")
+            if isinstance(sha256, str) and sha256:
+                model_component["hashes"] = [{"alg": "SHA-256", "content": sha256}]
+            components.append(model_component)
         checkpoints = cfg.get("checkpoints_by_locale")
         rev_map = cfg.get("revisions_by_checkpoint") or {}
         if isinstance(checkpoints, dict):

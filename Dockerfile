@@ -1,12 +1,14 @@
 # syntax=docker/dockerfile:1.29.0@sha256:572cebbc2b15e6f84c077742952674889cb63cd5e9b80abdffcbe587b6f19183
 # Hardened Multi-Stage Container for SSRA Assist Unified Space Runtime (CIS Docker Benchmark v1.7)
-# CPU image for the Hugging Face Space (ADR-0031). Alongside the API, runtime and web BFF it runs the
-# default text model, Sunbird/Sunflower-Qwen3.5-9B-bnb-4bit, on CPU via `transformers serve` on
-# 127.0.0.1:8002 (bitsandbytes 0.50 ships native CPU NF4 kernels). The pinned weights are embedded
-# at build time so a Space restart does not re-download 7.9 GB. Set the Space variable
-# SSRA_SUNFLOWER_ENABLED=0 to skip starting the model (it needs ~10 GB of the Space's 16 GB RAM).
-ARG SUNFLOWER_REPO=Sunbird/Sunflower-Qwen3.5-9B-bnb-4bit
-ARG SUNFLOWER_REVISION=37246b26caf4e8ed8f883fbff1e51dbf00815104
+# CPU image for the Hugging Face Space. The optional `space-with-sunflower` target embeds the
+# SHA-256-verified primary GGUF and runs it with llama.cpp b12464. The default target carries only
+# the app and its separate ASR runtime; it omits llama.cpp and the GGUF while OQ-018 remains open.
+# No Torch, CUDA, Transformers, bitsandbytes, torchvision, or Triton packages are installed in TTT.
+ARG LLAMA_CPP_IMAGE=ghcr.io/ggml-org/llama.cpp:server-b12464@sha256:5b43086e3ba7ea5794d72904654f6cd41224a9b1c6ac0398f4940ee380d30f23
+ARG PYTHON_IMAGE=python:3.14.10-slim-trixie@sha256:f57c4c23b985d95deea5bc5249e2f9c8a512b4cc9d5d3fd31900cbd2f5f0a604
+ARG SUNFLOWER_REPO=landwind22/ssra-assist-sunflower-qwen3.5-9b-q4-k-m
+ARG SUNFLOWER_REVISION=d35ef9911900abbdd8890598148cc4bc8638ddc8
+ARG SUNFLOWER_SHA256=ab91ba1bdc43f24c768b1269ee48a2ca8e5942e328a7826534a0deae456143fc
 # Primary speech-to-text (ADR-0033): Sunbird faster-whisper (CTranslate2), CPU int8, 4 threads.
 # The repo is gated: the HF_TOKEN build secret must belong to an account that accepted its terms.
 ARG ASR_REPO=Sunbird/faster-whisper-51-african-languages
@@ -15,54 +17,28 @@ ARG ASR_REVISION=fcb165d5fa98b771e745ffcb0b8c886771038da9
 FROM node:24.23.0-trixie-slim@sha256:83079001d4ca6bf276035aa1c7b819b9542fc87a858a4fdc52ccc014bbf92143 AS node_runtime
 RUN mkdir -p /opt/node-libs && cp -a /usr/lib/*/libstdc++.so.6* /opt/node-libs/
 
-# Hash-locked model-server virtualenv, isolated from the application's own Python packages.
-FROM python:3.14.10-slim-trixie@sha256:f57c4c23b985d95deea5bc5249e2f9c8a512b4cc9d5d3fd31900cbd2f5f0a604 AS llm_deps
-COPY services/llm-sunflower/requirements.txt /tmp/requirements.txt
-RUN --mount=type=cache,target=/root/.cache/pip,sharing=locked \
-    python -m venv /opt/llm-venv && \
-    /opt/llm-venv/bin/pip install --disable-pip-version-check --require-hashes --no-deps -r /tmp/requirements.txt
-# CPU-only image: the bitsandbytes wheel ships GPU builds of its kernels (CUDA 11.8-13.2, ROCm,
-# Intel XPU; about 170 MB). Keep only libbitsandbytes_cpu.so, then fail on any GPU library left.
-RUN --mount=type=bind,source=infra/docker/assert-cpu-only.sh,target=/tmp/assert-cpu-only.sh \
-    find /opt/llm-venv -path '*/site-packages/bitsandbytes/libbitsandbytes_*.so' \
-      ! -name 'libbitsandbytes_cpu.so' -delete && \
-    test -s "$(find /opt/llm-venv -path '*/site-packages/bitsandbytes/libbitsandbytes_cpu.so')" && \
-    sh /tmp/assert-cpu-only.sh /opt/llm-venv && \
-    /opt/llm-venv/bin/python -c "import torch, bitsandbytes; assert not torch.cuda.is_available(); print('bitsandbytes', bitsandbytes.__version__, 'on torch', torch.__version__)"
+# Extract the server and CPU backend libraries from the official, attested b12464 release archive.
+# The checksum is listed in ggml-org/llama.cpp's SLSA provenance; only llama-server and required
+# CPU .so files are retained. The pinned CPU server image supplies libgomp and remains a build stage.
+FROM ${PYTHON_IMAGE} AS llama_unpack
+ADD --checksum=sha256:7dd1899af7f0ddda42920d383b7dcda7097c1e5e45fcef582b68ea66badb46de \
+    https://github.com/ggml-org/llama.cpp/releases/download/b12464/llama-b12464-bin-ubuntu-x64.tar.gz \
+    /tmp/llama-b12464-bin-ubuntu-x64.tar.gz
+COPY services/llm-sunflower/extract-runtime.sh /tmp/extract-runtime.sh
+RUN /bin/sh /tmp/extract-runtime.sh /tmp/llama-b12464-bin-ubuntu-x64.tar.gz /opt/llama-cpp
 
-# Pinned Sunflower weights (public repo; an optional HF_TOKEN build secret only lifts rate limits).
-# huggingface-hub 2.x keeps Xet-backed files in a shared blob store outside the repo folder and
-# links to it, so the stages below turn that store off, copy blobs as real files (cp -L), and fail
-# the build on any broken link or missing weights.
-FROM llm_deps AS llm_model
-ARG SUNFLOWER_REPO
-ARG SUNFLOWER_REVISION
-RUN --mount=type=secret,id=HF_TOKEN,required=false \
-    --mount=type=cache,target=/root/.cache/huggingface,sharing=locked \
-    set -eu; \
-    export HF_HUB_DISABLE_SHARED_BLOBS=1; \
-    if [ -s /run/secrets/HF_TOKEN ]; then HF_TOKEN="$(cat /run/secrets/HF_TOKEN)"; export HF_TOKEN; fi; \
-    repo_dir="models--$(echo "${SUNFLOWER_REPO}" | sed 's#/#--#g')"; \
-    /opt/llm-venv/bin/hf download "${SUNFLOWER_REPO}" --revision "${SUNFLOWER_REVISION}" \
-      --cache-dir /root/.cache/huggingface/hub --exclude ".gitattributes"; \
-    src="/root/.cache/huggingface/hub/${repo_dir}"; dst="/opt/models/hub/${repo_dir}"; \
-    mkdir -p "${dst}"; \
-    for d in refs snapshots; do if [ -e "${src}/${d}" ]; then cp -a "${src}/${d}" "${dst}/"; fi; done; \
-    cp -aL "${src}/blobs" "${dst}/"; \
-    if [ -n "$(find "${dst}" -xtype l)" ]; then \
-      echo "ERROR: broken links in ${dst}:" >&2; find "${dst}" -xtype l >&2; exit 1; \
-    fi; \
-    test -s "${dst}/snapshots/${SUNFLOWER_REVISION}/config.json"; \
-    test -n "$(find -L "${dst}/snapshots/${SUNFLOWER_REVISION}" -name '*.safetensors' -size +1M)"
-# `transformers serve` loads the model's processor before its weights, and Qwen3.5 ships a multimodal
-# processor (tokenizer, image and video) even for text-only chat. Load it here, offline, so a missing
-# dependency fails the build instead of killing the model server when it starts (issue #211).
-RUN HF_HUB_OFFLINE=1 HF_HUB_CACHE=/opt/models/hub /opt/llm-venv/bin/python -c "import os; from transformers import AutoProcessor; \
-p = AutoProcessor.from_pretrained(os.environ['SUNFLOWER_REPO'], revision=os.environ['SUNFLOWER_REVISION']); \
-print('Sunflower processor loads:', type(p).__name__, {a: type(getattr(p, a, None)).__name__ for a in ('tokenizer', 'image_processor', 'video_processor')})"
+FROM ${LLAMA_CPP_IMAGE} AS llama_cpu_runtime
+
+# Optional Space model payload: the target embeds the public GGUF at build time by immutable Hub
+# commit, and BuildKit verifies its digest. It is excluded from the default production Space image
+# while OQ-018 remains open.
+FROM scratch AS llm_model
+ADD --checksum=sha256:ab91ba1bdc43f24c768b1269ee48a2ca8e5942e328a7826534a0deae456143fc \
+    https://huggingface.co/landwind22/ssra-assist-sunflower-qwen3.5-9b-q4-k-m/resolve/d35ef9911900abbdd8890598148cc4bc8638ddc8/Sunflower-Qwen3.5-9B-Q4_K_M.gguf \
+    /Sunflower-Qwen3.5-9B-Q4_K_M.gguf
 
 # Hash-locked CPU ASR virtualenv (faster-whisper + CTranslate2; no torch/CUDA), isolated like the LLM.
-FROM python:3.14.10-slim-trixie@sha256:f57c4c23b985d95deea5bc5249e2f9c8a512b4cc9d5d3fd31900cbd2f5f0a604 AS asr_deps
+FROM ${PYTHON_IMAGE} AS asr_deps
 COPY services/asr-whisper/requirements.txt /tmp/requirements.txt
 RUN --mount=type=cache,target=/root/.cache/pip,sharing=locked \
     python -m venv /opt/asr-venv && \
@@ -105,9 +81,7 @@ RUN --mount=type=secret,id=HF_TOKEN,required=false \
     fi; \
     test -s "${dst}/snapshots/${ASR_REVISION}/model.bin"
 
-FROM python:3.14.10-slim-trixie@sha256:f57c4c23b985d95deea5bc5249e2f9c8a512b4cc9d5d3fd31900cbd2f5f0a604 AS runtime
-ARG SUNFLOWER_REPO
-ARG SUNFLOWER_REVISION
+FROM ${PYTHON_IMAGE} AS runtime
 ARG ASR_REPO
 ARG ASR_REVISION
 
@@ -117,9 +91,7 @@ LABEL org.opencontainers.image.title="ssra-cx-space" \
 
 COPY --from=node_runtime /usr/local/bin/node /usr/local/bin/node
 COPY --from=node_runtime /opt/node-libs/ /usr/local/lib/
-# Weights first (rarely change), then the model-server venv, so app edits reuse both layers.
-COPY --link --from=llm_model --chown=10001:10001 /opt/models/hub /opt/models/hub
-COPY --link --from=llm_deps /opt/llm-venv /opt/llm-venv
+RUN install -d /opt/models
 COPY --link --from=asr_model --chown=10001:10001 /opt/models/hub /opt/models/hub
 COPY --link --from=asr_deps /opt/asr-venv /opt/asr-venv
 COPY --chmod=0555 services/llm-sunflower/entrypoint.sh /usr/local/bin/sunflower-serve
@@ -129,28 +101,14 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     PYTHONFAULTHANDLER=1 \
     HF_HUB_OFFLINE=1 \
-    TRANSFORMERS_OFFLINE=1 \
     SSRA_RUNTIME_MODE=production \
     NODE_ENV=production \
     HOSTNAME="0.0.0.0" \
     PORT=7860 \
     INTERNAL_API_URL="http://127.0.0.1:8000" \
     INTERNAL_RUNTIME_URL="http://127.0.0.1:8001" \
-    LLM_MODEL="${SUNFLOWER_REPO}@${SUNFLOWER_REVISION}" \
-    SSRA_SUNFLOWER_ENABLED=1 \
-    SSRA_VLLM_SUNFLOWER_URL="http://127.0.0.1:8002/v1" \
-    SUNFLOWER_MODEL="${SUNFLOWER_REPO}@${SUNFLOWER_REVISION}" \
-    SUNFLOWER_PORT=8002 \
-    SUNFLOWER_PRELOAD=1 \
-    SSRA_LLM_GATEWAY_URL="http://127.0.0.1:8090/v1" \
-    SSRA_LLM_UPSTREAM_URL="http://127.0.0.1:8002/v1" \
-    SSRA_LLM_MODEL="${SUNFLOWER_REPO}@${SUNFLOWER_REVISION}" \
+    SSRA_SUNFLOWER_ENABLED=0 \
     SSRA_LLM_COMPOSE_MODE=off \
-    SSRA_LLM_TIMEOUT_SECONDS=9 \
-    SSRA_LLM_UPSTREAM_TIMEOUT_SECONDS=10 \
-    SSRA_LLM_MAX_TOKENS=160 \
-    SSRA_LLM_MAX_TOKENS_CAP=512 \
-    SUNFLOWER_DTYPE=bfloat16 \
     SSRA_ASR_ENABLED=1 \
     SSRA_ASR_MODEL="${ASR_REPO}" \
     SSRA_ASR_REVISION="${ASR_REVISION}" \
@@ -161,8 +119,6 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     SSRA_ASR_PORT=8003 \
     SSRA_LOCAL_ASR_URL="http://127.0.0.1:8003" \
     SSRA_LOCAL_ASR_TIMEOUT_SECONDS=8 \
-    SUNFLOWER_MAX_MODEL_LEN=4096 \
-    SUNFLOWER_REASONING=off \
     HF_HUB_CACHE=/opt/models/hub \
     HF_HOME=/tmp/hf_home \
     HF_HUB_DISABLE_TELEMETRY=1 \
@@ -170,7 +126,6 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONPATH="/app/libs/ssra_core/src:/app/libs/ssra_security/src:/app/libs/ssra_rules/src:/app/libs/ssra_llm/src:/app/libs/ssra_mcp/src:/app/libs/ssra_adapters/src:/app/libs/ssra_testing/src:/app/mcp-servers/knowledge/src:/app/mcp-servers/tax-facts/src:/app/mcp-servers/official-channels/src:/app/mcp-servers/taxpayer/src:/app/mcp-servers/ledger/src:/app/mcp-servers/payments-info/src:/app/mcp-servers/tcc/src:/app/mcp-servers/customs/src:/app/mcp-servers/cases/src:/app/mcp-servers/appointments/src:/app/mcp-servers/notifications/src:/app/services/api/src:/app/services/agent-runtime/src:/app/services/channel-gateway/src:/app/services/voice/src:/app/services/workers/src"
 
 RUN --mount=type=cache,target=/root/.cache/pip,sharing=locked \
-    ldconfig && \
     node --version && \
     groupadd --gid 10001 ssra && \
     useradd --uid 10001 --gid 10001 --shell /usr/sbin/nologin --no-create-home ssra && \
@@ -196,3 +151,51 @@ EXPOSE 7860
 HEALTHCHECK --interval=15s --timeout=5s --start-period=10s --retries=5 \
   CMD ["python3", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:7860/healthz')"]
 CMD ["/usr/local/bin/ssra-space-start"]
+
+# Explicitly opt into the new model only for approved local/reference builds.
+FROM runtime AS space-with-sunflower
+ARG SUNFLOWER_REPO
+ARG SUNFLOWER_REVISION
+ARG SUNFLOWER_SHA256
+ARG LLAMA_CPP_IMAGE
+LABEL org.opencontainers.image.licenses="NOASSERTION" \
+      ai.ssra.model.repo="${SUNFLOWER_REPO}" \
+      ai.ssra.model.revision="${SUNFLOWER_REVISION}" \
+      ai.ssra.model.sha256="${SUNFLOWER_SHA256}" \
+      ai.ssra.llama.cpp.image="${LLAMA_CPP_IMAGE}"
+ENV SUNFLOWER_REPO="${SUNFLOWER_REPO}" \
+    SUNFLOWER_REVISION="${SUNFLOWER_REVISION}" \
+    SUNFLOWER_SHA256="${SUNFLOWER_SHA256}" \
+    SUNFLOWER_MODEL="ssra-sovereign/sunflower-qwen3.5-9b" \
+    SUNFLOWER_MODEL_PATH="/opt/models/Sunflower-Qwen3.5-9B-Q4_K_M.gguf" \
+    SUNFLOWER_SERVER_BIN="/opt/llama-cpp/llama-server" \
+    SUNFLOWER_HOST=127.0.0.1 \
+    SUNFLOWER_THREADS=auto \
+    SUNFLOWER_PORT=8002 \
+    SUNFLOWER_MAX_MODEL_LEN=8192 \
+    SUNFLOWER_REASONING=off \
+    LLM_MODEL="ssra-sovereign/sunflower-qwen3.5-9b" \
+    SSRA_VLLM_SUNFLOWER_URL="http://127.0.0.1:8002/v1" \
+    SSRA_LLM_GATEWAY_URL="http://127.0.0.1:8090/v1" \
+    SSRA_LLM_UPSTREAM_URL="http://127.0.0.1:8002/v1" \
+    SSRA_LLM_MODEL="ssra-sovereign/sunflower-qwen3.5-9b" \
+    SSRA_LLM_TIMEOUT_SECONDS=9 \
+    SSRA_LLM_UPSTREAM_TIMEOUT_SECONDS=10 \
+    SSRA_LLM_MAX_TOKENS=160 \
+    SSRA_LLM_MAX_TOKENS_CAP=512
+USER 0:0
+RUN install -d /opt/llama-cpp
+COPY --chown=10001:10001 --from=llama_unpack /opt/llama-cpp/ /opt/llama-cpp/
+COPY --chown=10001:10001 --from=llama_cpu_runtime /usr/lib/*/libgomp.so.1* /opt/llama-cpp/
+ENV SUNFLOWER_LD_LIBRARY_PATH="/opt/llama-cpp:/usr/local/lib" \
+    GGML_BACKEND_PATH="/opt/llama-cpp"
+RUN LD_LIBRARY_PATH=/opt/llama-cpp:/usr/local/lib ldd /opt/llama-cpp/llama-server > /tmp/llama-ldd.txt && \
+    ! grep -q 'not found' /tmp/llama-ldd.txt
+RUN --mount=type=bind,source=infra/docker/assert-cpu-only.sh,target=/tmp/assert-cpu-only.sh \
+    sh /tmp/assert-cpu-only.sh /opt/llama-cpp /usr/local /usr/lib
+COPY --link --from=llm_model --chown=10001:10001 /Sunflower-Qwen3.5-9B-Q4_K_M.gguf /opt/models/Sunflower-Qwen3.5-9B-Q4_K_M.gguf
+ENV SSRA_SUNFLOWER_ENABLED=0
+USER 10001:10001
+
+# Keep the default target last so CI and Space publishing do not embed an artifact still gated by OQ-018.
+FROM runtime AS default
