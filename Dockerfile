@@ -23,19 +23,29 @@ RUN --mount=type=cache,target=/root/.cache/pip,sharing=locked \
     /opt/llm-venv/bin/pip install --disable-pip-version-check --require-hashes --no-deps -r /tmp/requirements.txt
 
 # Pinned Sunflower weights (public repo; an optional HF_TOKEN build secret only lifts rate limits).
+# huggingface-hub 2.x keeps Xet-backed files in a shared blob store outside the repo folder and
+# links to it, so the stages below turn that store off, copy blobs as real files (cp -L), and fail
+# the build on any broken link or missing weights.
 FROM llm_deps AS llm_model
 ARG SUNFLOWER_REPO
 ARG SUNFLOWER_REVISION
 RUN --mount=type=secret,id=HF_TOKEN,required=false \
     --mount=type=cache,target=/root/.cache/huggingface,sharing=locked \
     set -eu; \
+    export HF_HUB_DISABLE_SHARED_BLOBS=1; \
     if [ -s /run/secrets/HF_TOKEN ]; then HF_TOKEN="$(cat /run/secrets/HF_TOKEN)"; export HF_TOKEN; fi; \
     repo_dir="models--$(echo "${SUNFLOWER_REPO}" | sed 's#/#--#g')"; \
     /opt/llm-venv/bin/hf download "${SUNFLOWER_REPO}" --revision "${SUNFLOWER_REVISION}" \
       --cache-dir /root/.cache/huggingface/hub --exclude ".gitattributes"; \
-    mkdir -p /opt/models/hub; \
-    cp -a "/root/.cache/huggingface/hub/${repo_dir}" /opt/models/hub/; \
-    test -f "/opt/models/hub/${repo_dir}/snapshots/${SUNFLOWER_REVISION}/config.json"
+    src="/root/.cache/huggingface/hub/${repo_dir}"; dst="/opt/models/hub/${repo_dir}"; \
+    mkdir -p "${dst}"; \
+    for d in refs snapshots; do if [ -e "${src}/${d}" ]; then cp -a "${src}/${d}" "${dst}/"; fi; done; \
+    cp -aL "${src}/blobs" "${dst}/"; \
+    if [ -n "$(find "${dst}" -xtype l)" ]; then \
+      echo "ERROR: broken links in ${dst}:" >&2; find "${dst}" -xtype l >&2; exit 1; \
+    fi; \
+    test -s "${dst}/snapshots/${SUNFLOWER_REVISION}/config.json"; \
+    test -n "$(find -L "${dst}/snapshots/${SUNFLOWER_REVISION}" -name '*.safetensors' -size +1M)"
 
 # Hash-locked CPU ASR virtualenv (faster-whisper + CTranslate2; no torch/CUDA), isolated like the LLM.
 FROM python:3.14.10-slim-trixie@sha256:f57c4c23b985d95deea5bc5249e2f9c8a512b4cc9d5d3fd31900cbd2f5f0a604 AS asr_deps
@@ -65,11 +75,18 @@ RUN --mount=type=secret,id=HF_TOKEN,required=false \
       exit 0; \
     fi; \
     HF_TOKEN="$(cat /run/secrets/HF_TOKEN)"; export HF_TOKEN; \
+    export HF_HUB_DISABLE_SHARED_BLOBS=1; \
     repo_dir="models--$(echo "${ASR_REPO}" | sed 's#/#--#g')"; \
     /opt/asr-venv/bin/hf download "${ASR_REPO}" --revision "${ASR_REVISION}" \
       --cache-dir /root/.cache/huggingface/hub; \
-    cp -a "/root/.cache/huggingface/hub/${repo_dir}" /opt/models/hub/; \
-    test -f "/opt/models/hub/${repo_dir}/snapshots/${ASR_REVISION}/model.bin"
+    src="/root/.cache/huggingface/hub/${repo_dir}"; dst="/opt/models/hub/${repo_dir}"; \
+    mkdir -p "${dst}"; \
+    for d in refs snapshots; do if [ -e "${src}/${d}" ]; then cp -a "${src}/${d}" "${dst}/"; fi; done; \
+    cp -aL "${src}/blobs" "${dst}/"; \
+    if [ -n "$(find "${dst}" -xtype l)" ]; then \
+      echo "ERROR: broken links in ${dst}:" >&2; find "${dst}" -xtype l >&2; exit 1; \
+    fi; \
+    test -s "${dst}/snapshots/${ASR_REVISION}/model.bin"
 
 FROM python:3.14.10-slim-trixie@sha256:f57c4c23b985d95deea5bc5249e2f9c8a512b4cc9d5d3fd31900cbd2f5f0a604 AS runtime
 ARG SUNFLOWER_REPO
