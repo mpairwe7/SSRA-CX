@@ -193,3 +193,25 @@ def test_a_clean_segment_never_hides_an_unreliable_one() -> None:
     assert trailing(_WAV, "en") == "PAYE is due."
     assert _client({"segment_signals": ["not-a-dict"]})(_WAV, "en") == ""
     assert _client({"segment_signals": [{"text": "x", "avg_logprob": "nan?"}]})(_WAV, "en") == ""
+
+
+def test_server_warms_up_before_reporting_ready() -> None:
+    server = _server_module()
+    calls: list[dict[str, Any]] = []
+
+    class Model:
+        def transcribe(self, audio: Any, **kwargs: Any) -> tuple[list[Any], Any]:
+            calls.append({"samples": len(audio), **kwargs})
+            return [], None
+
+    server._state["language_map"] = {"eng": "en"}
+    server._one_second_of_silence = lambda: [0.0] * 16000  # numpy lives only in the ASR venv
+    server._warm_up(Model())
+    assert calls == [{"samples": 16000, "language": "en", "beam_size": 1, "vad_filter": False}]
+    assert server.BEAM_SIZE == 5
+
+    class Broken:
+        def transcribe(self, audio: Any, **kwargs: Any) -> Any:
+            raise RuntimeError("boom")
+
+    server._warm_up(Broken())  # a failed warm-up is logged, never raised

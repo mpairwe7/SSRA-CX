@@ -21,6 +21,7 @@ On the Hugging Face Space the `/v1/voice/asr` endpoint had no local tier-1 trans
 ## Consequences
 
 - Memory: int8 Whisper large-v3 needs roughly 1.5–2 GB RAM on top of the Sunflower text model (~10 GB of the Space's 16 GB). `SSRA_ASR_ENABLED=0` disables it.
+- Threads: on the Space, `start.sh` gives ASR `min(4, vCPUs)` threads (the owner's `cpu_threads=4` on cpu-upgrade; 2 on cpu-basic, which has 2 vCPUs, to avoid oversubscription) and pins the non-model processes to one math thread. The server warms up with a one-second decode before reporting ready.
 - Latency: CPU large-v3 int8 with 4 threads is slower than real time on the Space's vCPUs for long clips; the 8 s client timeout bounds a request, after which the fallback answers. Long English clips may therefore often be answered by the fallback until latency on the Space is measured (`OQ-022`).
 - The card notes faster-whisper skips the source pipeline's feature normalization; WER on SSRA locales is not yet measured (`OQ-022`).
 - Threat-model delta: one more loopback-only process; audio never leaves the container on the tier-1 path.
