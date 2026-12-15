@@ -64,6 +64,17 @@ hf_cache:
       repo_id: "Qwen/Qwen3-Reranker-8B"
       revision: "d4f38a7c129e8301bc8a79102f8b19c42e88a102"
       engine: "vllm"
+    # Primary STT on the Hugging Face Space (ADR-033): CTranslate2 conversion of SunflowerASR-51,
+    # CPU int8 with 4 threads, served by services/asr-whisper on loopback; gated repo, Apache-2.0.
+    # Locales are resolved through the model's language_map.json; unmapped ones fall back.
+    asr_primary_cpu:
+      repo_id: "Sunbird/faster-whisper-51-african-languages"
+      revision: "fcb165d5fa98b771e745ffcb0b8c886771038da9"
+      engine: "faster-whisper-ctranslate2"
+      devices: ["cpu"]
+      compute_type: "int8"
+      cpu_threads: 4
+      locales: ["en"]
     asr_whisper:
       repo_id: "openai/whisper-large-v3-turbo"
       revision: "41f01f3fe87f28c78e2fbf8b568835947dd65ed9"

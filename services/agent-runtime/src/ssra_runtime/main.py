@@ -47,6 +47,7 @@ from ssra_voice import (
     build_voice_catalogue_payload,
     clean_text_for_speech,
     get_cloudflare_voice_fallback_config,
+    get_local_asr_transcriber,
     resolve_voice_fallback_chain,
     synthesize_with_cloudflare_fallback,
     transcribe_with_cloudflare_fallback,
@@ -820,4 +821,5 @@ def create_runtime_app(
     return app
 
 
-app = create_runtime_app()
+# ADR-0033: tier-1 ASR is the local Sunbird faster-whisper server when SSRA_LOCAL_ASR_URL is set.
+app = create_runtime_app(local_asr_transcriber=get_local_asr_transcriber())

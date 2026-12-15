@@ -7,6 +7,10 @@
 # SSRA_SUNFLOWER_ENABLED=0 to skip starting the model (it needs ~10 GB of the Space's 16 GB RAM).
 ARG SUNFLOWER_REPO=Sunbird/Sunflower-Qwen3.5-9B-bnb-4bit
 ARG SUNFLOWER_REVISION=37246b26caf4e8ed8f883fbff1e51dbf00815104
+# Primary speech-to-text (ADR-0033): Sunbird faster-whisper (CTranslate2), CPU int8, 4 threads.
+# The repo is gated: the HF_TOKEN build secret must belong to an account that accepted its terms.
+ARG ASR_REPO=Sunbird/faster-whisper-51-african-languages
+ARG ASR_REVISION=fcb165d5fa98b771e745ffcb0b8c886771038da9
 
 FROM node:24.23.0-trixie-slim@sha256:83079001d4ca6bf276035aa1c7b819b9542fc87a858a4fdc52ccc014bbf92143 AS node_runtime
 RUN mkdir -p /opt/node-libs && cp -a /usr/lib/*/libstdc++.so.6* /opt/node-libs/
@@ -33,9 +37,45 @@ RUN --mount=type=secret,id=HF_TOKEN,required=false \
     cp -a "/root/.cache/huggingface/hub/${repo_dir}" /opt/models/hub/; \
     test -f "/opt/models/hub/${repo_dir}/snapshots/${SUNFLOWER_REVISION}/config.json"
 
+# Hash-locked CPU ASR virtualenv (faster-whisper + CTranslate2; no torch/CUDA), isolated like the LLM.
+FROM python:3.14.10-slim-trixie@sha256:f57c4c23b985d95deea5bc5249e2f9c8a512b4cc9d5d3fd31900cbd2f5f0a604 AS asr_deps
+COPY services/asr-whisper/requirements.txt /tmp/requirements.txt
+RUN --mount=type=cache,target=/root/.cache/pip,sharing=locked \
+    python -m venv /opt/asr-venv && \
+    /opt/asr-venv/bin/pip install --disable-pip-version-check --require-hashes --no-deps -r /tmp/requirements.txt
+
+# Pinned ASR weights (gated repo). Without a token (pull-request builds) the image is built without
+# them and the runtime falls back to the next ASR tier; with a token the download must succeed.
+# ASR_REQUIRE_WEIGHTS=1 (set by docker-publish on pushes) makes a missing token fail the build, and
+# because the RUN step references it, a weightless cache layer from a 0-build is never reused.
+FROM asr_deps AS asr_model
+ARG ASR_REPO
+ARG ASR_REVISION
+ARG ASR_REQUIRE_WEIGHTS=0
+RUN --mount=type=secret,id=HF_TOKEN,required=false \
+    --mount=type=cache,target=/root/.cache/huggingface,sharing=locked \
+    set -eu; \
+    mkdir -p /opt/models/hub; \
+    if [ ! -s /run/secrets/HF_TOKEN ]; then \
+      if [ "${ASR_REQUIRE_WEIGHTS}" = "1" ]; then \
+        echo "ERROR: ASR_REQUIRE_WEIGHTS=1 but no HF_TOKEN build secret for gated ${ASR_REPO}" >&2; \
+        exit 1; \
+      fi; \
+      echo "WARNING: no HF_TOKEN build secret; ${ASR_REPO} is gated and is NOT embedded" >&2; \
+      exit 0; \
+    fi; \
+    HF_TOKEN="$(cat /run/secrets/HF_TOKEN)"; export HF_TOKEN; \
+    repo_dir="models--$(echo "${ASR_REPO}" | sed 's#/#--#g')"; \
+    /opt/asr-venv/bin/hf download "${ASR_REPO}" --revision "${ASR_REVISION}" \
+      --cache-dir /root/.cache/huggingface/hub; \
+    cp -a "/root/.cache/huggingface/hub/${repo_dir}" /opt/models/hub/; \
+    test -f "/opt/models/hub/${repo_dir}/snapshots/${ASR_REVISION}/model.bin"
+
 FROM python:3.14.10-slim-trixie@sha256:f57c4c23b985d95deea5bc5249e2f9c8a512b4cc9d5d3fd31900cbd2f5f0a604 AS runtime
 ARG SUNFLOWER_REPO
 ARG SUNFLOWER_REVISION
+ARG ASR_REPO
+ARG ASR_REVISION
 
 LABEL org.opencontainers.image.title="ssra-cx-space" \
       org.opencontainers.image.vendor="South Sudan Revenue Authority (SSRA)" \
@@ -46,6 +86,8 @@ COPY --from=node_runtime /opt/node-libs/ /usr/local/lib/
 # Weights first (rarely change), then the model-server venv, so app edits reuse both layers.
 COPY --link --from=llm_model --chown=10001:10001 /opt/models/hub /opt/models/hub
 COPY --link --from=llm_deps /opt/llm-venv /opt/llm-venv
+COPY --link --from=asr_model --chown=10001:10001 /opt/models/hub /opt/models/hub
+COPY --link --from=asr_deps /opt/asr-venv /opt/asr-venv
 COPY --chmod=0555 services/llm-sunflower/entrypoint.sh /usr/local/bin/sunflower-serve
 COPY --chmod=0555 infra/space/start.sh /usr/local/bin/ssra-space-start
 
@@ -75,6 +117,15 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     SSRA_LLM_MAX_TOKENS=160 \
     SSRA_LLM_MAX_TOKENS_CAP=512 \
     SUNFLOWER_DTYPE=bfloat16 \
+    SSRA_ASR_ENABLED=1 \
+    SSRA_ASR_MODEL="${ASR_REPO}" \
+    SSRA_ASR_REVISION="${ASR_REVISION}" \
+    SSRA_ASR_DEVICE=cpu \
+    SSRA_ASR_COMPUTE_TYPE=int8 \
+    SSRA_ASR_CPU_THREADS=4 \
+    SSRA_ASR_PORT=8003 \
+    SSRA_LOCAL_ASR_URL="http://127.0.0.1:8003" \
+    SSRA_LOCAL_ASR_TIMEOUT_SECONDS=8 \
     SUNFLOWER_MAX_MODEL_LEN=4096 \
     SUNFLOWER_REASONING=off \
     HF_HUB_CACHE=/opt/models/hub \

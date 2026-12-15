@@ -78,6 +78,7 @@ members = [
 exclude = [
     "mcp-servers/_template",
     "services/llm-sunflower",  # container-only (hash-locked requirements.txt), not a Python workspace member
+    "services/asr-whisper",  # container-only CPU ASR server (hash-locked requirements.txt, ADR-0033)
 ]
 
 [tool.uv.sources]
@@ -128,7 +129,8 @@ pythonVersion = "3.12"
 venvPath = "."
 venv = ".venv"
 include = ["libs", "services", "mcp-servers", "evals", "tools"]
-exclude = ["**/node_modules", "**/.venv", "**/__pycache__"]
+# services/asr-whisper runs in its own hash-locked venv (faster-whisper), checked by its tests instead.
+exclude = ["**/node_modules", "**/.venv", "**/__pycache__", "services/asr-whisper"]
 reportMissingTypeStubs = false
 reportUnknownMemberType = false
 reportUnknownVariableType = false

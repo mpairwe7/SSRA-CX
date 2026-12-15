@@ -21,7 +21,7 @@ from collections.abc import Callable, Generator, Mapping
 from dataclasses import dataclass, field
 from datetime import date
 from types import MappingProxyType
-from typing import Any, Literal, Protocol
+from typing import Any, Literal, Protocol, cast
 
 from ssra_core import (
     MAX_SPOKEN_SENTENCES,
@@ -4768,15 +4768,29 @@ def resolve_voice_fallback_chain(
     """Return the ordered local-first -> Cloudflare Workers AI voice/speech model fallback chain."""
     local_desc = resolve_hf_voice_model_cache(locale)
     cf_cfg = get_cloudflare_voice_fallback_config(env)
+    src = os.environ if env is None else env
+    local_asr_tier: dict[str, Any] = (
+        {
+            "tier": 1,
+            "provider": "local_hf_cache",
+            "backend": LOCAL_FASTER_WHISPER_BACKEND,
+            "model": SUNBIRD_FASTER_WHISPER_REPO,
+            "revision": SUNBIRD_FASTER_WHISPER_REVISION,
+            "device": "cpu",
+            "compute_type": "int8",
+        }
+        if src.get("SSRA_LOCAL_ASR_URL", "").strip()
+        else {
+            "tier": 1,
+            "provider": "local_hf_cache",
+            "backend": local_desc.serving_backend,
+            "model": local_desc.asr_repo_id,
+        }
+    )
     return {
         "locale": locale.value,
         "asr_chain": [
-            {
-                "tier": 1,
-                "provider": "local_hf_cache",
-                "backend": local_desc.serving_backend,
-                "model": local_desc.asr_repo_id,
-            },
+            local_asr_tier,
             {
                 "tier": 2,
                 "provider": "cloudflare_workers_ai",
@@ -5052,6 +5066,115 @@ def synthesize_with_cloudflare_fallback(
     )
 
 
+# Primary (tier-1) speech-to-text on the Hugging Face Space (ADR-0033): Sunbird's CTranslate2
+# conversion of SunflowerASR-51, served on CPU with int8 weights and 4 threads by
+# services/asr-whisper on loopback. Anything it cannot do falls through to the chain below.
+SUNBIRD_FASTER_WHISPER_REPO = "Sunbird/faster-whisper-51-african-languages"
+SUNBIRD_FASTER_WHISPER_REVISION = "fcb165d5fa98b771e745ffcb0b8c886771038da9"
+LOCAL_FASTER_WHISPER_BACKEND = "local_faster_whisper_cpu_int8"
+# Local share of the 45 s BFF voice budget: 8 + up to 4 x 3.5 s Cloudflare + 18 s Gemini = 40 s.
+DEFAULT_LOCAL_ASR_TIMEOUT_SECONDS = 8.0
+
+
+class LocalWhisperAsrClient:
+    """Tier-1 ASR: posts audio to the local faster-whisper server; raises so the caller falls back."""
+
+    backend_name = LOCAL_FASTER_WHISPER_BACKEND
+    model_id = SUNBIRD_FASTER_WHISPER_REPO
+
+    def __init__(
+        self,
+        base_url: str,
+        *,
+        timeout_seconds: float = DEFAULT_LOCAL_ASR_TIMEOUT_SECONDS,
+        transport: Any | None = None,
+    ) -> None:
+        from urllib.parse import urlparse
+
+        from ssra_security import is_allowed_sovereign_host
+
+        parsed = urlparse(base_url)
+        if parsed.scheme not in {"http", "https"} or not is_allowed_sovereign_host(parsed.hostname):
+            raise ValueError("SSRA_LOCAL_ASR_URL must point at a local/private ASR server")
+        self.endpoint = base_url.rstrip("/") + "/v1/transcribe"
+        self.timeout_seconds = timeout_seconds
+        self._transport = transport
+
+    def __call__(self, audio_bytes: bytes, locale: str) -> str:
+        import httpx
+
+        with httpx.Client(
+            timeout=httpx.Timeout(self.timeout_seconds, connect=2.0),
+            transport=self._transport,
+            trust_env=False,
+        ) as client:
+            resp = client.post(
+                self.endpoint,
+                params={"language": locale},
+                content=audio_bytes,
+                headers={"Content-Type": "application/octet-stream"},
+            )
+        if resp.status_code != 200:
+            raise RuntimeError(f"local faster-whisper ASR returned HTTP {resp.status_code}")
+        data = resp.json()
+        return _accepted_local_transcript(data)
+
+
+def _segment_verdict(raw: Mapping[str, Any]) -> Literal["accept", "no_speech", "unreliable"]:
+    try:
+        signals = WhisperSegmentSignals(
+            no_speech_prob=float(raw.get("no_speech_prob") or 0.0),
+            avg_logprob=float(raw.get("avg_logprob") or 0.0),
+            compression_ratio=float(raw.get("compression_ratio") or 0.0),
+        )
+    except (TypeError, ValueError):
+        return "unreliable"
+    return assess_whisper_segment(signals)
+
+
+def _accepted_local_transcript(data: Mapping[str, Any]) -> str:
+    """Apply the Whisper hallucination guard to every segment the local server returned.
+
+    A segment Whisper flags as silence is dropped. Any unreliable segment rejects the whole
+    transcript (returns "", so the caller falls back): clean segments never hide a bad one.
+    """
+    segments = data.get("segment_signals")
+    if not isinstance(segments, list):
+        # Older server: judge the worst-case aggregates it reports.
+        return str(data.get("text") or "") if _segment_verdict(data) == "accept" else ""
+    kept: list[str] = []
+    for raw in cast("list[Any]", segments):
+        if not isinstance(raw, Mapping):
+            return ""
+        seg = cast("Mapping[str, Any]", raw)
+        text = str(seg.get("text") or "").strip()
+        if not text:
+            continue
+        verdict = _segment_verdict(seg)
+        if verdict == "unreliable":
+            return ""
+        if verdict == "accept":
+            kept.append(text)
+    return " ".join(kept)
+
+
+def get_local_asr_transcriber(
+    env: Mapping[str, str] | None = None,
+) -> LocalWhisperAsrClient | None:
+    """Build the tier-1 local ASR client from `SSRA_LOCAL_ASR_URL`, or None when it is not configured."""
+    src = os.environ if env is None else env
+    url = src.get("SSRA_LOCAL_ASR_URL", "").strip()
+    if not url:
+        return None
+    try:
+        timeout = float(src.get("SSRA_LOCAL_ASR_TIMEOUT_SECONDS", "") or 0)
+    except ValueError:
+        timeout = 0.0
+    # Capped at the default: a larger override would push the fallback chain past the BFF deadline.
+    capped = min(timeout, DEFAULT_LOCAL_ASR_TIMEOUT_SECONDS) if timeout > 0 else 0.0
+    return LocalWhisperAsrClient(url, timeout_seconds=capped or DEFAULT_LOCAL_ASR_TIMEOUT_SECONDS)
+
+
 def transcribe_with_cloudflare_fallback(
     audio_bytes: bytes,
     *,
@@ -5078,8 +5201,10 @@ def transcribe_with_cloudflare_fallback(
                 return {
                     "status": "ok",
                     "text": repaired,
-                    "backend": "local_hf_asr",
-                    "model": ASR_MODEL_BY_LOCALE[locale],
+                    "backend": str(getattr(local_transcriber, "backend_name", "local_hf_asr")),
+                    "model": str(
+                        getattr(local_transcriber, "model_id", ASR_MODEL_BY_LOCALE[locale])
+                    ),
                     "locale": locale.value,
                 }
         except Exception as exc:
@@ -5212,7 +5337,9 @@ __all__ = [
     "DEFAULT_CF_STT_MODEL_2",
     "DEFAULT_CF_TTS_MODEL",
     "DEFAULT_CF_TTS_MODEL_2",
+    "DEFAULT_LOCAL_ASR_TIMEOUT_SECONDS",
     "LOBBY_EVENT_TYPES",
+    "LOCAL_FASTER_WHISPER_BACKEND",
     "MAX_CARRYOVER_CONTEXT_CHARS",
     "MAX_COMPRESSED_AUDIO_BYTES",
     "MAX_DECODED_PCM_BYTES",
@@ -5222,6 +5349,8 @@ __all__ = [
     "MAX_VOICE_WER_GATE",
     "POST_TTS_ECHO_COOLDOWN_MS",
     "REPLY_FRAME_KINDS",
+    "SUNBIRD_FASTER_WHISPER_REPO",
+    "SUNBIRD_FASTER_WHISPER_REVISION",
     "TTS_DEFAULT_VOICE",
     "TTS_MODEL_BY_LOCALE",
     "TTS_SPEAKER_PROFILES",
@@ -5245,6 +5374,7 @@ __all__ = [
     "LanguageSwitchDecision",
     "LanguageVote",
     "LobbyCallEntry",
+    "LocalWhisperAsrClient",
     "LowBandwidthVoiceProfile",
     "OfficerCallBrief",
     "OtpVerifier",
@@ -5290,6 +5420,7 @@ __all__ = [
     "generate_officer_call_brief",
     "get_cloudflare_neurons_used_today",
     "get_cloudflare_voice_fallback_config",
+    "get_local_asr_transcriber",
     "get_localized_tool_wait_filler",
     "is_backchannel_utterance",
     "is_callback_request",
