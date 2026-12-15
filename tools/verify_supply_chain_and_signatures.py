@@ -120,6 +120,43 @@ def verify_workflow_integrity(workflows_dir: Path) -> None:
                         )
 
 
+def verify_gguf_publication_gate(root: Path) -> None:
+    """Keep the unresolved OQ-020 GGUF out of public CI image and cache targets."""
+    workflow = _load_workflow(root / ".github" / "workflows" / "docker-publish.yml")
+    jobs = workflow.get("jobs")
+    assert isinstance(jobs, dict), "docker-publish.yml must define a jobs mapping"
+    image_job = jobs.get("image")
+    assert isinstance(image_job, dict), "docker-publish.yml must define the image job"
+    strategy = image_job.get("strategy")
+    matrix = strategy.get("matrix") if isinstance(strategy, dict) else None
+    include = matrix.get("include") if isinstance(matrix, dict) else None
+    assert isinstance(include, list) and include, (
+        "docker-publish image matrix must list its targets"
+    )
+    assert all(
+        not (isinstance(target, dict) and target.get("target") == "embedded") for target in include
+    ), "OQ-020-open embedded GGUF target must not appear in the public docker-publish matrix"
+
+    triggers = _workflow_triggers(workflow)
+    dispatch = triggers.get("workflow_dispatch") if isinstance(triggers, dict) else None
+    inputs = dispatch.get("inputs") if isinstance(dispatch, dict) else None
+    assert isinstance(inputs, dict), "docker-publish manual dispatch must define explicit inputs"
+    assert "embed_model" not in inputs, (
+        "manual CI dispatch must not opt into public embedded GGUF builds"
+    )
+    cleanup_input = inputs.get("revoke_gguf_artifacts")
+    assert isinstance(cleanup_input, dict) and cleanup_input.get("default") is False, (
+        "GGUF artifact revocation must require an explicit manual opt-in"
+    )
+    cleanup_job = jobs.get("revoke-gguf-artifacts")
+    assert isinstance(cleanup_job, dict) and "inputs.revoke_gguf_artifacts" in str(
+        cleanup_job.get("if", "")
+    ), "GGUF artifact cleanup must be isolated behind its explicit dispatch input"
+    assert "refs/heads/main" in str(cleanup_job.get("if", "")), (
+        "GGUF artifact cleanup must run only from the reviewed main branch"
+    )
+
+
 def _find_step_with_uses(
     steps: list[dict[object, object]], action: str, workflow_name: str
 ) -> dict[object, object]:
@@ -356,6 +393,7 @@ def main() -> None:
     # 1. Verify GitHub Actions integrity, explicit token scopes, scanners, and workflow ownership.
     wf_dir = ROOT / ".github" / "workflows"
     verify_workflow_integrity(wf_dir)
+    verify_gguf_publication_gate(ROOT)
     verify_ci_security_policy(ROOT)
     verify_dependabot_policy(ROOT)
 

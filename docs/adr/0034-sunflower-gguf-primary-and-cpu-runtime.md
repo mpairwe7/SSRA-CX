@@ -43,3 +43,7 @@ The supplied file's local SHA-256 is `ab91ba1bdc43f24c768b1269ee48a2ca8e5942e328
 - The Hugging Face Space default target contains no llama.cpp model server or GGUF, and the production Compose profile does not start the model, until SSRA trust and license decisions are complete.
 - The previous bnb decision remains historical in ADR-031. OQ-020's 2026-12-14 closure does not transfer to this GGUF conversion.
 - A future production enablement requires SSRA-approved source and license evidence, approved artifact registry/signing/trust roots, an evaluation slice for this exact SHA-256, and the relevant production gate approval.
+
+## Amendment 2026-12-15 — Publisher Gate and Artifact Revocation
+
+While OQ-020 is open, GitHub Actions may build and publish only the weightless `runtime` target for `ssra-sunflower-llm`. The `embedded` target remains available only to local/reference Compose. The workflow verifier checks that the public publisher matrix contains no embedded target. A cleanup-only manual dispatch removes the exact embedded image tags, associated cosign signature reference, and `buildcache-embedded` tag after matching their recorded digests, then deletes and checks the corresponding manifests. See [Progress 0.31](../PROGRESS.md#031-block-public-gguf-publication--revoke-mispublished-artifacts) and the [OQ-020 incident record](../open-questions.md#oq-020--default-text-model-licence--redistribution-reopened-2026-12-15); it stays open until registry cleanup is confirmed and the source and rights are documented.
