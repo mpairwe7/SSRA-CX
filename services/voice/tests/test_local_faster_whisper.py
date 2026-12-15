@@ -218,6 +218,53 @@ def test_server_warms_up_before_reporting_ready(monkeypatch: pytest.MonkeyPatch)
     server._warm_up(Broken())  # a failed warm-up is logged, never raised
 
 
+def test_server_load_model_warms_up_before_publishing(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """Drive _load_model itself: the model must be warmed up before readiness can see it."""
+    import sys
+    import types
+
+    server = _server_module()
+    (tmp_path / "language_map.json").write_text(json.dumps({"eng": "en"}), encoding="utf-8")
+    events: list[str] = []
+
+    class Model:
+        def __init__(self, path: str, **kwargs: Any) -> None:
+            assert path == str(tmp_path)
+            assert kwargs == {
+                "device": server.DEVICE,
+                "compute_type": server.COMPUTE_TYPE,
+                "cpu_threads": server.CPU_THREADS,
+            }
+
+        def transcribe(self, audio: Any, **kwargs: Any) -> tuple[list[Any], Any]:
+            # Readiness must still report "loading" while the warm-up decode runs.
+            events.append("warm-up" if server._state["model"] is None else "too-late")
+            return [], None
+
+    def snapshot_download(repo_id: str, **kwargs: Any) -> str:
+        assert repo_id == server.MODEL_ID
+        assert kwargs == {"revision": server.REVISION, "local_files_only": True}
+        return str(tmp_path)
+
+    # faster_whisper and huggingface_hub exist only in the Space's isolated ASR virtualenv.
+    monkeypatch.setitem(sys.modules, "faster_whisper", types.SimpleNamespace(WhisperModel=Model))
+    monkeypatch.setitem(
+        sys.modules, "huggingface_hub", types.SimpleNamespace(snapshot_download=snapshot_download)
+    )
+    server._one_second_of_silence = lambda: [0.0] * 16000
+    server._state["model"] = None
+    server._state["error"] = None
+
+    server._load_model()
+
+    assert events == ["warm-up"]
+    assert isinstance(server._state["model"], Model)
+    assert server._state["error"] is None
+    assert server._state["language_map"] == {"eng": "en"}
+
+
 def test_server_beam_size_override_and_floor(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("SSRA_ASR_BEAM_SIZE", "1")
     assert _server_module().BEAM_SIZE == 1
