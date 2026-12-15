@@ -21,6 +21,14 @@ COPY services/llm-sunflower/requirements.txt /tmp/requirements.txt
 RUN --mount=type=cache,target=/root/.cache/pip,sharing=locked \
     python -m venv /opt/llm-venv && \
     /opt/llm-venv/bin/pip install --disable-pip-version-check --require-hashes --no-deps -r /tmp/requirements.txt
+# CPU-only image: the bitsandbytes wheel ships GPU builds of its kernels (CUDA 11.8-13.2, ROCm,
+# Intel XPU; about 170 MB). Keep only libbitsandbytes_cpu.so, then fail on any GPU library left.
+RUN --mount=type=bind,source=infra/docker/assert-cpu-only.sh,target=/tmp/assert-cpu-only.sh \
+    find /opt/llm-venv -path '*/site-packages/bitsandbytes/libbitsandbytes_*.so' \
+      ! -name 'libbitsandbytes_cpu.so' -delete && \
+    test -s "$(find /opt/llm-venv -path '*/site-packages/bitsandbytes/libbitsandbytes_cpu.so')" && \
+    sh /tmp/assert-cpu-only.sh /opt/llm-venv && \
+    /opt/llm-venv/bin/python -c "import torch, bitsandbytes; assert not torch.cuda.is_available(); print('bitsandbytes', bitsandbytes.__version__, 'on torch', torch.__version__)"
 
 # Pinned Sunflower weights (public repo; an optional HF_TOKEN build secret only lifts rate limits).
 # huggingface-hub 2.x keeps Xet-backed files in a shared blob store outside the repo folder and
@@ -59,6 +67,9 @@ COPY services/asr-whisper/requirements.txt /tmp/requirements.txt
 RUN --mount=type=cache,target=/root/.cache/pip,sharing=locked \
     python -m venv /opt/asr-venv && \
     /opt/asr-venv/bin/pip install --disable-pip-version-check --require-hashes --no-deps -r /tmp/requirements.txt
+# CTranslate2 bundles no CUDA libraries (it would dlopen libcublas only on a GPU host); keep it that way.
+RUN --mount=type=bind,source=infra/docker/assert-cpu-only.sh,target=/tmp/assert-cpu-only.sh \
+    sh /tmp/assert-cpu-only.sh /opt/asr-venv
 
 # Pinned ASR weights (gated repo). Without a token (pull-request builds) the image is built without
 # them and the runtime falls back to the next ASR tier; with a token the download must succeed.
@@ -164,6 +175,10 @@ RUN --mount=type=cache,target=/root/.cache/pip,sharing=locked \
     groupadd --gid 10001 ssra && \
     useradd --uid 10001 --gid 10001 --shell /usr/sbin/nologin --no-create-home ssra && \
     pip install --disable-pip-version-check "fastapi==0.139.2" "uvicorn==0.54.0" "pydantic==2.14.0" "pydantic-settings==2.15.0" "pyyaml==6.0.2" "langgraph==1.2.14" "httpx==0.28.1" "jsonschema==4.25.1" "sqlalchemy==2.1.4" "structlog==26.1.0" "stamina==26.1.0" "tenacity==9.2.1" "orjson==3.13.0" "cryptography==50.0.2"
+
+# The whole image is CPU-only: no CUDA/ROCm/XPU/Triton library in any virtualenv or system path.
+RUN --mount=type=bind,source=infra/docker/assert-cpu-only.sh,target=/tmp/assert-cpu-only.sh \
+    sh /tmp/assert-cpu-only.sh /opt /usr/local /usr/lib
 
 WORKDIR /app
 COPY --chown=10001:10001 package.json pnpm-lock.yaml pnpm-workspace.yaml pyproject.toml uv.lock ./
