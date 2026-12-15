@@ -29,3 +29,15 @@ Execute and verify the 6-stage DevSecOps CI/CD security pipeline locally and in 
 1. **Never weaken a scanner or add a mutable tag:** Every scanner archive URL and SHA-256 digest in `.github/workflows/ci.yml` must match `infra/security/cicd-pipeline-model.yaml` and `tools/verify_supply_chain_and_signatures.py`.
 2. **Adding or modifying a CI job:** Update both `.github/workflows/ci.yml` and `infra/security/cicd-pipeline-model.yaml` in the same commit, then run `task gen && task lint`.
 3. **TruffleHog secondary pass exclusions (`.trufflehog-exclude-paths.txt`):** Pass 1 (`--results=verified`) runs with zero exclusions. Pass 2 (`--results=verified,unknown`) excludes only synthetic test fixtures with unresolvable placeholder hostnames and requires `@ssra-org/secops` `CODEOWNERS` review for any modification.
+
+## Verifying a Published Image Signature (issue #211, interim for OQ-018)
+
+`docker-publish` signs every pushed digest keylessly. To check one by hand (cosign `v2.6.6`):
+
+```bash
+cosign verify "docker.io/<user>/ssra-cx@sha256:<digest>" \
+  --certificate-identity "https://github.com/mpairwe7/SSRA-CX/.github/workflows/docker-publish.yml@refs/heads/main" \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com
+```
+
+A failure means the digest was not built and signed by this workflow on `main`: do not deploy it. `deploy-space` runs the same check and stops on failure.

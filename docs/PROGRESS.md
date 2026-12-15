@@ -5,6 +5,13 @@
 **Current Status:** Phases 0–4 contain reference implementations; Gates R0 and R1 are approved for non-production remediation. Production readiness remains blocked by provider, staff identity, analytics provenance, durable-state questions, artifact/model trust, and later phase gates. Local verification is separate from production approval.
 **Single Source of Truth:** [`docs/00-master-prompt.md`](./00-master-prompt.md)
 
+## 0.29 Signed Images Before Deployment (issue #211 phase 2, 2026-12-15)
+
+- **Sign:** a new `sign` job in `.github/workflows/docker-publish.yml` (pushes only; `id-token: write` on that job alone) installs cosign `v2.6.6` from the official release by sha256 (`5fa3aa8e…8905`, released 2026-12-03, checksum matched `cosign_checksums.txt` in a temporary CI job, verified 2026-12-15), signs each digest this run pushed (`ssra-cx`, `ssra-sunflower-llm`, `ssra-sunflower-llm` `-embedded`) keylessly, and verifies the signature against the workflow identity. It fails if nothing was signed.
+- **Verify before deploy:** `deploy-space` now needs `sign` and runs `cosign verify` on the exact `ssra-cx` digest for `docker-publish.yml@refs/heads/main` before it points the Space at it.
+- **Limits:** the trust root is Sigstore public-good with this repository's GitHub identity, an interim choice until `OQ-018` names an SSRA registry and signer; signing writes the digest and workflow identity to the public Rekor log (the images and repository are already public). Model weights are not signed. Nothing verifies on the Space itself.
+- **Threat-model delta:** a re-tagged or tampered `ssra-cx` digest is no longer deployable through CI. The new OIDC permission is scoped to the `sign` job, which runs no repository code.
+
 ## 0.28 Speech Engine Disclosure & Availability (issue #211 phase 1, 2026-12-15)
 
 - **Contract:** `/v1/voice/tts`, `/v1/voice/asr` and the receptionist turn's `tts` payload now carry `engine` (`kind`, `tier` = `local`/`cloud`/`none`, `backend`, `fallback_used`, `disclosure`). A cloud engine (`cf_workers_ai`, `gemini`, `gemini_tts`) always comes with a caller-facing sentence (English only until `OQ-009`), which the receptionist turn also lists in `speech_disclosures`.
