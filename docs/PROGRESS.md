@@ -5,6 +5,14 @@
 **Current Status:** Phases 0–4 contain reference implementations; Gates R0 and R1 are approved for non-production remediation. Production readiness remains blocked by provider, staff identity, analytics provenance, durable-state questions, artifact/model trust, and later phase gates. Local verification is separate from production approval.
 **Single Source of Truth:** [`docs/00-master-prompt.md`](./00-master-prompt.md)
 
+## 0.27 CPU-Only Images: No GPU Libraries (2026-12-15)
+
+- **Audit (both published images, `ssra-cx` and `ssra-sunflower-llm`):** every wheel in `services/llm-sunflower/requirements.txt` and `services/asr-whisper/requirements.txt` was downloaded from PyPI and listed. `torch 2.15.0+cpu` and `torchvision 0.29.2+cpu` are the CPU builds; no `nvidia-*` or `triton` package is locked; the application packages in the runtime stage are pure CPU. The one finding: the `bitsandbytes 0.50.2` wheel ships GPU builds of its kernels (`libbitsandbytes_cuda118`–`cuda132`, `rocm64`–`rocm72`, `xpu2025`/`xpu2026`; about 170 MB) next to `libbitsandbytes_cpu.so`.
+- **Fix:** both Dockerfiles delete every `libbitsandbytes_*.so` except the CPU one right after install, then import `bitsandbytes` with CPU torch to prove it still loads.
+- **Guard:** `infra/docker/assert-cpu-only.sh` fails the build if any CUDA, cuDNN, NCCL, cuBLAS, nvJPEG, ROCm/HIP, XPU or Triton library, or an `nvidia`/`triton` site-package, is present. It runs on the LLM and ASR virtualenvs and on the final Space image (`/opt`, `/usr/local`, `/usr/lib`).
+- **Known limit:** `ctranslate2 4.9.2` (ASR) has CUDA code compiled into `libctranslate2` but bundles no CUDA library; it would only `dlopen` `libcublas` on a GPU host, which these images never are. No CPU-only CTranslate2 wheel is published.
+- **Out of scope:** the GPU Compose profile's `vllm-fp8` service pulls the upstream vLLM image for GPU hosts; nothing from this repository publishes it.
+
 ## 0.26 Sunflower Processor Dependency & December 2026 Governance Review (issue #211, 2026-12-15)
 
 - **Fix:** on the Space, `transformers serve` exited at start-up because Qwen3.5 checkpoints ship a multimodal processor (`Qwen3VLProcessor`: tokenizer, `Qwen2VLImageProcessor`, `Qwen3VLVideoProcessor`) that the server loads even for text-only chat, its image processor needs Pillow, and its video processor needs torchvision. `services/llm-sunflower/requirements.txt` now pins `pillow 13.0.0` (released 2026-10-16, hashes from PyPI through `uv pip compile --exclude-newer 2026-12-07`) and `torchvision 0.29.2+cpu` (released 2026-10-28 with `torch 2.15.0`) from `download.pytorch.org/whl/cpu` by URL and sha256 (`87631236…68c3`), both verified 2026-12-15. The hash was resolved by a temporary CI job, which also showed the wheel links only `libtorch`/`libc10` (no CUDA libraries) and imports with `torch 2.15.0+cpu`. The PyPI torchvision wheel is not used because it bundles `libcudart` and `libnvjpeg`.

@@ -34,6 +34,14 @@ COPY services/llm-sunflower/requirements.txt /tmp/requirements.txt
 RUN --mount=type=cache,target=/root/.cache/pip,sharing=locked \
     python -m venv /opt/venv && \
     pip install --require-hashes --no-deps -r /tmp/requirements.txt
+# CPU-only image: the bitsandbytes wheel ships GPU builds of its kernels (CUDA 11.8-13.2, ROCm,
+# Intel XPU; about 170 MB). Keep only libbitsandbytes_cpu.so, then fail on any GPU library left.
+RUN --mount=type=bind,source=infra/docker/assert-cpu-only.sh,target=/tmp/assert-cpu-only.sh \
+    find /opt/venv -path '*/site-packages/bitsandbytes/libbitsandbytes_*.so' \
+      ! -name 'libbitsandbytes_cpu.so' -delete && \
+    test -s "$(find /opt/venv -path '*/site-packages/bitsandbytes/libbitsandbytes_cpu.so')" && \
+    sh /tmp/assert-cpu-only.sh /opt/venv && \
+    python -c "import torch, bitsandbytes; assert not torch.cuda.is_available(); print('bitsandbytes', bitsandbytes.__version__, 'on torch', torch.__version__)"
 
 # ---------------------------------------------------------------------------
 # model: download the pinned revision once (BuildKit cache mount keeps it across builds)
