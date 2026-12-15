@@ -1,9 +1,17 @@
 # SSRA Assist — Delivery Progress Across Phases 0–4 (`docs/PROGRESS.md`)
 
-**Last Updated:** 2026-12-14
+**Last Updated:** 2026-12-15
 
 **Current Status:** Phases 0–4 contain reference implementations; Gates R0 and R1 are approved for non-production remediation. Production readiness remains blocked by provider, staff identity, analytics provenance, durable-state questions, artifact/model trust, and later phase gates. Local verification is separate from production approval.
 **Single Source of Truth:** [`docs/00-master-prompt.md`](./00-master-prompt.md)
+
+## 0.26 Sunflower Processor Dependency & December 2026 Governance Review (issue #211, 2026-12-15)
+
+- **Fix:** on the Space, `transformers serve` exited at start-up because Qwen3.5 checkpoints ship a multimodal processor (`Qwen3VLProcessor`: tokenizer, `Qwen2VLImageProcessor`, `Qwen3VLVideoProcessor`) that the server loads even for text-only chat, and its image processor needs Pillow. `services/llm-sunflower/requirements.txt` now pins `pillow 13.0.0` (released 2026-10-16, hashes from PyPI through `uv pip compile --exclude-newer 2026-12-07`, verified 2026-12-15). No `torchvision` is added: the PyPI wheel bundles `libcudart` and `libnvjpeg`, which the CPU-only image policy (ADR-032) excludes.
+- **Regression guard:** the Space `Dockerfile` (`llm_model` stage) and `services/llm-sunflower/Dockerfile` (`model` stage) load the pinned revision's processor offline with `AutoProcessor` at build time, so a missing dependency fails the build instead of killing the model server after deployment. Phrasing stays off (`SSRA_LLM_COMPOSE_MODE=off`).
+- **Docs:** the README calls the Hugging Face Space a reference demo until it runs on an in-country host (`OQ-003`, `OQ-015`); the open-questions register date is corrected to 2026-12-15.
+- **Still open from issue #211 (not code in this repo, or waiting on SSRA):** a local speech synthesiser or hiding the speaker control; turning the Cloudflare/Gemini speech fallbacks off on the Space until `OQ-004` names an approved processor (the Space's `SSRA_OQ004_CLOUD_SPEECH_APPROVED` and `FLAG_CLOUDFLARE_FALLBACK` variables); the SSRA Legal and Operations pack (disclosure sentence, audit retention, signed tax-fact snapshot `OQ-019`, contact-centre hours `OQ-010`); then `OQ-015` and `OQ-014`.
+- **Threat-model delta:** Pillow adds an image decoder to the model server's virtualenv. The governed gateway accepts only plain-text messages (ADR-032), so no caller-supplied image reaches it.
 
 ## 0.25 [Sunbird faster-whisper Primary CPU ASR](./adr/0033-sunbird-faster-whisper-primary-cpu-asr.md) (2026-12-14)
 

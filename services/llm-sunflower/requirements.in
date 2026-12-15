@@ -6,3 +6,6 @@ bitsandbytes==0.50.2
 torch==2.15.0
 accelerate==1.16.0
 huggingface-hub[hf-xet]==2.6.0
+# Qwen3.5 checkpoints ship a multimodal processor; `transformers serve` loads it even for text-only
+# chat, and its image processor needs Pillow (issue #211: the server exited without it).
+pillow==13.0.0

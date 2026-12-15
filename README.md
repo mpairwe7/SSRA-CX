@@ -22,6 +22,8 @@ short_description: Sovereign multilingual agentic CX platform for SSRA
 - **Progress & Phase 0 Task Plan:** [`docs/PROGRESS.md`](./docs/PROGRESS.md)
 - **Agent Rulebook:** [`AGENTS.md`](./AGENTS.md)
 
+> **The public Hugging Face Space (`https://landwind22-ssra-assist.hf.space`) is a reference demo, not an SSRA service.** It runs on free shared CPU hardware with one replica, sleeps when idle, and keeps no durable state. A sovereign, in-country host (`OQ-003`) and durable state (`OQ-015`) are still open, so do not present the Space to taxpayers as the official channel.
+
 ---
 
 ## Quick Start
