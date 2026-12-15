@@ -63,6 +63,12 @@ RUN --mount=type=secret,id=hf_token,required=false \
     fi; \
     test -s "${dst}/snapshots/${SUNFLOWER_REVISION}/config.json"; \
     test -n "$(find -L "${dst}/snapshots/${SUNFLOWER_REVISION}" -name '*.safetensors' -size +1M)"
+# `transformers serve` loads the model's processor before its weights, and Qwen3.5 ships a multimodal
+# processor (tokenizer, image and video) even for text-only chat. Load it here, offline, so a missing
+# dependency fails the build instead of killing the model server when it starts (issue #211).
+RUN HF_HUB_OFFLINE=1 HF_HUB_CACHE=/models/hub python -c "import os; from transformers import AutoProcessor; \
+p = AutoProcessor.from_pretrained(os.environ['SUNFLOWER_REPO'], revision=os.environ['SUNFLOWER_REVISION']); \
+print('Sunflower processor loads:', type(p).__name__, {a: type(getattr(p, a, None)).__name__ for a in ('tokenizer', 'image_processor', 'video_processor')})"
 
 # ---------------------------------------------------------------------------
 # base: shared, non-root runtime layout

@@ -46,6 +46,12 @@ RUN --mount=type=secret,id=HF_TOKEN,required=false \
     fi; \
     test -s "${dst}/snapshots/${SUNFLOWER_REVISION}/config.json"; \
     test -n "$(find -L "${dst}/snapshots/${SUNFLOWER_REVISION}" -name '*.safetensors' -size +1M)"
+# `transformers serve` loads the model's processor before its weights, and Qwen3.5 ships a multimodal
+# processor (tokenizer, image and video) even for text-only chat. Load it here, offline, so a missing
+# dependency fails the build instead of killing the model server when it starts (issue #211).
+RUN HF_HUB_OFFLINE=1 HF_HUB_CACHE=/opt/models/hub /opt/llm-venv/bin/python -c "import os; from transformers import AutoProcessor; \
+p = AutoProcessor.from_pretrained(os.environ['SUNFLOWER_REPO'], revision=os.environ['SUNFLOWER_REVISION']); \
+print('Sunflower processor loads:', type(p).__name__, {a: type(getattr(p, a, None)).__name__ for a in ('tokenizer', 'image_processor', 'video_processor')})"
 
 # Hash-locked CPU ASR virtualenv (faster-whisper + CTranslate2; no torch/CUDA), isolated like the LLM.
 FROM python:3.14.10-slim-trixie@sha256:f57c4c23b985d95deea5bc5249e2f9c8a512b4cc9d5d3fd31900cbd2f5f0a604 AS asr_deps
