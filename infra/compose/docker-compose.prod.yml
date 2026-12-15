@@ -69,9 +69,9 @@ services:
         max-size: "10m"
         max-file: "5"
 
-  # Default text-to-text model (ADR-0031): Sunflower-Qwen3.5-9B bnb-4bit with the pinned weights
-  # embedded in the image, so the sovereign host needs no Hugging Face egress at runtime.
-  # CPU-only image (ADR-0032); GPU hosts use the FP8 vLLM profile below instead. No `image:` key
+  # Reference-only CPU TTT model: SHA-256-pinned Sunflower Q4_K_M GGUF embedded in the image.
+  # It is not part of the `prod` profile while artifact trust is blocked by OQ-018.
+  # No `image:` key
   # (the verifier requires digest pins), so Compose tags the local build
   # `<project>-sunflower-llm:latest`, i.e. `ssra-cx-sunflower-llm:latest` with the default project name.
   sunflower-llm:
@@ -79,22 +79,22 @@ services:
       context: ../..
       dockerfile: services/llm-sunflower/Dockerfile
       target: embedded
-    profiles: ["prod", "gpu", "llm"]
+    profiles: ["gpu", "llm"]
     init: true
     user: "10001:10001"
     read_only: true
     tmpfs:
-      - /tmp:rw,nosuid,size=2G
-    shm_size: 2gb
+      - /tmp:rw,noexec,nosuid,size=64m
     security_opt:
       - no-new-privileges:true
     cap_drop:
       - ALL
     restart: on-failure:3
     environment:
-      HF_HUB_OFFLINE: "1"
-      TRANSFORMERS_OFFLINE: "1"
-      SUNFLOWER_PRELOAD: "1"
+      SUNFLOWER_MODEL: ssra-sovereign/sunflower-qwen3.5-9b
+      SUNFLOWER_MODEL_PATH: /opt/models/Sunflower-Qwen3.5-9B-Q4_K_M.gguf
+      SUNFLOWER_THREADS: auto
+      SUNFLOWER_PARALLEL: "1"
     expose:
       - "8001"
     networks:

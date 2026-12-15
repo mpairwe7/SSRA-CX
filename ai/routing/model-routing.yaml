@@ -1,6 +1,6 @@
 # Sovereign Model Routing, vLLM Serving, HuggingFace Offline Cache & 5-Step Degradation Ladder (Section 6.4, 11 & 13)
 
-version: "2026.12.2"
+version: "2026.12.3"
 gateway_url: "http://localhost:8090"
 
 budgets:
@@ -23,19 +23,25 @@ hf_cache:
   transformers_offline: true
   local_files_only: true
   models:
-    # Default text-to-text (TTT) model (ADR-0031). bitsandbytes NF4 checkpoint of
-    # Sunbird/Sunflower-Qwen3.5-9B; vLLM cannot load bnb weights for qwen3_5, so it is served by
-    # `transformers serve` (services/llm-sunflower). Runs on CPU (bitsandbytes CPU NF4 kernels,
-    # e.g. the Hugging Face Space). The image is CPU-only (ADR-0032); GPU hosts use llm_primary_fp8.
+    # Default TTT model (ADR-034): the supplied Q4_K_M GGUF in a separate public model repo,
+    # served by pinned llama.cpp b12464. The optional Space target and Compose CPU service run it;
+    # the default Space image omits both the model and its server runtime.
+    # The exact file is SHA-256 pinned; its source checkpoint/conversion chain is not attested (OQ-018).
     # The runtime calls it only through the agentgateway LLM route (SSRA_LLM_GATEWAY_URL).
+    # The optional full-precision vLLM model remains llm_primary_fp8.
     # Text locales: Dinka (din) and Bari (bfa) are supported by the model per the project owner
     # (2026-12-14); en is the base model's language. Other Tier C locales are not claimed here.
-    # Licence: Apache-2.0 (parent Sunbird/Sunflower-Qwen3.5-9B; OQ-020 closed 2026-12-14).
+    # No licence or conversion provenance is asserted for this supplied artifact; retain OQ-018.
     llm_primary:
-      repo_id: "Sunbird/Sunflower-Qwen3.5-9B-bnb-4bit"
-      revision: "37246b26caf4e8ed8f883fbff1e51dbf00815104"
-      engine: "transformers-serve"
-      quantization: "bitsandbytes-nf4-double-quant"
+      repo_id: "landwind22/ssra-assist-sunflower-qwen3.5-9b-q4-k-m"
+      revision: "d35ef9911900abbdd8890598148cc4bc8638ddc8"
+      engine: "llama.cpp-server"
+      format: "GGUF"
+      model_file: "Sunflower-Qwen3.5-9B-Q4_K_M.gguf"
+      quantization: "Q4_K_M"
+      sha256: "ab91ba1bdc43f24c768b1269ee48a2ca8e5942e328a7826534a0deae456143fc"
+      served_model_name: "ssra-sovereign/sunflower-qwen3.5-9b"
+      runtime_version: "b12464"
       devices: ["cpu"]
       locales: ["en", "din", "bfa"]
     llm_primary_fp8:
@@ -47,9 +53,14 @@ hf_cache:
       revision: "017b9c7af6b5689d5dd426a76e0bc077eb5ca20a"
       engine: "vllm"
     llm_fast_router:
-      repo_id: "Sunbird/Sunflower-Qwen3.5-9B-bnb-4bit"
-      revision: "37246b26caf4e8ed8f883fbff1e51dbf00815104"
-      engine: "transformers-serve"
+      repo_id: "landwind22/ssra-assist-sunflower-qwen3.5-9b-q4-k-m"
+      revision: "d35ef9911900abbdd8890598148cc4bc8638ddc8"
+      engine: "llama.cpp-server"
+      format: "GGUF"
+      model_file: "Sunflower-Qwen3.5-9B-Q4_K_M.gguf"
+      quantization: "Q4_K_M"
+      sha256: "ab91ba1bdc43f24c768b1269ee48a2ca8e5942e328a7826534a0deae456143fc"
+      served_model_name: "ssra-sovereign/sunflower-qwen3.5-9b"
       devices: ["cpu"]
       locales: ["en", "din", "bfa"]
     llm_secondary:

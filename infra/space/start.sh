@@ -1,6 +1,6 @@
 #!/bin/sh
 # Hugging Face Space entrypoint (ADR-0031, ADR-0032): API (:8000), agent runtime (:8001), web BFF
-# (:7860) and, unless SSRA_SUNFLOWER_ENABLED=0, the CPU Sunflower bnb-4bit text model (:8002) behind
+# (:7860) and, unless SSRA_SUNFLOWER_ENABLED=0, the CPU Sunflower GGUF text model (:8002) behind
 # the governed agentgateway LLM route (:8090), plus, unless SSRA_ASR_ENABLED=0, the primary CPU
 # speech-to-text server (Sunbird faster-whisper, :8003). All internal ports bind to loopback only.
 # The web BFF is the Space's liveness anchor: if it exits, everything stops. The model loads in the
@@ -30,8 +30,8 @@ case "${SSRA_SUNFLOWER_ENABLED:-1}" in
     unset SSRA_LLM_GATEWAY_URL
     ;;
   *)
-    # Model server uses its own virtualenv; keep it a little nicer so the web stays responsive.
-    PATH="/opt/llm-venv/bin:${PATH}" PYTHONPATH="" nice -n 5 /usr/local/bin/sunflower-serve &
+    # The native llama.cpp server runs separately from the application and ASR Python environments.
+    nice -n 5 /usr/local/bin/sunflower-serve &
     LLM_PID=$!
     # The runtime reaches the model only through the governed agentgateway LLM route.
     env ${SINGLE} uvicorn ssra_runtime.gateway_server:gateway_app --host 127.0.0.1 --port 8090 --no-access-log &

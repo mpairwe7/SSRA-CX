@@ -476,27 +476,45 @@ def main() -> None:
     assert "vllm-sovereign" in prod_compose.get("services", {}), (
         "docker-compose.prod.yml must define hardened vllm-sovereign service"
     )
-    # ADR-0031: the default text-to-text model is the bnb-4bit Sunflower server, built from the
-    # hash-locked services/llm-sunflower image with its pinned weights embedded for production.
+    # ADR-034: the reference CPU model uses the supplied SHA-256-pinned GGUF and native llama.cpp.
+    # The model may be opted into for local/reference profiles but cannot join the production profile.
     sunflower_prod = prod_compose.get("services", {}).get("sunflower-llm", {})
-    assert sunflower_prod.get("build", {}).get("target") == "embedded", (
-        "docker-compose.prod.yml must define sunflower-llm built from the embedded image target"
+    assert "prod" not in sunflower_prod.get("profiles", []), (
+        "OQ-018/OQ-020-gated sunflower-llm must not be enabled by docker-compose.prod.yml's prod profile"
     )
     sunflower_df = (ROOT / "services" / "llm-sunflower" / "Dockerfile").read_text(encoding="utf-8")
-    assert (
-        f"ARG SUNFLOWER_REVISION={routing['hf_cache']['models']['llm_primary']['revision']}"
-        in sunflower_df
-        and f"ARG SUNFLOWER_REPO={routing['hf_cache']['models']['llm_primary']['repo_id']}"
-        in sunflower_df
-    ), "services/llm-sunflower/Dockerfile must pin the llm_primary repo and revision"
+    primary_model = routing["hf_cache"]["models"]["llm_primary"]
+    primary_revision = str(primary_model["revision"])
+    primary_sha256 = str(primary_model["sha256"])
+    primary_filename = str(primary_model["model_file"])
+    for dockerfile_text, dockerfile_name in (
+        (sunflower_df, "services/llm-sunflower/Dockerfile"),
+        ((ROOT / "Dockerfile").read_text(encoding="utf-8"), "Dockerfile"),
+    ):
+        assert (
+            f"ARG SUNFLOWER_REVISION={primary_revision}" in dockerfile_text
+            and f"ARG SUNFLOWER_REPO={primary_model['repo_id']}" in dockerfile_text
+            and f"ARG SUNFLOWER_SHA256={primary_sha256}" in dockerfile_text
+            and f"--checksum=sha256:{primary_sha256}" in dockerfile_text
+            and f"resolve/{primary_revision}/{primary_filename}" in dockerfile_text
+        ), f"{dockerfile_name} must pin the llm_primary Hub revision and artifact SHA-256"
+    assert "llama-server" in sunflower_df and "llama-server" in (ROOT / "Dockerfile").read_text(
+        encoding="utf-8"
+    ), "CPU model Dockerfiles must use the native llama.cpp server"
+    assert not (ROOT / "services" / "llm-sunflower" / "requirements.txt").exists(), (
+        "services/llm-sunflower must not retain the retired Python/Torch model requirements"
+    )
     space_df = (ROOT / "Dockerfile").read_text(encoding="utf-8")
     assert (
-        f"ARG SUNFLOWER_REVISION={routing['hf_cache']['models']['llm_primary']['revision']}"
-        in space_df
-        and "--require-hashes" in space_df
-    ), "Space Dockerfile must embed the pinned llm_primary revision from hash-locked requirements"
-    assert "--require-hashes" in sunflower_df, (
-        "services/llm-sunflower/Dockerfile must install hash-locked requirements"
+        "FROM runtime AS space-with-sunflower" in space_df
+        and "FROM runtime AS default" in space_df
+        and "SSRA_SUNFLOWER_ENABLED=0" in space_df
+    ), "default Space target must omit and disable the OQ-018-gated model artifact"
+    space_runtime = space_df.split("FROM ${PYTHON_IMAGE} AS runtime", 1)[1].split(
+        "FROM runtime AS space-with-sunflower", 1
+    )[0]
+    assert "llama-server" not in space_runtime and "/opt/llama-cpp" not in space_runtime, (
+        "default Space runtime must not carry the disabled llama.cpp server or native libraries"
     )
     assert "secrets" in prod_compose, (
         "docker-compose.prod.yml must define top-level file-based secrets"
@@ -537,6 +555,7 @@ def main() -> None:
         primary = routing["hf_cache"]["models"]["llm_primary"]
         primary_repo = str(primary["repo_id"])
         primary_rev = str(primary["revision"])
+        primary_sha = str(primary.get("sha256") or "")
     except (KeyError, TypeError) as exc:
         raise AssertionError(
             "model-routing.yaml is missing hf_cache.models.llm_primary.repo_id or revision"
@@ -551,6 +570,13 @@ def main() -> None:
         comp.get("type") == "machine-learning-model"
         and comp.get("name") == primary_repo
         and comp.get("version") == primary_rev
+        and (
+            not primary_sha
+            or any(
+                item.get("alg") == "SHA-256" and item.get("content") == primary_sha
+                for item in comp.get("hashes", [])
+            )
+        )
         for comp in sbom.get("components", [])
     )
     assert primary_repo in model_cards_txt and primary_rev in model_cards_txt and sbom_ok, (
