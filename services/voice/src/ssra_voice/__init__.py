@@ -4948,7 +4948,9 @@ def synthesize_with_cloudflare_fallback(
             latency_ms=0.0,
             error=f"Local TTS unavailable ({last_err or 'none'}) and Cloudflare fallback not active",
         )
-    if not consume_cloudflare_neurons(5, budget=cf_cfg.neuron_daily_budget):
+    if not consume_cloudflare_neurons(
+        CF_NEURONS_PER_SPEECH_REQUEST, budget=cf_cfg.neuron_daily_budget
+    ):
         return TtsCachedAudio(
             audio=b"",
             backend="error",
@@ -5223,7 +5225,9 @@ def transcribe_with_cloudflare_fallback(
             "locale": locale.value,
             "error": f"Local ASR unavailable ({last_err or 'none'}) and Cloudflare STT fallback not active",
         }
-    if not consume_cloudflare_neurons(5, budget=cf_cfg.neuron_daily_budget):
+    if not consume_cloudflare_neurons(
+        CF_NEURONS_PER_SPEECH_REQUEST, budget=cf_cfg.neuron_daily_budget
+    ):
         return {
             "status": "degraded",
             "text": "",
@@ -5330,6 +5334,9 @@ def transcribe_with_cloudflare_fallback(
     }
 
 
+# Cloudflare neurons reserved by one cloud speech request (TTS or ASR).
+CF_NEURONS_PER_SPEECH_REQUEST = 5
+
 # Issue #211 (OQ-004): a caller must be told when an outside cloud engine handled their speech.
 # These are the backend names the cloud fallback paths above return; every other non-empty,
 # non-error backend runs on SSRA's own host.
@@ -5381,16 +5388,21 @@ def speech_engine_availability(
     offering a control that can only fail (issue #211).
     """
     cf_cfg = get_cloudflare_voice_fallback_config(env)
+    # A cloud request reserves CF_NEURONS_PER_SPEECH_REQUEST neurons; less than that left means
+    # the request would be refused by its budget guard, so it does not count as available.
+    budget_ok = cf_cfg.neurons_remaining >= CF_NEURONS_PER_SPEECH_REQUEST
+    stt_cloud = cf_cfg.stt_fallback_active and budget_ok
+    tts_cloud = cf_cfg.tts_fallback_active and budget_ok
     return {
         "stt": {
             "local": local_asr,
-            "cloud_fallback": cf_cfg.stt_fallback_active,
-            "available": local_asr or cf_cfg.stt_fallback_active,
+            "cloud_fallback": stt_cloud,
+            "available": local_asr or stt_cloud,
         },
         "tts": {
             "local": local_tts,
-            "cloud_fallback": cf_cfg.tts_fallback_active,
-            "available": local_tts or cf_cfg.tts_fallback_active,
+            "cloud_fallback": tts_cloud,
+            "available": local_tts or tts_cloud,
         },
     }
 
@@ -5400,6 +5412,7 @@ __all__ = [
     "ASR_MODEL_BY_LOCALE",
     "CALLER_RECONNECT_GRACE_SECONDS",
     "CARRYOVER_TTL_SECONDS",
+    "CF_NEURONS_PER_SPEECH_REQUEST",
     "CLOUD_SPEECH_BACKENDS",
     "CLOUD_SPEECH_DISCLOSURE",
     "DEFAULT_CF_STT_MODEL",

@@ -47,6 +47,25 @@ def _get_json(
     return resp.status_code, data
 
 
+# Issue #211: backends that run outside SSRA and must be disclosed to the caller.
+CLOUD_SPEECH_BACKENDS = frozenset({"cf_workers_ai", "gemini", "gemini_tts"})
+
+
+def _assert_engine_disclosed(payload: dict[str, Any], where: str) -> dict[str, Any]:
+    """Require engine metadata; a cloud backend must be classed cloud and carry a disclosure."""
+    engine = payload.get("engine")
+    assert isinstance(engine, dict), f"{where}: missing engine metadata: {payload}"
+    backend = str(payload.get("backend") or "").strip().lower()
+    if backend in CLOUD_SPEECH_BACKENDS or engine.get("fallback_used"):
+        assert engine.get("tier") == "cloud" and engine.get("fallback_used") is True, (
+            f"{where}: cloud backend {backend!r} not classed as cloud: {engine}"
+        )
+        assert engine.get("disclosure"), (
+            f"{where}: cloud speech used without a disclosure: {engine}"
+        )
+    return engine
+
+
 def run_regression_suite(base_url: str, *, require_primary_asr: bool = True) -> dict[str, Any]:
     """Run the suite. By default the English ASR round trip must be answered by the primary CPU STT
     model (ADR-033); pass require_primary_asr=False to accept any tier (fallback-chain check only)."""
@@ -107,11 +126,7 @@ def run_regression_suite(base_url: str, *, require_primary_asr: bool = True) -> 
     assert tts_body.get("status") == "ok", f"TTS synthesis failed: {tts_body}"
     assert int(tts_body.get("audio_bytes_len") or 0) > 1000, f"TTS audio too short: {tts_body}"
     audio_b64 = str(tts_body.get("audio_base64") or "")
-    tts_engine = tts_body.get("engine") or {}
-    # Issue #211: a cloud engine must come with a caller-facing disclosure.
-    assert not tts_engine.get("fallback_used") or tts_engine.get("disclosure"), (
-        f"Cloud TTS used without a disclosure: {tts_body}"
-    )
+    tts_engine = _assert_engine_disclosed(tts_body, "/api/voice/tts")
     assert len(audio_b64) > 1000, "Missing audio_base64 in TTS response"
     results.append(
         {
@@ -197,8 +212,11 @@ def run_regression_suite(base_url: str, *, require_primary_asr: bool = True) -> 
         f"Expected PAYE 25000 SSP and day 15 deadline in spoken reply: {spoken_qna}"
     )
     tts_turn = c2.get("tts") or {}
-    if (tts_turn.get("engine") or {}).get("fallback_used"):
-        assert c2.get("speech_disclosures"), f"Cloud TTS used without a disclosure: {c2}"
+    turn_engine = _assert_engine_disclosed(tts_turn, "receptionist turn TTS")
+    if turn_engine["fallback_used"]:
+        assert turn_engine["disclosure"] in (c2.get("speech_disclosures") or []), (
+            f"Cloud TTS disclosure missing from speech_disclosures: {c2}"
+        )
     assert int(tts_turn.get("audio_bytes_len") or 0) > 1000, f"Missing turn TTS audio: {tts_turn}"
     results.append(
         {

@@ -9,6 +9,7 @@ import ssra_runtime.main as runtime_main
 from ssra_runtime.main import create_runtime_app
 from ssra_testing import AsgiTestClient
 from ssra_voice import (
+    CF_NEURONS_PER_SPEECH_REQUEST,
     CLOUD_SPEECH_DISCLOSURE,
     TtsCachedAudio,
     describe_speech_engine,
@@ -71,6 +72,14 @@ def test_speech_engine_availability_needs_local_or_approved_cloud() -> None:
         env={**_CF_ENV, "SSRA_RUNTIME_MODE": "production", "SSRA_OQ004_CLOUD_SPEECH_APPROVED": "1"},
     )
     assert approved["tts"]["available"] is True
+
+    # Less budget than one request reserves counts as unavailable; a local engine still is.
+    starved = {**_CF_ENV, "CF_NEURON_DAILY_BUDGET": str(CF_NEURONS_PER_SPEECH_REQUEST - 1)}
+    low = speech_engine_availability(local_asr=False, local_tts=False, env=starved)
+    assert low["tts"]["cloud_fallback"] is False and low["stt"]["available"] is False
+    assert speech_engine_availability(local_asr=True, local_tts=True, env=starved)["tts"][
+        "available"
+    ]
 
 
 def _consented_session(client: AsgiTestClient, sid: str) -> str:
