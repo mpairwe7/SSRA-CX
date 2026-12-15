@@ -29,6 +29,8 @@
 | **`ssra-sunflower-llm` CPU model image** | Untrusted Hub publisher or compromised build artifact | Changed GGUF, runtime archive, or native library; malicious model exploits GGUF parser | Missing source/conversion approval or artifact-to-build trace | Prompt/output exposure through an unintended listener/log; public GGUF or model-bearing cache while OQ-020 is open | Oversized or malformed GGUF exhausts memory/CPU | Model output attempts tool use outside its no-tools API contract |
 | **Data & Knowledge Pipeline (`PostgreSQL 18`, `workers`)** | Unauthorized knowledge snapshot publication | Knowledge-base or `TaxFact` poisoning; tampering with `AuditEvent` | Unattributed rate change in `tax_facts` | Backup or non-prod dump containing real taxpayer data | Vector scan starvation | Bypassing office/region RLS in staff queries |
 
+On 2026-12-15, cleanup run `49594316195` removed the recorded embedded image, signature, and cache references; Docker Hub tag lookups returned 404 and the job verified all three manifests no longer resolved. Registry blob garbage collection may continue asynchronously.
+
 ---
 
 ## 3. OWASP Top 10 for Agentic Applications (2026) `ASI01`–`ASI10` & Required Abuse Cases
