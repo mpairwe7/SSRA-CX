@@ -46,21 +46,28 @@ RUN --mount=type=cache,target=/root/.cache/pip,sharing=locked \
 
 # Pinned ASR weights (gated repo). Without a token (pull-request builds) the image is built without
 # them and the runtime falls back to the next ASR tier; with a token the download must succeed.
+# ASR_REQUIRE_WEIGHTS=1 (set by docker-publish on pushes) makes a missing token fail the build, and
+# because the RUN step references it, a weightless cache layer from a 0-build is never reused.
 FROM asr_deps AS asr_model
 ARG ASR_REPO
 ARG ASR_REVISION
+ARG ASR_REQUIRE_WEIGHTS=0
 RUN --mount=type=secret,id=HF_TOKEN,required=false \
     --mount=type=cache,target=/root/.cache/huggingface,sharing=locked \
     set -eu; \
     mkdir -p /opt/models/hub; \
     if [ ! -s /run/secrets/HF_TOKEN ]; then \
+      if [ "${ASR_REQUIRE_WEIGHTS}" = "1" ]; then \
+        echo "ERROR: ASR_REQUIRE_WEIGHTS=1 but no HF_TOKEN build secret for gated ${ASR_REPO}" >&2; \
+        exit 1; \
+      fi; \
       echo "WARNING: no HF_TOKEN build secret; ${ASR_REPO} is gated and is NOT embedded" >&2; \
       exit 0; \
     fi; \
     HF_TOKEN="$(cat /run/secrets/HF_TOKEN)"; export HF_TOKEN; \
     repo_dir="models--$(echo "${ASR_REPO}" | sed 's#/#--#g')"; \
     /opt/asr-venv/bin/hf download "${ASR_REPO}" --revision "${ASR_REVISION}" \
-      --cache-dir /root/.cache/huggingface/hub --exclude ".gitattributes"; \
+      --cache-dir /root/.cache/huggingface/hub; \
     cp -a "/root/.cache/huggingface/hub/${repo_dir}" /opt/models/hub/; \
     test -f "/opt/models/hub/${repo_dir}/snapshots/${ASR_REVISION}/model.bin"
 
@@ -118,7 +125,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     SSRA_ASR_CPU_THREADS=4 \
     SSRA_ASR_PORT=8003 \
     SSRA_LOCAL_ASR_URL="http://127.0.0.1:8003" \
-    SSRA_LOCAL_ASR_TIMEOUT_SECONDS=20 \
+    SSRA_LOCAL_ASR_TIMEOUT_SECONDS=8 \
     SUNFLOWER_MAX_MODEL_LEN=4096 \
     SUNFLOWER_REASONING=off \
     HF_HUB_CACHE=/opt/models/hub \

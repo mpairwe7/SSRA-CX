@@ -156,6 +156,10 @@ jobs:
           annotations: ${{ steps.meta.outputs.annotations }}
           provenance: ${{ env.PUSH == 'true' && 'mode=max' || 'false' }}
           sbom: ${{ env.PUSH == 'true' }}
+          # A published image must carry the gated ASR weights; this build arg is part of the
+          # asr_model step's cache key, so a push never reuses a token-less (weightless) layer.
+          build-args: |
+            ASR_REQUIRE_WEIGHTS=${{ env.PUSH == 'true' && '1' || '0' }}
           secret-envs: |
             hf_token=HF_TOKEN
             HF_TOKEN=HF_TOKEN

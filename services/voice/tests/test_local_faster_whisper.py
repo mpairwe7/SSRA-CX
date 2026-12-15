@@ -81,7 +81,7 @@ def test_local_asr_config_and_chain() -> None:
     client = get_local_asr_transcriber(
         {"SSRA_LOCAL_ASR_URL": "http://127.0.0.1:8003", "SSRA_LOCAL_ASR_TIMEOUT_SECONDS": "bad"}
     )
-    assert client is not None and client.timeout_seconds == 20.0
+    assert client is not None and client.timeout_seconds == 8.0
     tuned = get_local_asr_transcriber(
         {"SSRA_LOCAL_ASR_URL": "http://127.0.0.1:8003", "SSRA_LOCAL_ASR_TIMEOUT_SECONDS": "7"}
     )
@@ -130,6 +130,15 @@ def test_server_http_contract_with_a_stub_model() -> None:
             )  # fmt: skip
             return [seg], SimpleNamespace(duration=2.5)
 
+    decoded: list[int] = []
+
+    def fake_decode(audio: bytes, max_seconds: float = 240.0) -> bytes:
+        if audio == b"long":
+            raise server.AudioTooLongError("too long")
+        decoded.append(len(audio))
+        return audio
+
+    server.decode_audio_bounded = fake_decode  # PyAV lives only in the Space's ASR venv
     httpd = server.ThreadingHTTPServer(("127.0.0.1", 0), server.Handler)
     threading.Thread(target=httpd.serve_forever, daemon=True).start()
     base = f"http://127.0.0.1:{httpd.server_address[1]}"
@@ -147,8 +156,36 @@ def test_server_http_contract_with_a_stub_model() -> None:
             assert ok.status_code == 200
             assert ok.json()["text"] == "PAYE is due monthly."
             assert ok.json()["no_speech_prob"] == 0.02
+            assert ok.json()["segment_signals"][0]["avg_logprob"] == -0.3
+            assert decoded == [len(_WAV)]  # decoded (and length-checked) before the model ran
+            long = http.post(f"{base}/v1/transcribe?language=en", content=b"long")
+            assert long.status_code == 413 and long.json()["error"] == "audio_too_long"
+            assert server._busy.acquire(blocking=False)  # simulate a transcription in progress
+            try:
+                busy = http.post(f"{base}/v1/transcribe?language=en", content=_WAV)
+                assert busy.status_code == 503 and busy.json()["error"] == "busy"
+            finally:
+                server._busy.release()
             # End to end through the runtime's tier-1 client.
             client = LocalWhisperAsrClient(base)
             assert client(_WAV, "en") == "PAYE is due monthly."
     finally:
         httpd.shutdown()
+
+
+def test_a_clean_segment_never_hides_an_unreliable_one() -> None:
+    good = {"text": "PAYE is due.", "no_speech_prob": 0.1, "avg_logprob": -0.25,
+            "compression_ratio": 1.0}  # fmt: skip
+    bad = {"text": "invented words", "no_speech_prob": 0.1, "avg_logprob": -1.5,
+           "compression_ratio": 1.0}  # fmt: skip
+    silent = {"text": "Thank you.", "no_speech_prob": 0.9, "avg_logprob": -1.5,
+              "compression_ratio": 1.0}  # fmt: skip
+    # Averaging -0.25 and -1.5 would pass the guard; judging each segment must not.
+    mixed = _client({"text": "PAYE is due. invented words", "segment_signals": [good, bad],
+                     "no_speech_prob": 0.1, "avg_logprob": -0.875, "compression_ratio": 1.0})  # fmt: skip
+    assert mixed(_WAV, "en") == ""
+    # A segment flagged as silence is dropped; the clean speech is kept.
+    trailing = _client({"segment_signals": [good, silent, {"text": "", "avg_logprob": -9}]})
+    assert trailing(_WAV, "en") == "PAYE is due."
+    assert _client({"segment_signals": ["not-a-dict"]})(_WAV, "en") == ""
+    assert _client({"segment_signals": [{"text": "x", "avg_logprob": "nan?"}]})(_WAV, "en") == ""

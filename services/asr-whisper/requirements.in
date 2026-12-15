@@ -1,3 +1,4 @@
 # CPU-only speech-to-text server for the Hugging Face Space (ADR-0033).
 # faster-whisper runs CTranslate2 on CPU; no torch or CUDA wheels are installed.
 faster-whisper==1.2.1
+av<19  # faster-whisper 1.2.1 passes metadata_errors= to av.open; PyAV 19 removed it

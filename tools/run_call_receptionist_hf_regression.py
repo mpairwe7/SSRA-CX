@@ -14,6 +14,8 @@ from typing import Any
 import httpx
 
 DEFAULT_HF_SPACE_URL = "https://landwind22-ssra-assist.hf.space"
+PRIMARY_ASR_MODEL = "Sunbird/faster-whisper-51-african-languages"
+PRIMARY_ASR_BACKEND = "local_faster_whisper_cpu_int8"
 
 
 def _post_json(
@@ -45,7 +47,9 @@ def _get_json(
     return resp.status_code, data
 
 
-def run_regression_suite(base_url: str) -> dict[str, Any]:
+def run_regression_suite(base_url: str, *, require_primary_asr: bool = True) -> dict[str, Any]:
+    """Run the suite. By default the English ASR round trip must be answered by the primary CPU STT
+    model (ADR-033); pass require_primary_asr=False to accept any tier (fallback-chain check only)."""
     base = base_url.rstrip("/")
     results: list[dict[str, Any]] = []
     started_at = time.perf_counter()
@@ -60,6 +64,10 @@ def run_regression_suite(base_url: str) -> dict[str, Any]:
     assert len(asr_chain) >= 3 and asr_chain[0].get("provider") == "local_hf_cache", (
         f"Unexpected ASR fallback chain: {asr_chain}"
     )
+    if require_primary_asr:
+        assert asr_chain[0].get("model") == PRIMARY_ASR_MODEL, (
+            f"Expected {PRIMARY_ASR_MODEL} at ASR tier 1: {asr_chain}"
+        )
     assert asr_chain[1].get("provider") == "cloudflare_workers_ai", (
         f"Expected Cloudflare Workers AI at ASR tier 2: {asr_chain}"
     )
@@ -111,7 +119,7 @@ def run_regression_suite(base_url: str) -> dict[str, Any]:
         }
     )
 
-    # 3. Direct ASR round-trip transcription via Cloudflare fallback (/api/voice/asr)
+    # 3. Direct ASR round trip (/api/voice/asr): primary CPU STT unless fallback is allowed
     asr_code, asr_body = _post_json(
         f"{base}/api/voice/asr",
         {"audio_base64": audio_b64, "locale": "en", "duration_seconds": 8.0},
@@ -121,9 +129,14 @@ def run_regression_suite(base_url: str) -> dict[str, Any]:
     assert asr_body.get("status") == "ok", f"ASR transcription failed: {asr_body}"
     tx_text = str(asr_body.get("text") or "").strip()
     assert len(tx_text) >= 15, f"ASR transcript unexpectedly short: {asr_body}"
+    if require_primary_asr:
+        assert asr_body.get("backend") == PRIMARY_ASR_BACKEND, (
+            f"ASR was not answered by the primary CPU model ({PRIMARY_ASR_BACKEND}): {asr_body}"
+        )
+        assert asr_body.get("model") == PRIMARY_ASR_MODEL, f"Unexpected ASR model: {asr_body}"
     results.append(
         {
-            "check": "3_cloudflare_asr_roundtrip",
+            "check": "3_asr_roundtrip",
             "status": "PASS",
             "backend": asr_body.get("backend"),
             "model": asr_body.get("model"),
@@ -359,8 +372,14 @@ def main() -> int:
         default=os.environ.get("SSRA_HF_SPACE_URL", DEFAULT_HF_SPACE_URL),
         help="Base URL of the deployed SSRA Assist Hugging Face Space or local BFF.",
     )
+    parser.add_argument(
+        "--allow-asr-fallback",
+        action="store_true",
+        help="Accept an ASR answer from any tier (fallback-chain check) instead of requiring "
+        f"the primary CPU STT model {PRIMARY_ASR_MODEL}.",
+    )
     args = parser.parse_args()
-    summary = run_regression_suite(args.url)
+    summary = run_regression_suite(args.url, require_primary_asr=not args.allow_asr_fallback)
     print(json.dumps(summary, indent=2))
     return 0
 

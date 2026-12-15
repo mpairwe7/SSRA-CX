@@ -12,10 +12,14 @@ Configuration (environment):
     SSRA_ASR_CPU_THREADS   4 (default)
     SSRA_ASR_HOST/PORT     127.0.0.1 / 8003
     SSRA_ASR_MAX_AUDIO_BYTES  request body cap (default 10 MiB)
+    SSRA_ASR_MAX_AUDIO_SECONDS  decoded-length cap (default 240 s = the runtime's 15.36 MB float32
+                           PCM cap at 16 kHz); checked while decoding, before the model runs
 
 Endpoints:
     GET  /healthz                 200 once the model is loaded, 503 while loading or unavailable
-    POST /v1/transcribe?language=  raw audio bytes (wav/ogg/mp3/flac/webm); JSON reply
+    POST /v1/transcribe?language=  raw audio bytes (wav/ogg/mp3/flac/webm); JSON reply with the
+                                   text and each segment's Whisper signals. One request runs at a
+                                   time; a second gets 503 busy so the caller falls back at once.
 
 The fine-tune reuses Whisper language-token slots, so the caller's language (ISO 639-1/639-3 or
 an SSRA locale) is translated through the model's own `language_map.json`. Automatic language
@@ -48,6 +52,8 @@ CPU_THREADS = int(os.environ.get("SSRA_ASR_CPU_THREADS", "4"))
 HOST = os.environ.get("SSRA_ASR_HOST", "127.0.0.1")
 PORT = int(os.environ.get("SSRA_ASR_PORT", "8003"))
 MAX_AUDIO_BYTES = int(os.environ.get("SSRA_ASR_MAX_AUDIO_BYTES", str(10 * 1024 * 1024)))
+MAX_AUDIO_SECONDS = float(os.environ.get("SSRA_ASR_MAX_AUDIO_SECONDS", "240"))
+SAMPLE_RATE = 16000
 
 # SSRA locale / ISO 639-1 -> ISO 639-3 keys that the model's language map may use.
 _ISO3 = {
@@ -57,6 +63,51 @@ _ISO3 = {
 
 _state: dict[str, Any] = {"model": None, "error": None, "language_map": {}}
 _lock = threading.Lock()
+_busy = threading.BoundedSemaphore(1)  # CPU inference is serial; never queue work behind a stall
+
+
+class AudioTooLongError(ValueError):
+    """The decoded audio is longer than SSRA_ASR_MAX_AUDIO_SECONDS."""
+
+
+def decode_audio_bounded(audio: bytes, max_seconds: float = MAX_AUDIO_SECONDS) -> Any:
+    """Decode to 16 kHz mono float32, stopping as soon as the decoded length passes the cap.
+
+    The caller's `duration_seconds` is not trusted: a small, highly compressed upload can decode to
+    far longer audio, so the limit is enforced on decoded samples before any model work.
+    """
+    import av
+    import numpy as np
+
+    max_samples = int(max_seconds * SAMPLE_RATE)
+    resampler = av.audio.resampler.AudioResampler(format="s16", layout="mono", rate=SAMPLE_RATE)
+    chunks: list[Any] = []
+    total = 0
+
+    def _take(frames: Any) -> None:
+        nonlocal total
+        for out in frames:
+            pcm = out.to_ndarray().reshape(-1)
+            total += int(pcm.size)
+            if total > max_samples:
+                raise AudioTooLongError(f"decoded audio exceeds {max_seconds:g} s")
+            chunks.append(pcm)
+
+    # metadata_errors is accepted by PyAV < 19 (pinned in requirements.in, as faster-whisper needs).
+    with av.open(io.BytesIO(audio), mode="r", metadata_errors="ignore") as container:
+        frames = container.decode(audio=0)
+        while True:
+            try:
+                frame = next(frames)
+            except StopIteration:
+                break
+            except av.error.InvalidDataError:
+                continue  # skip a corrupt frame, as faster_whisper.audio.decode_audio does
+            _take(resampler.resample(frame))
+        _take(resampler.resample(None))
+    if not chunks:
+        return np.zeros(0, dtype=np.float32)
+    return np.concatenate(chunks).astype(np.float32) / 32768.0
 
 
 def _parse_language_map(raw: Any) -> dict[str, str]:
@@ -123,33 +174,37 @@ def _load_model() -> None:
 
 
 def transcribe(audio: bytes, language: str) -> dict[str, Any]:
+    pcm = decode_audio_bounded(audio)
     model = _state["model"]
     segments, info = model.transcribe(
-        io.BytesIO(audio),
+        pcm,
         language=language,
         beam_size=5,
         vad_filter=True,
         condition_on_previous_text=False,
     )
-    texts: list[str] = []
-    no_speech: list[float] = []
-    logprobs: list[float] = []
-    ratios: list[float] = []
+    seg_signals: list[dict[str, Any]] = []
     for seg in segments:
-        texts.append(seg.text.strip())
-        no_speech.append(float(seg.no_speech_prob))
-        logprobs.append(float(seg.avg_logprob))
-        ratios.append(float(seg.compression_ratio))
-    n = max(1, len(texts))
+        seg_signals.append(
+            {
+                "text": seg.text.strip(),
+                "no_speech_prob": round(float(seg.no_speech_prob), 4),
+                "avg_logprob": round(float(seg.avg_logprob), 4),
+                "compression_ratio": round(float(seg.compression_ratio), 4),
+            }
+        )
     return {
-        "text": " ".join(t for t in texts if t),
+        "text": " ".join(str(s["text"]) for s in seg_signals if s["text"]),
         "language": language,
         "duration_seconds": round(float(info.duration), 2),
-        "segments": len(texts),
-        # Aggregate Whisper signals so the runtime can reject hallucinated text on silence/noise.
-        "no_speech_prob": round(max(no_speech, default=0.0), 4),
-        "avg_logprob": round(sum(logprobs) / n, 4) if logprobs else 0.0,
-        "compression_ratio": round(max(ratios, default=0.0), 4),
+        "segments": len(seg_signals),
+        # Each segment's Whisper signals, so the runtime's hallucination guard judges every segment
+        # and a clean segment can never hide an unreliable one.
+        "segment_signals": seg_signals,
+        # Worst-case aggregates, kept for older clients: any bad segment makes these fail the guard.
+        "no_speech_prob": max((s["no_speech_prob"] for s in seg_signals), default=0.0),
+        "avg_logprob": min((s["avg_logprob"] for s in seg_signals), default=0.0),
+        "compression_ratio": max((s["compression_ratio"] for s in seg_signals), default=0.0),
     }
 
 
@@ -195,11 +250,21 @@ class Handler(BaseHTTPRequestHandler):
             self._json(422, {"error": "language_not_supported", "language": requested[:16]})
             return
         audio = self.rfile.read(length)
+        if not _busy.acquire(blocking=False):
+            self._json(503, {"error": "busy"})
+            return
         try:
-            self._json(HTTPStatus.OK, transcribe(audio, language))
+            result = transcribe(audio, language)
+        except AudioTooLongError:
+            self._json(413, {"error": "audio_too_long", "max_seconds": MAX_AUDIO_SECONDS})
+            return
         except Exception as exc:
             log.warning("transcribe failed: %s", type(exc).__name__)
             self._json(500, {"error": "transcription_failed"})
+            return
+        finally:
+            _busy.release()
+        self._json(HTTPStatus.OK, result)
 
 
 def main() -> None:

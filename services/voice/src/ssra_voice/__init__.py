@@ -21,7 +21,7 @@ from collections.abc import Callable, Generator, Mapping
 from dataclasses import dataclass, field
 from datetime import date
 from types import MappingProxyType
-from typing import Any, Literal, Protocol
+from typing import Any, Literal, Protocol, cast
 
 from ssra_core import (
     MAX_SPOKEN_SENTENCES,
@@ -5072,7 +5072,8 @@ def synthesize_with_cloudflare_fallback(
 SUNBIRD_FASTER_WHISPER_REPO = "Sunbird/faster-whisper-51-african-languages"
 SUNBIRD_FASTER_WHISPER_REVISION = "fcb165d5fa98b771e745ffcb0b8c886771038da9"
 LOCAL_FASTER_WHISPER_BACKEND = "local_faster_whisper_cpu_int8"
-DEFAULT_LOCAL_ASR_TIMEOUT_SECONDS = 20.0
+# Local share of the 45 s BFF voice budget: 8 + up to 4 x 3.5 s Cloudflare + 18 s Gemini = 40 s.
+DEFAULT_LOCAL_ASR_TIMEOUT_SECONDS = 8.0
 
 
 class LocalWhisperAsrClient:
@@ -5116,16 +5117,45 @@ class LocalWhisperAsrClient:
         if resp.status_code != 200:
             raise RuntimeError(f"local faster-whisper ASR returned HTTP {resp.status_code}")
         data = resp.json()
-        verdict = assess_whisper_segment(
-            WhisperSegmentSignals(
-                no_speech_prob=float(data.get("no_speech_prob") or 0.0),
-                avg_logprob=float(data.get("avg_logprob") or 0.0),
-                compression_ratio=float(data.get("compression_ratio") or 0.0),
-            )
+        return _accepted_local_transcript(data)
+
+
+def _segment_verdict(raw: Mapping[str, Any]) -> Literal["accept", "no_speech", "unreliable"]:
+    try:
+        signals = WhisperSegmentSignals(
+            no_speech_prob=float(raw.get("no_speech_prob") or 0.0),
+            avg_logprob=float(raw.get("avg_logprob") or 0.0),
+            compression_ratio=float(raw.get("compression_ratio") or 0.0),
         )
-        if verdict != "accept":
-            return ""  # silence or hallucination: never hand invented text to the runtime
-        return str(data.get("text") or "")
+    except (TypeError, ValueError):
+        return "unreliable"
+    return assess_whisper_segment(signals)
+
+
+def _accepted_local_transcript(data: Mapping[str, Any]) -> str:
+    """Apply the Whisper hallucination guard to every segment the local server returned.
+
+    A segment Whisper flags as silence is dropped. Any unreliable segment rejects the whole
+    transcript (returns "", so the caller falls back): clean segments never hide a bad one.
+    """
+    segments = data.get("segment_signals")
+    if not isinstance(segments, list):
+        # Older server: judge the worst-case aggregates it reports.
+        return str(data.get("text") or "") if _segment_verdict(data) == "accept" else ""
+    kept: list[str] = []
+    for raw in cast("list[Any]", segments):
+        if not isinstance(raw, Mapping):
+            return ""
+        seg = cast("Mapping[str, Any]", raw)
+        text = str(seg.get("text") or "").strip()
+        if not text:
+            continue
+        verdict = _segment_verdict(seg)
+        if verdict == "unreliable":
+            return ""
+        if verdict == "accept":
+            kept.append(text)
+    return " ".join(kept)
 
 
 def get_local_asr_transcriber(
