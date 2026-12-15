@@ -9,7 +9,8 @@ Configuration (environment):
     SSRA_ASR_REVISION      pinned commit; weights are read from the local HF cache only
     SSRA_ASR_DEVICE        cpu (default)
     SSRA_ASR_COMPUTE_TYPE  int8 (default; quantized on load from the float16 checkpoint)
-    SSRA_ASR_CPU_THREADS   4 (default)
+    SSRA_ASR_CPU_THREADS   4 (default; the Space start script passes min(4, vCPUs))
+    SSRA_ASR_BEAM_SIZE     5 (default); 1 = greedy, roughly halves decode time at some accuracy cost
     SSRA_ASR_HOST/PORT     127.0.0.1 / 8003
     SSRA_ASR_MAX_AUDIO_BYTES  request body cap (default 10 MiB)
     SSRA_ASR_MAX_AUDIO_SECONDS  decoded-length cap (default 240 s = the runtime's 15.36 MB float32
@@ -49,6 +50,7 @@ REVISION = os.environ.get("SSRA_ASR_REVISION", "") or None
 DEVICE = os.environ.get("SSRA_ASR_DEVICE", "cpu")
 COMPUTE_TYPE = os.environ.get("SSRA_ASR_COMPUTE_TYPE", "int8")
 CPU_THREADS = int(os.environ.get("SSRA_ASR_CPU_THREADS", "4"))
+BEAM_SIZE = max(1, int(os.environ.get("SSRA_ASR_BEAM_SIZE", "5")))
 HOST = os.environ.get("SSRA_ASR_HOST", "127.0.0.1")
 PORT = int(os.environ.get("SSRA_ASR_PORT", "8003"))
 MAX_AUDIO_BYTES = int(os.environ.get("SSRA_ASR_MAX_AUDIO_BYTES", str(10 * 1024 * 1024)))
@@ -157,6 +159,7 @@ def _load_model() -> None:
             compute_type=COMPUTE_TYPE,  # quantizes the float16 checkpoint on the fly
             cpu_threads=CPU_THREADS,
         )
+        _warm_up(model)
         with _lock:
             _state["model"] = model
         log.info(
@@ -173,13 +176,35 @@ def _load_model() -> None:
         log.error("model unavailable: %s", type(exc).__name__)
 
 
+def _one_second_of_silence() -> Any:
+    import numpy as np
+
+    return np.zeros(SAMPLE_RATE, dtype=np.float32)
+
+
+def _warm_up(model: Any) -> None:
+    """Run one short decode before reporting ready, so the first caller does not pay for CPU
+    kernel selection, buffer allocation and page-in of the int8 weights."""
+    try:
+        language = _state["language_map"].get("eng", "en")
+        started = time.monotonic()
+        segments, _ = model.transcribe(
+            _one_second_of_silence(), language=language, beam_size=1, vad_filter=False
+        )
+        for _ in segments:
+            pass
+        log.info("warm-up decode took %.1fs", time.monotonic() - started)
+    except Exception as exc:  # a failed warm-up never blocks serving
+        log.warning("warm-up skipped: %s", type(exc).__name__)
+
+
 def transcribe(audio: bytes, language: str) -> dict[str, Any]:
     pcm = decode_audio_bounded(audio)
     model = _state["model"]
     segments, info = model.transcribe(
         pcm,
         language=language,
-        beam_size=5,
+        beam_size=BEAM_SIZE,
         vad_filter=True,
         condition_on_previous_text=False,
     )

@@ -44,16 +44,25 @@ ARG SUNFLOWER_REVISION
 ENV HF_HUB_DISABLE_TELEMETRY=1 \
     HF_HUB_CACHE=/models/hub
 # The token is optional (the repo is public) and is passed as a BuildKit secret, never an ARG/ENV.
+# huggingface-hub 2.x links Xet-backed files to a shared blob store outside the repo folder: turn
+# it off, copy blobs as real files (cp -L), and fail on any broken link or missing weights.
 RUN --mount=type=secret,id=hf_token,required=false \
     --mount=type=cache,target=/root/.cache/huggingface,sharing=locked \
     set -eu; \
     if [ -s /run/secrets/hf_token ]; then HF_TOKEN="$(cat /run/secrets/hf_token)"; export HF_TOKEN; fi; \
     repo_dir="models--$(echo "${SUNFLOWER_REPO}" | sed 's#/#--#g')"; \
+    export HF_HUB_DISABLE_SHARED_BLOBS=1; \
     hf download "${SUNFLOWER_REPO}" --revision "${SUNFLOWER_REVISION}" \
       --cache-dir /root/.cache/huggingface/hub --exclude ".gitattributes"; \
-    mkdir -p /models/hub; \
-    cp -a "/root/.cache/huggingface/hub/${repo_dir}" /models/hub/; \
-    test -f "/models/hub/${repo_dir}/snapshots/${SUNFLOWER_REVISION}/config.json"
+    src="/root/.cache/huggingface/hub/${repo_dir}"; dst="/models/hub/${repo_dir}"; \
+    mkdir -p "${dst}"; \
+    for d in refs snapshots; do if [ -e "${src}/${d}" ]; then cp -a "${src}/${d}" "${dst}/"; fi; done; \
+    cp -aL "${src}/blobs" "${dst}/"; \
+    if [ -n "$(find "${dst}" -xtype l)" ]; then \
+      echo "ERROR: broken links in ${dst}:" >&2; find "${dst}" -xtype l >&2; exit 1; \
+    fi; \
+    test -s "${dst}/snapshots/${SUNFLOWER_REVISION}/config.json"; \
+    test -n "$(find -L "${dst}/snapshots/${SUNFLOWER_REVISION}" -name '*.safetensors' -size +1M)"
 
 # ---------------------------------------------------------------------------
 # base: shared, non-root runtime layout

@@ -257,6 +257,7 @@ jobs:
           readme="$(printf '%s\n' '---' \
             'title: SSRA Assist — South Sudan Revenue Authority' 'emoji: 🏛️' 'colorFrom: blue' 'colorTo: green' \
             'sdk: docker' 'app_port: 7860' 'pinned: false' \
+            'startup_duration_timeout: 1h' 'suggested_hardware: cpu-upgrade' \
             'short_description: Sovereign multilingual agentic CX platform for SSRA' '---' '' \
             "Deployed from mpairwe7/SSRA-CX@${COMMIT_SHA} as \`${IMAGE_REF}\`.")"
           # Remove everything else from the Space repo so the image is the only source of truth.

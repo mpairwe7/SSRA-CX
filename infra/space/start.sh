@@ -7,7 +7,19 @@
 # background and may take several minutes on CPU; its failure is logged but never stops the app.
 set -u
 
-uvicorn ssra_api.main:app --host 127.0.0.1 --port 8000 --no-access-log &
+# CPU budget (cpu-basic has 2 vCPUs, cpu-upgrade 8). Only the model servers get multi-threaded
+# BLAS/OpenMP pools; the API, runtime, gateway and web processes are pinned to one math thread so
+# they never compete with inference for cores (oversubscription is the main CPU slowdown).
+NPROC="$(nproc 2>/dev/null || echo 2)"
+case "${SSRA_ASR_CPU_THREADS:-auto}" in
+  ''|auto) ASR_THREADS=$(( NPROC < 4 ? NPROC : 4 )) ;;
+  *) ASR_THREADS="${SSRA_ASR_CPU_THREADS}" ;;
+esac
+SINGLE="OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1"
+# shellcheck disable=SC2086 # ${SINGLE} below is intentionally split into env assignments
+echo "CPU budget: ${NPROC} vCPU(s); ASR threads=${ASR_THREADS}; text model threads=${OMP_NUM_THREADS:-${NPROC}}" >&2
+
+env ${SINGLE} uvicorn ssra_api.main:app --host 127.0.0.1 --port 8000 --no-access-log &
 API_PID=$!
 
 LLM_PID=""
@@ -22,12 +34,13 @@ case "${SSRA_SUNFLOWER_ENABLED:-1}" in
     PATH="/opt/llm-venv/bin:${PATH}" PYTHONPATH="" nice -n 5 /usr/local/bin/sunflower-serve &
     LLM_PID=$!
     # The runtime reaches the model only through the governed agentgateway LLM route.
-    uvicorn ssra_runtime.gateway_server:gateway_app --host 127.0.0.1 --port 8090 --no-access-log &
+    env ${SINGLE} uvicorn ssra_runtime.gateway_server:gateway_app --host 127.0.0.1 --port 8090 --no-access-log &
     GW_PID=$!
     ;;
 esac
 
-# Primary speech-to-text (ADR-0033): Sunbird faster-whisper on CPU (int8, 4 threads) on :8003.
+# Primary speech-to-text (ADR-0033): Sunbird faster-whisper on CPU (int8; 4 threads, or fewer on a
+# smaller Space) on :8003. It warms up after loading so the first caller does not pay that cost.
 # The runtime falls back to Cloudflare Workers AI / Gemini whenever it is loading or fails.
 ASR_PID=""
 case "${SSRA_ASR_ENABLED:-1}" in
@@ -36,15 +49,16 @@ case "${SSRA_ASR_ENABLED:-1}" in
     unset SSRA_LOCAL_ASR_URL
     ;;
   *)
-    PYTHONPATH="" nice -n 5 /opt/asr-venv/bin/python /app/services/asr-whisper/server.py &
+    SSRA_ASR_CPU_THREADS="${ASR_THREADS}" OMP_NUM_THREADS="${ASR_THREADS}" PYTHONPATH="" \
+      nice -n 5 /opt/asr-venv/bin/python /app/services/asr-whisper/server.py &
     ASR_PID=$!
     ;;
 esac
 
-uvicorn ssra_runtime.main:app --host 127.0.0.1 --port 8001 --no-access-log &
+env ${SINGLE} uvicorn ssra_runtime.main:app --host 127.0.0.1 --port 8001 --no-access-log &
 RT_PID=$!
 
-node apps/web/server.js &
+env ${SINGLE} node apps/web/server.js &
 WEB_PID=$!
 
 stop_all() {
