@@ -197,6 +197,11 @@ class SSRAConversationRuntime:
         safe_id = validate_safe_thread_id(thread_id)
         return self.replay_store.reconstruct_thread(safe_id)
 
+    def get_thread_bound_subjects(self, thread_id: str) -> set[str]:
+        """Return subject identifiers bound to a thread independently of turn history trimming."""
+        safe_id = validate_safe_thread_id(thread_id)
+        return self.replay_store.get_bound_subjects(safe_id)
+
     def _execute_graph_fast(
         self,
         initial_state: ConversationGraphState,

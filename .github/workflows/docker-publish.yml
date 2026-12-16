@@ -4,13 +4,17 @@
 # no registry login, no push, and no repository secrets are exposed to PR code.
 #
 # Required repository secrets: DOCKERHUB_USERNAME, DOCKERHUB_TOKEN (a Docker Hub access token
-# with Read & Write scope). HF_TOKEN (write access to the Space) deploys the published `ssra-cx`
-# image to the Hugging Face Space (ADR-0032); it also raises Hugging Face rate limits when the
-# images download the Apache-2.0 Sunflower weights.
+# with Read & Write scope). HF_TOKEN (write access to the Space) deploys the selected signed
+# reference image (`ssra-cx-rd` by default, or `ssra-cx-rd-weightless` for rollback) and permits the
+# gated ASR model download during image builds.
 #
-# OQ-020 is open for the supplied GGUF. CI publishes only weightless runtime targets; the
-# embedded target is reserved for local/reference Compose. After main pushes `ssra-cx`,
-# `deploy-space` points the Space at that exact digest with a one-line Dockerfile.
+# The standard `ssra-cx` and `ssra-sunflower-llm` images stay weightless. A separate `ssra-cx-rd`
+# image uses the explicit `space-rd` target for the public reference Space; it runs reference mode,
+# embeds the SHA-pinned Apache-2.0 model, and is not used by the production Compose profile.
+# Main publishes and signs a separate `space-rd-weightless` reference image for rollback. A manual
+# Sunflower-free rollback verifies and deploys a previously signed digest; it does not build an
+# image or remove the public GGUF image. The next main push deploys the Sunflower target again.
+# `deploy-space` points only the reference Space at that exact signed digest.
 #
 # Signing (issue #211, interim for OQ-018): `sign` signs every pushed digest keylessly with cosign
 # (GitHub OIDC identity of this workflow, Sigstore public-good Fulcio/Rekor) and verifies it.
@@ -49,6 +53,15 @@ on:
         description: "Remove the recorded public embedded GGUF image and build-cache tags and manifests"
         type: boolean
         default: false
+      space_image:
+        description: "Image to deploy to the reference Space (use weightless to roll back the model)"
+        type: choice
+        options: [rd, weightless]
+        default: rd
+      weightless_digest:
+        description: "Existing SHA-256 digest of a main-signed ssra-cx-rd-weightless image (required for rollback)"
+        type: string
+        default: ""
 
 permissions: {}
 
@@ -59,25 +72,19 @@ concurrency:
 jobs:
   image:
     name: Build ${{ matrix.name }}${{ matrix.suffix }}
-    if: github.event_name != 'workflow_dispatch' || !inputs.revoke_gguf_artifacts
+    if: github.event_name != 'workflow_dispatch' || (!inputs.revoke_gguf_artifacts && inputs.space_image != 'weightless')
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     permissions:
       contents: read
+    continue-on-error: ${{ matrix.name == 'ssra-cx-rd-weightless' }}
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - name: ssra-cx
-            dockerfile: Dockerfile
-            target: runtime
-            suffix: ""
-            heavy: true
-          - name: ssra-sunflower-llm
-            dockerfile: services/llm-sunflower/Dockerfile
-            target: runtime
-            suffix: ""
-            heavy: true
+        include: >-
+          ${{ github.event_name == 'workflow_dispatch' && inputs.space_image == 'weightless'
+              && fromJSON('[{"name":"ssra-cx-rd-weightless","dockerfile":"Dockerfile","target":"space-rd-weightless","suffix":"","heavy":true}]')
+              || fromJSON('[{"name":"ssra-cx","dockerfile":"Dockerfile","target":"runtime","suffix":"","heavy":true},{"name":"ssra-cx-rd","dockerfile":"Dockerfile","target":"space-rd","suffix":"","heavy":true},{"name":"ssra-cx-rd-weightless","dockerfile":"Dockerfile","target":"space-rd-weightless","suffix":"","heavy":true},{"name":"ssra-sunflower-llm","dockerfile":"services/llm-sunflower/Dockerfile","target":"runtime","suffix":"","heavy":true}]') }}
     env:
       PUSH: ${{ github.event_name != 'pull_request' }}
     steps:
@@ -153,9 +160,10 @@ jobs:
           secret-envs: |
             hf_token=HF_TOKEN
             HF_TOKEN=HF_TOKEN
-          cache-from: |
-            type=registry,ref=${{ env.IMAGE }}:buildcache
-          cache-to: ${{ env.PUSH == 'true' && format('type=registry,ref={0}:buildcache,mode=max,image-manifest=true,oci-mediatypes=true', env.IMAGE) || '' }}
+          # Keep GGUF layers out of registry build caches. The dedicated R&D image itself remains
+          # public and digest-pinned; no model-bearing cache is exported.
+          cache-from: ${{ matrix.name != 'ssra-cx-rd' && format('type=registry,ref={0}:buildcache', env.IMAGE) || '' }}
+          cache-to: ${{ env.PUSH == 'true' && matrix.name != 'ssra-cx-rd' && format('type=registry,ref={0}:buildcache,mode=max,image-manifest=true,oci-mediatypes=true', env.IMAGE) || '' }}
 
       - name: Make the Docker Hub repository public
         if: env.PUSH == 'true'
@@ -202,14 +210,22 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
 
   sign:
-    name: Sign and verify published images
+    name: Sign and verify ${{ matrix.name }}
     needs: image
-    if: github.event_name != 'pull_request' && !(github.event_name == 'workflow_dispatch' && inputs.revoke_gguf_artifacts)
+    if: always() && !cancelled() && github.event_name != 'pull_request' && !(github.event_name == 'workflow_dispatch' && (inputs.revoke_gguf_artifacts || inputs.space_image == 'weightless'))
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:
       contents: read
       id-token: write # keyless cosign signature bound to this workflow's OIDC identity
+    continue-on-error: ${{ matrix.name == 'ssra-cx-rd-weightless' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include: >-
+          ${{ github.event_name == 'workflow_dispatch' && inputs.space_image == 'weightless'
+              && fromJSON('[{"name":"ssra-cx-rd-weightless"}]')
+              || fromJSON('[{"name":"ssra-cx"},{"name":"ssra-cx-rd"},{"name":"ssra-cx-rd-weightless"},{"name":"ssra-sunflower-llm"}]') }}
     env:
       COSIGN_VERSION: v2.6.6
       # sha256 of cosign-linux-amd64 v2.6.6 (released 2026-12-03; matches cosign_checksums.txt, verified 2026-12-15)
@@ -217,6 +233,7 @@ jobs:
       DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
       COMMIT_SHA: ${{ github.sha }}
       CERT_IDENTITY: https://github.com/${{ github.repository }}/.github/workflows/docker-publish.yml@${{ github.ref }}
+      IMAGE_NAME: ${{ matrix.name }}
     steps:
       - name: Install pinned cosign
         run: |
@@ -237,35 +254,24 @@ jobs:
         run: |
           set -euo pipefail
           cosign="${RUNNER_TEMP}/cosign"
-          signed=0
-          specs=("ssra-cx:" "ssra-sunflower-llm:")
-          # Every image in specs was pushed by the image job, so a failed lookup or a
-          # missing digest fails the job instead of leaving a published image unsigned.
-          for spec in "${specs[@]}"; do
-            name="${spec%%:*}"; suffix="${spec#*:}"; tag="sha-${COMMIT_SHA}${suffix}"
-            meta="$(curl --fail --silent --show-error --retry 5 --retry-all-errors --retry-delay 10 \
-              --proto '=https' --tlsv1.2 \
-              "https://hub.docker.com/v2/namespaces/${DOCKERHUB_USERNAME}/repositories/${name}/tags/${tag}")"
-            digest="$(printf '%s' "${meta}" | jq -r '.digest // empty')"
-            if [[ ! "${digest}" =~ ^sha256:[0-9a-f]{64}$ ]]; then
-              echo "::error::Could not resolve the digest of ${name}:${tag}; refusing to leave it unsigned."
-              exit 1
-            fi
-            ref="docker.io/${DOCKERHUB_USERNAME}/${name}@${digest}"
-            "${cosign}" sign --yes "${ref}"
-            "${cosign}" verify "${ref}" \
-              --certificate-identity "${CERT_IDENTITY}" \
-              --certificate-oidc-issuer https://token.actions.githubusercontent.com > /dev/null
-            printf -- '- Signed and verified `%s`\n' "${ref}" >> "$GITHUB_STEP_SUMMARY"
-            signed=$((signed + 1))
-          done
-          if [ "${signed}" -ne "${#specs[@]}" ]; then
-            echo "::error::Signed ${signed} of ${#specs[@]} images."
+          tag="sha-${COMMIT_SHA}"
+          meta="$(curl --fail --silent --show-error --retry 5 --retry-all-errors --retry-delay 10 \
+            --proto '=https' --tlsv1.2 \
+            "https://hub.docker.com/v2/namespaces/${DOCKERHUB_USERNAME}/repositories/${IMAGE_NAME}/tags/${tag}")"
+          digest="$(printf '%s' "${meta}" | jq -r '.digest // empty')"
+          if [[ ! "${digest}" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+            echo "::error::Could not resolve the digest of ${IMAGE_NAME}:${tag}; refusing to leave it unsigned."
             exit 1
           fi
+          ref="docker.io/${DOCKERHUB_USERNAME}/${IMAGE_NAME}@${digest}"
+          "${cosign}" sign --yes "${ref}"
+          "${cosign}" verify "${ref}" \
+            --certificate-identity "${CERT_IDENTITY}" \
+            --certificate-oidc-issuer https://token.actions.githubusercontent.com > /dev/null
+          printf -- '- Signed and verified `%s`\n' "${ref}" >> "$GITHUB_STEP_SUMMARY"
 
   revoke-gguf-artifacts:
-    name: Revoke recorded public GGUF image and cache artifacts
+    name: Revoke public GGUF image and cache artifacts
     if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.revoke_gguf_artifacts
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -406,9 +412,13 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
 
   deploy-space:
-    name: Deploy ssra-cx to the Hugging Face Space
+    name: Deploy selected reference image to the Hugging Face Space
     needs: [image, sign]
-    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && !(github.event_name == 'workflow_dispatch' && inputs.revoke_gguf_artifacts)
+    if: >-
+      always() && !cancelled() && github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+      && !(github.event_name == 'workflow_dispatch' && inputs.revoke_gguf_artifacts)
+      && ((github.event_name == 'workflow_dispatch' && inputs.space_image == 'weightless')
+          || (needs.image.result == 'success' && needs.sign.result == 'success'))
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     permissions: {}
@@ -421,24 +431,35 @@ jobs:
       HF_TOKEN: ${{ secrets.HF_TOKEN }}
       DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
       COMMIT_SHA: ${{ github.sha }}
+      WEIGHTLESS_DIGEST: ${{ inputs.weightless_digest }}
+      SPACE_IMAGE_REPO: ${{ inputs.space_image == 'weightless' && 'ssra-cx-rd-weightless' || 'ssra-cx-rd' }}
     steps:
-      - name: Resolve the published ssra-cx digest
+      - name: Resolve the selected Space image digest
         run: |
           set -euo pipefail
           if [ -z "${HF_TOKEN:-}" ]; then
             echo "::error::HF_TOKEN secret (write access to ${SPACE_ID}) is required to deploy the Space."
             exit 1
           fi
-          tag="sha-${COMMIT_SHA}"
-          meta="$(curl --fail --silent --show-error --proto '=https' --tlsv1.2 \
-            "https://hub.docker.com/v2/namespaces/${DOCKERHUB_USERNAME}/repositories/ssra-cx/tags/${tag}")"
-          digest="$(printf '%s' "${meta}" | jq -r '.digest // empty')"
-          if [ -z "${digest}" ]; then
-            echo "::error::docker.io/${DOCKERHUB_USERNAME}/ssra-cx:${tag} is not publicly readable; the Space cannot pull it."
-            exit 1
+          if [ "${SPACE_IMAGE_REPO}" = "ssra-cx-rd-weightless" ]; then
+            digest="${WEIGHTLESS_DIGEST}"
+            if [[ ! "${digest}" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+              echo "::error::Rollback requires an existing sha256 digest from a successful main-branch build of ssra-cx-rd-weightless."
+              exit 1
+            fi
+            echo "Deploying existing weightless rollback digest ${digest}."
+          else
+            tag="sha-${COMMIT_SHA}"
+            meta="$(curl --fail --silent --show-error --proto '=https' --tlsv1.2 \
+              "https://hub.docker.com/v2/namespaces/${DOCKERHUB_USERNAME}/repositories/${SPACE_IMAGE_REPO}/tags/${tag}")"
+            digest="$(printf '%s' "${meta}" | jq -r '.digest // empty')"
+            if [ -z "${digest}" ]; then
+              echo "::error::docker.io/${DOCKERHUB_USERNAME}/${SPACE_IMAGE_REPO}:${tag} is not publicly readable; the Space cannot pull it."
+              exit 1
+            fi
           fi
-          printf 'IMAGE_REF=docker.io/%s/ssra-cx@%s\n' "${DOCKERHUB_USERNAME}" "${digest}" >> "$GITHUB_ENV"
-          echo "Deploying docker.io/${DOCKERHUB_USERNAME}/ssra-cx:${tag} (${digest})"
+          printf 'IMAGE_REF=docker.io/%s/%s@%s\n' "${DOCKERHUB_USERNAME}" "${SPACE_IMAGE_REPO}" "${digest}" >> "$GITHUB_ENV"
+          echo "Deploying docker.io/${DOCKERHUB_USERNAME}/${SPACE_IMAGE_REPO}@${digest}"
 
       - name: Verify the image signature before deploying
         env:
@@ -462,21 +483,28 @@ jobs:
           api="https://huggingface.co/api/spaces/${SPACE_ID}"
           auth=(-H "Authorization: Bearer ${HF_TOKEN}")
           dockerfile="$(printf '%s\n' \
-            '# Generated by .github/workflows/docker-publish.yml (ADR-0032): the CI-built SSRA Assist image.' \
+            '# Generated by .github/workflows/docker-publish.yml (ADR-035): the CI-built R&D reference image.' \
             "FROM ${IMAGE_REF}")"
+          if [ "${SPACE_IMAGE_REPO}" = "ssra-cx-rd" ]; then
+            space_description='The CPU Sunflower Q4_K_M model is experimental and can be replaced before production. The production image remains weightless while OQ-018 is open.'
+          else
+            space_description='This temporary rollback image disables Sunflower inference while retaining the CPU speech model and ASR service. It remains an R&D reference demo, not an official SSRA service. The public GGUF image is retained, and a later main-branch deployment restores the Sunflower image.'
+          fi
           readme="$(printf '%s\n' '---' \
-            'title: SSRA Assist — South Sudan Revenue Authority' 'emoji: 🏛️' 'colorFrom: blue' 'colorTo: green' \
-            'sdk: docker' 'app_port: 7860' 'pinned: false' \
+            'title: SSRA Assist — R&D Reference Demo' 'emoji: 🏛️' 'colorFrom: blue' 'colorTo: green' \
+            'sdk: docker' 'app_port: 7860' 'pinned: false' 'license: apache-2.0' \
             'startup_duration_timeout: 1h' 'suggested_hardware: cpu-upgrade' \
-            'short_description: Sovereign multilingual agentic CX platform for SSRA' '---' '' \
-            "Deployed from mpairwe7/SSRA-CX@${COMMIT_SHA} as \`${IMAGE_REF}\`.")"
+            'short_description: R&D reference demo; not an official SSRA service' '---' '' \
+            '> R&D reference demo only; do not enter real taxpayer or confidential data. Not an official SSRA service.' '' \
+            "${space_description}" '' \
+            "Deployment workflow: mpairwe7/SSRA-CX@${COMMIT_SHA}; selected image: \`${IMAGE_REF}\`.")"
           # Remove everything else from the Space repo so the image is the only source of truth.
           stale="$(curl --fail --silent --show-error --proto '=https' --tlsv1.2 "${auth[@]}" "${api}/tree/main" \
             | jq -c '.[] | select(.path != "Dockerfile" and .path != "README.md" and .path != ".gitattributes")
                      | if .type == "directory" then {key: "deletedFolder", value: {path: .path}}
                        else {key: "deletedFile", value: {path: .path}} end')"
           {
-            jq -cn --arg sha "${COMMIT_SHA}" '{key: "header", value: {summary: ("Deploy ssra-cx " + $sha[0:7]), description: ""}}'
+            jq -cn --arg sha "${COMMIT_SHA}" '{key: "header", value: {summary: ("Deploy SSRA Assist reference image " + $sha[0:7]), description: ""}}'
             jq -cn --arg c "${dockerfile}" '{key: "file", value: {path: "Dockerfile", encoding: "base64", content: ($c | @base64)}}'
             jq -cn --arg c "${readme}" '{key: "file", value: {path: "README.md", encoding: "base64", content: ($c | @base64)}}'
             if [ -n "${stale}" ]; then printf '%s\n' "${stale}"; fi

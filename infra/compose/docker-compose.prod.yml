@@ -265,6 +265,8 @@ services:
           pids: 256
 
   channel-gateway:
+    environment:
+      SSRA_RUNTIME_MODE: production
     deploy:
       resources:
         limits:

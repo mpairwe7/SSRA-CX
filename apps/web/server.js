@@ -96,6 +96,11 @@ const SUPPORTED_LOCALES = new Set(["en", "pga", "ar", "din", "nus", "bfa", "zne"
 // Interface text exists only for the Phase 1 locales. Other locales show English until a
 // qualified reviewer approves their strings (OQ-008), so the page language stays accurate.
 const REVIEWED_UI_LOCALES = new Set(["en", "pga", "ar"]);
+const RND_DISCLOSURES = Object.freeze({
+  en: "R&D reference demo. Do not enter real taxpayer or confidential data. This is not an official SSRA service.",
+  pga: "R&D demo. No put real taxpayer data or secret info. This no be an official SSRA service.",
+  ar: "نسخة تجريبية للبحث والتطوير. لا تُدخل بيانات دافعي ضرائب حقيقية أو معلومات سرية. هذه ليست خدمة رسمية لهيئة الإيرادات في جنوب السودان.",
+});
 const VALID_HOST_RE = /^[A-Za-z0-9.[\]:-]+$/;
 const VALID_OPAQUE_HEADER_RE = /^[\x21-\x7e]{1,128}$/;
 const ALLOWED_METHODS = new Set(["GET", "HEAD", "POST", "DELETE", "OPTIONS"]);
@@ -139,6 +144,7 @@ function negotiateAcceptLanguage(acceptLanguage) {
 const IS_HF_SPACE_EMBED = Boolean(
   process.env.SPACE_ID || process.env.SPACE_HOST || process.env.SSRA_HF_SPACE_EMBED === "1",
 );
+const IS_RND_DEPLOYMENT = process.env.SSRA_DEPLOYMENT_STAGE === "r-and-d";
 
 function buildSecurityHeaders(nonce, allowHfSpaceEmbed = IS_HF_SPACE_EMBED) {
   const frameAncestors = allowHfSpaceEmbed
@@ -260,8 +266,8 @@ function renderPwaShellHtml(locale, nonce) {
   <meta name="theme-color" content="${SSRA_THEME_COLORS.dark}" media="(prefers-color-scheme: dark)" />
   <meta name="theme-color" content="${SSRA_THEME_COLORS.light}" media="(prefers-color-scheme: light)" />
   <script nonce="${nonce}">${renderThemeBootstrapScript()}</script>
-  <meta name="description" content="Official South Sudan Revenue Authority (SSRA / NRA) grounded AI tax assistant for TIN registration, PAYE, Withholding Tax, TCC, and customs guidance." />
-  <title>SSRA Assist — South Sudan Revenue Authority Official AI Assistant</title>
+  <meta name="description" content="${IS_RND_DEPLOYMENT ? "R&D reference demo for SSRA Assist. Not an official SSRA service; do not enter real taxpayer or confidential data." : "SSRA Assist multilingual reference application."}" />
+  <title>${IS_RND_DEPLOYMENT ? "SSRA Assist — R&D Reference Demo" : "SSRA Assist — South Sudan Revenue Authority"}</title>
   <link rel="manifest" href="/manifest.webmanifest" />
   <link rel="preload" href="/fonts/IBMPlexSans-Regular.woff2" as="font" type="font/woff2" crossorigin />
   <link rel="preload" href="/fonts/IBMPlexSans-SemiBold.woff2" as="font" type="font/woff2" crossorigin />
@@ -1233,7 +1239,7 @@ function renderPwaShellHtml(locale, nonce) {
     @media (max-width: 640px) {
       .chat-header {
         display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto auto; gap: 0 0.25rem;
-        grid-template-areas: "rail title voice locale kebab" "status status status status status"; padding: 0.4rem 0.55rem;
+        grid-template-areas: "rail title voice locale kebab" "status status status status status"; padding: max(0.4rem, env(safe-area-inset-top)) max(0.55rem, env(safe-area-inset-right)) 0.4rem max(0.55rem, env(safe-area-inset-left));
       }
       .header-left, .header-right { display: contents; }
       #header-rail-btn { grid-area: rail; }
@@ -1360,6 +1366,7 @@ function renderPwaShellHtml(locale, nonce) {
       </header>
 
       <main id="main-content" class="app-content" tabindex="-1" data-view="landing">
+        ${IS_RND_DEPLOYMENT ? `<p id="rnd-disclosure" class="locale-notice" role="note">${RND_DISCLOSURES[uiLocale] ?? RND_DISCLOSURES.en}</p>` : ""}
         <p id="locale-notice" class="locale-notice is-hidden" role="status"></p>
         <!-- Landing Hero State: headline above the centred composer; suggestions sit under the composer -->
         <div id="landing-view" class="landing">
@@ -1788,6 +1795,7 @@ function renderPwaShellHtml(locale, nonce) {
       }
 
       // FE-G5: reviewed Phase 1 interface strings only (OQ-008). Other locales fall back to English.
+      const RND_DISCLOSURES = ${JSON.stringify(RND_DISCLOSURES)};
       const LOCALE_UI_STRINGS = {
         en: {
           headline: "How can I help with your South Sudan taxes today?",
@@ -1820,15 +1828,6 @@ function renderPwaShellHtml(locale, nonce) {
           netStatusOffline: "Offline · reconnect to get current guidance",
           netStatusLowData: "Low-data mode · online",
           netStatusOnline: "Online",
-          composerDisclosure: "SSRA Assist is an automated AI assistant and can make mistakes.",
-          listenLabel: "Listen",
-          stopAudioLabel: "Stop Audio",
-          copyLabel: "Copy",
-          copiedLabel: "Copied",
-          copyFailedLabel: "Copy failed",
-          helpfulLabel: "Helpful",
-          notHelpfulLabel: "Not helpful",
-          tryAgainLabel: "Try again",
           chipTexts: [
             "How do I register for a TIN step by step?",
             "How much is PAYE salary tax on 250,000 SSP per month?",
@@ -1871,24 +1870,15 @@ function renderPwaShellHtml(locale, nonce) {
           netStatusOffline: "Offline · arja' ittasal aashan talga irshad al-hali",
           netStatusLowData: "Wad' tawfir al-bayanat (Low-data mode) · online",
           netStatusOnline: "Online",
-          composerDisclosure: "Inta btetkalam ma musa'id al-ali ta SSRA wa agdar yaghalat. Tegdar tatlub muwazaf rasmi fi ayi wakit.",
-          listenLabel: "Isma'",
-          stopAudioLabel: "Wagif al-sot",
-          copyLabel: "Insakh",
-          copiedLabel: "Tam al-naskh",
-          copyFailedLabel: "Ma itnasakh",
-          helpfulLabel: "Mufid",
-          notHelpfulLabel: "Ma mufid",
-          tryAgainLabel: "Hawil tani",
           chipTexts: [
             "Kif ana aml tasjil ta TIN khatwa bi khatwa?",
-            "Kam dariba ta PAYE ala mahiya 250,000 SSP fi al-shahar?",
+            "Kam dariba ta PAYE ala ماهية 250,000 SSP fi al-shahar?",
             "Ahseb withholding tax WHT ala fatura ta 1,000,000 SSP",
           ],
           chipPrompts: [
-            "Kif ana aml tasjil ta TIN khatwa bi khatwa?",
-            "Kam dariba ta PAYE ala mahiya 250,000 SSP fi al-shahar?",
-            "Ahseb withholding tax WHT ala fatura ta 1,000,000 SSP",
+            "Kif ana aml tasjil ta TIN fi SSRA?",
+            "How much is PAYE salary tax on 250,000 SSP per month?",
+            "Please calculate withholding tax WHT on a contract invoice of 1,000,000 SSP",
           ],
         },
         ar: {
@@ -1922,15 +1912,6 @@ function renderPwaShellHtml(locale, nonce) {
           netStatusOffline: "غير متصل · أعد الاتصال للحصول على الإرشادات المحدثة",
           netStatusLowData: "وضع توفير البيانات (Low-data mode) · متصل",
           netStatusOnline: "متصل الآن",
-          composerDisclosure: "أنت تتحدث مع المساعد الافتراضي الآلي لهيئة إيرادات جنوب السودان (SSRA) وقد يرتكب أخطاء. يمكنك طلب التحدث مع موظف مختص في أي وقت.",
-          listenLabel: "استمع",
-          stopAudioLabel: "إيقاف الصوت",
-          copyLabel: "نسخ",
-          copiedLabel: "تم النسخ",
-          copyFailedLabel: "تعذر النسخ",
-          helpfulLabel: "مفيد",
-          notHelpfulLabel: "غير مفيد",
-          tryAgainLabel: "إعادة المحاولة",
           chipTexts: [
             "كيف أسجل الرقم الضريبي TIN خطوة بخطوة؟",
             "كم تبلغ ضريبة الدخل PAYE على راتب شهري 250,000 جنيه؟",
@@ -2304,6 +2285,10 @@ function renderPwaShellHtml(locale, nonce) {
         const uiLocale = LOCALE_UI_STRINGS[state.locale] ? state.locale : "en";
         document.documentElement.lang = uiLocale;
         document.documentElement.dir = uiLocale === "ar" ? "rtl" : "ltr";
+        const rndDisclosure = document.getElementById("rnd-disclosure");
+        if (rndDisclosure) {
+          rndDisclosure.textContent = RND_DISCLOSURES[uiLocale] || RND_DISCLOSURES.en;
+        }
         const notice = document.getElementById("locale-notice");
         if (notice) {
           const name = LOCALE_DISPLAY_NAMES[state.locale] || state.locale;
@@ -2333,11 +2318,6 @@ function renderPwaShellHtml(locale, nonce) {
         const langGrpAvailEl = document.getElementById("lang-group-available");
         const langGrpUnrevEl = document.getElementById("lang-group-unreviewed");
         const langFootEl = document.getElementById("lang-menu-foot");
-        const compDiscEl = document.querySelector(".composer-disclosure");
-        if (compDiscEl && dict.composerDisclosure) {
-          compDiscEl.textContent = dict.composerDisclosure;
-          compDiscEl.setAttribute("lang", uiLocale);
-        }
         if (hEl) hEl.textContent = dict.headline;
         setComposerPlaceholders(dict.placeholders);
         if (openCallBtn && dict.callLabel) {
@@ -2436,30 +2416,6 @@ function renderPwaShellHtml(locale, nonce) {
           q.includes("duty") ||
           q.includes("tariff") ||
           q.includes("cif");
-        if (state.locale === "ar") {
-          const status = opts.sent
-            ? "انقطع الاتصال قبل وصول رد مساعد الهيئة، لذلك قد لا تكون رسالتك قد وصلت."
-            : "أنت غير متصل بالإنترنت حالياً، لذلك لم يتم إرسال سؤالك.";
-          return {
-            content:
-              status +
-              " يمكنك إعادة الإرسال عند عودة الاتصال." +
-              (isCalcOrRate ? " لا يمكن حساب أو تأكيد الأرقام الضريبية دون اتصال." : ""),
-            meta: { tier: "T0", kind: "failure", outcome_verified: false, citations: [], retry_text: String(text || "").trim() },
-          };
-        }
-        if (state.locale === "pga") {
-          const status = opts.sent
-            ? "Al-ittisal ingata qabl ma yaji radd ta SSRA Assist, aashan kida su'alak yimkin ma wasal."
-            : "Inta offline hassa, aashan kida su'alak ma itrasal.";
-          return {
-            content:
-              status +
-              " Tegdar tarsilu tani lamma al-ittisal yarja." +
-              (isCalcOrRate ? " Ma agdar ahseb aw a'akkid arqām dariba bidun ittisaal." : ""),
-            meta: { tier: "T0", kind: "failure", outcome_verified: false, citations: [], retry_text: String(text || "").trim() },
-          };
-        }
         const status = opts.sent
           ? "The connection dropped before SSRA Assist replied, so your question may not have been answered."
           : "You’re offline, so your question wasn’t sent.";
@@ -3097,14 +3053,13 @@ function renderPwaShellHtml(locale, nonce) {
         }
         const citationCount = Array.isArray(meta.citations) ? meta.citations.length : 0;
         const cleanCopy = cleanAnswerTextForCopy(turn.content);
-        const uiDict = LOCALE_UI_STRINGS[state.locale] || LOCALE_UI_STRINGS.en;
         const actions = meta.kind === "failure"
-          ? (isFilledText(meta.retry_text) ? '<button type="button" class="turn-act-btn" data-retry-turn="' + index + '">' + ICONS.refresh + " " + escapeHtml(uiDict.tryAgainLabel || "Try again") + "</button>" : "")
-          : '<button type="button" class="turn-act-btn" data-speak="' + escapeHtml(cleanCopy) + '">' + ICONS.speaker + " " + escapeHtml(uiDict.listenLabel || "Listen") + "</button>" +
-            '<button type="button" class="turn-act-btn" data-copy="' + escapeHtml(cleanCopy) + '">' + ICONS.copy + " " + escapeHtml(uiDict.copyLabel || "Copy") + "</button>" +
+          ? (isFilledText(meta.retry_text) ? '<button type="button" class="turn-act-btn" data-retry-turn="' + index + '">' + ICONS.refresh + " Try again</button>" : "")
+          : '<button type="button" class="turn-act-btn" data-speak="' + escapeHtml(cleanCopy) + '">' + ICONS.speaker + " Listen</button>" +
+            '<button type="button" class="turn-act-btn" data-copy="' + escapeHtml(cleanCopy) + '">' + ICONS.copy + " Copy</button>" +
             (isFilledText(meta.thread_id)
-              ? '<button type="button" class="turn-act-btn" data-csat="5" data-thread-id="' + escapeHtml(meta.thread_id) + '">' + ICONS.thumbUp + " " + escapeHtml(uiDict.helpfulLabel || "Helpful") + "</button>" +
-                '<button type="button" class="turn-act-btn" data-csat="1" data-thread-id="' + escapeHtml(meta.thread_id) + '">' + ICONS.thumbDown + " " + escapeHtml(uiDict.notHelpfulLabel || "Not helpful") + "</button>"
+              ? '<button type="button" class="turn-act-btn" data-csat="5" data-thread-id="' + escapeHtml(meta.thread_id) + '">' + ICONS.thumbUp + " Helpful</button>" +
+                '<button type="button" class="turn-act-btn" data-csat="1" data-thread-id="' + escapeHtml(meta.thread_id) + '">' + ICONS.thumbDown + " Not helpful</button>"
               : "");
 
         return '<article class="message-row message-row-assistant" aria-label="SSRA Assist response">' +
@@ -3495,9 +3450,8 @@ function renderPwaShellHtml(locale, nonce) {
         activeUtterance = null;
         assistantCurrentlySpeaking = false;
         const resetSpeakBtns = () => {
-          const uiDict = LOCALE_UI_STRINGS[state.locale] || LOCALE_UI_STRINGS.en;
           document.querySelectorAll("[data-speak]").forEach((btn) => {
-            setSafeHtml(btn, ICONS.speaker + " " + escapeHtml(uiDict.listenLabel || "Listen"));
+            setSafeHtml(btn, ICONS.speaker + " Listen");
           });
         };
         if ("speechSynthesis" in window) {
@@ -3522,34 +3476,8 @@ function renderPwaShellHtml(locale, nonce) {
 
       // Describe only what the HTTP status tells us; never show a raw error body.
       function describeHttpFailure(status, retryAfter) {
-        const seconds = Number.parseInt(String(retryAfter || ""), 10);
-        if (state.locale === "ar") {
-          if (status === 429) {
-            return Number.isFinite(seconds) && seconds > 0
-              ? "تم إرسال أسئلة كثيرة خلال وقت قصير. انتظر " + seconds + " ثانية ثم أعد المحاولة."
-              : "تم إرسال أسئلة كثيرة خلال وقت قصير. انتظر لحظة ثم أعد المحاولة.";
-          }
-          if (status === 413) return "رسالتك طويلة جداً للإرسال. يرجى اختصارها والمحاولة مرة أخرى.";
-          if (status === 400 || status === 422) return "تعذر فهم هذا الطلب. عدّل رسالتك وأعد المحاولة.";
-          if (status === 401 || status === 403) return "هذا الطلب غير متاح في المحادثة العامة. يرجى تسجيل الدخول عبر بوابة e-Tax الرسمية: " + OFFICIAL_PORTAL;
-          if (status === 503) return "الخدمة غير متاحة حالياً. حاول لاحقاً أو استخدم بوابة e-Tax الرسمية: " + OFFICIAL_PORTAL;
-          if (status === 502 || status === 504) return "لم يصل رد المساعد في الوقت المحدد. يمكنك المحاولة مرة أخرى.";
-          return "حدث خطأ غير متوقع في مساعد الهيئة، ولم يتم الرد على سؤالك. يمكنك المحاولة مرة أخرى.";
-        }
-        if (state.locale === "pga") {
-          if (status === 429) {
-            return Number.isFinite(seconds) && seconds > 0
-              ? "As'ila katira itrasalat fi wakit qasir. Astanna " + seconds + " sawani wa hawil tani."
-              : "As'ila katira itrasalat fi wakit qasir. Astanna shwaya wa hawil tani.";
-          }
-          if (status === 413) return "Risalatak tawila shadid. Qassirha wa hawil tani.";
-          if (status === 400 || status === 422) return "SSRA Assist ma qadar yafham talab da. Addil risalatak wa hawil tani.";
-          if (status === 401 || status === 403) return "Talab da ma mutah fi al-wanasa al-amma. Sajjil dukhul fi " + OFFICIAL_PORTAL;
-          if (status === 503) return "SSRA Assist ma mutah hassa. Hawil ba'dein aw astakhdim " + OFFICIAL_PORTAL;
-          if (status === 502 || status === 504) return "SSRA Assist ma radda fi al-wakit. Tegdar tuhawil tani.";
-          return "Hasal ghalat fi SSRA Assist. Tegdar tuhawil tani.";
-        }
         if (status === 429) {
+          const seconds = Number.parseInt(String(retryAfter || ""), 10);
           return "Too many questions were sent in a short time, so this one wasn’t answered. " +
             (Number.isFinite(seconds) && seconds > 0 ? "Wait " + seconds + " seconds, then try again." : "Wait a moment, then try again.");
         }
@@ -3902,7 +3830,6 @@ function renderPwaShellHtml(locale, nonce) {
         }
         const speakBtn = e.target.closest("[data-speak]");
         if (speakBtn) {
-          const uiDict = LOCALE_UI_STRINGS[state.locale] || LOCALE_UI_STRINGS.en;
           if (!("speechSynthesis" in window) || typeof SpeechSynthesisUtterance === "undefined") {
             if (hintEl) hintEl.textContent = "Browser speech output is unavailable on this device.";
             return;
@@ -3913,20 +3840,14 @@ function renderPwaShellHtml(locale, nonce) {
             syncComposerRecordingUi();
             return;
           }
-          setSafeHtml(speakBtn, ICONS.stop + " " + escapeHtml(uiDict.stopAudioLabel || "Stop Audio"));
+          setSafeHtml(speakBtn, ICONS.stop + " Stop Audio");
           speakAssistantReply(speakBtn.getAttribute("data-speak") || "");
           return;
         }
         const copyBtn = e.target.closest("[data-copy]");
         if (copyBtn) {
-          const uiDict = LOCALE_UI_STRINGS[state.locale] || LOCALE_UI_STRINGS.en;
           const showCopyResult = (copied) =>
-            setSafeHtml(
-              copyBtn,
-              copied
-                ? ICONS.check + " " + escapeHtml(uiDict.copiedLabel || "Copied")
-                : ICONS.alertTriangle + " " + escapeHtml(uiDict.copyFailedLabel || "Copy failed"),
-            );
+            setSafeHtml(copyBtn, copied ? ICONS.check + " Copied" : ICONS.alertTriangle + " Copy failed");
           if (!navigator.clipboard?.writeText) {
             showCopyResult(false);
             return;
@@ -5277,6 +5198,9 @@ function renderPwaShellHtml(locale, nonce) {
         // Pause SpeechRecognition before TTS begins so the mic never records the assistant's own voice.
         stopActiveSpeechRecognition();
         stopAssistantSpeechPlayback();
+        if (window.speechSynthesis.paused) {
+          window.speechSynthesis.resume();
+        }
         const u = speechUtterance(replyText);
         activeUtterance = u;
         lastSpokenAssistantText = cleanTextForSpeech(replyText);
@@ -5307,9 +5231,8 @@ function renderPwaShellHtml(locale, nonce) {
           }
           assistantCurrentlySpeaking = false;
           lastTtsEndedAtMs = Date.now();
-          const uiDict = LOCALE_UI_STRINGS[state.locale] || LOCALE_UI_STRINGS.en;
           document.querySelectorAll("[data-speak]").forEach((btn) => {
-            setSafeHtml(btn, ICONS.speaker + " " + escapeHtml(uiDict.listenLabel || "Listen"));
+            setSafeHtml(btn, ICONS.speaker + " Listen");
           });
           syncNarrationBar(false, "");
           syncComposerRecordingUi();
@@ -5895,7 +5818,8 @@ function renderPwaShellHtml(locale, nonce) {
             .then((r) => (r.ok ? r.json() : null))
             .then((vs) => {
               if (!vs || !callBackdrop?.classList.contains("open")) return;
-              if (vs.asr && vs.asr.available === false && vs.tts && vs.tts.available === false) {
+              const speech = vs.speech_engines;
+              if (speech?.stt?.available === false && speech?.tts?.available === false) {
                 setVoiceStatus("Server speech services are offline; browser speech or typed questions are available.");
               }
             })

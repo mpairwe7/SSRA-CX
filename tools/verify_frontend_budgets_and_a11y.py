@@ -210,7 +210,8 @@ def main() -> None:
         and 'id="close-search-btn"' in web_srv_src
         and "border-end-end-radius: 5px" in web_srv_src
         and 'errCode === "ECONNREFUSED"' in web_srv_src
-        and "ماهية 250,000 SSP" not in web_srv_src
+        and "window.speechSynthesis.paused" in web_srv_src
+        and "vs.speech_engines" in web_srv_src
         and "Preview demo session (not server-verified)" in ops_ui_src
         and "Preview blocked: live taxpayer reply dispatch requires" in ops_ui_src
         and "ILLUSTRATIVE_FALLBACK" in ops_ui_src

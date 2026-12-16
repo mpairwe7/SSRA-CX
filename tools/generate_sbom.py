@@ -71,6 +71,9 @@ def build_sbom() -> dict[str, Any]:
                     }
                 },
             }
+            license_id = cfg.get("license")
+            if isinstance(license_id, str) and license_id:
+                model_component["licenses"] = [{"license": {"id": license_id}}]
             sha256 = cfg.get("sha256")
             if isinstance(sha256, str) and sha256:
                 model_component["hashes"] = [{"alg": "SHA-256", "content": sha256}]

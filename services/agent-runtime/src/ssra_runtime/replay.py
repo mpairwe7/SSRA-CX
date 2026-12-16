@@ -51,6 +51,7 @@ class ConversationReplayStore:
     def __init__(self) -> None:
         self._lock = threading.RLock()
         self._by_thread: dict[str, list[ReconstructedTurnRecord]] = {}
+        self._thread_subjects: dict[str, set[str]] = {}
 
     def record_turn(
         self,
@@ -79,6 +80,9 @@ class ConversationReplayStore:
             if thread_id not in self._by_thread and len(self._by_thread) >= MAX_REPLAY_THREADS:
                 oldest_tid = next(iter(self._by_thread))
                 self._by_thread.pop(oldest_tid, None)
+                self._thread_subjects.pop(oldest_tid, None)
+            if subject_ref:
+                self._thread_subjects.setdefault(thread_id, set()).add(subject_ref)
             history = self._by_thread.setdefault(thread_id, [])
             rec = ReconstructedTurnRecord(
                 turn_index=(history[-1].turn_index + 1) if history else 1,
@@ -111,3 +115,7 @@ class ConversationReplayStore:
     def reconstruct_thread(self, thread_id: str) -> list[ReconstructedTurnRecord]:
         with self._lock:
             return list(self._by_thread.get(thread_id, []))
+
+    def get_bound_subjects(self, thread_id: str) -> set[str]:
+        with self._lock:
+            return set(self._thread_subjects.get(thread_id, set()))

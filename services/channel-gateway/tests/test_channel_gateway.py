@@ -311,6 +311,11 @@ def test_channel_gateway_fails_closed_without_reference_mode_and_bounds_opt_out(
 
     with pytest.raises(ValueError, match="require_signature=True"):
         create_channel_gateway_app(require_signature=True)
+    with pytest.raises(ValueError, match="require_signature=True"):
+        create_channel_gateway_app(
+            require_signature=True,
+            webhook_secret="ssra-dev-webhook-key",
+        )
 
     app = create_channel_gateway_app()
     client = AsgiTestClient(app)
@@ -325,8 +330,8 @@ def test_channel_gateway_fails_closed_without_reference_mode_and_bounds_opt_out(
     assert ref_res.status_code == 200
     assert ref_res.headers.get("x-ssra-runtime-mode") == "reference"
 
-    # Opt-out tracking stays bounded at MAX_TRACKED_SENDERS
-    for i in range(MAX_TRACKED_SENDERS + 5):
+    # Accepted opt-out entries are preserved even when registry hits MAX_TRACKED_SENDERS
+    for i in range(MAX_TRACKED_SENDERS):
         payload = {
             "message_id": f"opt_{i}",
             "channel": "sms",
@@ -337,3 +342,29 @@ def test_channel_gateway_fails_closed_without_reference_mode_and_bounds_opt_out(
         r = client.post("/v1/webhooks/inbound", json=payload)
         assert r.status_code == 200
         assert r.json()["consent_action"] == "OPTED_OUT"
+
+    over_cap = client.post(
+        "/v1/webhooks/inbound",
+        json={
+            "message_id": "opt_over_cap",
+            "channel": "sms",
+            "sender_ref": "sender_overflow",
+            "text": "STOP",
+            "locale": "en",
+        },
+    )
+    assert over_cap.status_code == 503
+
+    # Previously accepted opt-out stays preserved and overflow sender was not marked seen
+    check_first = client.post(
+        "/v1/webhooks/inbound",
+        json={
+            "message_id": "followup_0",
+            "channel": "sms",
+            "sender_ref": "sender_0",
+            "text": "hello",
+            "locale": "en",
+        },
+    )
+    assert check_first.status_code == 200
+    assert check_first.json()["sender_opted_out"] is True

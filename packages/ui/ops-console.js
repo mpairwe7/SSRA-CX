@@ -1433,7 +1433,7 @@ export function renderOpsDashboardHtml(rawPathname, nonce, publicWebOrigin, opti
       .mobile-nav-btn { display: inline-flex; }
       .call-console-bar {
         position: static; display: grid; grid-template-columns: auto minmax(0, 1fr);
-        grid-template-areas: "menu actions" "presence presence" "note note"; gap: 8px 12px; padding: 8px 16px 12px;
+        grid-template-areas: "menu actions" "presence presence" "note note"; gap: 8px 12px; padding: max(8px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) 12px max(16px, env(safe-area-inset-left));
       }
       .call-bar-left { display: contents; }
       .call-bar-right { grid-area: actions; justify-content: flex-end; }

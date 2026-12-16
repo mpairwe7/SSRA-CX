@@ -94,9 +94,12 @@ def create_channel_gateway_app(
     require_signature: bool = False,
 ) -> FastAPI:
     """Create the FastAPI application for WhatsApp, SMS, and USSD channel webhooks."""
-    if require_signature and not webhook_secret:
-        raise ValueError("require_signature=True requires an explicit non-default webhook_secret")
     active_secret = webhook_secret or "ssra-dev-webhook-key"
+    if require_signature and (
+        not webhook_secret
+        or hmac.compare_digest(active_secret.encode("utf-8"), b"ssra-dev-webhook-key")
+    ):
+        raise ValueError("require_signature=True requires an explicit non-default webhook_secret")
     app = FastAPI(title="SSRA Assist Channel Gateway", version="0.1.0")
     seen_message_ids: dict[str, None] = {}
     sender_counts: dict[str, int] = {}
@@ -217,6 +220,18 @@ def create_channel_gateway_app(
         if body.message_id in seen_message_ids:
             return {"status": "deduplicated_drop", "message_id": body.message_id}
 
+        upper_txt = body.text.strip().upper()
+        if (
+            upper_txt in ("STOP", "UNSUBSCRIBE")
+            and body.sender_ref not in opted_out_senders
+            and len(opted_out_senders) >= MAX_TRACKED_SENDERS
+        ):
+            raise SSRAError(
+                McpErrorCode.RATE_LIMITED,
+                "Opt-out registry capacity reached; please retry STOP shortly",
+                status_code=503,
+            )
+
         current_count = sender_counts.get(body.sender_ref, 0)
         if current_count >= max_requests_per_sender:
             raise SSRAError(
@@ -249,14 +264,8 @@ def create_channel_gateway_app(
             max_len=max_len,
             rich_ui=body.channel == ChannelName.WEB,
         )
-        upper_txt = body.text.strip().upper()
         consent_action: str | None = None
         if upper_txt in ("STOP", "UNSUBSCRIBE"):
-            if (
-                len(opted_out_senders) >= MAX_TRACKED_SENDERS
-                and body.sender_ref not in opted_out_senders
-            ):
-                opted_out_senders.pop(next(iter(opted_out_senders)), None)
             opted_out_senders[body.sender_ref] = None
             consent_action = "OPTED_OUT"
         elif upper_txt == "START":

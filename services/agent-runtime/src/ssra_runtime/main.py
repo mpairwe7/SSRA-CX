@@ -8,6 +8,7 @@ import os
 import re
 import secrets
 import socket
+import threading
 import time
 from collections.abc import Awaitable, Callable, Mapping
 from datetime import date
@@ -254,6 +255,7 @@ def create_runtime_app(
     voice_call_session_tokens: dict[str, str] = {}
     voice_call_opening_prompts: dict[str, list[str]] = {}
     voice_call_last_activity: dict[str, float] = {}
+    voice_call_lock = threading.RLock()
 
     @app.middleware("http")
     async def runtime_security_middleware(
@@ -585,11 +587,14 @@ def create_runtime_app(
         """Reconstruct turn-by-turn forensic replay records for a validated conversation thread."""
         safe_tid = validate_safe_thread_id(thread_id)
         records = active_runtime.reconstruct_conversation(safe_tid)
-        bound_subjects = {r.subject_ref for r in records if r.subject_ref}
+        bound_subjects = active_runtime.get_thread_bound_subjects(safe_tid) | {
+            r.subject_ref for r in records if r.subject_ref
+        }
         if bound_subjects:
             caller_sub = (x_ssra_subject_ref or "").strip()
+            caller_bytes = caller_sub.encode("utf-8")
             if not caller_sub or any(
-                not hmac.compare_digest(caller_sub, sub) for sub in bound_subjects
+                not hmac.compare_digest(caller_bytes, sub.encode("utf-8")) for sub in bound_subjects
             ):
                 raise SSRAError(
                     McpErrorCode.NOT_AUTHORIZED,
@@ -714,58 +719,67 @@ def create_runtime_app(
         x_voice_session_token: str | None = Header(default=None, alias="X-Voice-Session-Token"),
     ) -> dict[str, Any]:
         """Execute a Call Receptionist turn (`VoiceCallSession` + 11-node runtime + Cloudflare TTS fallback)."""
-        now_mono = time.monotonic()
-        expired_ids = [
-            sid
-            for sid, existing in voice_call_sessions.items()
-            if existing.phase == "ended"
-            or (now_mono - voice_call_last_activity.get(sid, now_mono))
-            > voice_call_session_ttl_seconds
-        ]
-        for sid in expired_ids:
-            voice_call_sessions.pop(sid, None)
-            voice_call_session_tokens.pop(sid, None)
-            voice_call_opening_prompts.pop(sid, None)
-            voice_call_last_activity.pop(sid, None)
-        sess = voice_call_sessions.get(body.session_id)
-        if sess is not None:
-            expected_tok = voice_call_session_tokens.get(body.session_id, "")
-            provided_tok = (body.session_token or x_voice_session_token or "").strip()
-            if not provided_tok or not hmac.compare_digest(expected_tok, provided_tok):
-                raise SSRAError(
-                    McpErrorCode.NOT_AUTHORIZED,
-                    "Invalid or missing voice session_token",
-                    status_code=403,
+        with voice_call_lock:
+            now_mono = time.monotonic()
+            expired_ids = [
+                sid
+                for sid, existing in list(voice_call_sessions.items())
+                if existing.phase == "ended"
+                or (now_mono - voice_call_last_activity.get(sid, now_mono))
+                > voice_call_session_ttl_seconds
+            ]
+            for sid in expired_ids:
+                current_sess = voice_call_sessions.get(sid)
+                if current_sess is not None and (
+                    current_sess.phase == "ended"
+                    or (now_mono - voice_call_last_activity.get(sid, now_mono))
+                    > voice_call_session_ttl_seconds
+                ):
+                    voice_call_sessions.pop(sid, None)
+                    voice_call_session_tokens.pop(sid, None)
+                    voice_call_opening_prompts.pop(sid, None)
+                    voice_call_last_activity.pop(sid, None)
+            sess = voice_call_sessions.get(body.session_id)
+            if sess is not None:
+                expected_tok = voice_call_session_tokens.get(body.session_id, "")
+                provided_tok = (body.session_token or x_voice_session_token or "").strip()
+                if not provided_tok or not hmac.compare_digest(expected_tok, provided_tok):
+                    raise SSRAError(
+                        McpErrorCode.NOT_AUTHORIZED,
+                        "Invalid or missing voice session_token",
+                        status_code=403,
+                    )
+                session_token = expected_tok
+                opening_prompts = voice_call_opening_prompts.get(body.session_id, [])
+                voice_call_last_activity[body.session_id] = now_mono
+            else:
+                if len(voice_call_sessions) >= max_voice_call_sessions:
+                    raise SSRAError(
+                        McpErrorCode.RATE_LIMITED,
+                        "Maximum concurrent voice call sessions reached",
+                        status_code=429,
+                    )
+                active_wer = (
+                    wer_evidence
+                    if wer_evidence is not None
+                    else (
+                        REFERENCE_WER_EVIDENCE
+                        if is_reference_mode()
+                        else APPROVED_VOICE_WER_EVIDENCE
+                    )
                 )
-            session_token = expected_tok
-            opening_prompts = voice_call_opening_prompts.get(body.session_id, [])
-            voice_call_last_activity[body.session_id] = now_mono
-        else:
-            if len(voice_call_sessions) >= max_voice_call_sessions:
-                raise SSRAError(
-                    McpErrorCode.RATE_LIMITED,
-                    "Maximum concurrent voice call sessions reached",
-                    status_code=429,
+                sess = VoiceCallSession(
+                    session_id=body.session_id,
+                    locale=body.locale,
+                    voice_id=body.voice_id,
+                    wer_evidence=active_wer,
                 )
-            active_wer = (
-                wer_evidence
-                if wer_evidence is not None
-                else (
-                    REFERENCE_WER_EVIDENCE if is_reference_mode() else APPROVED_VOICE_WER_EVIDENCE
-                )
-            )
-            sess = VoiceCallSession(
-                session_id=body.session_id,
-                locale=body.locale,
-                voice_id=body.voice_id,
-                wer_evidence=active_wer,
-            )
-            opening_prompts = [p.text for p in sess.start_call()]
-            session_token = secrets.token_urlsafe(24)
-            voice_call_sessions[body.session_id] = sess
-            voice_call_session_tokens[body.session_id] = session_token
-            voice_call_opening_prompts[body.session_id] = opening_prompts
-            voice_call_last_activity[body.session_id] = now_mono
+                opening_prompts = [p.text for p in sess.start_call()]
+                session_token = secrets.token_urlsafe(24)
+                voice_call_sessions[body.session_id] = sess
+                voice_call_session_tokens[body.session_id] = session_token
+                voice_call_opening_prompts[body.session_id] = opening_prompts
+                voice_call_last_activity[body.session_id] = now_mono
 
         if body.disclosure_finished and sess.disclosure_playing:
             sess.mark_disclosure_finished()

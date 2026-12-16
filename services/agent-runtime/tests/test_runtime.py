@@ -1925,12 +1925,42 @@ def test_replay_enforces_subject_binding_and_voice_sessions_expire_by_ttl() -> N
         ).status_code
         == 403
     )
+    assert (
+        client.get(
+            "/v1/turns/thr_bound_replay_01/replay",
+            headers=[(b"x-ssra-subject-ref", b"sub_\xe9")],
+        ).status_code
+        == 403
+    )
     ok_replay = client.get(
         "/v1/turns/thr_bound_replay_01/replay",
         headers={"X-SSRA-Subject-Ref": "sub_taxpayer_deng_02"},
     )
     assert ok_replay.status_code == 200
     assert ok_replay.json()[0]["subject_ref"] == "sub_taxpayer_deng_02"
+
+    # Subject binding persists even after > MAX_TURNS_PER_THREAD anonymous turns trim the replay window
+    from ssra_runtime.replay import MAX_TURNS_PER_THREAD
+
+    for i in range(MAX_TURNS_PER_THREAD + 2):
+        anon_res = client.post(
+            "/v1/turns",
+            json={
+                "message": f"How do I register for a TIN? #{i}",
+                "thread_id": "thr_bound_replay_01",
+                "locale": "en",
+                "channel": "web",
+            },
+        )
+        assert anon_res.status_code == 200
+    assert client.get("/v1/turns/thr_bound_replay_01/replay").status_code == 403
+    assert (
+        client.get(
+            "/v1/turns/thr_bound_replay_01/replay",
+            headers={"X-SSRA-Subject-Ref": "sub_taxpayer_deng_02"},
+        ).status_code
+        == 200
+    )
 
     # Voice session expires after idle TTL even before explicit hangup
     s1 = client.post(
