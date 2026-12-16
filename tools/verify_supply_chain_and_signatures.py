@@ -130,22 +130,20 @@ def verify_gguf_publication_gate(root: Path) -> None:
     strategy = image_job.get("strategy")
     matrix = strategy.get("matrix") if isinstance(strategy, dict) else None
     include = matrix.get("include") if isinstance(matrix, dict) else None
-    assert isinstance(include, list) and include, (
-        "docker-publish image matrix must list its targets"
+    assert isinstance(include, str), (
+        "docker-publish image matrix must select its include list from workflow inputs"
     )
-    targets = {
-        target.get("name"): target.get("target") for target in include if isinstance(target, dict)
-    }
-    assert targets == {
-        "ssra-cx": "runtime",
-        "ssra-cx-rd": "space-rd",
-        "ssra-sunflower-llm": "runtime",
-    }, (
-        "only the dedicated space-rd target may publish the GGUF; production targets remain weightless"
+    for marker in (
+        '"name":"ssra-cx","dockerfile":"Dockerfile","target":"runtime"',
+        '"name":"ssra-cx-rd","dockerfile":"Dockerfile","target":"space-rd"',
+        '"name":"ssra-sunflower-llm","dockerfile":"services/llm-sunflower/Dockerfile","target":"runtime"',
+        "inputs.space_image == 'weightless'",
+        "fromJSON('[{\"name\":\"ssra-cx-rd-weightless\"",
+    ):
+        assert marker in include, f"docker-publish matrix is missing {marker}"
+    assert '"target":"embedded"' not in include, (
+        "legacy embedded service target must not appear in the public docker-publish matrix"
     )
-    assert all(
-        not (isinstance(target, dict) and target.get("target") == "embedded") for target in include
-    ), "legacy embedded service target must not appear in the public docker-publish matrix"
 
     triggers = _workflow_triggers(workflow)
     dispatch = triggers.get("workflow_dispatch") if isinstance(triggers, dict) else None
@@ -158,9 +156,8 @@ def verify_gguf_publication_gate(root: Path) -> None:
     assert isinstance(cleanup_input, dict) and cleanup_input.get("default") is False, (
         "GGUF artifact revocation must require an explicit manual opt-in"
     )
-    rd_cleanup_input = inputs.get("revoke_rd_space_image")
-    assert isinstance(rd_cleanup_input, dict) and rd_cleanup_input.get("default") is False, (
-        "R&D model image revocation must require an explicit manual opt-in"
+    assert "revoke_rd_space_image" not in inputs, (
+        "the temporary Space rollback must not claim to revoke public R&D image artifacts"
     )
     image_steps = image_job.get("steps")
     assert isinstance(image_steps, list), "docker-publish image job must define build steps"
@@ -182,16 +179,21 @@ def verify_gguf_publication_gate(root: Path) -> None:
     assert "matrix.name != 'ssra-cx-rd'" in str(build_inputs.get("cache-to", "")), (
         "the R&D image must not export model-bearing registry build caches"
     )
+    rollback_matrix, standard_matrix = include.split("||", 1)
+    assert "inputs.space_image == 'weightless'" in rollback_matrix and (
+        '"name":"ssra-cx-rd-weightless"' in rollback_matrix
+        and '"name":"ssra-cx-rd-weightless"' not in standard_matrix
+    ), "a manual weightless rollback must build independently of the model image"
     sign_job_text = str(jobs.get("sign", {}))
-    assert '"ssra-cx-rd:"' in sign_job_text, (
-        "the public R&D image must be signed before Space deployment"
+    assert '"ssra-cx-rd-weightless:"' in sign_job_text and '"ssra-cx-rd:"' in sign_job_text, (
+        "the public R&D and rollback images must be signed before Space deployment"
     )
     deploy_job = jobs.get("deploy-space")
     assert isinstance(deploy_job, dict), "docker-publish.yml must define the Space deployment job"
     deploy_env = deploy_job.get("env")
     assert isinstance(deploy_env, dict) and deploy_env.get("SPACE_IMAGE_REPO") == (
-        "${{ inputs.space_image == 'weightless' && 'ssra-cx' || 'ssra-cx-rd' }}"
-    ), "Space deployment must default to the R&D image and allow an explicit weightless rollback"
+        "${{ inputs.space_image == 'weightless' && 'ssra-cx-rd-weightless' || 'ssra-cx-rd' }}"
+    ), "Space deployment must default to the R&D model image and allow a dedicated weightless rollback"
     deploy_steps = deploy_job.get("steps")
     assert isinstance(deploy_steps, list), (
         "Space deployment must define its digest and signature steps"
@@ -205,6 +207,9 @@ def verify_gguf_publication_gate(root: Path) -> None:
         and 'verify "${IMAGE_REF}"' in deploy_step_text
         and '"FROM ${IMAGE_REF}"' in deploy_step_text
     ), "the Space must deploy the selected image by its signed immutable digest"
+    assert "public model image is retained" in deploy_step_text, (
+        "rollback documentation must say that it does not withdraw the public model artifact"
+    )
     cleanup_job = jobs.get("revoke-gguf-artifacts")
     assert isinstance(cleanup_job, dict) and "inputs.revoke_gguf_artifacts" in str(
         cleanup_job.get("if", "")
@@ -603,6 +608,7 @@ def main() -> None:
     assert (
         "FROM runtime AS space-with-sunflower" in space_df
         and "FROM space-with-sunflower AS space-rd" in space_df
+        and "FROM runtime AS space-rd-weightless" in space_df
         and "FROM runtime AS default" in space_df
         and "SSRA_SUNFLOWER_ENABLED=0" in space_df
     ), (
@@ -628,6 +634,18 @@ def main() -> None:
     assert "llama-server" not in space_runtime and "/opt/llama-cpp" not in space_runtime, (
         "default Space runtime must not carry the disabled llama.cpp server or native libraries"
     )
+    space_rollback = space_df.split("FROM runtime AS space-rd-weightless", 1)[1].split(
+        "FROM runtime AS default", 1
+    )[0]
+    assert all(
+        marker in space_rollback
+        for marker in (
+            "SSRA_RUNTIME_MODE=reference",
+            "SSRA_DEPLOYMENT_STAGE=r-and-d",
+            "SSRA_SUNFLOWER_ENABLED=0",
+            "SSRA_LLM_COMPOSE_MODE=off",
+        )
+    ), "the Space rollback must stay a disclosed, model-free reference deployment"
     assert "secrets" in prod_compose, (
         "docker-compose.prod.yml must define top-level file-based secrets"
     )

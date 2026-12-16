@@ -1,8 +1,10 @@
 # syntax=docker/dockerfile:1.29.0@sha256:572cebbc2b15e6f84c077742952674889cb63cd5e9b80abdffcbe587b6f19183
 # Hardened Multi-Stage Container for SSRA Assist Unified Space Runtime (CIS Docker Benchmark v1.7)
 # CPU image for the Hugging Face Space. The explicit `space-rd` target embeds the SHA-256-verified
-# primary GGUF and runs it with llama.cpp b12464 in reference mode. The default target carries only
-# the app and separate ASR runtime; it omits llama.cpp and the GGUF. OQ-018 remains the production gate.
+# primary GGUF and runs it with llama.cpp b12464 in reference mode. The separate
+# `space-rd-weightless` target provides a retrieval-only reference rollback. The default target
+# carries only the app and separate ASR runtime; it omits llama.cpp and the GGUF. OQ-018 remains the
+# production gate.
 # No Torch, CUDA, Transformers, bitsandbytes, torchvision, or Triton packages are installed in TTT.
 ARG LLAMA_CPP_IMAGE=ghcr.io/ggml-org/llama.cpp:server-b12464@sha256:5b43086e3ba7ea5794d72904654f6cd41224a9b1c6ac0398f4940ee380d30f23
 ARG PYTHON_IMAGE=python:3.14.10-slim-trixie@sha256:f57c4c23b985d95deea5bc5249e2f9c8a512b4cc9d5d3fd31900cbd2f5f0a604
@@ -206,6 +208,16 @@ USER 10001:10001
 
 # Stable target name used by the R&D-only publisher and Space deploy workflow.
 FROM space-with-sunflower AS space-rd
+
+# Model-free rollback for the public R&D Space. Keep reference mode and the disclosure active;
+# the production `runtime` target remains fail-closed and is never used as a demo rollback.
+FROM runtime AS space-rd-weightless
+LABEL ai.ssra.deployment.stage="r-and-d" \
+      ai.ssra.model.enabled="false"
+ENV SSRA_RUNTIME_MODE=reference \
+    SSRA_DEPLOYMENT_STAGE=r-and-d \
+    SSRA_SUNFLOWER_ENABLED=0 \
+    SSRA_LLM_COMPOSE_MODE=off
 
 # Keep the default target last so production builds stay weightless while OQ-018 is open.
 FROM runtime AS default

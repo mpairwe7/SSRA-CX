@@ -2253,6 +2253,10 @@ function renderPwaShellHtml(locale, nonce) {
         const uiLocale = LOCALE_UI_STRINGS[state.locale] ? state.locale : "en";
         document.documentElement.lang = uiLocale;
         document.documentElement.dir = uiLocale === "ar" ? "rtl" : "ltr";
+        const rndDisclosure = document.getElementById("rnd-disclosure");
+        if (rndDisclosure) {
+          rndDisclosure.textContent = RND_DISCLOSURES[uiLocale] || RND_DISCLOSURES.en;
+        }
         const notice = document.getElementById("locale-notice");
         if (notice) {
           const name = LOCALE_DISPLAY_NAMES[state.locale] || state.locale;

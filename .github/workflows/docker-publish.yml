@@ -5,12 +5,14 @@
 #
 # Required repository secrets: DOCKERHUB_USERNAME, DOCKERHUB_TOKEN (a Docker Hub access token
 # with Read & Write scope). HF_TOKEN (write access to the Space) deploys the selected signed
-# reference image (`ssra-cx-rd` by default, or weightless `ssra-cx` for rollback) and permits the
+# reference image (`ssra-cx-rd` by default, or `ssra-cx-rd-weightless` for rollback) and permits the
 # gated ASR model download during image builds.
 #
 # The standard `ssra-cx` and `ssra-sunflower-llm` images stay weightless. A separate `ssra-cx-rd`
 # image uses the explicit `space-rd` target for the public reference Space; it runs reference mode,
 # embeds the SHA-pinned Apache-2.0 model, and is not used by the production Compose profile.
+# A manual weightless rollback builds the separate `space-rd-weightless` reference target; it does
+# not remove the public model image, and the next main push deploys the model target again.
 # `deploy-space` points only the reference Space at that exact signed digest.
 #
 # Signing (issue #211, interim for OQ-018): `sign` signs every pushed digest keylessly with cosign
@@ -50,10 +52,6 @@ on:
         description: "Remove the recorded public embedded GGUF image and build-cache tags and manifests"
         type: boolean
         default: false
-      revoke_rd_space_image:
-        description: "Remove every tag and manifest from the dedicated ssra-cx-rd R&D image repository"
-        type: boolean
-        default: false
       space_image:
         description: "Image to deploy to the reference Space (use weightless to roll back the model)"
         type: choice
@@ -69,7 +67,7 @@ concurrency:
 jobs:
   image:
     name: Build ${{ matrix.name }}${{ matrix.suffix }}
-    if: github.event_name != 'workflow_dispatch' || (!inputs.revoke_gguf_artifacts && !inputs.revoke_rd_space_image)
+    if: github.event_name != 'workflow_dispatch' || !inputs.revoke_gguf_artifacts
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     permissions:
@@ -77,22 +75,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - name: ssra-cx
-            dockerfile: Dockerfile
-            target: runtime
-            suffix: ""
-            heavy: true
-          - name: ssra-cx-rd
-            dockerfile: Dockerfile
-            target: space-rd
-            suffix: ""
-            heavy: true
-          - name: ssra-sunflower-llm
-            dockerfile: services/llm-sunflower/Dockerfile
-            target: runtime
-            suffix: ""
-            heavy: true
+        include: >-
+          ${{ github.event_name == 'workflow_dispatch' && inputs.space_image == 'weightless'
+              && fromJSON('[{"name":"ssra-cx-rd-weightless","dockerfile":"Dockerfile","target":"space-rd-weightless","suffix":"","heavy":true}]')
+              || fromJSON('[{"name":"ssra-cx","dockerfile":"Dockerfile","target":"runtime","suffix":"","heavy":true},{"name":"ssra-cx-rd","dockerfile":"Dockerfile","target":"space-rd","suffix":"","heavy":true},{"name":"ssra-sunflower-llm","dockerfile":"services/llm-sunflower/Dockerfile","target":"runtime","suffix":"","heavy":true}]') }}
     env:
       PUSH: ${{ github.event_name != 'pull_request' }}
     steps:
@@ -220,7 +206,7 @@ jobs:
   sign:
     name: Sign and verify published images
     needs: image
-    if: github.event_name != 'pull_request' && !(github.event_name == 'workflow_dispatch' && (inputs.revoke_gguf_artifacts || inputs.revoke_rd_space_image))
+    if: github.event_name != 'pull_request' && !(github.event_name == 'workflow_dispatch' && inputs.revoke_gguf_artifacts)
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:
@@ -233,6 +219,7 @@ jobs:
       DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
       COMMIT_SHA: ${{ github.sha }}
       CERT_IDENTITY: https://github.com/${{ github.repository }}/.github/workflows/docker-publish.yml@${{ github.ref }}
+      SPACE_IMAGE: ${{ inputs.space_image || 'rd' }}
     steps:
       - name: Install pinned cosign
         run: |
@@ -254,7 +241,11 @@ jobs:
           set -euo pipefail
           cosign="${RUNNER_TEMP}/cosign"
           signed=0
-          specs=("ssra-cx:" "ssra-cx-rd:" "ssra-sunflower-llm:")
+          if [[ "${GITHUB_EVENT_NAME}" == "workflow_dispatch" && "${SPACE_IMAGE}" == "weightless" ]]; then
+            specs=("ssra-cx-rd-weightless:")
+          else
+            specs=("ssra-cx:" "ssra-cx-rd:" "ssra-sunflower-llm:")
+          fi
           # Every image in specs was pushed by the image job, so a failed lookup or a
           # missing digest fails the job instead of leaving a published image unsigned.
           for spec in "${specs[@]}"; do
@@ -282,7 +273,7 @@ jobs:
 
   revoke-gguf-artifacts:
     name: Revoke public GGUF image and cache artifacts
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && (inputs.revoke_gguf_artifacts || inputs.revoke_rd_space_image)
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.revoke_gguf_artifacts
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions: {}
@@ -421,117 +412,10 @@ jobs:
             echo '- Deleted and verified each associated manifest by digest.'
           } >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Revoke all tags and manifests from the R&D image repository
-        if: inputs.revoke_rd_space_image
-        shell: bash
-        run: |
-          set -euo pipefail
-          if [ "${DOCKERHUB_USERNAME}" != "landwind" ] || [ -z "${DOCKERHUB_TOKEN}" ]; then
-            echo "::error::Expected Docker Hub credentials for the dedicated landwind/ssra-cx-rd repository."
-            exit 1
-          fi
-
-          hub="https://docker.io/v2"
-          hub_api="https://hub.docker.com/v2"
-          registry="https://registry-1.docker.io/v2"
-          repo="landwind/ssra-cx-rd"
-          auth_body="$(jq -n --arg username "${DOCKERHUB_USERNAME}" --arg token "${DOCKERHUB_TOKEN}" \
-            '{identifier: $username, secret: $token}')"
-          hub_token="$(curl --fail --silent --show-error --proto '=https' --tlsv1.2 \
-            -H 'Content-Type: application/json' --data "${auth_body}" "${hub_api}/auth/token" \
-            | jq -r '.access_token // empty')"
-          registry_token="$(curl --fail --silent --show-error --proto '=https' --tlsv1.2 \
-            --user "${DOCKERHUB_USERNAME}:${DOCKERHUB_TOKEN}" --get \
-            --data-urlencode 'service=registry.docker.io' \
-            --data-urlencode "scope=repository:${repo}:pull,push,delete" \
-            'https://auth.docker.io/token' | jq -r '.token // .access_token // empty')"
-          if [ -z "${hub_token}" ] || [ -z "${registry_token}" ]; then
-            echo "::error::Could not authenticate to the dedicated R&D image repository."
-            exit 1
-          fi
-
-          declare -A tag_digests=()
-          declare -A manifest_digests=()
-          next="${hub_api}/namespaces/landwind/repositories/ssra-cx-rd/tags?page_size=100"
-          while [ -n "${next}" ]; do
-            page="$(curl --fail --silent --show-error --proto '=https' --tlsv1.2 \
-              -H "Authorization: Bearer ${hub_token}" "${next}")"
-            while IFS=$'\t' read -r tag digest; do
-              [ -n "${tag}" ] || continue
-              [[ "${digest}" =~ ^sha256:[0-9a-f]{64}$ ]] || {
-                echo "::error::Refusing to revoke ${tag}: invalid digest ${digest}."
-                exit 1
-              }
-              tag_digests["${tag}"]="${digest}"
-              manifest_digests["${digest}"]=1
-            done < <(printf '%s' "${page}" | jq -r '.results[] | [.name, .digest] | @tsv')
-            next="$(printf '%s' "${page}" | jq -r '.next // empty')"
-          done
-
-          if [ "${#tag_digests[@]}" -eq 0 ]; then
-            echo "No tags found in ${repo}; nothing to revoke."
-            exit 0
-          fi
-
-          for tag in "${!tag_digests[@]}"; do
-            expected="${tag_digests[${tag}]}"
-            tag_url="${hub_api}/repositories/landwind/ssra-cx-rd/tags/${tag}/"
-            meta="$(curl --fail --silent --show-error --proto '=https' --tlsv1.2 \
-              -H "Authorization: Bearer ${hub_token}" "${tag_url}")"
-            actual="$(printf '%s' "${meta}" | jq -r '.digest // empty')"
-            if [ "${actual}" != "${expected}" ]; then
-              echo "::error::Refusing to delete ${tag}: expected ${expected}, found ${actual:-no digest}."
-              exit 1
-            fi
-            curl --fail --silent --show-error --proto '=https' --tlsv1.2 -X DELETE \
-              -H "Authorization: Bearer ${hub_token}" "${tag_url}" > /dev/null
-            echo "Removed ${repo}:${tag} after matching ${expected}."
-          done
-
-          accept='application/vnd.oci.image.index.v1+json, application/vnd.docker.distribution.manifest.list.v2+json, application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.v2+json'
-          for digest in "${!manifest_digests[@]}"; do
-            manifest_url="${registry}/${repo}/manifests/${digest}"
-            status="$(curl --silent --show-error --proto '=https' --tlsv1.2 -o /dev/null \
-              -w '%{http_code}' -I -H "Authorization: Bearer ${registry_token}" \
-              -H "Accept: ${accept}" "${manifest_url}")"
-            case "${status}" in
-              200)
-                delete_status="$(curl --silent --show-error --proto '=https' --tlsv1.2 -o /dev/null \
-                  -w '%{http_code}' -X DELETE -H "Authorization: Bearer ${registry_token}" \
-                  -H "Accept: ${accept}" "${manifest_url}")"
-                case "${delete_status}" in 202|404) ;; *)
-                  echo "::error::Could not delete R&D manifest ${digest} (HTTP ${delete_status})."
-                  exit 1
-                esac
-                ;;
-              404) ;;
-              *) echo "::error::Could not verify R&D manifest ${digest} (HTTP ${status})."; exit 1 ;;
-            esac
-            removed=false
-            for attempt in $(seq 1 30); do
-              verify_status="$(curl --silent --show-error --proto '=https' --tlsv1.2 -o /dev/null \
-                -w '%{http_code}' -I -H "Authorization: Bearer ${registry_token}" \
-                -H "Accept: ${accept}" "${manifest_url}")"
-              if [ "${verify_status}" = "404" ]; then removed=true; break; fi
-              if [ "${verify_status}" != "200" ]; then
-                echo "::error::Unexpected verification response for ${digest} (HTTP ${verify_status})."
-                exit 1
-              fi
-              sleep 10
-            done
-            if [ "${removed}" != "true" ]; then
-              echo "::error::R&D manifest ${digest} still resolves after deletion."
-              exit 1
-            fi
-            echo "Verified R&D manifest ${digest} no longer resolves."
-          done
-          echo "Removed all ${repo} tags and verified their unique manifests are absent." \
-            >> "$GITHUB_STEP_SUMMARY"
-
   deploy-space:
     name: Deploy selected reference image to the Hugging Face Space
     needs: [image, sign]
-    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && !(github.event_name == 'workflow_dispatch' && (inputs.revoke_gguf_artifacts || inputs.revoke_rd_space_image))
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && !(github.event_name == 'workflow_dispatch' && inputs.revoke_gguf_artifacts)
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     permissions: {}
@@ -544,7 +428,7 @@ jobs:
       HF_TOKEN: ${{ secrets.HF_TOKEN }}
       DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
       COMMIT_SHA: ${{ github.sha }}
-      SPACE_IMAGE_REPO: ${{ inputs.space_image == 'weightless' && 'ssra-cx' || 'ssra-cx-rd' }}
+      SPACE_IMAGE_REPO: ${{ inputs.space_image == 'weightless' && 'ssra-cx-rd-weightless' || 'ssra-cx-rd' }}
     steps:
       - name: Resolve the selected Space image digest
         run: |
@@ -591,7 +475,7 @@ jobs:
           if [ "${SPACE_IMAGE_REPO}" = "ssra-cx-rd" ]; then
             space_description='The CPU Sunflower Q4_K_M model is experimental and can be replaced before production. The production image remains weightless while OQ-018 is open.'
           else
-            space_description='This rollback image has the text model disabled. The Space remains an R&D reference demo, not an official SSRA service.'
+            space_description='This temporary rollback image has the text model disabled. It remains an R&D reference demo, not an official SSRA service. The public model image is retained, and a later main-branch deployment restores the model image.'
           fi
           readme="$(printf '%s\n' '---' \
             'title: SSRA Assist — R&D Reference Demo' 'emoji: 🏛️' 'colorFrom: blue' 'colorTo: green' \
