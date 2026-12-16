@@ -121,7 +121,7 @@ def verify_workflow_integrity(workflows_dir: Path) -> None:
 
 
 def verify_gguf_publication_gate(root: Path) -> None:
-    """Keep the unresolved OQ-020 GGUF out of public CI image and cache targets."""
+    """Allow the GGUF only in the signed reference Space image, never production targets/caches."""
     workflow = _load_workflow(root / ".github" / "workflows" / "docker-publish.yml")
     jobs = workflow.get("jobs")
     assert isinstance(jobs, dict), "docker-publish.yml must define a jobs mapping"
@@ -133,21 +133,78 @@ def verify_gguf_publication_gate(root: Path) -> None:
     assert isinstance(include, list) and include, (
         "docker-publish image matrix must list its targets"
     )
+    targets = {
+        target.get("name"): target.get("target") for target in include if isinstance(target, dict)
+    }
+    assert targets == {
+        "ssra-cx": "runtime",
+        "ssra-cx-rd": "space-rd",
+        "ssra-sunflower-llm": "runtime",
+    }, (
+        "only the dedicated space-rd target may publish the GGUF; production targets remain weightless"
+    )
     assert all(
         not (isinstance(target, dict) and target.get("target") == "embedded") for target in include
-    ), "OQ-020-open embedded GGUF target must not appear in the public docker-publish matrix"
+    ), "legacy embedded service target must not appear in the public docker-publish matrix"
 
     triggers = _workflow_triggers(workflow)
     dispatch = triggers.get("workflow_dispatch") if isinstance(triggers, dict) else None
     inputs = dispatch.get("inputs") if isinstance(dispatch, dict) else None
     assert isinstance(inputs, dict), "docker-publish manual dispatch must define explicit inputs"
     assert "embed_model" not in inputs, (
-        "manual CI dispatch must not opt into public embedded GGUF builds"
+        "manual CI dispatch must not opt into ad-hoc public GGUF builds"
     )
     cleanup_input = inputs.get("revoke_gguf_artifacts")
     assert isinstance(cleanup_input, dict) and cleanup_input.get("default") is False, (
         "GGUF artifact revocation must require an explicit manual opt-in"
     )
+    rd_cleanup_input = inputs.get("revoke_rd_space_image")
+    assert isinstance(rd_cleanup_input, dict) and rd_cleanup_input.get("default") is False, (
+        "R&D model image revocation must require an explicit manual opt-in"
+    )
+    image_steps = image_job.get("steps")
+    assert isinstance(image_steps, list), "docker-publish image job must define build steps"
+    build_step = next(
+        (
+            step
+            for step in image_steps
+            if isinstance(step, dict) and str(step.get("name", "")).startswith("Build")
+        ),
+        None,
+    )
+    assert isinstance(build_step, dict) and isinstance(build_step.get("with"), dict), (
+        "docker-publish image job must define its build action inputs"
+    )
+    build_inputs = build_step["with"]
+    assert build_inputs.get("cache-from") == (
+        "${{ matrix.name != 'ssra-cx-rd' && format('type=registry,ref={0}:buildcache', env.IMAGE) || '' }}"
+    ), "the R&D image must not import model-bearing registry build caches"
+    assert "matrix.name != 'ssra-cx-rd'" in str(build_inputs.get("cache-to", "")), (
+        "the R&D image must not export model-bearing registry build caches"
+    )
+    sign_job_text = str(jobs.get("sign", {}))
+    assert '"ssra-cx-rd:"' in sign_job_text, (
+        "the public R&D image must be signed before Space deployment"
+    )
+    deploy_job = jobs.get("deploy-space")
+    assert isinstance(deploy_job, dict), "docker-publish.yml must define the Space deployment job"
+    deploy_env = deploy_job.get("env")
+    assert isinstance(deploy_env, dict) and deploy_env.get("SPACE_IMAGE_REPO") == (
+        "${{ inputs.space_image == 'weightless' && 'ssra-cx' || 'ssra-cx-rd' }}"
+    ), "Space deployment must default to the R&D image and allow an explicit weightless rollback"
+    deploy_steps = deploy_job.get("steps")
+    assert isinstance(deploy_steps, list), (
+        "Space deployment must define its digest and signature steps"
+    )
+    deploy_step_text = "\n".join(
+        str(step.get("run", "")) for step in deploy_steps if isinstance(step, dict)
+    )
+    assert (
+        "repositories/${SPACE_IMAGE_REPO}/tags/${tag}" in deploy_step_text
+        and "IMAGE_REF=docker.io/%s/%s@%s" in deploy_step_text
+        and 'verify "${IMAGE_REF}"' in deploy_step_text
+        and '"FROM ${IMAGE_REF}"' in deploy_step_text
+    ), "the Space must deploy the selected image by its signed immutable digest"
     cleanup_job = jobs.get("revoke-gguf-artifacts")
     assert isinstance(cleanup_job, dict) and "inputs.revoke_gguf_artifacts" in str(
         cleanup_job.get("if", "")
@@ -518,7 +575,7 @@ def main() -> None:
     # The model may be opted into for local/reference profiles but cannot join the production profile.
     sunflower_prod = prod_compose.get("services", {}).get("sunflower-llm", {})
     assert "prod" not in sunflower_prod.get("profiles", []), (
-        "OQ-018/OQ-020-gated sunflower-llm must not be enabled by docker-compose.prod.yml's prod profile"
+        "OQ-018-gated sunflower-llm must not be enabled by docker-compose.prod.yml's prod profile"
     )
     sunflower_df = (ROOT / "services" / "llm-sunflower" / "Dockerfile").read_text(encoding="utf-8")
     primary_model = routing["hf_cache"]["models"]["llm_primary"]
@@ -545,9 +602,26 @@ def main() -> None:
     space_df = (ROOT / "Dockerfile").read_text(encoding="utf-8")
     assert (
         "FROM runtime AS space-with-sunflower" in space_df
+        and "FROM space-with-sunflower AS space-rd" in space_df
         and "FROM runtime AS default" in space_df
         and "SSRA_SUNFLOWER_ENABLED=0" in space_df
-    ), "default Space target must omit and disable the OQ-018-gated model artifact"
+    ), (
+        "production Space target must remain weightless while an explicit R&D target enables the model"
+    )
+    space_rd = space_df.split("FROM runtime AS space-with-sunflower", 1)[1].split(
+        "FROM runtime AS default", 1
+    )[0]
+    assert all(
+        marker in space_rd
+        for marker in (
+            "SSRA_RUNTIME_MODE=reference",
+            "SSRA_DEPLOYMENT_STAGE=r-and-d",
+            "SSRA_SUNFLOWER_ENABLED=1",
+            "SSRA_LLM_COMPOSE_MODE=rephrase",
+            'ai.ssra.model.license="Apache-2.0"',
+            "/usr/share/licenses/sunflower/LICENSE",
+        )
+    ), "the R&D target must use reference mode, enable the primary model, and retain its license"
     space_runtime = space_df.split("FROM ${PYTHON_IMAGE} AS runtime", 1)[1].split(
         "FROM runtime AS space-with-sunflower", 1
     )[0]

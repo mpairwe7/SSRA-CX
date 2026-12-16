@@ -31,7 +31,8 @@ hf_cache:
     # The optional full-precision vLLM model remains llm_primary_fp8.
     # Text locales: Dinka (din) and Bari (bfa) are supported by the model per the project owner
     # (2026-12-14); en is the base model's language. Other Tier C locales are not claimed here.
-    # No licence or conversion provenance is asserted for this supplied artifact; retain OQ-018.
+    # The project owner attests that the file is a Colab Q4_K_M conversion of the upstream model.
+    # The parent model card declares Apache-2.0; exact source revision/recipe remain in OQ-018.
     llm_primary:
       repo_id: "landwind22/ssra-assist-sunflower-qwen3.5-9b-q4-k-m"
       revision: "d35ef9911900abbdd8890598148cc4bc8638ddc8"
@@ -39,6 +40,7 @@ hf_cache:
       format: "GGUF"
       model_file: "Sunflower-Qwen3.5-9B-Q4_K_M.gguf"
       quantization: "Q4_K_M"
+      license: "Apache-2.0"
       sha256: "ab91ba1bdc43f24c768b1269ee48a2ca8e5942e328a7826534a0deae456143fc"
       served_model_name: "ssra-sovereign/sunflower-qwen3.5-9b"
       runtime_version: "b12464"
@@ -59,6 +61,7 @@ hf_cache:
       format: "GGUF"
       model_file: "Sunflower-Qwen3.5-9B-Q4_K_M.gguf"
       quantization: "Q4_K_M"
+      license: "Apache-2.0"
       sha256: "ab91ba1bdc43f24c768b1269ee48a2ca8e5942e328a7826534a0deae456143fc"
       served_model_name: "ssra-sovereign/sunflower-qwen3.5-9b"
       devices: ["cpu"]

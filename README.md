@@ -1,12 +1,13 @@
 ---
-title: SSRA Assist — South Sudan Revenue Authority
+title: SSRA Assist — R&D Reference Demo
 emoji: 🏛️
 colorFrom: blue
 colorTo: green
 sdk: docker
 app_port: 7860
 pinned: false
-short_description: Sovereign multilingual agentic CX platform for SSRA
+short_description: R&D reference demo; not an official SSRA service
+license: apache-2.0
 ---
 
 # SSRA Assist (`ssra-cx`)
@@ -22,7 +23,7 @@ short_description: Sovereign multilingual agentic CX platform for SSRA
 - **Progress & Phase 0 Task Plan:** [`docs/PROGRESS.md`](./docs/PROGRESS.md)
 - **Agent Rulebook:** [`AGENTS.md`](./AGENTS.md)
 
-> **The public Hugging Face Space (`https://landwind22-ssra-assist.hf.space`) is a reference demo, not an SSRA service.** It runs on free shared CPU hardware with one replica, sleeps when idle, and keeps no durable state. A sovereign, in-country host (`OQ-003`) and durable state (`OQ-015`) are still open, so do not present the Space to taxpayers as the official channel.
+> **The public Hugging Face Space (`https://landwind22-ssra-assist.hf.space`) is an R&D reference demo, not an SSRA service.** It uses the SHA-pinned Sunflower Q4_K_M GGUF on CPU, runs in reference mode with process-local state, and keeps no durable state. Do not enter real taxpayer or confidential data, and do not present the Space to taxpayers as the official channel. The default production image and production Compose profile remain weightless while OQ-018 is open.
 
 ---
 

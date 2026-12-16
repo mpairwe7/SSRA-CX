@@ -224,6 +224,13 @@
           "content": "ab91ba1bdc43f24c768b1269ee48a2ca8e5942e328a7826534a0deae456143fc"
         }
       ],
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
       "modelCard": {
         "modelParameters": {
           "approach": {
@@ -243,6 +250,13 @@
         {
           "alg": "SHA-256",
           "content": "ab91ba1bdc43f24c768b1269ee48a2ca8e5942e328a7826534a0deae456143fc"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
         }
       ],
       "modelCard": {
