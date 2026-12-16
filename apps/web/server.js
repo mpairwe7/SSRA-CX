@@ -1779,6 +1779,7 @@ function renderPwaShellHtml(locale, nonce) {
       }
 
       // FE-G5: reviewed Phase 1 interface strings only (OQ-008). Other locales fall back to English.
+      const RND_DISCLOSURES = ${JSON.stringify(RND_DISCLOSURES)};
       const LOCALE_UI_STRINGS = {
         en: {
           headline: "How can I help with your South Sudan taxes today?",

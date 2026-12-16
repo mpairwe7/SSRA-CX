@@ -183,10 +183,27 @@ def verify_gguf_publication_gate(root: Path) -> None:
     assert "inputs.space_image == 'weightless'" in rollback_matrix and (
         '"name":"ssra-cx-rd-weightless"' in rollback_matrix
         and '"name":"ssra-cx-rd-weightless"' not in standard_matrix
-    ), "a manual weightless rollback must build independently of the model image"
-    sign_job_text = str(jobs.get("sign", {}))
-    assert '"ssra-cx-rd-weightless:"' in sign_job_text and '"ssra-cx-rd:"' in sign_job_text, (
-        "the public R&D and rollback images must be signed before Space deployment"
+    ), "a manual Sunflower-free rollback must build independently of the GGUF image"
+    sign_job = jobs.get("sign")
+    sign_strategy = sign_job.get("strategy") if isinstance(sign_job, dict) else None
+    sign_matrix = sign_strategy.get("matrix") if isinstance(sign_strategy, dict) else None
+    sign_matrix_include = sign_matrix.get("include") if isinstance(sign_matrix, dict) else None
+    assert (
+        isinstance(sign_job, dict)
+        and "always()" in str(sign_job.get("if", ""))
+        and isinstance(sign_strategy, dict)
+        and sign_strategy.get("fail-fast") is False
+        and isinstance(sign_matrix_include, str)
+        and "ssra-cx-rd-weightless" in sign_matrix_include
+        and "ssra-cx-rd" in sign_matrix_include
+    ), "image digests must be signed independently, including after another target fails"
+    web_runtime = (root / "apps" / "web" / "server.js").read_text(encoding="utf-8")
+    assert (
+        "const RND_DISCLOSURES = ${JSON.stringify(RND_DISCLOSURES)};" in web_runtime
+        and "rndDisclosure.textContent = RND_DISCLOSURES[uiLocale] || RND_DISCLOSURES.en;"
+        in web_runtime
+    ), (
+        "the browser must receive R&D disclosure translations and update them with the interface locale"
     )
     deploy_job = jobs.get("deploy-space")
     assert isinstance(deploy_job, dict), "docker-publish.yml must define the Space deployment job"
@@ -209,8 +226,8 @@ def verify_gguf_publication_gate(root: Path) -> None:
         and 'verify "${IMAGE_REF}"' in deploy_step_text
         and '"FROM ${IMAGE_REF}"' in deploy_step_text
     ), "the Space must deploy the selected image by its signed immutable digest"
-    assert "public model image is retained" in deploy_step_text, (
-        "rollback documentation must say that it does not withdraw the public model artifact"
+    assert "public GGUF image is retained" in deploy_step_text, (
+        "rollback documentation must say that it does not withdraw the public GGUF artifact"
     )
     cleanup_job = jobs.get("revoke-gguf-artifacts")
     assert isinstance(cleanup_job, dict) and "inputs.revoke_gguf_artifacts" in str(
@@ -630,6 +647,13 @@ def main() -> None:
             "/usr/share/licenses/sunflower/LICENSE",
         )
     ), "the R&D target must use reference mode, enable the primary model, and retain its license"
+    space_package = space_df.split("FROM runtime AS space-with-sunflower", 1)[1].split(
+        "FROM space-with-sunflower AS space-rd", 1
+    )[0]
+    assert "SSRA_SUNFLOWER_ENABLED=0" in space_package and (
+        "SSRA_RUNTIME_MODE=reference" not in space_package
+        and "SSRA_LLM_COMPOSE_MODE=rephrase" not in space_package
+    ), "the packaging-only target must stay disabled; only space-rd opts into model serving"
     space_runtime = space_df.split("FROM ${PYTHON_IMAGE} AS runtime", 1)[1].split(
         "FROM runtime AS space-with-sunflower", 1
     )[0]
@@ -647,7 +671,7 @@ def main() -> None:
             "SSRA_SUNFLOWER_ENABLED=0",
             "SSRA_LLM_COMPOSE_MODE=off",
         )
-    ), "the Space rollback must stay a disclosed, model-free reference deployment"
+    ), "the Space rollback must stay a disclosed, Sunflower-free reference deployment"
     assert "secrets" in prod_compose, (
         "docker-compose.prod.yml must define top-level file-based secrets"
     )

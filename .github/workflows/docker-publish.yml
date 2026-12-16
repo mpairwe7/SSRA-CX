@@ -11,8 +11,9 @@
 # The standard `ssra-cx` and `ssra-sunflower-llm` images stay weightless. A separate `ssra-cx-rd`
 # image uses the explicit `space-rd` target for the public reference Space; it runs reference mode,
 # embeds the SHA-pinned Apache-2.0 model, and is not used by the production Compose profile.
-# A manual weightless rollback builds the separate `space-rd-weightless` reference target; it does
-# not remove the public model image, and the next main push deploys the model target again.
+# A manual Sunflower-free rollback builds the separate `space-rd-weightless` reference target; it
+# retains the speech model, does not remove the public GGUF image, and the next main push deploys
+# the Sunflower target again.
 # `deploy-space` points only the reference Space at that exact signed digest.
 #
 # Signing (issue #211, interim for OQ-018): `sign` signs every pushed digest keylessly with cosign
@@ -204,14 +205,21 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
 
   sign:
-    name: Sign and verify published images
+    name: Sign and verify ${{ matrix.name }}
     needs: image
-    if: github.event_name != 'pull_request' && !(github.event_name == 'workflow_dispatch' && inputs.revoke_gguf_artifacts)
+    if: always() && !cancelled() && github.event_name != 'pull_request' && !(github.event_name == 'workflow_dispatch' && inputs.revoke_gguf_artifacts)
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:
       contents: read
       id-token: write # keyless cosign signature bound to this workflow's OIDC identity
+    strategy:
+      fail-fast: false
+      matrix:
+        include: >-
+          ${{ github.event_name == 'workflow_dispatch' && inputs.space_image == 'weightless'
+              && fromJSON('[{"name":"ssra-cx-rd-weightless"}]')
+              || fromJSON('[{"name":"ssra-cx"},{"name":"ssra-cx-rd"},{"name":"ssra-sunflower-llm"}]') }}
     env:
       COSIGN_VERSION: v2.6.6
       # sha256 of cosign-linux-amd64 v2.6.6 (released 2026-12-03; matches cosign_checksums.txt, verified 2026-12-15)
@@ -219,7 +227,7 @@ jobs:
       DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
       COMMIT_SHA: ${{ github.sha }}
       CERT_IDENTITY: https://github.com/${{ github.repository }}/.github/workflows/docker-publish.yml@${{ github.ref }}
-      SPACE_IMAGE: ${{ inputs.space_image || 'rd' }}
+      IMAGE_NAME: ${{ matrix.name }}
     steps:
       - name: Install pinned cosign
         run: |
@@ -240,36 +248,21 @@ jobs:
         run: |
           set -euo pipefail
           cosign="${RUNNER_TEMP}/cosign"
-          signed=0
-          if [[ "${GITHUB_EVENT_NAME}" == "workflow_dispatch" && "${SPACE_IMAGE}" == "weightless" ]]; then
-            specs=("ssra-cx-rd-weightless:")
-          else
-            specs=("ssra-cx:" "ssra-cx-rd:" "ssra-sunflower-llm:")
-          fi
-          # Every image in specs was pushed by the image job, so a failed lookup or a
-          # missing digest fails the job instead of leaving a published image unsigned.
-          for spec in "${specs[@]}"; do
-            name="${spec%%:*}"; suffix="${spec#*:}"; tag="sha-${COMMIT_SHA}${suffix}"
-            meta="$(curl --fail --silent --show-error --retry 5 --retry-all-errors --retry-delay 10 \
-              --proto '=https' --tlsv1.2 \
-              "https://hub.docker.com/v2/namespaces/${DOCKERHUB_USERNAME}/repositories/${name}/tags/${tag}")"
-            digest="$(printf '%s' "${meta}" | jq -r '.digest // empty')"
-            if [[ ! "${digest}" =~ ^sha256:[0-9a-f]{64}$ ]]; then
-              echo "::error::Could not resolve the digest of ${name}:${tag}; refusing to leave it unsigned."
-              exit 1
-            fi
-            ref="docker.io/${DOCKERHUB_USERNAME}/${name}@${digest}"
-            "${cosign}" sign --yes "${ref}"
-            "${cosign}" verify "${ref}" \
-              --certificate-identity "${CERT_IDENTITY}" \
-              --certificate-oidc-issuer https://token.actions.githubusercontent.com > /dev/null
-            printf -- '- Signed and verified `%s`\n' "${ref}" >> "$GITHUB_STEP_SUMMARY"
-            signed=$((signed + 1))
-          done
-          if [ "${signed}" -ne "${#specs[@]}" ]; then
-            echo "::error::Signed ${signed} of ${#specs[@]} images."
+          tag="sha-${COMMIT_SHA}"
+          meta="$(curl --fail --silent --show-error --retry 5 --retry-all-errors --retry-delay 10 \
+            --proto '=https' --tlsv1.2 \
+            "https://hub.docker.com/v2/namespaces/${DOCKERHUB_USERNAME}/repositories/${IMAGE_NAME}/tags/${tag}")"
+          digest="$(printf '%s' "${meta}" | jq -r '.digest // empty')"
+          if [[ ! "${digest}" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+            echo "::error::Could not resolve the digest of ${IMAGE_NAME}:${tag}; refusing to leave it unsigned."
             exit 1
           fi
+          ref="docker.io/${DOCKERHUB_USERNAME}/${IMAGE_NAME}@${digest}"
+          "${cosign}" sign --yes "${ref}"
+          "${cosign}" verify "${ref}" \
+            --certificate-identity "${CERT_IDENTITY}" \
+            --certificate-oidc-issuer https://token.actions.githubusercontent.com > /dev/null
+          printf -- '- Signed and verified `%s`\n' "${ref}" >> "$GITHUB_STEP_SUMMARY"
 
   revoke-gguf-artifacts:
     name: Revoke public GGUF image and cache artifacts
@@ -475,7 +468,7 @@ jobs:
           if [ "${SPACE_IMAGE_REPO}" = "ssra-cx-rd" ]; then
             space_description='The CPU Sunflower Q4_K_M model is experimental and can be replaced before production. The production image remains weightless while OQ-018 is open.'
           else
-            space_description='This temporary rollback image has the text model disabled. It remains an R&D reference demo, not an official SSRA service. The public model image is retained, and a later main-branch deployment restores the model image.'
+            space_description='This temporary rollback image disables Sunflower inference while retaining the CPU speech model and ASR service. It remains an R&D reference demo, not an official SSRA service. The public GGUF image is retained, and a later main-branch deployment restores the Sunflower image.'
           fi
           readme="$(printf '%s\n' '---' \
             'title: SSRA Assist — R&D Reference Demo' 'emoji: 🏛️' 'colorFrom: blue' 'colorTo: green' \
