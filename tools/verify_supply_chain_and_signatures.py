@@ -159,6 +159,16 @@ def verify_gguf_publication_gate(root: Path) -> None:
     assert "revoke_rd_space_image" not in inputs, (
         "the temporary Space rollback must not claim to revoke public R&D image artifacts"
     )
+    rollback_digest_input = inputs.get("weightless_digest")
+    assert (
+        isinstance(rollback_digest_input, dict) and rollback_digest_input.get("type") == "string"
+    ), "manual weightless rollback must accept a previously signed image digest"
+    assert "inputs.space_image != 'weightless'" in str(image_job.get("if", "")), (
+        "manual rollback must not depend on a new image build"
+    )
+    assert image_job.get("continue-on-error") == "${{ matrix.name == 'ssra-cx-rd-weightless' }}", (
+        "a failed rollback-image build must not block the R&D deployment"
+    )
     image_steps = image_job.get("steps")
     assert isinstance(image_steps, list), "docker-publish image job must define build steps"
     build_step = next(
@@ -182,8 +192,8 @@ def verify_gguf_publication_gate(root: Path) -> None:
     rollback_matrix, standard_matrix = include.split("||", 1)
     assert "inputs.space_image == 'weightless'" in rollback_matrix and (
         '"name":"ssra-cx-rd-weightless"' in rollback_matrix
-        and '"name":"ssra-cx-rd-weightless"' not in standard_matrix
-    ), "a manual Sunflower-free rollback must build independently of the GGUF image"
+        and '"name":"ssra-cx-rd-weightless"' in standard_matrix
+    ), "main builds must prepublish the rollback image, while manual rollback skips new builds"
     sign_job = jobs.get("sign")
     sign_strategy = sign_job.get("strategy") if isinstance(sign_job, dict) else None
     sign_matrix = sign_strategy.get("matrix") if isinstance(sign_strategy, dict) else None
@@ -193,9 +203,11 @@ def verify_gguf_publication_gate(root: Path) -> None:
         and "always()" in str(sign_job.get("if", ""))
         and isinstance(sign_strategy, dict)
         and sign_strategy.get("fail-fast") is False
+        and sign_job.get("continue-on-error") == "${{ matrix.name == 'ssra-cx-rd-weightless' }}"
         and isinstance(sign_matrix_include, str)
         and "ssra-cx-rd-weightless" in sign_matrix_include
         and "ssra-cx-rd" in sign_matrix_include
+        and "inputs.space_image == 'weightless'" in str(sign_job.get("if", ""))
     ), "image digests must be signed independently, including after another target fails"
     web_runtime = (root / "apps" / "web" / "server.js").read_text(encoding="utf-8")
     assert (
@@ -213,6 +225,16 @@ def verify_gguf_publication_gate(root: Path) -> None:
     ), (
         "Space deployment must default to the R&D model image and allow a dedicated weightless rollback"
     )
+    assert deploy_env.get("WEIGHTLESS_DIGEST") == "${{ inputs.weightless_digest }}", (
+        "weightless rollback must deploy an operator-selected existing digest"
+    )
+    deploy_if = str(deploy_job.get("if", ""))
+    assert (
+        "always()" in deploy_if
+        and "inputs.space_image == 'weightless'" in deploy_if
+        and "needs.image.result == 'success'" in deploy_if
+        and "needs.sign.result == 'success'" in deploy_if
+    ), "rollback deployment must run when its build and signing jobs are intentionally skipped"
     deploy_steps = deploy_job.get("steps")
     assert isinstance(deploy_steps, list), (
         "Space deployment must define its digest and signature steps"
@@ -222,6 +244,7 @@ def verify_gguf_publication_gate(root: Path) -> None:
     )
     assert (
         "repositories/${SPACE_IMAGE_REPO}/tags/${tag}" in deploy_step_text
+        and "Rollback requires an existing sha256 digest" in deploy_step_text
         and "IMAGE_REF=docker.io/%s/%s@%s" in deploy_step_text
         and 'verify "${IMAGE_REF}"' in deploy_step_text
         and '"FROM ${IMAGE_REF}"' in deploy_step_text

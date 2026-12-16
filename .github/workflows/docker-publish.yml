@@ -11,9 +11,9 @@
 # The standard `ssra-cx` and `ssra-sunflower-llm` images stay weightless. A separate `ssra-cx-rd`
 # image uses the explicit `space-rd` target for the public reference Space; it runs reference mode,
 # embeds the SHA-pinned Apache-2.0 model, and is not used by the production Compose profile.
-# A manual Sunflower-free rollback builds the separate `space-rd-weightless` reference target; it
-# retains the speech model, does not remove the public GGUF image, and the next main push deploys
-# the Sunflower target again.
+# Main publishes and signs a separate `space-rd-weightless` reference image for rollback. A manual
+# Sunflower-free rollback verifies and deploys a previously signed digest; it does not build an
+# image or remove the public GGUF image. The next main push deploys the Sunflower target again.
 # `deploy-space` points only the reference Space at that exact signed digest.
 #
 # Signing (issue #211, interim for OQ-018): `sign` signs every pushed digest keylessly with cosign
@@ -58,6 +58,10 @@ on:
         type: choice
         options: [rd, weightless]
         default: rd
+      weightless_digest:
+        description: "Existing SHA-256 digest of a main-signed ssra-cx-rd-weightless image (required for rollback)"
+        type: string
+        default: ""
 
 permissions: {}
 
@@ -68,18 +72,19 @@ concurrency:
 jobs:
   image:
     name: Build ${{ matrix.name }}${{ matrix.suffix }}
-    if: github.event_name != 'workflow_dispatch' || !inputs.revoke_gguf_artifacts
+    if: github.event_name != 'workflow_dispatch' || (!inputs.revoke_gguf_artifacts && inputs.space_image != 'weightless')
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     permissions:
       contents: read
+    continue-on-error: ${{ matrix.name == 'ssra-cx-rd-weightless' }}
     strategy:
       fail-fast: false
       matrix:
         include: >-
           ${{ github.event_name == 'workflow_dispatch' && inputs.space_image == 'weightless'
               && fromJSON('[{"name":"ssra-cx-rd-weightless","dockerfile":"Dockerfile","target":"space-rd-weightless","suffix":"","heavy":true}]')
-              || fromJSON('[{"name":"ssra-cx","dockerfile":"Dockerfile","target":"runtime","suffix":"","heavy":true},{"name":"ssra-cx-rd","dockerfile":"Dockerfile","target":"space-rd","suffix":"","heavy":true},{"name":"ssra-sunflower-llm","dockerfile":"services/llm-sunflower/Dockerfile","target":"runtime","suffix":"","heavy":true}]') }}
+              || fromJSON('[{"name":"ssra-cx","dockerfile":"Dockerfile","target":"runtime","suffix":"","heavy":true},{"name":"ssra-cx-rd","dockerfile":"Dockerfile","target":"space-rd","suffix":"","heavy":true},{"name":"ssra-cx-rd-weightless","dockerfile":"Dockerfile","target":"space-rd-weightless","suffix":"","heavy":true},{"name":"ssra-sunflower-llm","dockerfile":"services/llm-sunflower/Dockerfile","target":"runtime","suffix":"","heavy":true}]') }}
     env:
       PUSH: ${{ github.event_name != 'pull_request' }}
     steps:
@@ -207,19 +212,20 @@ jobs:
   sign:
     name: Sign and verify ${{ matrix.name }}
     needs: image
-    if: always() && !cancelled() && github.event_name != 'pull_request' && !(github.event_name == 'workflow_dispatch' && inputs.revoke_gguf_artifacts)
+    if: always() && !cancelled() && github.event_name != 'pull_request' && !(github.event_name == 'workflow_dispatch' && (inputs.revoke_gguf_artifacts || inputs.space_image == 'weightless'))
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:
       contents: read
       id-token: write # keyless cosign signature bound to this workflow's OIDC identity
+    continue-on-error: ${{ matrix.name == 'ssra-cx-rd-weightless' }}
     strategy:
       fail-fast: false
       matrix:
         include: >-
           ${{ github.event_name == 'workflow_dispatch' && inputs.space_image == 'weightless'
               && fromJSON('[{"name":"ssra-cx-rd-weightless"}]')
-              || fromJSON('[{"name":"ssra-cx"},{"name":"ssra-cx-rd"},{"name":"ssra-sunflower-llm"}]') }}
+              || fromJSON('[{"name":"ssra-cx"},{"name":"ssra-cx-rd"},{"name":"ssra-cx-rd-weightless"},{"name":"ssra-sunflower-llm"}]') }}
     env:
       COSIGN_VERSION: v2.6.6
       # sha256 of cosign-linux-amd64 v2.6.6 (released 2026-12-03; matches cosign_checksums.txt, verified 2026-12-15)
@@ -408,7 +414,11 @@ jobs:
   deploy-space:
     name: Deploy selected reference image to the Hugging Face Space
     needs: [image, sign]
-    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && !(github.event_name == 'workflow_dispatch' && inputs.revoke_gguf_artifacts)
+    if: >-
+      always() && !cancelled() && github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+      && !(github.event_name == 'workflow_dispatch' && inputs.revoke_gguf_artifacts)
+      && ((github.event_name == 'workflow_dispatch' && inputs.space_image == 'weightless')
+          || (needs.image.result == 'success' && needs.sign.result == 'success'))
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     permissions: {}
@@ -421,6 +431,7 @@ jobs:
       HF_TOKEN: ${{ secrets.HF_TOKEN }}
       DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
       COMMIT_SHA: ${{ github.sha }}
+      WEIGHTLESS_DIGEST: ${{ inputs.weightless_digest }}
       SPACE_IMAGE_REPO: ${{ inputs.space_image == 'weightless' && 'ssra-cx-rd-weightless' || 'ssra-cx-rd' }}
     steps:
       - name: Resolve the selected Space image digest
@@ -430,16 +441,25 @@ jobs:
             echo "::error::HF_TOKEN secret (write access to ${SPACE_ID}) is required to deploy the Space."
             exit 1
           fi
-          tag="sha-${COMMIT_SHA}"
-          meta="$(curl --fail --silent --show-error --proto '=https' --tlsv1.2 \
-            "https://hub.docker.com/v2/namespaces/${DOCKERHUB_USERNAME}/repositories/${SPACE_IMAGE_REPO}/tags/${tag}")"
-          digest="$(printf '%s' "${meta}" | jq -r '.digest // empty')"
-          if [ -z "${digest}" ]; then
-            echo "::error::docker.io/${DOCKERHUB_USERNAME}/${SPACE_IMAGE_REPO}:${tag} is not publicly readable; the Space cannot pull it."
-            exit 1
+          if [ "${SPACE_IMAGE_REPO}" = "ssra-cx-rd-weightless" ]; then
+            digest="${WEIGHTLESS_DIGEST}"
+            if [[ ! "${digest}" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+              echo "::error::Rollback requires an existing sha256 digest from a successful main-branch build of ssra-cx-rd-weightless."
+              exit 1
+            fi
+            echo "Deploying existing weightless rollback digest ${digest}."
+          else
+            tag="sha-${COMMIT_SHA}"
+            meta="$(curl --fail --silent --show-error --proto '=https' --tlsv1.2 \
+              "https://hub.docker.com/v2/namespaces/${DOCKERHUB_USERNAME}/repositories/${SPACE_IMAGE_REPO}/tags/${tag}")"
+            digest="$(printf '%s' "${meta}" | jq -r '.digest // empty')"
+            if [ -z "${digest}" ]; then
+              echo "::error::docker.io/${DOCKERHUB_USERNAME}/${SPACE_IMAGE_REPO}:${tag} is not publicly readable; the Space cannot pull it."
+              exit 1
+            fi
           fi
           printf 'IMAGE_REF=docker.io/%s/%s@%s\n' "${DOCKERHUB_USERNAME}" "${SPACE_IMAGE_REPO}" "${digest}" >> "$GITHUB_ENV"
-          echo "Deploying docker.io/${DOCKERHUB_USERNAME}/${SPACE_IMAGE_REPO}:${tag} (${digest})"
+          echo "Deploying docker.io/${DOCKERHUB_USERNAME}/${SPACE_IMAGE_REPO}@${digest}"
 
       - name: Verify the image signature before deploying
         env:
@@ -477,7 +497,7 @@ jobs:
             'short_description: R&D reference demo; not an official SSRA service' '---' '' \
             '> R&D reference demo only; do not enter real taxpayer or confidential data. Not an official SSRA service.' '' \
             "${space_description}" '' \
-            "Deployed from mpairwe7/SSRA-CX@${COMMIT_SHA} as \`${IMAGE_REF}\`.")"
+            "Deployment workflow: mpairwe7/SSRA-CX@${COMMIT_SHA}; selected image: \`${IMAGE_REF}\`.")"
           # Remove everything else from the Space repo so the image is the only source of truth.
           stale="$(curl --fail --silent --show-error --proto '=https' --tlsv1.2 "${auth[@]}" "${api}/tree/main" \
             | jq -c '.[] | select(.path != "Dockerfile" and .path != "README.md" and .path != ".gitattributes")
