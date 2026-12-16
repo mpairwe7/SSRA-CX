@@ -1,7 +1,7 @@
 # SSRA Assist — Threat Model v1 & Controls Matrix (`docs/security/threat-model.md`)
 
-**Status:** v1.4 (Phase 0–4 Reference Baseline + December 2026 GGUF Publication Containment)
-**Date:** 2026-12-15
+**Status:** v1.5 (Phase 0–4 Reference Baseline + December 2026 QA, Mobile/Accessibility & Channel Fail-Closed Hardening)
+**Date:** 2026-12-16
 **Frameworks:** STRIDE, OWASP Top 10 for Agentic Applications 2026 (`ASI01`–`ASI10`), OWASP Top 10 for LLM Applications 2025, OWASP MCP Top 10, NSA AI Security Center MCP Guidance (May 2026), OWASP ASVS 5.0 (L2/L3), OpenID FAPI 2.0, RFC 9207, SLSA v1 Build Level 3  
 **References:** [`docs/00-master-prompt.md`](../00-master-prompt.md) Sections 4, 8.2, 12.1–12.4
 
@@ -35,9 +35,9 @@ On 2026-12-15, cleanup run `49594316195` removed the recorded embedded image, si
 
 ## 3. OWASP Top 10 for Agentic Applications (2026) `ASI01`–`ASI10` & Required Abuse Cases
 
-### Frontend trust boundary (October 2026 audit)
+### Frontend & gateway trust boundary (updated 2026-12-16)
 
-The public BFF now accepts chat turns only through the sanitizer-backed `/api/turns` and `/api/chat/stream` routes and allows direct `/v1/*` access only for feedback submission. Staff API routes in the server-rendered console fail closed until OQ-014 is resolved. The console currently renders a non-operational preview; browser-selected personas do not authorize access. Live metrics must include trusted source and observation time, and must distinguish stale, unavailable, and synthetic data. See [ADR-018](../adr/0018-staff-console-preview-and-trusted-session-gate.md).
+The public BFF now accepts chat turns only through the sanitizer-backed `/api/turns` and `/api/chat/stream` routes, restricts non-idempotent `POST` reload retries strictly to `ECONNREFUSED`, and allows direct `/v1/*` access only for feedback submission. Both `services/agent-runtime` and `services/channel-gateway` enforce `SSRA_RUNTIME_MODE=reference` fail-closed guards (returning RFC 9457 `503` outside reference mode), `/v1/turns/{thread_id}/replay` requires matching `X-SSRA-Subject-Ref` on subject-bound threads, and idle voice sessions are evicted by TTL. Staff API routes in the server-rendered console fail closed until OQ-014 is resolved; browser-selected preview sessions are labeled `"Preview demo session (not server-verified)"` and simulated staff dispatch/WORM/takeover controls emit fail-closed preview notices rather than claiming live execution. Live metrics must include trusted source and observation time, and must distinguish stale, unavailable, and synthetic data. See [ADR-018](../adr/0018-staff-console-preview-and-trusted-session-gate.md).
 
 Every required abuse case from Section 12.2 is mapped below to its OWASP Agentic risk code, deterministic control, and automated red-team verification suite:
 

@@ -1894,3 +1894,53 @@ def test_south_sudan_orthography_folding_juba_arabic_script_and_forward_switch()
         raw_text="What is tax?",
     )
     assert q_state == "CANDIDATE_SHIFT" and q_cand == LocaleCode.EN
+
+
+def test_replay_enforces_subject_binding_and_voice_sessions_expire_by_ttl() -> None:
+    """Verify subject-bound replay requires matching X-SSRA-Subject-Ref and idle voice sessions expire."""
+    import time
+
+    client = AsgiTestClient(
+        create_runtime_app(max_voice_call_sessions=1, voice_call_session_ttl_seconds=0.05)
+    )
+    bound_res = client.post(
+        "/v1/turns",
+        headers={"X-SSRA-Subject-Ref": "sub_taxpayer_deng_02"},
+        json={
+            "message": "Check my tax filing status",
+            "thread_id": "thr_bound_replay_01",
+            "locale": "en",
+            "channel": "web",
+            "auth_level": "T1_TIN_BOUND",
+            "subject_ref": "sub_taxpayer_deng_02",
+        },
+    )
+    assert bound_res.status_code == 200
+
+    assert client.get("/v1/turns/thr_bound_replay_01/replay").status_code == 403
+    assert (
+        client.get(
+            "/v1/turns/thr_bound_replay_01/replay",
+            headers={"X-SSRA-Subject-Ref": "sub_other_person"},
+        ).status_code
+        == 403
+    )
+    ok_replay = client.get(
+        "/v1/turns/thr_bound_replay_01/replay",
+        headers={"X-SSRA-Subject-Ref": "sub_taxpayer_deng_02"},
+    )
+    assert ok_replay.status_code == 200
+    assert ok_replay.json()[0]["subject_ref"] == "sub_taxpayer_deng_02"
+
+    # Voice session expires after idle TTL even before explicit hangup
+    s1 = client.post(
+        "/v1/voice/receptionist/turn",
+        json={"session_id": "call_ttl_1", "transcript": "", "locale": "en"},
+    )
+    assert s1.status_code == 200
+    time.sleep(0.08)
+    s2 = client.post(
+        "/v1/voice/receptionist/turn",
+        json={"session_id": "call_ttl_2", "transcript": "", "locale": "en"},
+    )
+    assert s2.status_code == 200

@@ -20,6 +20,7 @@ from ssra_core import (
     compute_sms_segments,
     ensure_w3c_traceparent,
 )
+from ssra_core.deployment import is_reference_mode
 from ssra_testing import make_conversation_event
 
 from ssra_channel_gateway.ussd import render_ussd_screen
@@ -93,6 +94,8 @@ def create_channel_gateway_app(
     require_signature: bool = False,
 ) -> FastAPI:
     """Create the FastAPI application for WhatsApp, SMS, and USSD channel webhooks."""
+    if require_signature and not webhook_secret:
+        raise ValueError("require_signature=True requires an explicit non-default webhook_secret")
     active_secret = webhook_secret or "ssra-dev-webhook-key"
     app = FastAPI(title="SSRA Assist Channel Gateway", version="0.1.0")
     seen_message_ids: dict[str, None] = {}
@@ -104,9 +107,23 @@ def create_channel_gateway_app(
         request: Request,
         call_next: Callable[[Request], Awaitable[Response]],
     ) -> Response:
-        """Enforce RFC 9112 Host validation, streaming payload bounds, traceparent, and security headers."""
+        """Enforce reference-mode fail-closed guard, RFC 9112 Host validation, bounded bodies, traceparent, and security headers."""
         raw_path = str(request.scope.get("path", "/"))
         tp = ensure_w3c_traceparent(request.headers.get("traceparent"))
+        if not is_reference_mode():
+            err = SSRAError(
+                McpErrorCode.UPSTREAM_UNAVAILABLE,
+                "Channel gateway is unavailable until durable webhook storage, secret management, and carrier connectors are configured; set SSRA_RUNTIME_MODE=reference only for local fixtures.",
+                status_code=503,
+            )
+            return JSONResponse(
+                status_code=503,
+                content=err.to_problem_details(instance=raw_path, trace_id=tp).model_dump(
+                    mode="json"
+                ),
+                media_type="application/problem+json",
+                headers={"traceparent": tp, **_CHANNEL_SECURITY_HEADERS},
+            )
         host_header = request.headers.get("host", "localhost")
         if not host_header or not _VALID_HOST_RE.match(host_header):
             err = SSRAError(
@@ -137,6 +154,7 @@ def create_channel_gateway_app(
                 headers={"traceparent": tp, **_CHANNEL_SECURITY_HEADERS},
             )
         response = await call_next(request)
+        response.headers["X-SSRA-Runtime-Mode"] = "reference"
         response.headers["traceparent"] = tp
         for hk, hv in _CHANNEL_SECURITY_HEADERS.items():
             response.headers.setdefault(hk, hv)
@@ -234,6 +252,11 @@ def create_channel_gateway_app(
         upper_txt = body.text.strip().upper()
         consent_action: str | None = None
         if upper_txt in ("STOP", "UNSUBSCRIBE"):
+            if (
+                len(opted_out_senders) >= MAX_TRACKED_SENDERS
+                and body.sender_ref not in opted_out_senders
+            ):
+                opted_out_senders.pop(next(iter(opted_out_senders)), None)
             opted_out_senders[body.sender_ref] = None
             consent_action = "OPTED_OUT"
         elif upper_txt == "START":

@@ -236,6 +236,7 @@ def create_runtime_app(
     local_asr_transcriber: Callable[[bytes, str], str] | None = None,
     wer_evidence: Mapping[LocaleCode, VoiceWerEvidence] | None = None,
     max_voice_call_sessions: int = _MAX_VOICE_CALL_SESSIONS,
+    voice_call_session_ttl_seconds: float = 900.0,
 ) -> FastAPI:
     """Create the FastAPI application for services/agent-runtime with security middleware and SSE streaming."""
     assert_sovereign_and_production_readiness(
@@ -252,6 +253,7 @@ def create_runtime_app(
     voice_call_sessions: dict[str, VoiceCallSession] = {}
     voice_call_session_tokens: dict[str, str] = {}
     voice_call_opening_prompts: dict[str, list[str]] = {}
+    voice_call_last_activity: dict[str, float] = {}
 
     @app.middleware("http")
     async def runtime_security_middleware(
@@ -576,10 +578,25 @@ def create_runtime_app(
         return out
 
     @app.get("/v1/turns/{thread_id}/replay", response_model=list[ReconstructedTurnRecord])
-    def replay_thread(thread_id: str) -> list[ReconstructedTurnRecord]:
+    def replay_thread(
+        thread_id: str,
+        x_ssra_subject_ref: str | None = Header(default=None, alias="X-SSRA-Subject-Ref"),
+    ) -> list[ReconstructedTurnRecord]:
         """Reconstruct turn-by-turn forensic replay records for a validated conversation thread."""
         safe_tid = validate_safe_thread_id(thread_id)
-        return active_runtime.reconstruct_conversation(safe_tid)
+        records = active_runtime.reconstruct_conversation(safe_tid)
+        bound_subjects = {r.subject_ref for r in records if r.subject_ref}
+        if bound_subjects:
+            caller_sub = (x_ssra_subject_ref or "").strip()
+            if not caller_sub or any(
+                not hmac.compare_digest(caller_sub, sub) for sub in bound_subjects
+            ):
+                raise SSRAError(
+                    McpErrorCode.NOT_AUTHORIZED,
+                    "X-SSRA-Subject-Ref does not match the subject bound to this thread",
+                    status_code=403,
+                )
+        return records
 
     @app.post("/v1/field-officer/assist", response_model=FieldOfficerAssistResponse)
     def field_officer_assist(
@@ -697,6 +714,19 @@ def create_runtime_app(
         x_voice_session_token: str | None = Header(default=None, alias="X-Voice-Session-Token"),
     ) -> dict[str, Any]:
         """Execute a Call Receptionist turn (`VoiceCallSession` + 11-node runtime + Cloudflare TTS fallback)."""
+        now_mono = time.monotonic()
+        expired_ids = [
+            sid
+            for sid, existing in voice_call_sessions.items()
+            if existing.phase == "ended"
+            or (now_mono - voice_call_last_activity.get(sid, now_mono))
+            > voice_call_session_ttl_seconds
+        ]
+        for sid in expired_ids:
+            voice_call_sessions.pop(sid, None)
+            voice_call_session_tokens.pop(sid, None)
+            voice_call_opening_prompts.pop(sid, None)
+            voice_call_last_activity.pop(sid, None)
         sess = voice_call_sessions.get(body.session_id)
         if sess is not None:
             expected_tok = voice_call_session_tokens.get(body.session_id, "")
@@ -709,17 +739,8 @@ def create_runtime_app(
                 )
             session_token = expected_tok
             opening_prompts = voice_call_opening_prompts.get(body.session_id, [])
+            voice_call_last_activity[body.session_id] = now_mono
         else:
-            if len(voice_call_sessions) >= max_voice_call_sessions:
-                ended_ids = [
-                    sid
-                    for sid, existing in voice_call_sessions.items()
-                    if existing.phase == "ended"
-                ]
-                for sid in ended_ids:
-                    voice_call_sessions.pop(sid, None)
-                    voice_call_session_tokens.pop(sid, None)
-                    voice_call_opening_prompts.pop(sid, None)
             if len(voice_call_sessions) >= max_voice_call_sessions:
                 raise SSRAError(
                     McpErrorCode.RATE_LIMITED,
@@ -744,6 +765,7 @@ def create_runtime_app(
             voice_call_sessions[body.session_id] = sess
             voice_call_session_tokens[body.session_id] = session_token
             voice_call_opening_prompts[body.session_id] = opening_prompts
+            voice_call_last_activity[body.session_id] = now_mono
 
         if body.disclosure_finished and sess.disclosure_playing:
             sess.mark_disclosure_finished()

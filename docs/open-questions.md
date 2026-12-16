@@ -161,7 +161,7 @@
 - **Specific Questions for SSRA Communications & Legal:**
   1. Who in SSRA Legal/Communications owns final approval of the multilingual tax termbase (`ai/termbase/`) and the 600+ Phase 1 golden eval items (300 `en`, 150 `ar`, 150 `pga`)?
   2. What orthographic convention should be used as primary for Juba Arabic (`pga`) in text channels (Latin script vs. Arabic script variants)?
-  3. Who reviews the public web interface strings? As of 2026-10-23 (AUD-020), the web shell shows interface text only for `en`, `pga`, and `ar`; the five Phase 4 locales show English with a notice. The current Latin-script `pga` landing subtitle contains one Arabic-script word (`الموظفين`); a qualified reviewer should correct it rather than an engineer.
+  3. Who reviews the public web interface strings? As of 2026-10-23 (AUD-020), the web shell shows interface text only for `en`, `pga`, and `ar`; the five Phase 4 locales show English with a notice. On 2026-12-16, mixed Arabic-script (`ماهية`) inside the Latin `pga` PAYE starter chip was normalized to `mahiya`, and provisional `pga`/`ar` translations were added for `.composer-disclosure` (EU AI Act Art. 50), HTTP error messages, offline abstentions, and turn-action buttons pending formal SSRA bilingual linguistic sign-off.
   4. Who approves voice launch evidence? As of 2026-10-24 (AUD-037), `ssra_voice.APPROVED_VOICE_WER_EVIDENCE` is empty, so no language runs on voice and callers are transferred to an officer. Each entry needs a measured WER on a named SSRA test set, its date, and its utterance count.
 
 ### OQ-009 — Legal Retention, Taxpayer Secrecy & Fiscal Calendar Confirmation
