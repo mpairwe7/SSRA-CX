@@ -138,7 +138,7 @@ def verify_gguf_publication_gate(root: Path) -> None:
         '"name":"ssra-cx-rd","dockerfile":"Dockerfile","target":"space-rd"',
         '"name":"ssra-sunflower-llm","dockerfile":"services/llm-sunflower/Dockerfile","target":"runtime"',
         "inputs.space_image == 'weightless'",
-        "fromJSON('[{\"name\":\"ssra-cx-rd-weightless\"",
+        'fromJSON(\'[{"name":"ssra-cx-rd-weightless"',
     ):
         assert marker in include, f"docker-publish matrix is missing {marker}"
     assert '"target":"embedded"' not in include, (
@@ -193,7 +193,9 @@ def verify_gguf_publication_gate(root: Path) -> None:
     deploy_env = deploy_job.get("env")
     assert isinstance(deploy_env, dict) and deploy_env.get("SPACE_IMAGE_REPO") == (
         "${{ inputs.space_image == 'weightless' && 'ssra-cx-rd-weightless' || 'ssra-cx-rd' }}"
-    ), "Space deployment must default to the R&D model image and allow a dedicated weightless rollback"
+    ), (
+        "Space deployment must default to the R&D model image and allow a dedicated weightless rollback"
+    )
     deploy_steps = deploy_job.get("steps")
     assert isinstance(deploy_steps, list), (
         "Space deployment must define its digest and signature steps"
