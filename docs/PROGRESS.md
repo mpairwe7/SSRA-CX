@@ -1,9 +1,16 @@
 # SSRA Assist — Delivery Progress Across Phases 0–4 (`docs/PROGRESS.md`)
 
-**Last Updated:** 2026-12-15
+**Last Updated:** 2026-12-16
 
 **Current Status:** Phases 0–4 contain reference implementations; Gates R0 and R1 are approved for non-production remediation. Production readiness remains blocked by provider, staff identity, analytics provenance, durable-state questions, artifact/model trust, and later phase gates. Local verification is separate from production approval.
 **Single Source of Truth:** [`docs/00-master-prompt.md`](./00-master-prompt.md)
+
+## 0.32 [Enable the SHA-Pinned GGUF in the R&D Reference Space](./adr/0035-sunflower-gguf-rd-space-serving.md) (2026-12-16)
+
+- **R&D model enabled:** the dedicated `space-rd` image sets `SSRA_RUNTIME_MODE=reference`, `SSRA_DEPLOYMENT_STAGE=r-and-d`, `SSRA_SUNFLOWER_ENABLED=1`, and `SSRA_LLM_COMPOSE_MODE=rephrase`. It serves the SHA-pinned GGUF with CPU llama.cpp through the existing agentgateway route and keeps grounding, numeric-provenance, PII, neutrality, lexical-support, and extractive-fallback checks in place.
+- **Deployment boundary:** CI builds and signs the separate `ssra-cx-rd` image without exporting a model-bearing registry cache, then points the public R&D Space at that image digest. It also prebuilds and signs the separate Sunflower-free `space-rd-weightless` reference image on main. Each image digest is signed independently, so an R&D build or signing failure does not prevent signatures for successfully built standard images or the rollback image. The Space displays the R&D disclosure and must not receive real taxpayer or confidential data. A manual rollback supplies an existing signed `sha256:` digest as `weightless_digest`; deployment verifies that digest and skips image build and signing. It retains the CPU speech model and ASR service, leaves the public GGUF artifact in place, and the next main deployment restores the model image.
+- **Production remains replaceable:** the standard runtime and production Compose profile stay weightless while OQ-018 is open. Production can select a separately approved model and image after trust, provenance, verification, and evaluation requirements are met; this change does not advance a production gate.
+- **Threat-model delta:** when deployed, the public R&D Space loads the native GGUF parser and model server, increasing their exposure as part of the TCB. Digest pinning and CI signing protect the selected image bytes but do not establish independent source provenance or SSRA production trust. A temporary Space rollback does not remove the public model image, and a later main deployment restores it. The exact artifact's model quality and latency remain unevaluated.
 
 ## 0.31 [Block Public GGUF Publication & Revoke Mispublished Artifacts](./adr/0034-sunflower-gguf-primary-and-cpu-runtime.md#amendment-2026-12-15--publisher-gate-and-artifact-revocation) (2026-12-15)
 

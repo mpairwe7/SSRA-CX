@@ -96,6 +96,11 @@ const SUPPORTED_LOCALES = new Set(["en", "pga", "ar", "din", "nus", "bfa", "zne"
 // Interface text exists only for the Phase 1 locales. Other locales show English until a
 // qualified reviewer approves their strings (OQ-008), so the page language stays accurate.
 const REVIEWED_UI_LOCALES = new Set(["en", "pga", "ar"]);
+const RND_DISCLOSURES = Object.freeze({
+  en: "R&D reference demo. Do not enter real taxpayer or confidential data. This is not an official SSRA service.",
+  pga: "R&D demo. No put real taxpayer data or secret info. This no be an official SSRA service.",
+  ar: "نسخة تجريبية للبحث والتطوير. لا تُدخل بيانات دافعي ضرائب حقيقية أو معلومات سرية. هذه ليست خدمة رسمية لهيئة الإيرادات في جنوب السودان.",
+});
 const VALID_HOST_RE = /^[A-Za-z0-9.[\]:-]+$/;
 const VALID_OPAQUE_HEADER_RE = /^[\x21-\x7e]{1,128}$/;
 const ALLOWED_METHODS = new Set(["GET", "HEAD", "POST", "DELETE", "OPTIONS"]);
@@ -139,6 +144,7 @@ function negotiateAcceptLanguage(acceptLanguage) {
 const IS_HF_SPACE_EMBED = Boolean(
   process.env.SPACE_ID || process.env.SPACE_HOST || process.env.SSRA_HF_SPACE_EMBED === "1",
 );
+const IS_RND_DEPLOYMENT = process.env.SSRA_DEPLOYMENT_STAGE === "r-and-d";
 
 function buildSecurityHeaders(nonce, allowHfSpaceEmbed = IS_HF_SPACE_EMBED) {
   const frameAncestors = allowHfSpaceEmbed
@@ -260,8 +266,8 @@ function renderPwaShellHtml(locale, nonce) {
   <meta name="theme-color" content="${SSRA_THEME_COLORS.dark}" media="(prefers-color-scheme: dark)" />
   <meta name="theme-color" content="${SSRA_THEME_COLORS.light}" media="(prefers-color-scheme: light)" />
   <script nonce="${nonce}">${renderThemeBootstrapScript()}</script>
-  <meta name="description" content="Official South Sudan Revenue Authority (SSRA / NRA) grounded AI tax assistant for TIN registration, PAYE, Withholding Tax, TCC, and customs guidance." />
-  <title>SSRA Assist — South Sudan Revenue Authority Official AI Assistant</title>
+  <meta name="description" content="${IS_RND_DEPLOYMENT ? "R&D reference demo for SSRA Assist. Not an official SSRA service; do not enter real taxpayer or confidential data." : "SSRA Assist multilingual reference application."}" />
+  <title>${IS_RND_DEPLOYMENT ? "SSRA Assist — R&D Reference Demo" : "SSRA Assist — South Sudan Revenue Authority"}</title>
   <link rel="manifest" href="/manifest.webmanifest" />
   <link rel="preload" href="/fonts/IBMPlexSans-Regular.woff2" as="font" type="font/woff2" crossorigin />
   <link rel="preload" href="/fonts/IBMPlexSans-SemiBold.woff2" as="font" type="font/woff2" crossorigin />
@@ -1348,6 +1354,7 @@ function renderPwaShellHtml(locale, nonce) {
       </header>
 
       <main id="main-content" class="app-content" tabindex="-1" data-view="landing">
+        ${IS_RND_DEPLOYMENT ? `<p id="rnd-disclosure" class="locale-notice" role="note">${RND_DISCLOSURES[uiLocale] ?? RND_DISCLOSURES.en}</p>` : ""}
         <p id="locale-notice" class="locale-notice is-hidden" role="status"></p>
         <!-- Landing Hero State: headline above the centred composer; suggestions sit under the composer -->
         <div id="landing-view" class="landing">
@@ -1772,6 +1779,7 @@ function renderPwaShellHtml(locale, nonce) {
       }
 
       // FE-G5: reviewed Phase 1 interface strings only (OQ-008). Other locales fall back to English.
+      const RND_DISCLOSURES = ${JSON.stringify(RND_DISCLOSURES)};
       const LOCALE_UI_STRINGS = {
         en: {
           headline: "How can I help with your South Sudan taxes today?",
@@ -2246,6 +2254,10 @@ function renderPwaShellHtml(locale, nonce) {
         const uiLocale = LOCALE_UI_STRINGS[state.locale] ? state.locale : "en";
         document.documentElement.lang = uiLocale;
         document.documentElement.dir = uiLocale === "ar" ? "rtl" : "ltr";
+        const rndDisclosure = document.getElementById("rnd-disclosure");
+        if (rndDisclosure) {
+          rndDisclosure.textContent = RND_DISCLOSURES[uiLocale] || RND_DISCLOSURES.en;
+        }
         const notice = document.getElementById("locale-notice");
         if (notice) {
           const name = LOCALE_DISPLAY_NAMES[state.locale] || state.locale;

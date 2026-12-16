@@ -5,6 +5,8 @@
 **Source of Truth:** [`docs/00-master-prompt.md`](../00-master-prompt.md)
 **Assurance status:** R0 evidence and the open remediation register are recorded in [`docs/audit/`](../audit/). Gates R0 and R1 were approved in the active project session on 2026-10-22, with R1 limited to non-production R2 reference remediation; see [the R1 approval record](../audit/phase-R1-approval.md). This document does not authorize a production deployment.
 
+The public Hugging Face Space is an R&D reference demo under [ADR-035](../adr/0035-sunflower-gguf-rd-space-serving.md). It runs the SHA-pinned Sunflower Q4_K_M model in reference mode; the standard image and production Compose profile remain weightless while OQ-018 is open. The demo is not an official SSRA service and must not receive real taxpayer or confidential data.
+
 ---
 
 ## 1. Executive Summary & Architectural Posture

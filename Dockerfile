@@ -1,8 +1,10 @@
 # syntax=docker/dockerfile:1.29.0@sha256:572cebbc2b15e6f84c077742952674889cb63cd5e9b80abdffcbe587b6f19183
 # Hardened Multi-Stage Container for SSRA Assist Unified Space Runtime (CIS Docker Benchmark v1.7)
-# CPU image for the Hugging Face Space. The optional `space-with-sunflower` target embeds the
-# SHA-256-verified primary GGUF and runs it with llama.cpp b12464. The default target carries only
-# the app and its separate ASR runtime; it omits llama.cpp and the GGUF while OQ-018 remains open.
+# CPU image for the Hugging Face Space. The explicit `space-rd` target embeds the SHA-256-verified
+# primary GGUF and runs it with llama.cpp b12464 in reference mode. The separate
+# `space-rd-weightless` target provides a Sunflower-free reference rollback while retaining the
+# separate CPU ASR model. The default target carries only the app and ASR runtime; it omits llama.cpp
+# and the GGUF. OQ-018 remains the production gate.
 # No Torch, CUDA, Transformers, bitsandbytes, torchvision, or Triton packages are installed in TTT.
 ARG LLAMA_CPP_IMAGE=ghcr.io/ggml-org/llama.cpp:server-b12464@sha256:5b43086e3ba7ea5794d72904654f6cd41224a9b1c6ac0398f4940ee380d30f23
 ARG PYTHON_IMAGE=python:3.14.10-slim-trixie@sha256:f57c4c23b985d95deea5bc5249e2f9c8a512b4cc9d5d3fd31900cbd2f5f0a604
@@ -29,9 +31,9 @@ RUN /bin/sh /tmp/extract-runtime.sh /tmp/llama-b12464-bin-ubuntu-x64.tar.gz /opt
 
 FROM ${LLAMA_CPP_IMAGE} AS llama_cpu_runtime
 
-# Optional Space model payload: the target embeds the public GGUF at build time by immutable Hub
-# commit, and BuildKit verifies its digest. It is excluded from the default production Space image
-# while OQ-018 remains open.
+# Space R&D model payload: the explicit R&D target embeds the public GGUF at build time by immutable
+# Hub commit, and BuildKit verifies its digest. The default production image remains weightless while
+# OQ-018 is open.
 FROM scratch AS llm_model
 ADD --checksum=sha256:ab91ba1bdc43f24c768b1269ee48a2ca8e5942e328a7826534a0deae456143fc \
     https://huggingface.co/landwind22/ssra-assist-sunflower-qwen3.5-9b-q4-k-m/resolve/d35ef9911900abbdd8890598148cc4bc8638ddc8/Sunflower-Qwen3.5-9B-Q4_K_M.gguf \
@@ -152,16 +154,19 @@ HEALTHCHECK --interval=15s --timeout=5s --start-period=10s --retries=5 \
   CMD ["python3", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:7860/healthz')"]
 CMD ["/usr/local/bin/ssra-space-start"]
 
-# Explicitly opt into the new model only for approved local/reference builds.
+# Explicit R&D-only image: the user-facing Space README and page title identify this as a demo.
+# Reference mode keeps process-local stores and synthetic fixtures out of production deployment.
 FROM runtime AS space-with-sunflower
 ARG SUNFLOWER_REPO
 ARG SUNFLOWER_REVISION
 ARG SUNFLOWER_SHA256
 ARG LLAMA_CPP_IMAGE
 LABEL org.opencontainers.image.licenses="NOASSERTION" \
+      ai.ssra.deployment.stage="r-and-d" \
       ai.ssra.model.repo="${SUNFLOWER_REPO}" \
       ai.ssra.model.revision="${SUNFLOWER_REVISION}" \
       ai.ssra.model.sha256="${SUNFLOWER_SHA256}" \
+      ai.ssra.model.license="Apache-2.0" \
       ai.ssra.llama.cpp.image="${LLAMA_CPP_IMAGE}"
 ENV SUNFLOWER_REPO="${SUNFLOWER_REPO}" \
     SUNFLOWER_REVISION="${SUNFLOWER_REVISION}" \
@@ -182,9 +187,11 @@ ENV SUNFLOWER_REPO="${SUNFLOWER_REPO}" \
     SSRA_LLM_TIMEOUT_SECONDS=9 \
     SSRA_LLM_UPSTREAM_TIMEOUT_SECONDS=10 \
     SSRA_LLM_MAX_TOKENS=160 \
-    SSRA_LLM_MAX_TOKENS_CAP=512
+    SSRA_LLM_MAX_TOKENS_CAP=512 \
+    SSRA_SUNFLOWER_ENABLED=0
 USER 0:0
-RUN install -d /opt/llama-cpp
+RUN install -d /opt/llama-cpp /usr/share/licenses/sunflower
+COPY --chown=10001:10001 LICENSE /usr/share/licenses/sunflower/LICENSE
 COPY --chown=10001:10001 --from=llama_unpack /opt/llama-cpp/ /opt/llama-cpp/
 COPY --chown=10001:10001 --from=llama_cpu_runtime /usr/lib/*/libgomp.so.1* /opt/llama-cpp/
 ENV SUNFLOWER_LD_LIBRARY_PATH="/opt/llama-cpp:/usr/local/lib" \
@@ -194,8 +201,24 @@ RUN LD_LIBRARY_PATH=/opt/llama-cpp:/usr/local/lib ldd /opt/llama-cpp/llama-serve
 RUN --mount=type=bind,source=infra/docker/assert-cpu-only.sh,target=/tmp/assert-cpu-only.sh \
     sh /tmp/assert-cpu-only.sh /opt/llama-cpp /usr/local /usr/lib
 COPY --link --from=llm_model --chown=10001:10001 /Sunflower-Qwen3.5-9B-Q4_K_M.gguf /opt/models/Sunflower-Qwen3.5-9B-Q4_K_M.gguf
-ENV SSRA_SUNFLOWER_ENABLED=0
 USER 10001:10001
 
-# Keep the default target last so CI and Space publishing do not embed an artifact still gated by OQ-018.
+# Stable target name used by the R&D-only publisher and Space deploy workflow.
+FROM space-with-sunflower AS space-rd
+ENV SSRA_RUNTIME_MODE=reference \
+    SSRA_DEPLOYMENT_STAGE=r-and-d \
+    SSRA_SUNFLOWER_ENABLED=1 \
+    SSRA_LLM_COMPOSE_MODE=rephrase
+
+# Sunflower-free rollback for the public R&D Space. Keep reference mode and the disclosure active;
+# the production `runtime` target remains fail-closed and is never used as a demo rollback.
+FROM runtime AS space-rd-weightless
+LABEL ai.ssra.deployment.stage="r-and-d" \
+      ai.ssra.sunflower.enabled="false"
+ENV SSRA_RUNTIME_MODE=reference \
+    SSRA_DEPLOYMENT_STAGE=r-and-d \
+    SSRA_SUNFLOWER_ENABLED=0 \
+    SSRA_LLM_COMPOSE_MODE=off
+
+# Keep the default target last so production builds stay weightless while OQ-018 is open.
 FROM runtime AS default
