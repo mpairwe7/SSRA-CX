@@ -1550,3 +1550,29 @@ def test_coderabbit_security_and_correctness_regressions(tmp_path: Path) -> None
         overlap_chars=40,
     )
     assert chunks_with_ov and all(len(c.content) <= 120 for c in chunks_with_ov)
+
+
+def test_compound_legal_query_composes_all_distinct_sections_and_tax_facts() -> None:
+    """Verify live HF Space gap fix: compound queries emit grounded segments, citations, and TaxFacts for all matched sections."""
+    rt = SSRAConversationRuntime()
+    turn = rt.run_turn(
+        make_conversation_event(
+            "What is the PAYE filing deadline and what is the withholding tax rate for contractors?",
+            thread_id="thr_compound_compose_01",
+        )
+    )
+    assert turn.answer.abstained is False
+    assert turn.policy_decision == "ALLOW"
+    cited_anchors = {c.section_anchor for c in turn.citations}
+    assert "Part-IV-Sec-18-PAYE-Filing" in cited_anchors
+    assert "Chapter-XIV-Sec-92-Withholding-Tax" in cited_anchors
+    assert len(turn.answer.segments) == 2
+    assert turn.answer.ui_component is not None
+    assert len(turn.answer.ui_component.props.get("citations", [])) == 2
+    fact_keys = {
+        str((a.structured_content.get("fact") or {}).get("key", ""))
+        for a in turn.artifacts
+        if a.tool == "get_tax_fact"
+    }
+    assert "paye.filing.deadline_day" in fact_keys
+    assert "wht.government_contractors_resident.rate_percent" in fact_keys

@@ -308,18 +308,35 @@ def execute_knowledge_qa_subgraph(
 
     top_results = post_res.chunks
     if top_results:
-        anchor = str(top_results[0].get("section_anchor", ""))
-        fact_keys = _ANCHOR_TO_TAX_FACT_KEYS.get(anchor, ())
-        for fkey in fact_keys:
-            tf_art = gateway.invoke_tool(
-                server_name="tax-facts",
-                tool_name="get_tax_fact",
-                arguments={"key": fkey},
-                auth_level=auth_level,
-                subject_ref=subject_ref,
-                budget=budget,
-            )
-            artifacts.append(tf_art)
+        decomposed = kn_art.structured_content.get("decomposed_subqueries") or []
+        capabilities = state.get("capabilities")
+        max_len = capabilities.max_len if capabilities is not None else 4000
+        allow_multi_anchor = (
+            len(decomposed) > 1 and max_len >= 600 and intent_name == IntentName.KNOWLEDGE_QA
+        )
+        anchor_limit = min(len(decomposed), 3) if allow_multi_anchor else 1
+        seen_anchors: set[str] = set()
+        seen_fact_keys: set[str] = set()
+        for res_chk in top_results:
+            anchor = str(res_chk.get("section_anchor", ""))
+            if not anchor or anchor in seen_anchors:
+                continue
+            seen_anchors.add(anchor)
+            for fkey in _ANCHOR_TO_TAX_FACT_KEYS.get(anchor, ()):
+                if fkey in seen_fact_keys:
+                    continue
+                seen_fact_keys.add(fkey)
+                tf_art = gateway.invoke_tool(
+                    server_name="tax-facts",
+                    tool_name="get_tax_fact",
+                    arguments={"key": fkey},
+                    auth_level=auth_level,
+                    subject_ref=subject_ref,
+                    budget=budget,
+                )
+                artifacts.append(tf_art)
+            if len(seen_anchors) >= anchor_limit:
+                break
 
     return {
         "artifacts": artifacts,
