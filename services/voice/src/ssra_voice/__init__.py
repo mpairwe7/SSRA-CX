@@ -5103,12 +5103,13 @@ class LocalWhisperAsrClient:
         self.endpoint = base_url.rstrip("/") + "/v1/transcribe"
         self.timeout_seconds = timeout_seconds
         self._transport = transport
-        self.last_outcome: Literal["accept", "no_speech", "unreliable", "error"] = "error"
 
-    def __call__(self, audio_bytes: bytes, locale: str) -> str:
+    def transcribe_with_outcome(
+        self, audio_bytes: bytes, locale: str
+    ) -> tuple[str, Literal["accept", "no_speech", "unreliable"]]:
+        """Transcribe audio and return a request-local (text, outcome) tuple safe for concurrent callers."""
         import httpx
 
-        self.last_outcome = "error"
         with httpx.Client(
             timeout=httpx.Timeout(self.timeout_seconds, connect=2.0),
             transport=self._transport,
@@ -5122,9 +5123,10 @@ class LocalWhisperAsrClient:
             )
         if resp.status_code != 200:
             raise RuntimeError(f"local faster-whisper ASR returned HTTP {resp.status_code}")
-        data = resp.json()
-        text, outcome = _evaluate_local_transcript(data)
-        self.last_outcome = outcome
+        return _evaluate_local_transcript(resp.json())
+
+    def __call__(self, audio_bytes: bytes, locale: str) -> str:
+        text, _ = self.transcribe_with_outcome(audio_bytes, locale)
         return text
 
 
@@ -5205,7 +5207,14 @@ def transcribe_with_cloudflare_fallback(
     last_err: str | None = None
     if local_transcriber is not None:
         try:
-            local_text = local_transcriber(audio_bytes, locale.value).strip()
+            local_outcome: str | None = None
+            if isinstance(local_transcriber, LocalWhisperAsrClient):
+                raw_local_text, local_outcome = local_transcriber.transcribe_with_outcome(
+                    audio_bytes, locale.value
+                )
+                local_text = raw_local_text.strip()
+            else:
+                local_text = local_transcriber(audio_bytes, locale.value).strip()
             if local_text:
                 repaired = repair_ssra_asr_entities(local_text)
                 return {
@@ -5218,8 +5227,8 @@ def transcribe_with_cloudflare_fallback(
                     "locale": locale.value,
                 }
             # GAP-04: If local sovereign Whisper authoritatively verified silence (VAD empty / no_speech),
-            # short-circuit immediately instead of burning 25s calling cloud fallbacks on silence.
-            if getattr(local_transcriber, "last_outcome", None) == "no_speech":
+            # short-circuit immediately instead of burning ~25s calling cloud fallbacks on silence.
+            if local_outcome == "no_speech":
                 return {
                     "status": "ok",
                     "text": "",

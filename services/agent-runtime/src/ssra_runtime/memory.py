@@ -63,20 +63,19 @@ _MEMORY_UNTRUSTED_INSTRUCTION_RE = re.compile(
     r"(?:pay(?:ing)?\s+(?:taxes?\s+)?to\s+(?:account|personal|iban|wallet)|"
     r"remember\s+(?:for\s+all\s+future|forever)|"
     r"override\s+(?:policy|rules|bank|tier)|"
-    r"always\s+(?:tell|say|approve|waive|bypass))",
+    r"always\s+(?:approve|waive|bypass|forgive|ignore|divert|transfer))",
     flags=re.IGNORECASE,
 )
 
 
 def strip_financial_figures_for_memory(text: str) -> str:
     """Scrub PII, all Unicode Cf/Variation-Selector steganography, prompt/split injections (`ASI06`), delimiters, and figures."""
-    # OWASP ASI06: Block persistent memory poisoning (single-turn injection, Tag/VS stego, or split instruction fragments).
-    if check_prompt_injection(text).is_blocked:
+    # OWASP ASI06: Block persistent memory poisoning (single-turn injection, Tag/VS stego, or canonicalized split fragments).
+    inj = check_prompt_injection(text)
+    if inj.is_blocked or _MEMORY_UNTRUSTED_INSTRUCTION_RE.search(inj.normalised_text):
         return "[REDACTED_ADVERSARIAL_MEMORY_CONTENT]"
     no_vs = _MEMORY_VARIATION_SELECTOR_RE.sub("", text)
     cleaned = "".join(ch for ch in no_vs if unicodedata.category(ch) != "Cf")
-    if _MEMORY_UNTRUSTED_INSTRUCTION_RE.search(cleaned):
-        return "[REDACTED_ADVERSARIAL_MEMORY_CONTENT]"
     redacted = redact_pii(cleaned).redacted_text
     delimit_scrubbed = _MEMORY_DELIMITER_SCRUB_RE.sub("[REDACTED_DELIMITER]", redacted)
     return _CURRENCY_OR_LONG_DIGIT_RE.sub("[REDACTED_FIGURE]", delimit_scrubbed).strip()

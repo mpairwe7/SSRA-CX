@@ -74,9 +74,9 @@ def test_local_whisper_drops_text_whisper_invents_on_silence() -> None:
         {"text": "Thank you.", "no_speech_prob": 0.9, "avg_logprob": -1.5, "compression_ratio": 1.0}
     )
     assert silent(_WAV, "en") == ""
-    assert silent.last_outcome == "no_speech"
+    assert silent.transcribe_with_outcome(_WAV, "en") == ("", "no_speech")
 
-    # GAP-04: Verified local silence short-circuits immediately instead of burning 25s on cloud fallbacks.
+    # GAP-04: Verified local silence short-circuits immediately instead of calling cloud fallbacks.
     res_silence = transcribe_with_cloudflare_fallback(
         _WAV, locale=LocaleCode.EN, local_transcriber=silent, env={}
     )
@@ -111,10 +111,10 @@ def test_local_whisper_drops_text_whisper_invents_on_silence() -> None:
             ],
         }
     )
+    assert unreliable.transcribe_with_outcome(_WAV, "en") == ("", "unreliable")
     res_unrel = transcribe_with_cloudflare_fallback(
         _WAV, locale=LocaleCode.EN, local_transcriber=unreliable, env={}
     )
-    assert unreliable.last_outcome == "unreliable"
     assert res_unrel["status"] == "degraded"
 
 

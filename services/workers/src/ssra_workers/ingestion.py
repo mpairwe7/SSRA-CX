@@ -30,7 +30,7 @@ _VARIATION_SELECTOR_ANY_RE = re.compile(r"[\uFE00-\uFE0F\U000E0100-\U000E01EF]")
 _CSS_HEX_ESCAPE_RE = re.compile(r"\\([0-9a-fA-F]{1,6})[ \t\r\n\f]?")
 _HIDDEN_CSS_RE = re.compile(
     r"(?:display\s*:\s*none|visibility\s*:\s*hidden|opacity\s*:\s*0(?:\.0+)?\b|"
-    r"font-size\s*:\s*0(?:px|pt|em|rem)?\b|color\s*:\s*(?:transparent|rgba\([^)]*,\s*0(?:\.0+)?\s*\))|"
+    r"font-size\s*:\s*0(?:px|pt|em|rem)?\b|color\s*:\s*(?:transparent|rgba\([^()]{0,48},\s*0(?:\.0+)?\s*\))|"
     r"aria-hidden\s*=\s*[\"']?true\b|<style\b)",
     flags=re.IGNORECASE,
 )
