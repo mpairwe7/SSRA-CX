@@ -369,6 +369,7 @@ def main() -> None:
             {
                 "grant_type": "authorization_code",
                 "client_id": "ssra-staff-console",
+                "redirect_uri": "http://127.0.0.1:39123/signin/callback",
                 "code": auth_code,
                 "code_verifier": pkce_verifier,
             }
@@ -478,8 +479,8 @@ def main() -> None:
             f"Expected 200 on GET {login_loc}, got {resp_cb_get.status}"
         )
 
-        # Path-segment traversal remains blocked with 400 INVALID_REQUEST_TARGET
-        for bad_target in ("/%2e%2e/etc/passwd", "/admin%2fflags", "/en%00"):
+        # Path-segment traversal & NUL bytes (including query NUL) remain blocked with 400
+        for bad_target in ("/%2e%2e/etc/passwd", "/admin%2fflags", "/en%00", "/en?q=%00"):
             conn = http.client.HTTPConnection("127.0.0.1", 39123, timeout=2.0)
             conn.request("GET", bad_target)
             resp_bad = conn.getresponse()
@@ -518,6 +519,7 @@ def main() -> None:
                 "code_verifier": pkce_verifier,
                 "state": oauth_state,
                 "client_id": "ssra-staff-console",
+                "redirect_uri": "http://127.0.0.1:39123/signin/callback",
                 "return_to": "/admin/flags",
             }
         )
@@ -540,12 +542,19 @@ def main() -> None:
         host_sess_cookie = next(
             (c for c in exch_cookies if c.startswith("__Host-ssra_kc_session=")), ""
         )
-        assert (
-            host_sess_cookie
-            and "Secure" in host_sess_cookie
-            and "HttpOnly" in host_sess_cookie
-            and "Path=/" in host_sess_cookie
-        ), f"Expected __Host-ssra_kc_session with Secure; HttpOnly; Path=/, got {exch_cookies}"
+        assert host_sess_cookie, "Expected __Host-ssra_kc_session Set-Cookie on HTTPS exchange"
+        cookie_parts = [p.strip() for p in host_sess_cookie.split(";")[1:] if p.strip()]
+        cookie_flags = {p.lower() for p in cookie_parts if "=" not in p}
+        cookie_kv = {
+            p.split("=", 1)[0].strip().lower(): p.split("=", 1)[1].strip()
+            for p in cookie_parts
+            if "=" in p
+        }
+        assert "secure" in cookie_flags, "__Host-ssra_kc_session missing Secure flag"
+        assert "httponly" in cookie_flags, "__Host-ssra_kc_session missing HttpOnly flag"
+        assert cookie_kv.get("path") == "/", "__Host-ssra_kc_session must set exact Path=/"
+        assert cookie_kv.get("samesite") == "Lax", "__Host-ssra_kc_session must set SameSite=Lax"
+        assert "domain" not in cookie_kv, "__Host-ssra_kc_session must omit Domain attribute"
         assert 'const targetPath = "/en"' in exch_html, (
             "Taxpayer session-exchange return_to=/admin/flags must clamp to /en"
         )
@@ -581,23 +590,49 @@ def main() -> None:
             f"Expected 403 on cross-site GET /logout, got {resp_forced.status}"
         )
 
-        # OWASP ASVS 5.0 V7.4.1: same-origin POST /logout revokes token server-side so /userinfo returns 401
+        # Verify session token is still valid (200) after denied cross-site GET /logout and before POST /logout
+        conn = http.client.HTTPConnection("127.0.0.1", 39123, timeout=2.0)
+        conn.request(
+            "GET",
+            "/realms/ssra/protocol/openid-connect/userinfo",
+            headers={"Authorization": f"Bearer {sess_token}"},
+        )
+        resp_ui_before = conn.getresponse()
+        resp_ui_before.read()
+        conn.close()
+        assert resp_ui_before.status == 200, (
+            f"Expected 200 on /userinfo before POST /logout, got {resp_ui_before.status}"
+        )
+
+        # OWASP ASVS 5.0 V7.4.1: same-origin HTTPS POST /logout expires __Host- cookie and revokes token
         conn = http.client.HTTPConnection("127.0.0.1", 39123, timeout=2.0)
         conn.request(
             "POST",
             "/realms/ssra/protocol/openid-connect/logout",
             headers={
+                "X-Forwarded-Proto": "https",
                 "Sec-Fetch-Site": "same-origin",
                 "X-SSRA-Logout": "1",
                 "Cookie": sess_cookie_pair,
             },
         )
         resp_lo = conn.getresponse()
+        lo_cookies = resp_lo.headers.get_all("Set-Cookie") or []
+        lo_csd = resp_lo.getheader("Clear-Site-Data") or ""
         resp_lo.read()
         conn.close()
-        assert resp_lo.status == 200 and '"cookies"' in (
-            resp_lo.getheader("Clear-Site-Data") or ""
-        ), f"Expected 200 + Clear-Site-Data on POST /logout, got {resp_lo.status}"
+        host_clear_cookie = next(
+            (c for c in lo_cookies if c.startswith("__Host-ssra_kc_session=")), ""
+        )
+        assert (
+            resp_lo.status == 200
+            and '"cookies"' in lo_csd
+            and '"storage"' in lo_csd
+            and host_clear_cookie
+            and "Path=/" in host_clear_cookie
+            and "Max-Age=0" in host_clear_cookie
+            and "Secure" in host_clear_cookie
+        ), f"Expected 200 + Clear-Site-Data + __Host- expiry on HTTPS POST /logout, got {resp_lo.status}"
 
         conn = http.client.HTTPConnection("127.0.0.1", 39123, timeout=2.0)
         conn.request(

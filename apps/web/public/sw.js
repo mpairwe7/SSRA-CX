@@ -29,28 +29,37 @@ self.addEventListener("message", (event) => {
 
 self.addEventListener("fetch", (event) => {
   const url = new URL(event.request.url);
+  let decodedPathname = url.pathname;
+  try {
+    decodedPathname = decodeURIComponent(url.pathname);
+  } catch {
+    return;
+  }
+  const isBypassedPath = (p) =>
+    p === "/sw.js" ||
+    p === "/healthz" ||
+    p === "/health" ||
+    p === "/metrics" ||
+    p.startsWith("/api/") ||
+    p.startsWith("/v1/") ||
+    p.startsWith("/realms/") ||
+    p === "/signin" ||
+    p.startsWith("/signin/") ||
+    p === "/signup" ||
+    p.startsWith("/signup/") ||
+    /^\/(?:admin|agent|calls|analytics|queue|auditor|ops)(?:\/|$)/.test(p) ||
+    p.includes("/account");
   const cacheControl = (event.request.headers.get("Cache-Control") || "").toLowerCase();
   const hasAuthHeader = Boolean(event.request.headers.get("Authorization"));
-  // CVE-2026-50184: Never intercept or cache non-GET, API/BFF, health/metrics, SW script, account, no-store, or authenticated requests
+  // CVE-2026-50184: Never intercept or cache non-GET, API/BFF, health/metrics, SW script, account, auth/console, no-store, or authenticated requests
   if (
     event.request.method !== "GET" ||
     event.request.cache === "no-store" ||
     cacheControl.includes("no-store") ||
     hasAuthHeader ||
     url.origin !== self.location.origin ||
-    url.pathname === "/sw.js" ||
-    url.pathname === "/healthz" ||
-    url.pathname === "/health" ||
-    url.pathname === "/metrics" ||
-    url.pathname.startsWith("/api/") ||
-    url.pathname.startsWith("/v1/") ||
-    url.pathname.startsWith("/realms/") ||
-    url.pathname === "/signin" ||
-    url.pathname.startsWith("/signin/") ||
-    url.pathname === "/signup" ||
-    url.pathname.startsWith("/signup/") ||
-    /^\/(?:admin|agent|calls|analytics|queue|auditor|ops)(?:\/|$)/.test(url.pathname) ||
-    url.pathname.includes("/account")
+    isBypassedPath(url.pathname) ||
+    isBypassedPath(decodedPathname)
   ) {
     return;
   }

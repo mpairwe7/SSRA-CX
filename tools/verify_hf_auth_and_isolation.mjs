@@ -110,8 +110,31 @@ for (const acc of ACCOUNTS) {
   }
 }
 
+const TARGET_ORIGIN = new URL(TARGET_URL).origin;
 const isHttpsTarget = TARGET_URL.startsWith("https://");
 const expectedSessionCookieName = isHttpsTarget ? "__Host-ssra_kc_session" : "ssra_kc_session";
+
+function isTrustedAuthPageUrl(rawUrl) {
+  try {
+    const u = new URL(rawUrl);
+    return u.origin === TARGET_ORIGIN && u.pathname === "/realms/ssra/protocol/openid-connect/auth";
+  } catch {
+    return false;
+  }
+}
+
+async function safeUserinfoProbe(reqCtx, bearerToken) {
+  try {
+    const res = await reqCtx.get(`${TARGET_URL}/realms/ssra/protocol/openid-connect/userinfo`, {
+      headers: { Authorization: `Bearer ${bearerToken}` },
+      timeout: 10_000,
+    });
+    const json = res.ok() ? await res.json().catch(() => ({})) : {};
+    return { status: res.status(), json, transportError: null };
+  } catch {
+    return { status: 0, json: {}, transportError: "USERINFO_TRANSPORT_ERROR" };
+  }
+}
 
 const results = [];
 const failures = [];
@@ -158,7 +181,14 @@ check(
 );
 
 function rawGetStatus(baseUrl, rawPath) {
-  return new Promise((resolve, reject) => {
+  return new Promise((resolve) => {
+    let settled = false;
+    const done = (status) => {
+      if (!settled) {
+        settled = true;
+        resolve(status);
+      }
+    };
     const parsed = new URL(baseUrl);
     const mod = parsed.protocol === "https:" ? https : http;
     const req = mod.request(
@@ -169,11 +199,16 @@ function rawGetStatus(baseUrl, rawPath) {
         method: "GET",
       },
       (res) => {
+        res.on("error", () => done(0));
         res.resume();
-        res.on("end", () => resolve(res.statusCode || 0));
+        res.on("end", () => done(res.statusCode || 0));
       },
     );
-    req.on("error", reject);
+    req.setTimeout(10_000, () => {
+      req.destroy();
+      done(0);
+    });
+    req.on("error", () => done(0));
     req.end();
   });
 }
@@ -183,6 +218,7 @@ for (const [label, badPath] of [
   ["security.traversal_dotdot", "/%2e%2e/etc/passwd"],
   ["security.traversal_encoded_slash", "/admin%2fflags"],
   ["security.traversal_nul", "/en%00"],
+  ["security.traversal_query_nul", "/en?q=%00"],
 ]) {
   const status = await rawGetStatus(TARGET_URL, badPath);
   check(label, status === 400, `status=${status}`);
@@ -281,6 +317,7 @@ for (const acc of ACCOUNTS) {
       code,
       code_verifier: pkce.verifier,
       client_id: "ssra-staff-console",
+      redirect_uri: `${TARGET_URL}/signin/callback`,
     },
   });
   const tokJson = tokRes.ok() ? await tokRes.json() : {};
@@ -301,22 +338,65 @@ for (const acc of ACCOUNTS) {
       code,
       code_verifier: pkce.verifier,
       client_id: "ssra-staff-console",
+      redirect_uri: `${TARGET_URL}/signin/callback`,
     },
   });
   check(`oidc.${acc.key}.code_replay_blocked`, replayRes.status() === 400, `status=${replayRes.status()}`);
 
-  const uiRes = await api.get(`${TARGET_URL}/realms/ssra/protocol/openid-connect/userinfo`, {
-    headers: { Authorization: `Bearer ${tokJson.access_token}` },
-  });
-  const uiJson = uiRes.ok() ? await uiRes.json() : {};
+  const uiProbe = await safeUserinfoProbe(api, tokJson.access_token || "");
   check(
     `oidc.${acc.key}.userinfo`,
-    uiRes.status() === 200 &&
-      uiJson.email === acc.email &&
-      Array.isArray(uiJson.realm_access?.roles) &&
-      uiJson.realm_access.roles.includes(acc.role),
-    `status=${uiRes.status()} roles=${JSON.stringify(uiJson.realm_access?.roles)}`,
+    !uiProbe.transportError &&
+      uiProbe.status === 200 &&
+      uiProbe.json.email === acc.email &&
+      Array.isArray(uiProbe.json.realm_access?.roles) &&
+      uiProbe.json.realm_access.roles.includes(acc.role),
+    uiProbe.transportError || `status=${uiProbe.status} roles=${JSON.stringify(uiProbe.json.realm_access?.roles)}`,
   );
+}
+
+// RFC 6749 §4.1.3 / RFC 9700: independent client_id and redirect_uri binding checks on fresh codes
+{
+  const acc = ACCOUNTS[0];
+  for (const [label, overrideForm] of [
+    [
+      "oidc.token_client_binding_400",
+      { client_id: "ssra-web-bff", redirect_uri: `${TARGET_URL}/signin/callback` },
+    ],
+    [
+      "oidc.token_redirect_uri_binding_400",
+      { client_id: "ssra-staff-console", redirect_uri: "/signin/callback" },
+    ],
+    [
+      "oidc.token_missing_redirect_uri_400",
+      { client_id: "ssra-staff-console" },
+    ],
+  ]) {
+    const pkce = makePkce();
+    const authResp = await api.post(`${TARGET_URL}/realms/ssra/protocol/openid-connect/auth`, {
+      form: {
+        mode: "signin",
+        client_id: "ssra-staff-console",
+        redirect_uri: `${TARGET_URL}/signin/callback`,
+        code_challenge: pkce.challenge,
+        code_challenge_method: "S256",
+        state: pkce.state,
+        nonce: pkce.nonce,
+        username: acc.email,
+        password: acc.password,
+      },
+      maxRedirects: 0,
+    });
+    const freshCode = new URL(authResp.headers()["location"] || "/x", TARGET_URL).searchParams.get("code") || "";
+    const badTok = await api.post(`${TARGET_URL}/realms/ssra/protocol/openid-connect/token`, {
+      form: {
+        code: freshCode,
+        code_verifier: pkce.verifier,
+        ...overrideForm,
+      },
+    });
+    check(label, badTok.status() === 400, `status=${badTok.status()}`);
+  }
 }
 
 // Cross-site session-exchange & logout protections (RFC 10017 / ASVS 5.0 V10.6.2)
@@ -380,7 +460,7 @@ try {
     try {
       await page.goto(`${TARGET_URL}/signin`, { waitUntil: "domcontentloaded" });
       await page.getByTestId("keycloak-signin-btn").click();
-      await page.waitForURL(/\/realms\/ssra\/protocol\/openid-connect\/auth/, { timeout: 15_000 });
+      await page.waitForURL((u) => isTrustedAuthPageUrl(u), { timeout: 15_000 });
       await page.getByTestId("kc-login-username").waitFor({ state: "visible", timeout: 10_000 });
       await page.getByTestId("kc-login-username").fill(acc.email);
       await page.getByTestId("kc-login-password").fill(acc.password);
@@ -527,6 +607,16 @@ try {
 
       // Verify sign-out clears BOTH localStorage AND the HttpOnly session cookie AND revokes token server-side
       const tokenBeforeLogout = sessCookie?.value || "";
+      const uiBeforeLogout = tokenBeforeLogout
+        ? await safeUserinfoProbe(ctx.request, tokenBeforeLogout)
+        : { status: 0, json: {}, transportError: "MISSING_TOKEN" };
+      check(
+        `browser.signout.${acc.key}.token_active_before_logout`,
+        !uiBeforeLogout.transportError &&
+          uiBeforeLogout.status === 200 &&
+          uiBeforeLogout.json.email === acc.email,
+        uiBeforeLogout.transportError || `status=${uiBeforeLogout.status}`,
+      );
       if (acc.role !== "verified_taxpayer") {
         await page.getByTestId("ops-signout-btn").click();
         await page.waitForURL((u) => new URL(u).pathname === "/signin", { timeout: 15_000 });
@@ -538,6 +628,11 @@ try {
         );
         await page.locator("#rail-register-btn").click();
         await logoutRespPromise.catch(() => null);
+        await page.waitForFunction(
+          () => localStorage.getItem("ssra-authenticated-session-v1") === null,
+          null,
+          { timeout: 5_000 },
+        );
       }
       const afterCookies = await ctx.cookies();
       const cookieAfter = afterCookies.find((c) => c.name === expectedSessionCookieName);
@@ -545,14 +640,16 @@ try {
         localStorage.getItem("ssra-authenticated-session-v1"),
       );
       const uiAfterLogout = tokenBeforeLogout
-        ? await ctx.request.get(`${TARGET_URL}/realms/ssra/protocol/openid-connect/userinfo`, {
-            headers: { Authorization: `Bearer ${tokenBeforeLogout}` },
-          })
-        : null;
+        ? await safeUserinfoProbe(ctx.request, tokenBeforeLogout)
+        : { status: 0, json: {}, transportError: "MISSING_TOKEN" };
       check(
         `browser.signout.${acc.key}.revokes_cookie_and_token`,
-        !cookieAfter && storageAfter === null && uiAfterLogout?.status() === 401,
-        `cookieGone=${!cookieAfter} storageNull=${storageAfter === null} userinfoAfter=${uiAfterLogout?.status()}`,
+        !cookieAfter &&
+          storageAfter === null &&
+          !uiAfterLogout.transportError &&
+          uiAfterLogout.status === 401,
+        uiAfterLogout.transportError ||
+          `cookieGone=${!cookieAfter} storageNull=${storageAfter === null} userinfoAfter=${uiAfterLogout.status}`,
       );
     } catch (err) {
       check(`browser.sso_pkce.${acc.key}.error`, false, String(err.message).slice(0, 220));
@@ -561,23 +658,35 @@ try {
     }
   }
 
-  // Test ?next=/admin/flags clamping via Keycloak SSO for staff & taxpayer
+  // Test ?next=/admin/flags clamping via Keycloak SSO for staff & taxpayer (verifying first post-exchange doc request)
   for (const accKey of ["staff", "taxpayer"]) {
     const acc = ACCOUNTS.find((a) => a.key === accKey);
     const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 } });
     const page = await ctx.newPage();
     try {
+      let seenSessionExchange = false;
+      let firstPostExchangeDocPath = "";
+      page.on("request", (req) => {
+        const u = new URL(req.url());
+        if (req.method() === "POST" && u.pathname === "/realms/ssra/protocol/openid-connect/session-exchange") {
+          seenSessionExchange = true;
+          return;
+        }
+        if (seenSessionExchange && !firstPostExchangeDocPath && req.resourceType() === "document") {
+          firstPostExchangeDocPath = u.pathname;
+        }
+      });
       await page.goto(`${TARGET_URL}/signin?next=/admin/flags`, { waitUntil: "domcontentloaded" });
       await page.getByTestId("keycloak-signin-btn").click();
-      await page.waitForURL(/\/realms\/ssra\/protocol\/openid-connect\/auth/, { timeout: 15_000 });
+      await page.waitForURL((u) => isTrustedAuthPageUrl(u), { timeout: 15_000 });
       await page.getByTestId("kc-login-username").fill(acc.email);
       await page.getByTestId("kc-login-password").fill(acc.password);
       await page.getByTestId("kc-login-submit-btn").click();
       await page.waitForURL((u) => new URL(u).pathname === acc.landingPath, { timeout: 20_000 });
       check(
         `isolation.${accKey}.next_param_clamped_to_landing`,
-        new URL(page.url()).pathname === acc.landingPath,
-        `landed=${new URL(page.url()).pathname} expected=${acc.landingPath}`,
+        firstPostExchangeDocPath === acc.landingPath && new URL(page.url()).pathname === acc.landingPath,
+        `firstDoc=${firstPostExchangeDocPath} landed=${new URL(page.url()).pathname} expected=${acc.landingPath}`,
       );
     } catch (err) {
       check(`isolation.${accKey}.next_param_clamped_to_landing`, false, String(err.message).slice(0, 200));
@@ -593,7 +702,7 @@ try {
     try {
       await page.goto(`${TARGET_URL}/signup`, { waitUntil: "domcontentloaded" });
       await page.getByTestId("keycloak-signup-btn").click();
-      await page.waitForURL(/\/realms\/ssra\/protocol\/openid-connect\/auth/, { timeout: 15_000 });
+      await page.waitForURL((u) => isTrustedAuthPageUrl(u), { timeout: 15_000 });
       await page.getByTestId("kc-reg-email").waitFor({ state: "visible", timeout: 10_000 });
       check("browser.sso_pkce.signup_renders_register_form", true, "kc-reg-email visible");
     } catch (err) {

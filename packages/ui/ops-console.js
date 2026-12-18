@@ -2694,12 +2694,14 @@ export function renderOpsDashboardHtml(rawPathname, nonce, publicWebOrigin, opti
           const csrfState = randomHex(32);
           const oidcNonce = randomHex(32);
           const returnTo = readSafeNextPath();
+          const callbackRedirectUri = window.location.origin + "/signin/callback";
           lastCallbackOutcome = null;
           let storageReady = false;
           try {
             sessionStorage.setItem("ssra_pkce_verifier", verifier);
             sessionStorage.setItem("ssra_oidc_state", csrfState);
             sessionStorage.setItem("ssra_oidc_nonce", oidcNonce);
+            sessionStorage.setItem("ssra_oidc_redirect_uri", callbackRedirectUri);
             if (returnTo) sessionStorage.setItem("ssra_oidc_return_to", returnTo);
             else sessionStorage.removeItem("ssra_oidc_return_to");
             storageReady = true;
@@ -2720,7 +2722,7 @@ export function renderOpsDashboardHtml(rawPathname, nonce, publicWebOrigin, opti
           const authUrl = new URL("https://sso.ssra.gov.ss/realms/ssra/protocol/openid-connect/auth");
           authUrl.searchParams.set("response_type", "code");
           authUrl.searchParams.set("client_id", "ssra-staff-console");
-          authUrl.searchParams.set("redirect_uri", window.location.origin + "/signin/callback");
+          authUrl.searchParams.set("redirect_uri", callbackRedirectUri);
           authUrl.searchParams.set("scope", "openid profile email");
           authUrl.searchParams.set("code_challenge", challenge);
           authUrl.searchParams.set("code_challenge_method", "S256");
@@ -2790,14 +2792,17 @@ export function renderOpsDashboardHtml(rawPathname, nonce, publicWebOrigin, opti
             let expectedState = null;
             let verifier = null;
             let returnTo = "";
+            let redirectUri = "";
             try {
               expectedState = sessionStorage.getItem("ssra_oidc_state");
               verifier = sessionStorage.getItem("ssra_pkce_verifier");
               returnTo = sessionStorage.getItem("ssra_oidc_return_to") || "";
+              redirectUri = sessionStorage.getItem("ssra_oidc_redirect_uri") || "";
               sessionStorage.removeItem("ssra_oidc_state");
               sessionStorage.removeItem("ssra_pkce_verifier");
               sessionStorage.removeItem("ssra_oidc_nonce");
               sessionStorage.removeItem("ssra_oidc_return_to");
+              sessionStorage.removeItem("ssra_oidc_redirect_uri");
             } catch {}
             if (rawSearch) {
               try {
@@ -2845,6 +2850,7 @@ export function renderOpsDashboardHtml(rawPathname, nonce, publicWebOrigin, opti
                 verifier,
                 state: st,
                 returnTo,
+                redirectUri: redirectUri || window.location.origin + "/signin/callback",
               };
             }
           }
@@ -2870,6 +2876,7 @@ export function renderOpsDashboardHtml(rawPathname, nonce, publicWebOrigin, opti
                 ["code_verifier", lastCallbackOutcome.verifier],
                 ["state", lastCallbackOutcome.state],
                 ["client_id", "ssra-staff-console"],
+                ["redirect_uri", lastCallbackOutcome.redirectUri || window.location.origin + "/signin/callback"],
                 ["return_to", lastCallbackOutcome.returnTo || ""],
               ]) {
                 const inp = document.createElement("input");

@@ -319,7 +319,7 @@ const server = http.createServer(async (req, res) => {
         typeof pld?.jti === "string" &&
         typeof pld?.iat === "number" &&
         typeof pld?.exp === "number" &&
-        nowSec <= pld.exp &&
+        nowSec < pld.exp &&
         Math.abs(nowSec - pld.iat) <= 120 &&
         Boolean(pld?.events?.["http://schemas.openid.net/event/backchannel-logout"]) &&
         Boolean(pld?.sid || pld?.sub);
