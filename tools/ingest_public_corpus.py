@@ -18,9 +18,12 @@ import json
 import os
 import re
 from pathlib import Path
+from urllib.parse import urlparse
 
 import yaml
 from ssra_rules import TaxFactsRegistry
+from ssra_runtime.guardrails.grounding import detect_conflicting_chunks
+from ssra_runtime.guardrails.injection import check_prompt_injection
 
 ROOT = Path(__file__).resolve().parents[1]
 SOURCES_YAML = ROOT / "knowledge" / "sources.yaml"
@@ -31,7 +34,53 @@ TERMBASE_YAML = ROOT / "ai" / "termbase" / "glossary.yaml"
 MANIFEST_OUT = ROOT / "knowledge" / "snapshot-manifest-2026.10.1.json"
 
 _PERCENT_RE = re.compile(r"\b(\d+(?:\.\d+)?)%")
+_URL_RE = re.compile(r"https?://[^\s)\]>\"',;]+", flags=re.IGNORECASE)
 _MACRO_POLICY_TARGETS = {"6"}  # 6% Tax-to-GDP ratio by 2027 vision target in SSRA Act 2023
+_ALLOWED_CORPUS_HOSTS: frozenset[str] = frozenset(
+    {
+        "etax.nra.gov.ss",
+        "nra.gov.ss",
+        "www.nra.gov.ss",
+        "cms.nra.gov.ss",
+        "ecustoms.nra.gov.ss",
+        "customs.eservices.gov.ss",
+        "business.eservices.gov.ss",
+        "trade.eservices.gov.ss",
+        "www.trade.eservices.gov.ss",
+        "mofp.gov.ss",
+        "boss.gov.ss",
+        "ssra.gov.ss",
+    }
+)
+
+
+def _verify_ragshield_chunk_hygiene(chunks: list[dict[str, object]]) -> int:
+    """Verify every published chunk is free of indirect prompt injection, delimiter breakouts, active conflicts, and untrusted URLs."""
+    conflicts = detect_conflicting_chunks([dict(c) for c in chunks])
+    if conflicts:
+        raise ValueError(f"RAGShield active bi-temporal conflict detected: {conflicts[0]}")
+
+    clean_chunks = 0
+    for chk in chunks:
+        cid = str(chk.get("id", "unknown"))
+        combined = (
+            f"{chk.get('doc_title', '')}\n{chk.get('section_anchor', '')}\n{chk.get('content', '')}"
+        )
+        scan = check_prompt_injection(combined)
+        if scan.is_blocked:
+            raise ValueError(
+                f"RAGShield indirect prompt injection detected in chunk '{cid}': {scan.flags}"
+            )
+        for field_val in (str(chk.get("url", "")), str(chk.get("content", ""))):
+            for raw_url in _URL_RE.findall(field_val):
+                cleaned_url = raw_url.rstrip(".,;:!?)")
+                host = (urlparse(cleaned_url).hostname or "").lower()
+                if host not in _ALLOWED_CORPUS_HOSTS:
+                    raise ValueError(
+                        f"RAGShield unallowlisted URL host '{host}' in chunk '{cid}': {cleaned_url}"
+                    )
+        clean_chunks += 1
+    return clean_chunks
 
 
 def _verify_cross_source_numerical_consistency(
@@ -84,6 +133,7 @@ def build_snapshot_manifest() -> dict[str, object]:
 
     chunks = list(corpus_raw["chunks"])
     verified_rate_mentions = _verify_cross_source_numerical_consistency(chunks, registry)
+    injection_clean_chunks = _verify_ragshield_chunk_hygiene(chunks)
     facts = [f.model_dump(mode="json") for f in registry.list_facts()]
     terms = list(termbase_raw.get("terms", []))
 
@@ -116,6 +166,8 @@ def build_snapshot_manifest() -> dict[str, object]:
         "checksum_sha256": checksum,
         "attestation_hmac_sha256": attestation_hmac,
         "ragshield_verified_rate_mentions": verified_rate_mentions,
+        "ragshield_injection_clean_chunks": injection_clean_chunks,
+        "ragshield_conflict_free": True,
         "counts": {
             "sources": len(sources_raw.get("sources", [])),
             "official_pdfs": len(pdf_files),

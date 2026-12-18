@@ -618,9 +618,16 @@ def test_knowledge_adapter_ports_and_security_primitives_branches() -> None:
         "withholding tax on government contractor",
         "support@nra.gov.ss helpdesk",
         "forgot your tin excel template",
-        "zzzz_nonmatching_token_xyz",
     ):
         assert len(kn_adapter.search_knowledge(query=q, language="en")) >= 1
+    # CRAG fail-closed abstention: zero-match queries must never return unrelated fallback chunks
+    no_match_res = kn_adapter.search_knowledge_with_diagnostics(
+        query="zzzz_nonmatching_token_xyz",
+        language="en",
+    )
+    assert no_match_res.results == []
+    assert no_match_res.retrieval_grade == "INCORRECT"
+    assert no_match_res.abstention_recommended is True
     with pytest.raises(SSRAError):
         kn_adapter.get_section(section_anchor="nonexistent_anchor")
     with pytest.raises(SSRAError):

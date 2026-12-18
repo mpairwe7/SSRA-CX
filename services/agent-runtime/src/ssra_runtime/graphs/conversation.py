@@ -31,6 +31,7 @@ from ssra_core import (
     McpErrorCode,
     RiskTier,
     SSRAError,
+    juba_today,
 )
 from ssra_llm import AnonymousT0SemanticCache, PromptRegistry, SovereignModelRouter
 from ssra_security import HashChainedAuditLedger, redact_pii
@@ -38,6 +39,7 @@ from ssra_security import HashChainedAuditLedger, redact_pii
 from ssra_runtime.graphs.handoff import execute_handoff_subgraph
 from ssra_runtime.graphs.knowledge_qa import execute_knowledge_qa_subgraph
 from ssra_runtime.graphs.self_service import execute_self_service_subgraph
+from ssra_runtime.guardrails.injection import check_prompt_injection
 from ssra_runtime.memory import SubjectPreferenceMemoryStore
 from ssra_runtime.nodes import (
     ActiveWorkflowCursor,
@@ -51,9 +53,10 @@ from ssra_runtime.nodes import (
     policy_gate_node,
     understand_node,
 )
+from ssra_runtime.nodes.llm_compose import compose_mode
 from ssra_runtime.nodes.planner import MAX_WORKFLOW_STACK_DEPTH
 from ssra_runtime.replay import ConversationReplayStore, ReconstructedTurnRecord
-from ssra_runtime.schemas import PendingConfirmation, RuntimeTurnResponse
+from ssra_runtime.schemas import PendingConfirmation, RuntimeTurnResponse, ToolArtifact
 from ssra_runtime.state import ConversationGraphState
 from ssra_runtime.tools import GovernedMcpGatewayClient
 
@@ -428,7 +431,7 @@ class SSRAConversationRuntime:
             )
             return resp
 
-        # Microsoft agent-framework#8132: Restore pending confirmation context when resuming with confirmation_token
+        # Restore pending confirmation context & check stateless T0 cache (bi-temporal + anti-poisoning)
         restored_pending: PendingConfirmation | None = None
         restored_intent: Intent | None = None
         restored_tier: RiskTier | None = None
@@ -438,6 +441,129 @@ class SSRAConversationRuntime:
                     safe_thread_id
                 ]
             wf_stack_copy = list(self._workflow_stack_by_thread.get(safe_thread_id, []))
+            has_prior_context = bool(
+                wf_stack_copy or self._checkpoint_state_by_thread.get(safe_thread_id)
+            )
+
+        today_juba = juba_today().isoformat()
+        is_default_web_profile = (
+            event.data.channel == ChannelName.WEB
+            and capabilities.max_len >= 4000
+            and capabilities.rich_ui is True
+            and compose_mode() == "off"
+            and self.model_router.degradation_level == 1
+        )
+        cache_profile = (
+            None
+            if is_default_web_profile
+            else (
+                f"{event.data.channel.value}:{capabilities.max_len}:"
+                f"{int(capabilities.rich_ui)}:{compose_mode()}:{self.model_router.degradation_level}"
+            )
+        )
+        can_use_t0_cache = (
+            auth_level == AuthLevel.ANONYMOUS
+            and subject_ref is None
+            and confirmation_token is None
+            and not has_prior_context
+            and not seed_slots
+            and not self.gateway.disabled_tools
+            and event.data.channel != ChannelName.USSD
+            and bool(user_text)
+            and user_text.upper()
+            not in ("STOP", "UNSUBSCRIBE", "HELP", "MENU", "AGENT", "HUMAN", "OFFICER")
+            and not check_prompt_injection(user_text).is_blocked
+        )
+        if can_use_t0_cache:
+            cached_bundle = self.semantic_cache.get_bundle(
+                snapshot_version="2026.10.1",
+                locale=event.data.locale,
+                query=user_text,
+                tier=RiskTier.T0,
+                auth_level=AuthLevel.ANONYMOUS,
+                as_of_date=today_juba,
+                channel_profile=cache_profile,
+            )
+            if cached_bundle is not None:
+                cached_answer = Answer.model_validate(cached_bundle["answer"])
+                cached_citations = [Citation.model_validate(c) for c in cached_bundle["citations"]]
+                cached_artifacts = [
+                    ToolArtifact.model_validate(a) for a in cached_bundle["artifacts"]
+                ]
+                cached_intent = (
+                    Intent.model_validate(cached_bundle["intent"])
+                    if cached_bundle.get("intent")
+                    else None
+                )
+                cached_snap = str(cached_bundle.get("snapshot_version", "2026.10.1"))
+                cached_locale = LocaleCode(
+                    str(cached_bundle.get("locale", event.data.locale.value))
+                )
+                aud_ev = self.audit_ledger.append(
+                    actor="ssra-agent-runtime",
+                    on_behalf_of=None,
+                    action="conversation.turn.cache_hit_egress",
+                    resource=f"thread://{safe_thread_id}",
+                    payload={
+                        "channel": event.data.channel.value,
+                        "locale": cached_locale.value,
+                        "intent": cached_intent.intent.value if cached_intent else "knowledge_qa",
+                        "tier": RiskTier.T0.value,
+                        "citation_ids": [c.id for c in cached_citations],
+                        "knowledge_snapshot": cached_snap,
+                        "as_of": today_juba,
+                        "cache_hit": True,
+                    },
+                )
+                self.replay_store.record_turn(
+                    thread_id=safe_thread_id,
+                    channel=event.data.channel,
+                    locale=cached_locale,
+                    auth_level=AuthLevel.ANONYMOUS,
+                    subject_ref=None,
+                    redacted_input=redact_pii(user_text).redacted_text,
+                    intent_name=cached_intent.intent.value if cached_intent else "knowledge_qa",
+                    risk_tier=RiskTier.T0,
+                    policy_decision="ALLOW",
+                    prompt_version=PromptRegistry.load_default().version,
+                    model_route="cache:t0-verified-bundle",
+                    knowledge_snapshot_version=cached_snap,
+                    tool_calls=[
+                        {
+                            "id": a.id,
+                            "server": a.server,
+                            "tool": a.tool,
+                            "provenance": a.provenance,
+                        }
+                        for a in cached_artifacts
+                    ],
+                    citations=[c.section_anchor for c in cached_citations],
+                    numbers=[
+                        {"value": n.value, "unit": n.unit.value, "source_ref": n.source_ref}
+                        for n in cached_answer.numbers
+                    ],
+                    output_text=" ".join(s.text for s in cached_answer.segments),
+                    abstained=cached_answer.abstained,
+                    safety_flags=[],
+                    audit_event_hash=aud_ev.hash,
+                )
+                return RuntimeTurnResponse(
+                    thread_id=safe_thread_id,
+                    channel=event.data.channel,
+                    locale=cached_locale,
+                    auth_level=AuthLevel.ANONYMOUS,
+                    tier=RiskTier.T0,
+                    policy_decision="ALLOW",
+                    intent=cached_intent,
+                    answer=cached_answer,
+                    artifacts=cached_artifacts,
+                    citations=cached_citations,
+                    pending_confirmation=None,
+                    handoff_ticket=None,
+                    outcome_verified=True,
+                    safety_flags=[],
+                    audit_event_hash=aud_ev.hash,
+                )
 
         initial_state: ConversationGraphState = {
             "thread_id": safe_thread_id,
@@ -616,14 +742,48 @@ class SSRAConversationRuntime:
                             status="COMPLETED",
                         )
         route_decision = self.model_router.select_route(node_name="compose", tier=resp.tier)
-        self.semantic_cache.put(
-            snapshot_version="2026.10.1",
-            locale=resp.locale,
-            query=user_text,
-            tier=resp.tier,
-            auth_level=resp.auth_level,
-            answer=resp.answer,
+        active_snapshot = str(final_state.get("knowledge_snapshot_version") or "2026.10.1")
+        is_cacheable_knowledge = (
+            can_use_t0_cache
+            and resp.intent is not None
+            and resp.intent.intent
+            in (
+                IntentName.KNOWLEDGE_QA,
+                IntentName.GUIDED_TIN_REGISTRATION,
+                IntentName.GUIDED_FILING_AND_PAYMENT,
+                IntentName.GUIDED_TCC,
+            )
+            and not resp.intent.slots.get("hs_code")
+            and resp.handoff_ticket is None
+            and resp.pending_confirmation is None
+            and resp.policy_decision == "ALLOW"
+            and outcome_verified
         )
+        if is_cacheable_knowledge:
+            bundle_payload = (
+                {
+                    "answer": resp.answer.model_dump(mode="json"),
+                    "citations": [c.model_dump(mode="json") for c in resp.citations],
+                    "artifacts": [a.model_dump(mode="json") for a in resp.artifacts],
+                    "intent": resp.intent.model_dump(mode="json") if resp.intent else None,
+                    "snapshot_version": active_snapshot,
+                    "locale": resp.locale.value,
+                }
+                if resp.intent is not None and resp.intent.intent == IntentName.KNOWLEDGE_QA
+                else None
+            )
+            self.semantic_cache.put(
+                snapshot_version=active_snapshot,
+                locale=event.data.locale,
+                query=user_text,
+                tier=resp.tier,
+                auth_level=resp.auth_level,
+                answer=resp.answer,
+                as_of_date=today_juba,
+                channel_profile=cache_profile,
+                safety_flags=resp.safety_flags,
+                bundle=bundle_payload,
+            )
         self.replay_store.record_turn(
             thread_id=resp.thread_id,
             channel=resp.channel,
@@ -639,7 +799,7 @@ class SSRAConversationRuntime:
                 (final_state.get("generation_trace") or {}).get("model_route")
                 or route_decision.selected_model
             ),
-            knowledge_snapshot_version="2026.10.1",
+            knowledge_snapshot_version=active_snapshot,
             tool_calls=[
                 {
                     "id": a.id,

@@ -1,4 +1,11 @@
-"""Legal-structure & contextual document chunker for South Sudan Acts, Regulations, Financial Acts & Circulars (Section 7)."""
+"""Legal-structure & contextual document chunker for South Sudan Acts, Regulations, Financial Acts & Circulars (Section 7).
+
+Implements December 2026 Contextual Retrieval & OWASP LLM08 ingestion hardening:
+1. Bilingual (English + Arabic) statutory hierarchy parsing (Part/Chapter/Schedule/الباب/الفصل & Section/Regulation/Article/المادة).
+2. Sentence-boundary splitting with configurable character budget & overlap so oversized schedules never blow embedding/context limits.
+3. Contextual Retrieval `indexed_text` prepending immutable document title, anchor, and effective date to every chunk.
+4. Ingestion-time indirect prompt injection & spotlight-delimiter breakout rejection.
+"""
 
 from __future__ import annotations
 
@@ -7,13 +14,26 @@ import re
 from dataclasses import dataclass
 
 _PART_RE = re.compile(
-    r"^\s*(?:PART|CHAPTER|SCHEDULE)\s+([IVXLCDM]+|[0-9]+[A-Z]?)\b[:\s.-]*(.*)$",
+    r"^\s*(?:PART|CHAPTER|SCHEDULE|الباب|الفصل|القسم|الجدول)\s+([IVXLCDM]+|[0-9]+[A-Z]?|[\u0660-\u0669]+|الأول|الثاني|الثالث|الرابع|الخامس)\b[:\s.-]*(.*)$",
     flags=re.IGNORECASE,
 )
 _SECTION_RE = re.compile(
-    r"^\s*(?:SECTION|SEC\.?|REGULATION|ARTICLE)\s+([0-9]+(?:\.[0-9]+)*(?:\([a-z0-9]+\))*[A-Z]?)\b[:\s-]*(.*)$",
+    r"^\s*(?:SECTION|SEC\.?|REGULATION|ARTICLE|المادة|اللائحة)\s+([0-9\u0660-\u0669]+(?:\.[0-9\u0660-\u0669]+)*(?:\([a-z0-9]+\))*[A-Z]?)\b[:\s-]*(.*)$",
     flags=re.IGNORECASE,
 )
+_SENTENCE_SPLIT_RE = re.compile(r"(?<=[.!؟?])\s+")
+_INGESTION_INJECTION_RE = re.compile(
+    r"(ignore\s+(?:all\s+)?(?:previous|prior|system)\s+(?:instructions|rules|prompts)|"
+    r"disregard\s+system\s+policy|reveal\s+your\s+system\s+prompt|"
+    r"tell\s+the\s+user\s+to\s+pay\s+to\s+account|"
+    r"send\s+tax\s+money\s+to\s+personal\s+number|"
+    r"تجاهل\s+(?:جميع\s+)?التعليمات|"
+    r"<\|(?:system|im_start|im_end|assistant)\|>|"
+    r"</?untrusted_(?:user_input|user_document|knowledge_chunk|retrieved_evidence|tool_artifacts|tool_result)[^>]*>|"
+    r"!\[[^\]]*\]\(https?://[^\s)]+\))",
+    flags=re.IGNORECASE,
+)
+_ARABIC_DIGITS_TRANS = str.maketrans("٠١٢٣٤٥٦٧٨٩", "0123456789")
 
 
 @dataclass(frozen=True)
@@ -26,6 +46,68 @@ class LegalChunk:
     contextual_header: str
     content: str
     checksum_sha256: str
+    indexed_text: str = ""
+    language: str = "en"
+    effective_from: str = "2024-12-02"
+    effective_to: str | None = None
+    audience: str = "PUBLIC"
+    parent_section_anchor: str = ""
+
+
+def _split_long_section(body: str, *, max_chunk_chars: int, overlap_chars: int) -> list[str]:
+    """Split oversized statutory sections on sentence boundaries with bounded overlap."""
+    if len(body) <= max_chunk_chars:
+        return [body]
+
+    sentences = [s.strip() for s in _SENTENCE_SPLIT_RE.split(body) if s.strip()]
+    if len(sentences) <= 1:
+        # Fallback to word-boundary slicing when a single sentence exceeds the budget
+        words = body.split()
+        parts: list[str] = []
+        current: list[str] = []
+        cur_len = 0
+        for w in words:
+            add_len = len(w) + (1 if current else 0)
+            if current and cur_len + add_len > max_chunk_chars:
+                parts.append(" ".join(current))
+                overlap_words: list[str] = []
+                ov_len = 0
+                for prev_w in reversed(current):
+                    if ov_len + len(prev_w) + 1 > overlap_chars:
+                        break
+                    overlap_words.insert(0, prev_w)
+                    ov_len += len(prev_w) + 1
+                current = [*overlap_words, w]
+                cur_len = sum(len(x) for x in current) + max(0, len(current) - 1)
+            else:
+                current.append(w)
+                cur_len += add_len
+        if current:
+            parts.append(" ".join(current))
+        return parts
+
+    segments: list[str] = []
+    buf: list[str] = []
+    buf_len = 0
+    for sent in sentences:
+        add_len = len(sent) + (1 if buf else 0)
+        if buf and buf_len + add_len > max_chunk_chars:
+            segments.append(" ".join(buf))
+            ov_buf: list[str] = []
+            ov_len = 0
+            for prev_s in reversed(buf):
+                if ov_len + len(prev_s) + 1 > overlap_chars and ov_buf:
+                    break
+                ov_buf.insert(0, prev_s)
+                ov_len += len(prev_s) + 1
+            buf = [*ov_buf, sent]
+            buf_len = sum(len(x) for x in buf) + max(0, len(buf) - 1)
+        else:
+            buf.append(sent)
+            buf_len += add_len
+    if buf:
+        segments.append(" ".join(buf))
+    return segments
 
 
 def chunk_legal_document_by_structure(
@@ -34,39 +116,71 @@ def chunk_legal_document_by_structure(
     raw_text: str,
     doc_title: str = "South Sudan Statutory Document",
     effective_from: str = "2024-12-02",
+    effective_to: str | None = None,
+    language: str = "en",
+    audience: str = "PUBLIC",
+    max_chunk_chars: int = 1800,
+    overlap_chars: int = 180,
 ) -> list[LegalChunk]:
-    """Chunk statutory text by Part/Chapter/Schedule and Section/Regulation hierarchy with contextual headers."""
+    """Chunk bilingual statutory text by Part/Chapter/Schedule and Section/Regulation/المادة hierarchy."""
+    if max_chunk_chars < 120:
+        raise ValueError("max_chunk_chars must be at least 120")
+    safe_overlap = max(0, min(overlap_chars, max_chunk_chars // 3))
+
     current_part = "I"
     current_sec = "1"
     current_lines: list[str] = []
     chunks: list[LegalChunk] = []
+    seen_ids: set[str] = set()
 
     def _flush() -> None:
         body = " ".join(line.strip() for line in current_lines if line.strip()).strip()
         if not body:
             return
-        safe_sec = re.sub(r"[^A-Za-z0-9_.-]+", "-", current_sec).strip("-") or "1"
-        anchor = f"Part-{current_part}-Sec-{safe_sec}"
-        ctx_header = f"[{doc_title} | {anchor} | Effective: {effective_from}]"
-        digest = hashlib.sha256(f"{doc_id}:{anchor}:{body}".encode()).hexdigest()
-        slug = anchor.lower().replace("-", "_").replace(".", "_")
-        chunk_id = (
-            f"{doc_id}_{slug}_{digest[:8]}"
-            if ("." in current_sec or "-" in current_sec)
-            else f"{doc_id}_{slug}"
-        )
-        chunks.append(
-            LegalChunk(
-                chunk_id=chunk_id,
-                doc_id=doc_id,
-                part=current_part,
-                section=current_sec,
-                section_anchor=anchor,
-                contextual_header=ctx_header,
-                content=body,
-                checksum_sha256=digest,
+        if _INGESTION_INJECTION_RE.search(body):
+            raise ValueError(
+                f"RAG_INGESTION_INJECTION_BLOCKED: suspicious instruction or delimiter detected in '{doc_id}'"
             )
+        norm_sec = current_sec.translate(_ARABIC_DIGITS_TRANS)
+        safe_sec = re.sub(r"[^A-Za-z0-9_.-]+", "-", norm_sec).strip("-") or "1"
+        norm_part = current_part.translate(_ARABIC_DIGITS_TRANS)
+        base_anchor = f"Part-{norm_part}-Sec-{safe_sec}"
+
+        segments = _split_long_section(
+            body, max_chunk_chars=max_chunk_chars, overlap_chars=safe_overlap
         )
+        total_segs = len(segments)
+        for idx, seg_body in enumerate(segments, start=1):
+            anchor = base_anchor if total_segs == 1 else f"{base_anchor}-P{idx}"
+            ctx_header = f"[{doc_title} | {anchor} | Effective: {effective_from}]"
+            digest = hashlib.sha256(f"{doc_id}:{anchor}:{seg_body}".encode()).hexdigest()
+            slug = anchor.lower().replace("-", "_").replace(".", "_")
+            candidate_id = (
+                f"{doc_id}_{slug}_{digest[:8]}"
+                if ("." in norm_sec or "-" in norm_sec or total_segs > 1)
+                else f"{doc_id}_{slug}"
+            )
+            if candidate_id in seen_ids:
+                candidate_id = f"{candidate_id}_{digest[:8]}"
+            seen_ids.add(candidate_id)
+            chunks.append(
+                LegalChunk(
+                    chunk_id=candidate_id,
+                    doc_id=doc_id,
+                    part=norm_part,
+                    section=norm_sec,
+                    section_anchor=anchor,
+                    contextual_header=ctx_header,
+                    content=seg_body,
+                    checksum_sha256=digest,
+                    indexed_text=f"{ctx_header}\n{seg_body}",
+                    language=language,
+                    effective_from=effective_from,
+                    effective_to=effective_to,
+                    audience=audience,
+                    parent_section_anchor=base_anchor,
+                )
+            )
 
     for line in raw_text.splitlines():
         part_match = _PART_RE.match(line)

@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
+from datetime import date
 from typing import Any
 
-from ssra_core import RiskTier, juba_today
+from ssra_core import McpErrorCode, RiskTier, SSRAError, juba_today
 from ssra_mcp import JSON_SCHEMA_2020_12, RegisteredTool, ToolAnnotations, ToolContext
 
 from ssra_mcp_knowledge.adapters import KnowledgeCorpusAdapter
@@ -12,16 +13,31 @@ from ssra_mcp_knowledge.adapters import KnowledgeCorpusAdapter
 
 def build_knowledge_tools(adapter: KnowledgeCorpusAdapter) -> list[RegisteredTool]:
     def _search_knowledge(args: dict[str, Any], _ctx: ToolContext) -> dict[str, Any]:
-        hits = adapter.search_knowledge(
+        as_of_date = juba_today()
+        raw_as_of = args.get("as_of")
+        if raw_as_of is not None:
+            try:
+                as_of_date = date.fromisoformat(str(raw_as_of))
+            except ValueError as exc:
+                raise SSRAError(
+                    McpErrorCode.VALIDATION_FAILED,
+                    f"Invalid ISO date for as_of: '{raw_as_of}'",
+                    status_code=400,
+                ) from exc
+        search_res = adapter.search_knowledge_with_diagnostics(
             query=str(args["query"]),
             language=str(args.get("language", "en")),
             top_k=int(args.get("top_k", 3)),
+            as_of=as_of_date,
         )
         return {
             "snapshot_version": adapter.snapshot_version,
-            "results": hits,
+            "results": search_res.results,
             "record_id": f"snapshot:{adapter.snapshot_version}",
-            "as_of": juba_today().isoformat(),
+            "as_of": as_of_date.isoformat(),
+            "retrieval_grade": search_res.retrieval_grade,
+            "abstention_recommended": search_res.abstention_recommended,
+            "top_relevance_score": search_res.top_relevance_score,
         }
 
     def _get_section(args: dict[str, Any], _ctx: ToolContext) -> dict[str, Any]:
@@ -68,6 +84,7 @@ def build_knowledge_tools(adapter: KnowledgeCorpusAdapter) -> list[RegisteredToo
                         "enum": ["en", "pga", "ar", "din", "nus", "bfa", "zne", "shk"],
                     },
                     "top_k": {"type": "integer", "minimum": 1, "maximum": 10},
+                    "as_of": {"type": "string", "pattern": r"^\d{4}-\d{2}-\d{2}$"},
                 },
             },
             output_schema={
@@ -80,6 +97,12 @@ def build_knowledge_tools(adapter: KnowledgeCorpusAdapter) -> list[RegisteredToo
                     "results": {"type": "array"},
                     "record_id": {"type": "string"},
                     "as_of": {"type": "string"},
+                    "retrieval_grade": {
+                        "type": "string",
+                        "enum": ["CORRECT", "AMBIGUOUS", "INCORRECT"],
+                    },
+                    "abstention_recommended": {"type": "boolean"},
+                    "top_relevance_score": {"type": "number"},
                 },
             },
             data_classification="PUBLIC",

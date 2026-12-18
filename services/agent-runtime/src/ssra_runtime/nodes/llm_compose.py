@@ -34,7 +34,14 @@ import time
 from dataclasses import dataclass
 from typing import Any
 
-from ssra_core import ChannelCapabilities, LocaleCode, RiskTier, SSRAError
+from ssra_core import (
+    ChannelCapabilities,
+    LocaleCode,
+    RiskTier,
+    SSRAError,
+    normalize_arabic_text,
+    tokenize_for_retrieval,
+)
 from ssra_llm import PromptRegistry, load_routing_config
 
 from ssra_runtime.guardrails.neutrality import validate_neutrality_and_promises
@@ -75,7 +82,29 @@ _STOPWORDS = frozenset(
         "would", "your", "yours", "you", "please", "first", "next", "after", "before",
     }
 )  # fmt: skip
+_TEMPORAL_UNITS = frozenset(
+    {
+        "daily",
+        "weekly",
+        "monthly",
+        "quarterly",
+        "annually",
+        "yearly",
+        "day",
+        "days",
+        "week",
+        "weeks",
+        "month",
+        "months",
+        "year",
+        "years",
+    }
+)
+_ARABIC_NEGATIONS = frozenset(
+    {"لا", "ليس", "ليست", "غير", "بدون", "لن", "لم", "ممنوع", "يمنع", "محظور"}
+)
 _MIN_CONTENT_COVERAGE = 0.8
+_MIN_ARABIC_CONTENT_COVERAGE = 0.7
 _STEM_CHARS = 5
 # Leave the web BFF time to run guards and return the extractive answer after the model gives up.
 _DEADLINE_RESERVE_SECONDS = 2.0
@@ -126,10 +155,10 @@ def _words(text: str) -> list[str]:
 
 
 def claim_support_issue(reply: str, *, evidence: str) -> str | None:
-    """Lexical claim-support check for an English reply against its single cited chunk.
+    """Lexical claim-support check for an English reply against its cited evidence.
 
-    It cannot prove entailment; it rejects the cheap failure modes of a rephrase: a negation the
-    source does not contain (which can flip an instruction) and wording the source does not support.
+    Rejects cheap rephrase failure modes: introduced negations, wording not supported by the
+    cited statutory chunk, and swapped temporal units (e.g. 'monthly' -> 'daily').
     """
     reply_words = _words(reply)
     evidence_words = set(_words(evidence))
@@ -144,6 +173,29 @@ def claim_support_issue(reply: str, *, evidence: str) -> str | None:
         1 for w in content if w in evidence_words or w[: min(_STEM_CHARS, len(w))] in stems
     )
     if supported / len(content) < _MIN_CONTENT_COVERAGE:
+        return "UNSUPPORTED_CLAIM"
+    if any(w in _TEMPORAL_UNITS and w not in evidence_words for w in reply_words):
+        return "UNSUPPORTED_TEMPORAL_UNIT"
+    return None
+
+
+def arabic_claim_support_issue(reply: str, *, evidence: str) -> str | None:
+    """Orthography-normalized Arabic claim-support & negation check against Arabic evidence."""
+    reply_ar = normalize_arabic_text(reply)
+    ev_ar = normalize_arabic_text(evidence)
+    if not any("\u0600" <= ch <= "\u06ff" for ch in ev_ar):
+        return "CLAIM_SUPPORT_UNVERIFIABLE_LOCALE"
+    raw_reply_toks = set(tokenize_for_retrieval(reply_ar, drop_stopwords=False))
+    raw_ev_toks = set(tokenize_for_retrieval(ev_ar, drop_stopwords=False))
+    if any(neg in raw_reply_toks and neg not in raw_ev_toks for neg in _ARABIC_NEGATIONS):
+        return "UNSUPPORTED_NEGATION"
+    content = [t for t in tokenize_for_retrieval(reply_ar, drop_stopwords=True) if len(t) >= 3]
+    if not content:
+        return None
+    ev_content = set(tokenize_for_retrieval(ev_ar, drop_stopwords=True))
+    ev_prefixes = {t[:4] for t in ev_content if len(t) >= 4}
+    supported = sum(1 for t in content if t in ev_content or (len(t) >= 4 and t[:4] in ev_prefixes))
+    if supported / len(content) < _MIN_ARABIC_CONTENT_COVERAGE:
         return "UNSUPPORTED_CLAIM"
     return None
 
@@ -178,6 +230,10 @@ def check_model_reply(
         unsupported = claim_support_issue(text, evidence=evidence)
         if unsupported is not None:
             return unsupported
+    elif locale == LocaleCode.AR:
+        unsupported_ar = arabic_claim_support_issue(text, evidence=evidence)
+        if unsupported_ar is not None and locale.value not in _unverified_locales():
+            return unsupported_ar
     elif locale.value not in _unverified_locales():
         return "CLAIM_SUPPORT_UNVERIFIABLE_LOCALE"
     if not validate_neutrality_and_promises(text).passed:

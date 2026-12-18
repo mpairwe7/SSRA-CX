@@ -4,7 +4,7 @@ Every architectural decision with a real reversal cost is recorded here before i
 
 ---
 
-## ADR Catalog (ADR-001 to ADR-030)
+## ADR Catalog (ADR-001 to ADR-036)
 
 | ID | Title | One-Line Problem Statement | Status | Reversal Cost |
 |---|---|---|---|---|
@@ -43,3 +43,4 @@ Every architectural decision with a real reversal cost is recorded here before i
 | **[ADR-033](./0033-sunbird-faster-whisper-primary-cpu-asr.md)** | Sunbird faster-whisper as the Primary CPU Speech-to-Text on the Hugging Face Space | How does the Space transcribe speech locally on CPU first, keeping the cloud STT providers as fallbacks? | Accepted (repository baseline) | Low |
 | **[ADR-034](./0034-sunflower-gguf-primary-and-cpu-runtime.md)** | Sunflower Q4_K_M GGUF Primary Model & Lean CPU Runtime | How do we replace the CPU TTT dependency stack with the supplied, SHA-pinned GGUF while preserving artifact-trust and production gates? | Accepted for local/reference use; not production authorization | Medium |
 | **[ADR-035](./0035-sunflower-gguf-rd-space-serving.md)** | Sunflower GGUF in the Public R&D Reference Space | How can the project owner enable the SHA-pinned CPU GGUF in the public R&D demo without advancing the production artifact-trust gate? | Accepted for R&D demo only; not production authorization | Medium |
+| **[ADR-036](./0036-december-2026-rag-hybrid-crag-security-hardening.md)** | December 2026 High-Stakes RAG Pipeline Hardening | How do we close retrieval fallback, multilingual normalization, ACL/bi-temporal filtering, OWASP LLM08 indirect prompt injection, contextual chunking, claim-to-source verification, and T0 cache poisoning gaps across all RAG flows? | Accepted (repository safety baseline) | Low–Medium |

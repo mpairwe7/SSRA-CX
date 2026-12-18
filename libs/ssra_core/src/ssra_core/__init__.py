@@ -111,7 +111,14 @@ from ssra_core.resilience import (
     execute_with_idempotent_retry,
 )
 from ssra_core.settings import CoreSettings, configure_logging
-from ssra_core.synonyms import expand_ssra_nra_synonyms, normalise_authority_mentions
+from ssra_core.synonyms import (
+    char_trigrams,
+    expand_ssra_nra_synonyms,
+    normalise_authority_mentions,
+    normalize_arabic_text,
+    normalize_south_sudan_search_text,
+    tokenize_for_retrieval,
+)
 from ssra_core.telemetry import (
     AgenticCxSpanAttributes,
     FinOpsBudgetDecision,
@@ -190,6 +197,7 @@ __all__ = [
     "build_genai_span_attributes",
     "build_mcp_span_attributes",
     "build_turn_audit_record",
+    "char_trigrams",
     "clear_qdrant_lifecycle_observation",
     "compose_spoken_reply",
     "compute_deterministic_flag_bucket",
@@ -222,6 +230,8 @@ __all__ = [
     "new_uuid7",
     "normalise_authority_mentions",
     "normalise_route",
+    "normalize_arabic_text",
+    "normalize_south_sudan_search_text",
     "record_chat_turn",
     "record_client_error",
     "record_http_security_event",
@@ -235,6 +245,7 @@ __all__ = [
     "route_label_from_scope",
     "sms_encoding",
     "split_sentences",
+    "tokenize_for_retrieval",
     "turn_outcome",
     "utc_now",
 ]
