@@ -1,15 +1,26 @@
-"""Phase 4 Field-Officer Assist Mode (`services/agent-runtime/src/ssra_runtime/field_officer.py` — Section 3 & 12.3).
+"""Phase 4 + FDE Field-Officer Assist Mode (`services/agent-runtime/src/ssra_runtime/field_officer.py` — Section 3, 12.3 & ADR-037).
 
 Enables authenticated SSRA domestic-tax and border customs officers (`AuthLevel.STAFF_PASSKEY`)
-to run cited tariff lookups, verify TCC/receipt authenticity, and generate on-the-spot
-taxpayer compliance checklists while enforcing strict staff RBAC and audit logging.
+to run cited tariff lookups, offline W3C VC 2.0 QR verification (TCC/E-Permit/Letter of No
+Objection/Receipt), Nimule E-Permit & MoFP 3-month exemption checks, BoSS TSA bank receipt
+reconciliation, and on-the-spot compliance checklists with strict staff RBAC and WORM auditing.
 """
 
 from __future__ import annotations
 
 from pydantic import BaseModel, ConfigDict, Field
+from ssra_adapters import (
+    BankPaymentReconciliationPort,
+    EBorderAndExemptionPort,
+    MockBankPaymentReconciliationAdapter,
+    MockEBorderAndExemptionAdapter,
+)
 from ssra_core import AuthLevel, LocaleCode, McpErrorCode, SSRAError
-from ssra_security import HashChainedAuditLedger
+from ssra_security import (
+    HashChainedAuditLedger,
+    IssuerTrustRegistry,
+    verify_vc_qr_payload,
+)
 
 from ssra_runtime.tools import GovernedMcpGatewayClient
 
@@ -20,10 +31,14 @@ class FieldOfficerAssistRequest(BaseModel):
     officer_id: str = Field(min_length=3)
     office_code: str = "NIMULE_CUSTOMS"
     auth_level: AuthLevel = AuthLevel.STAFF_PASSKEY
-    task_type: str  # TARIFF_CHECK | VERIFY_CHANNEL | PAYE_CHECKLIST
+    task_type: str  # TARIFF_CHECK | VERIFY_CHANNEL | PAYE_CHECKLIST | COMPLIANCE_CHECKLIST | VERIFY_OFFLINE_VC | CHECK_EPERMIT | CHECK_EXEMPTION_NO_OBJECTION | RECONCILE_BANK_RECEIPT
     hs_code: str | None = None
     cif_value_usd: str | None = None
     candidate_channel: str | None = None
+    vc_qr_payload: str | None = None
+    epermit_ref: str | None = None
+    mofp_certificate_ref: str | None = None
+    payment_receipt_ref: str | None = None
     locale: LocaleCode = LocaleCode.EN
 
 
@@ -40,7 +55,16 @@ class FieldOfficerAssistResponse(BaseModel):
 
 
 _ALLOWED_FIELD_OFFICER_TASKS = frozenset(
-    {"TARIFF_CHECK", "VERIFY_CHANNEL", "PAYE_CHECKLIST", "COMPLIANCE_CHECKLIST"}
+    {
+        "TARIFF_CHECK",
+        "VERIFY_CHANNEL",
+        "PAYE_CHECKLIST",
+        "COMPLIANCE_CHECKLIST",
+        "VERIFY_OFFLINE_VC",
+        "CHECK_EPERMIT",
+        "CHECK_EXEMPTION_NO_OBJECTION",
+        "RECONCILE_BANK_RECEIPT",
+    }
 )
 
 
@@ -49,6 +73,9 @@ def execute_field_officer_assist(
     *,
     gateway: GovernedMcpGatewayClient,
     audit_ledger: HashChainedAuditLedger,
+    vc_trust_registry: IssuerTrustRegistry | None = None,
+    border_port: EBorderAndExemptionPort | None = None,
+    reconciliation_port: BankPaymentReconciliationPort | None = None,
 ) -> FieldOfficerAssistResponse:
     if req.auth_level != AuthLevel.STAFF_PASSKEY:
         raise SSRAError(
@@ -63,6 +90,7 @@ def execute_field_officer_assist(
             status_code=400,
         )
 
+    official_portal = "https://etax.nra.gov.ss/"
     if req.task_type == "TARIFF_CHECK":
         hs = req.hs_code or "8703.23"
         cif = req.cif_value_usd or "10000"
@@ -101,6 +129,39 @@ def execute_field_officer_assist(
         sc = art.structured_content
         guidance = f"{sc['status']}: {sc['guidance']}"
         legal_ref = "SSRA March 2026 Cash-Free Bank Collection Directive"
+    elif req.task_type == "VERIFY_OFFLINE_VC":
+        reg = vc_trust_registry if vc_trust_registry is not None else IssuerTrustRegistry()
+        vc_res = verify_vc_qr_payload(req.vc_qr_payload or "", trust_registry=reg)
+        root_note = (
+            " [REFERENCE TRUST ROOT — NOT PRODUCTION]" if vc_res.is_reference_trust_root else ""
+        )
+        cred_label = vc_res.credential_type.value if vc_res.credential_type else "UNKNOWN"
+        guidance = f"Offline VC {cred_label} -> {vc_res.status.value}{root_note}: {vc_res.reason}"
+        legal_ref = "W3C Verifiable Credentials 2.0 Offline Verification Standard & OQ-019"
+    elif req.task_type == "CHECK_EPERMIT":
+        active_border = border_port or MockEBorderAndExemptionAdapter()
+        ep = active_border.verify_epermit(permit_ref=req.epermit_ref or "")
+        guidance = f"E-Permit {ep.permit_ref} ({ep.port_of_entry}) -> {ep.status}: {ep.guidance}"
+        legal_ref = "SSRA Mandatory Import E-Permit Directive & Customs Service Act 2013 (OQ-023)"
+        official_portal = "https://eservices.gov.ss/"
+    elif req.task_type == "CHECK_EXEMPTION_NO_OBJECTION":
+        active_border = border_port or MockEBorderAndExemptionAdapter()
+        lno = active_border.verify_exemption_no_objection(
+            mofp_certificate_ref=req.mofp_certificate_ref or ""
+        )
+        guidance = (
+            f"MoFP Exemption {lno.mofp_certificate_ref} (Letter of No Objection "
+            f"{lno.letter_of_no_objection_ref or 'NONE'}) -> {lno.status}: {lno.guidance}"
+        )
+        legal_ref = "MoFP Ministerial Order No. 001/2024 & SSRA 3-Month Letter of No Objection Protocol (OQ-023)"
+        official_portal = "https://eservices.gov.ss/"
+    elif req.task_type == "RECONCILE_BANK_RECEIPT":
+        active_recon = reconciliation_port or MockBankPaymentReconciliationAdapter()
+        rec = active_recon.reconcile_payment_receipt(receipt_ref=req.payment_receipt_ref or "")
+        guidance = f"Receipt {rec.receipt_ref} ({rec.channel_type}) -> {rec.reconciliation_status}: {rec.guidance}"
+        legal_ref = (
+            "Presidential Order No. 35/2025 & March 2026 Cash-Free TSA Bank Directive (OQ-024)"
+        )
     else:
         guidance = (
             "Field Compliance Checklist: (1) Verify active TIN certificate from https://etax.nra.gov.ss/; "
@@ -113,7 +174,13 @@ def execute_field_officer_assist(
         actor=req.officer_id,
         action=f"field_officer.assist.{req.task_type.lower()}",
         resource=f"office://{req.office_code}",
-        payload={"task_type": req.task_type, "hs_code": req.hs_code},
+        payload={
+            "task_type": req.task_type,
+            "hs_code": req.hs_code,
+            "epermit_ref": req.epermit_ref,
+            "mofp_certificate_ref": req.mofp_certificate_ref,
+            "payment_receipt_ref": req.payment_receipt_ref,
+        },
     )
     return FieldOfficerAssistResponse(
         officer_id=req.officer_id,
@@ -121,5 +188,6 @@ def execute_field_officer_assist(
         task_type=req.task_type,
         cited_guidance=guidance,
         legal_ref=legal_ref,
+        official_portal=official_portal,
         audit_event_hash=aud.hash,
     )

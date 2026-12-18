@@ -97,14 +97,45 @@ def test_phase4_ussd_deterministic_menu_182_char_limit_and_sms_followup() -> Non
     """Verify deterministic USSD 182-char menu, SMS follow-up, STOP/START consent, and channel middleware."""
     client = AsgiTestClient(create_channel_gateway_app())
 
-    for opt in ("", "1", "2", "3", "4", "5", "9", "1*9", "2*9", "5*9", "0", "99"):
+    for opt in (
+        "",
+        "1",
+        "2",
+        "3",
+        "4",
+        "5",
+        "6",
+        "7",
+        "9",
+        "1*9",
+        "2*9",
+        "5*9",
+        "6*9",
+        "7*9",
+        "6*0",
+        "7*0",
+        "0",
+        "99",
+    ):
         for u_loc in ("en", "pga"):
             screen = render_ussd_screen(session_id="ussd_01", ussd_input=opt, locale=u_loc)
             assert len(screen.screen_text) <= USSD_MAX_CHARS
 
-    # Topic screens 1..5 stay open as CON for in-session *9 follow-up; 1*9 / 5*9 terminate with SMS delivery
-    for topic_opt in ("1", "2", "3", "4", "5"):
+    # Topic screens 1..7 stay open as CON for in-session *9 follow-up; 1*9 / 5*9 / 6*9 / 7*9 terminate with SMS delivery
+    for topic_opt in ("1", "2", "3", "4", "5", "6", "7"):
         assert render_ussd_screen(session_id="ussd_01", ussd_input=topic_opt).response_type == "CON"
+
+    r_ep_en = render_ussd_screen(session_id="ussd_01", ussd_input="6", locale="en")
+    assert "E-Permit" in r_ep_en.screen_text and "eservices.gov.ss" in r_ep_en.screen_text
+    r_ep_sms = render_ussd_screen(session_id="ussd_01", ussd_input="6*9", locale="en")
+    assert r_ep_sms.send_sms_followup is True
+    assert "https://eservices.gov.ss/" in r_ep_sms.screen_text
+
+    r_rb_en = render_ussd_screen(session_id="ussd_01", ussd_input="7", locale="en")
+    assert "cash" in r_rb_en.screen_text.lower() or "roadblock" in r_rb_en.screen_text.lower()
+    r_rb_pga = render_ussd_screen(session_id="ussd_01", ussd_input="7", locale="pga")
+    assert "kaash" in r_rb_pga.screen_text.lower()
+    assert len(r_rb_pga.screen_text) <= USSD_MAX_CHARS
 
     r_tin_sms = render_ussd_screen(session_id="ussd_01", ussd_input="1*9", locale="en")
     assert r_tin_sms.send_sms_followup is True

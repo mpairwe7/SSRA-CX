@@ -1,5 +1,22 @@
 """SSRA Assist anti-corruption adapters library."""
 
+from ssra_adapters.fde_ports import (
+    B2BEInvoiceValidationRequest,
+    B2BEInvoiceValidationResult,
+    BankPaymentReconciliationPort,
+    BankReceiptReconciliationRecord,
+    EAuditCaseStatusRecord,
+    EBorderAndExemptionPort,
+    EpermitVerificationRecord,
+    ExemptionNoObjectionRecord,
+    FdeGateStatus,
+    FdeReadinessReport,
+    MockBankPaymentReconciliationAdapter,
+    MockEBorderAndExemptionAdapter,
+    MockTaxAdmin30Adapter,
+    TaxAdmin30InteroperabilityPort,
+    evaluate_fde_deployment_readiness,
+)
 from ssra_adapters.ports import (
     BoSSOfficialFxRate,
     CustomsDeclarationSummary,
@@ -15,15 +32,30 @@ from ssra_adapters.ports import (
 )
 
 __all__ = [
+    "B2BEInvoiceValidationRequest",
+    "B2BEInvoiceValidationResult",
+    "BankPaymentReconciliationPort",
+    "BankReceiptReconciliationRecord",
     "BoSSOfficialFxRate",
     "CustomsDeclarationSummary",
     "CustomsTariffItem",
+    "EAuditCaseStatusRecord",
+    "EBorderAndExemptionPort",
     "ETaxPort",
+    "EpermitVerificationRecord",
+    "ExemptionNoObjectionRecord",
+    "FdeGateStatus",
+    "FdeReadinessReport",
     "LedgerBalanceRecord",
+    "MockBankPaymentReconciliationAdapter",
     "MockBoSSAdapter",
+    "MockEBorderAndExemptionAdapter",
     "MockECustomsAdapter",
     "MockETaxAdapter",
     "MockOfficialChannelsAdapter",
+    "MockTaxAdmin30Adapter",
     "OfficialChannelEntry",
+    "TaxAdmin30InteroperabilityPort",
     "TaxpayerProfileMasked",
+    "evaluate_fde_deployment_readiness",
 ]

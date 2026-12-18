@@ -159,9 +159,7 @@ def test_revocation_expiry_not_yet_valid_and_3month_exemption_cap() -> None:
     reg = IssuerTrustRegistry.from_public_keys({(kp.issuer, kp.key_id): kp.public_key_bytes})
     assert verify_verifiable_credential(lno, trust_registry=reg, now=now).valid is True
 
-    future_res = verify_verifiable_credential(
-        lno, trust_registry=reg, now=now - timedelta(days=5)
-    )
+    future_res = verify_verifiable_credential(lno, trust_registry=reg, now=now - timedelta(days=5))
     assert future_res.status == VcVerificationStatus.NOT_YET_VALID
 
     expired_res = verify_verifiable_credential(
