@@ -286,6 +286,14 @@ def create_runtime_app(
             request_id=request.headers.get("x-request-id"),
         ) as (tp, _trace_id, _span_id):
             if not is_reference_mode():
+                metrics.inc(
+                    "http_requests_total",
+                    labels={"method": request.method, "path": "__unmatched__", "status": "503"},
+                )
+                metrics.inc(
+                    "http_errors_total",
+                    labels={"method": request.method, "path": "__unmatched__", "status": "503"},
+                )
                 err = SSRAError(
                     McpErrorCode.UPSTREAM_UNAVAILABLE,
                     "Agent runtime is unavailable until durable checkpoints and approved integrations are configured; set SSRA_RUNTIME_MODE=reference only for local fixtures.",
@@ -343,7 +351,19 @@ def create_runtime_app(
                     media_type="application/problem+json",
                     headers={"traceparent": tp, **_RUNTIME_SECURITY_HEADERS},
                 )
-            response = await call_next(request)
+            try:
+                response = await call_next(request)
+            except Exception:
+                route_tmpl = route_label_from_scope(request.scope)
+                metrics.inc(
+                    "http_requests_total",
+                    labels={"method": request.method, "path": route_tmpl, "status": "500"},
+                )
+                metrics.inc(
+                    "http_errors_total",
+                    labels={"method": request.method, "path": route_tmpl, "status": "500"},
+                )
+                raise
             elapsed_ms = (time.perf_counter() - started_req) * 1000.0
             route_tmpl = route_label_from_scope(request.scope)
             status_str = str(response.status_code)

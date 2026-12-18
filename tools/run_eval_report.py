@@ -219,8 +219,8 @@ def evaluate_launch_gates(
     for gate_key, threshold in gates.items():
         spec = evaluators.get(gate_key)
         if spec is None:
-            # Fail closed when a configured rubric gate has no evaluator
-            checks[gate_key] = False
+            # Fail closed under a collision-free key when a configured rubric gate has no evaluator
+            checks[f"unknown:{gate_key}"] = False
             continue
         out_name, fn = spec
         try:

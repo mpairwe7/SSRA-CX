@@ -36,6 +36,7 @@ from ssra_core import (
     build_agentic_cx_span_attributes,
     build_genai_evaluation_event,
     build_genai_span_attributes,
+    ensure_w3c_traceparent,
     get_active_traceparent,
     juba_today,
     otlp_exporter,
@@ -215,7 +216,7 @@ class SSRAConversationRuntime:
         snapshot: str,
     ) -> None:
         """Emit non-blocking OTel GenAI v0.1.0 invoke_agent span and grounding evaluation event."""
-        active_tp = get_active_traceparent()
+        active_tp = ensure_w3c_traceparent(get_active_traceparent())
         gen_span = build_genai_span_attributes(
             model=model_route,
             input_tokens=max(1, len(user_text) // 4),
@@ -231,9 +232,9 @@ class SSRAConversationRuntime:
             goal_id=f"goal_{resp.thread_id}",
             goal_step_count=max(1, len(resp.artifacts)),
             goal_outcome=(
-                "abstained"
-                if resp.answer.abstained
-                else ("t4_mandatory_handoff" if resp.tier == RiskTier.T4 else "autonomous_resolved")
+                "t4_mandatory_handoff"
+                if resp.tier == RiskTier.T4
+                else ("abstained" if resp.answer.abstained else "autonomous_resolved")
             ),
             locale=resp.locale,
         )

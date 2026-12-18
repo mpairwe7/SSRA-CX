@@ -307,30 +307,33 @@ class OtlpHttpTelemetryExporter:
             parsed = urlparse(url)
             if parsed.scheme not in ("http", "https") or not parsed.hostname:
                 return False
+            port = parsed.port
             body = json.dumps(payload, separators=(",", ":")).encode("utf-8")
             if self._transport is not None:
                 self._transport(url, body)
                 return True
             if self._synchronous:
-                return self._send_http(
-                    parsed.scheme, parsed.hostname, parsed.port, parsed.path, body
-                )
+                return self._send_http(parsed.scheme, parsed.hostname, port, parsed.path, body)
             if not self._pending.acquire(blocking=False):
                 return False
 
             def _bg_task(
                 scheme: str = parsed.scheme,
                 host: str = parsed.hostname,
-                port: int | None = parsed.port,
+                dst_port: int | None = port,
                 path: str = parsed.path,
                 data: bytes = body,
             ) -> None:
                 try:
-                    self._send_http(scheme, host, port, path, data)
+                    self._send_http(scheme, host, dst_port, path, data)
                 finally:
                     self._pending.release()
 
-            self._pool.submit(_bg_task)
+            try:
+                self._pool.submit(_bg_task)
+            except Exception:
+                self._pending.release()
+                return False
             return True
         except Exception:
             return False

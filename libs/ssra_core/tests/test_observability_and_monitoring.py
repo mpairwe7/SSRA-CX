@@ -696,6 +696,9 @@ def test_phase1_concurrent_worm_audit_log_pii_cf_and_trace_context_reset(
         scrubbed = redact_log_pii_text(raw_log)
         assert "1002001234" not in scrubbed
         assert "[REDACTED_TIN]" in scrubbed
+    bearer_scrubbed = redact_log_pii_text("Auth Bearer abc\u200bdefghijklmnop")
+    assert "defghijklmnop" not in bearer_scrubbed
+    assert "Bearer [REDACTED_TOKEN]" in bearer_scrubbed
 
     # 3. OBS-04: bind_w3c_trace_context preserves bound trace flags (-00) and resets all ContextVars on exit
     assert get_active_traceparent() is None
@@ -782,6 +785,21 @@ def test_phase2_guardrail_voice_and_gateway_metrics(
     assert ok.headers["traceparent"] == tp_hdr
     assert "ssra_gateway_daily_cap_usd 100.0" in ok.text
 
+    # Non-reference mode 503 and unhandled route exception 500 both record http_requests_total for availability SLI
+    monkeypatch.setenv("SSRA_RUNTIME_MODE", "production")
+    assert rt_client.get("/healthz").status_code == 503
+    monkeypatch.setenv("SSRA_RUNTIME_MODE", "reference")
+    boom_app = create_runtime_app(runtime=rt)
+
+    @boom_app.get("/_test_boom")
+    async def _test_boom() -> dict[str, str]:
+        raise RuntimeError("boom")
+
+    with pytest.raises(RuntimeError, match="boom"):
+        AsgiTestClient(boom_app).get("/_test_boom")
+    prom_err = metrics.to_prometheus()
+    assert 'status="503"' in prom_err and 'status="500"' in prom_err
+
 
 def test_phase3_otel_genai_v010_otlp_exporter_and_collector_redaction() -> None:
     """Verify OBS-01/OBS-02/OBS-03 OTel GenAI v0.1.0 semconv, OTLP/HTTP export, SEP-414, and collector PII scrubbing."""
@@ -849,6 +867,8 @@ def test_phase3_otel_genai_v010_otlp_exporter_and_collector_redaction() -> None:
     assert bad_scheme.emit_span(name="s", attributes={}) is False
     bad_ipv6 = OtlpHttpTelemetryExporter(endpoint="http://[::1")
     assert bad_ipv6.emit_span(name="s", attributes={}) is False
+    bad_port = OtlpHttpTelemetryExporter(endpoint="http://localhost:bad")
+    assert bad_port.emit_span(name="s", attributes={}) is False
 
     # Captures valid OTLP/HTTP JSON envelopes when endpoint configured
     sent: list[tuple[str, dict[str, object]]] = []

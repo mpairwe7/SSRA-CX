@@ -109,20 +109,20 @@ def redact_log_pii_text(text: str) -> str:
             return match.group(0)
         return "[REDACTED_EMAIL]"
 
-    def _scrub_pass(src: str) -> str:
+    def _scrub_non_bearer(src: str) -> str:
         norm = src.translate(_ARABIC_INDIC_TRANS)
-        out = _LOG_BEARER_TOKEN_RE.sub(r"\1 [REDACTED_TOKEN]", norm)
-        out = _LOG_EMAIL_RE.sub(_email_repl, out)
+        out = _LOG_EMAIL_RE.sub(_email_repl, norm)
         out = _LOG_OTP_RE.sub(r"\1=[REDACTED_OTP]", out)
         out = _LOG_PHONE_RE.sub("[REDACTED_PHONE]", out)
         return _LOG_TIN_RE.sub("[REDACTED_TIN]", out)
 
-    # Pass 1 preserves word boundaries formed by zero-width chars (e.g. "TIN\u200b1002001234").
-    pass1 = _scrub_pass(text)
-    # Pass 2 strips invisible Cf/Variation Selectors (e.g. "100\u00ad200\u00ad1234") and scrubs again.
+    # Pass 1 scrubs TIN/phone/email/OTP before removing format chars so "TIN\u200b1002001234" keeps its boundary.
+    pass1 = _scrub_non_bearer(text)
+    # Pass 2 strips invisible Cf/Variation Selectors, then scrubs Bearer tokens and all PII completely.
     no_vs = _VARIATION_SELECTOR_RE.sub("", pass1)
     no_cf = "".join(ch for ch in no_vs if unicodedata.category(ch) != "Cf")
-    return _scrub_pass(no_cf)
+    pass2 = _LOG_BEARER_TOKEN_RE.sub(r"\1 [REDACTED_TOKEN]", no_cf.translate(_ARABIC_INDIC_TRANS))
+    return _scrub_non_bearer(pass2)
 
 
 def _scrub_value(value: Any, *, _depth: int = 0) -> Any:

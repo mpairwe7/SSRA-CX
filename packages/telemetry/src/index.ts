@@ -122,7 +122,14 @@ export function sendWebVitalsBeacon(
   if (metrics.length === 0) {
     return false;
   }
-  const body = JSON.stringify({ metrics });
+  const bounded = metrics.slice(0, 20).map((m) => ({
+    name: m.name,
+    value: m.value,
+    rating: m.rating,
+    ...(m.route !== undefined ? { route: m.route.slice(0, 200) } : {}),
+    ...(m.navigation_type !== undefined ? { navigation_type: m.navigation_type.slice(0, 32) } : {}),
+  }));
+  const body = JSON.stringify({ metrics: bounded });
   if (sender) {
     return sender(endpoint, body);
   }

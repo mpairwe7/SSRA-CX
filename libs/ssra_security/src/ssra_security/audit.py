@@ -119,6 +119,7 @@ class HashChainedAuditLedger:
         self._storage_path = storage_path
         self._events: list[AuditEvent] = []
         self._write_poisoned = False
+        self._needs_dir_sync = False
         if self._storage_path is not None:
             self._load_persisted_events()
 
@@ -152,7 +153,8 @@ class HashChainedAuditLedger:
                 "WORM audit ledger is halted after an unrecovered storage write failure"
             )
         parent = self._storage_path.parent
-        existed_before = self._storage_path.exists()
+        if not self._storage_path.exists():
+            self._needs_dir_sync = True
         missing_dirs: list[Path] = []
         cursor = parent
         while not cursor.exists():
@@ -188,9 +190,10 @@ class HashChainedAuditLedger:
             raise
         finally:
             os.close(fd)
-        if not existed_before:
+        if self._needs_dir_sync:
             try:
                 _fsync_directory(parent)
+                self._needs_dir_sync = False
             except Exception:
                 self._write_poisoned = True
                 raise
