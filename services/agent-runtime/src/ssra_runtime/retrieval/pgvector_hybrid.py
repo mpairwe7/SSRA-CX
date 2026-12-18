@@ -2,15 +2,18 @@
 
 Implements:
 1. `build_pgvector_hybrid_rrf_sql`: Generates the parameterized PostgreSQL 18 + pgvector 0.8+
-   hybrid query combining `ts_rank_cd` full-text search and HNSW cosine distance (`<=>`) under
-   `SET LOCAL hnsw.iterative_scan = 'relaxed_order'`.
+   hybrid query combining `ts_rank_cd` full-text search, `pg_trgm` similarity, and HNSW cosine
+   distance (`<=>`) under `SET LOCAL hnsw.iterative_scan = 'relaxed_order'`, with mandatory
+   query-time metadata ACL pre-filters (`snapshot_version`, `approval_state = 'PUBLISHED'`,
+   `audience`, and bi-temporal valid-time bounds).
 2. `reciprocal_rank_fusion`: Fuses lexical and dense candidate rankings (`k = 60`).
-3. `evaluate_embedding_reranker_bakeoff`: Computes `recall@k` per language (`en`, `ar`, `pga`)
-   across candidate model pairs (`BGE-M3`, `Qwen3-Embedding + Qwen3-Reranker`, `multilingual-e5`).
+3. `evaluate_embedding_reranker_bakeoff`: Computes `recall@k`, `mrr`, and `ndcg@k` per language
+   (`en`, `ar`, `pga`) across candidate model pairs.
 """
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 from typing import Any
 
@@ -33,22 +36,35 @@ def sanitize_fts_query_for_pg18(
 
 
 def build_pgvector_hybrid_rrf_sql() -> str:
-    """Return parameterized SQL for hybrid FTS + pgvector 0.8.7 HNSW MATERIALIZED CTE retrieval."""
+    """Return parameterized SQL for hybrid FTS/trigram + pgvector 0.8.7 HNSW MATERIALIZED CTE retrieval."""
     return """
     WITH lexical AS (
-        SELECT id, ROW_NUMBER() OVER (ORDER BY ts_rank_cd(search_tsv, plainto_tsquery('simple', :query)) DESC) AS r_lex
+        SELECT id,
+               ROW_NUMBER() OVER (
+                   ORDER BY (
+                       ts_rank_cd(search_tsv, plainto_tsquery('simple', :query))
+                       + (0.25 * similarity(content, :query))
+                   ) DESC
+               ) AS r_lex
         FROM knowledge_chunks
         WHERE snapshot_version = :snapshot_version
+          AND approval_state = 'PUBLISHED'
+          AND audience = :audience
           AND language = :language
           AND effective_from <= :as_of_date
           AND (effective_to IS NULL OR :as_of_date <= effective_to)
-          AND search_tsv @@ plainto_tsquery('simple', :query)
+          AND (
+              search_tsv @@ plainto_tsquery('simple', :query)
+              OR similarity(content, :query) >= :trigram_threshold
+          )
         LIMIT :candidate_pool
     ),
     dense_relaxed AS MATERIALIZED (
         SELECT id, (embedding <=> :query_embedding) AS distance
         FROM knowledge_chunks
         WHERE snapshot_version = :snapshot_version
+          AND approval_state = 'PUBLISHED'
+          AND audience = :audience
           AND language = :language
           AND effective_from <= :as_of_date
           AND (effective_to IS NULL OR :as_of_date <= effective_to)
@@ -60,7 +76,8 @@ def build_pgvector_hybrid_rrf_sql() -> str:
         FROM dense_relaxed
         ORDER BY distance + 0
     )
-    SELECT c.id, c.doc_title, c.section_anchor, c.language, c.effective_from, c.content,
+    SELECT c.id, c.doc_title, c.section_anchor, c.language, c.effective_from, c.effective_to,
+           c.approval_state, c.audience, c.snapshot_version, c.content,
            COALESCE(1.0 / (:rrf_k + l.r_lex), 0.0) + COALESCE(1.0 / (:rrf_k + d.r_vec), 0.0) AS rrf_score
     FROM knowledge_chunks c
     LEFT JOIN lexical l ON c.id = l.id
@@ -95,6 +112,8 @@ class BakeoffCandidateResult:
     recall_at_k_by_locale: dict[str, float]
     mean_recall_at_k: float
     meets_parity_gate: bool
+    mrr_by_locale: dict[str, float] | None = None
+    ndcg_at_k_by_locale: dict[str, float] | None = None
 
 
 def evaluate_embedding_reranker_bakeoff(
@@ -102,18 +121,33 @@ def evaluate_embedding_reranker_bakeoff(
     *,
     k: int = 3,
 ) -> list[BakeoffCandidateResult]:
-    """Evaluate embedding + reranker candidates by recall@k per language (Section 7)."""
+    """Evaluate embedding + reranker candidates by recall@k, MRR, and NDCG@k per language (Section 7)."""
     results: list[BakeoffCandidateResult] = []
     for name, items in candidate_runs.items():
         by_loc: dict[str, list[int]] = {}
+        mrr_by_loc_raw: dict[str, list[float]] = {}
+        ndcg_by_loc_raw: dict[str, list[float]] = {}
         for item in items:
             loc = str(item["locale"])
             expected_id = str(item["expected_chunk_id"])
             retrieved_top_k = list(item["retrieved_chunk_ids"])[:k]
             hit = 1 if expected_id in retrieved_top_k else 0
             by_loc.setdefault(loc, []).append(hit)
+            if hit:
+                rank = retrieved_top_k.index(expected_id) + 1
+                mrr_by_loc_raw.setdefault(loc, []).append(1.0 / rank)
+                ndcg_by_loc_raw.setdefault(loc, []).append(1.0 / math.log2(rank + 1))
+            else:
+                mrr_by_loc_raw.setdefault(loc, []).append(0.0)
+                ndcg_by_loc_raw.setdefault(loc, []).append(0.0)
 
         loc_recalls = {loc: round(sum(hits) / max(1, len(hits)), 4) for loc, hits in by_loc.items()}
+        loc_mrr = {
+            loc: round(sum(vals) / max(1, len(vals)), 4) for loc, vals in mrr_by_loc_raw.items()
+        }
+        loc_ndcg = {
+            loc: round(sum(vals) / max(1, len(vals)), 4) for loc, vals in ndcg_by_loc_raw.items()
+        }
         mean_rec = round(
             sum(loc_recalls.values()) / max(1, len(loc_recalls)),
             4,
@@ -126,6 +160,8 @@ def evaluate_embedding_reranker_bakeoff(
                 recall_at_k_by_locale=loc_recalls,
                 mean_recall_at_k=mean_rec,
                 meets_parity_gate=parity_ok,
+                mrr_by_locale=loc_mrr,
+                ndcg_at_k_by_locale=loc_ndcg,
             )
         )
 

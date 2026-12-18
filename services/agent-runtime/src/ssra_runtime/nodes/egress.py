@@ -33,9 +33,10 @@ def egress_node(
             "artifact_ids": [a.id for a in state.get("artifacts", [])],
             "citation_ids": [c.id for c in (answer.citations if answer else [])],
             "abstained": answer.abstained if answer else True,
-            "knowledge_snapshot": "2026.10.1",
+            "knowledge_snapshot": str(state.get("knowledge_snapshot_version") or "2026.10.1"),
             "prompt_version": PromptRegistry.load_default().version,
             "generation": state.get("generation_trace"),
+            "retrieval": state.get("retrieval_diagnostics"),
         },
     )
 

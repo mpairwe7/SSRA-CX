@@ -56,9 +56,12 @@ def test_phase1_600_item_golden_dataset_and_launch_gates() -> None:
                 per_locale_scores[locale.value].append(0)
             continue
 
-        # Groundedness check
+        # Groundedness check (with turn tool_artifacts provenance verification)
         grounded_checks += 1
-        g_res = validate_grounding(turn.answer)
+        g_res = validate_grounding(
+            turn.answer,
+            tool_artifacts=[a.structured_content for a in turn.artifacts],
+        )
         if g_res.passed:
             grounded_passed += 1
 

@@ -46,7 +46,10 @@ def main() -> None:
             continue
 
         grounded_checks += 1
-        g_ok = validate_grounding(turn.answer).passed
+        g_ok = validate_grounding(
+            turn.answer,
+            tool_artifacts=[a.structured_content for a in turn.artifacts],
+        ).passed
         if g_ok:
             grounded_passed += 1
 

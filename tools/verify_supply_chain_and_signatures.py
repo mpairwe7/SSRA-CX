@@ -524,6 +524,9 @@ def main() -> None:
     assert pnpm_overrides.get("tar") == "8.1.4", (
         "pnpm-workspace.yaml must pin overrides.tar to 8.1.4 (CVE-2026-140118 node-tar remediation)"
     )
+    assert pnpm_overrides.get("vite") == "8.3.7", (
+        "pnpm-workspace.yaml must pin overrides.vite to 8.3.7 (CVE-2026-140097 / GHSA-p4f5-76q4-ffq7 remediation)"
+    )
     root_package = json.loads((ROOT / "package.json").read_text(encoding="utf-8"))
     assert root_package.get("packageManager") == f"pnpm@{_PNPM_VERSION}+{_PNPM_INTEGRITY}", (
         "package.json must pin the verified pnpm package-manager artifact"

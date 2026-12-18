@@ -284,10 +284,14 @@ def test_non_english_replies_need_operator_opt_in(monkeypatch: pytest.MonkeyPatc
 def test_runtime_knowledge_turn_uses_model_text_with_original_citation(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    expected = (
+        "Employers must withhold PAYE and file returns on https://etax.nra.gov.ss/ "
+        "by day 15 of the following month."
+    )
     monkeypatch.setattr(
         llm_compose,
         "get_default_llm_client",
-        lambda: _client_returning("Under the Taxation Act 2009 and Tax Act Regulations 2012."),
+        lambda: _client_returning(expected),
     )
     runtime = SSRAConversationRuntime()
     turn = runtime.run_turn(
@@ -295,10 +299,9 @@ def test_runtime_knowledge_turn_uses_model_text_with_original_citation(
     )
     assert turn.answer is not None
     assert not turn.answer.abstained
-    assert turn.answer.segments[0].text.endswith(
-        "Under the Taxation Act 2009 and Tax Act Regulations 2012."
-    )
+    assert turn.answer.segments[0].text.endswith(expected)
     assert turn.answer.citations
+    assert turn.answer.citations[0].section_anchor == "Part-IV-Sec-18-PAYE-Filing"
     assert turn.answer.segments[0].citation_ids == [turn.answer.citations[0].id]
 
 

@@ -4,9 +4,10 @@ from __future__ import annotations
 
 from typing import Any
 
-from ssra_core import AuthLevel, IntentName, LocaleCode, SSRAError
+from ssra_core import AuthLevel, IntentName, LocaleCode, SSRAError, juba_today
 
 from ssra_runtime.nodes.verifier import verify_plan_outcomes
+from ssra_runtime.retrieval import postprocess_retrieved_chunks_with_diagnostics
 from ssra_runtime.schemas import ToolArtifact
 from ssra_runtime.state import ConversationGraphState
 from ssra_runtime.tools import GovernedMcpGatewayClient
@@ -224,8 +225,14 @@ def execute_knowledge_qa_subgraph(
             "outcome_verification": verif.model_dump(mode="json"),
         }
 
-    # Default: search published knowledge corpus
-    query = state.get("redacted_user_text") or state.get("raw_user_text", "SSRA eTax")
+    # Default: search published knowledge corpus using canonical English-Router query when available
+    router_env = state.get("english_router_envelope")
+    raw_query = state.get("redacted_user_text") or state.get("raw_user_text", "SSRA eTax")
+    query = (
+        router_env.canonical_en_query
+        if router_env is not None and router_env.canonical_en_query.strip()
+        else raw_query
+    )
     if slots.get("guided_step_number"):
         guided_query_map = {
             IntentName.GUIDED_TIN_REGISTRATION: "TIN registration e-Tax",
@@ -233,17 +240,73 @@ def execute_knowledge_qa_subgraph(
             IntentName.GUIDED_FILING_AND_PAYMENT: "how to file and pay tax return e-Tax",
         }
         query = guided_query_map.get(intent_name, query)
+    bounded_query = query.strip()[:500] or "SSRA eTax"
+    as_of_today = juba_today()
     kn_art = gateway.invoke_tool(
         server_name="knowledge",
         tool_name="search_knowledge",
-        arguments={"query": query, "language": locale.value, "top_k": 3},
+        arguments={
+            "query": bounded_query,
+            "language": locale.value,
+            "top_k": 5,
+            "as_of": as_of_today.isoformat(),
+        },
         auth_level=auth_level,
         subject_ref=subject_ref,
         budget=budget,
     )
-    artifacts.append(kn_art)
 
-    top_results = kn_art.structured_content.get("results", [])
+    # 5-stage December 2026 post-retrieval defense & CRAG gate:
+    # Metadata/Snapshot/Approval ACL -> Indirect Injection Quarantine -> Conflict Quarantine -> Rerank -> CRAG
+    snapshot_version = str(kn_art.structured_content.get("snapshot_version", "2026.10.1"))
+    raw_results = list(kn_art.structured_content.get("results", []))
+    post_res = postprocess_retrieved_chunks_with_diagnostics(
+        raw_results,
+        query=bounded_query,
+        locale=locale.value,
+        snapshot_version=snapshot_version,
+        as_of=as_of_today,
+        audience="PUBLIC",
+        top_k=3,
+        enforce_crag_abstention=True,
+    )
+
+    sanitized_sc = dict(kn_art.structured_content)
+    sanitized_sc["results"] = post_res.chunks
+    sanitized_sc["retrieval_grade"] = post_res.retrieval_grade
+    sanitized_sc["abstention_recommended"] = post_res.abstain_recommended
+    sanitized_sc["top_relevance_score"] = post_res.top_relevance_score
+    sanitized_sc["score_margin"] = post_res.score_margin
+    sanitized_sc["calibrated_confidence"] = post_res.calibrated_confidence
+    sanitized_sc["cross_query_consistent"] = post_res.cross_query_consistent
+    sanitized_kn_art = kn_art.model_copy(update={"structured_content": sanitized_sc})
+    artifacts.append(sanitized_kn_art)
+
+    safety_flags = list(state.get("safety_flags", []))
+    if post_res.quarantined_injection_ids:
+        safety_flags.append("RAG_INDIRECT_INJECTION_QUARANTINED")
+    if post_res.quarantined_conflict_anchors:
+        safety_flags.append("RAG_CONFLICTING_STATUTE_QUARANTINED")
+
+    retrieval_diagnostics: dict[str, Any] = {
+        "snapshot_version": snapshot_version,
+        "as_of": as_of_today.isoformat(),
+        "retrieval_grade": post_res.retrieval_grade,
+        "top_relevance_score": post_res.top_relevance_score,
+        "score_margin": post_res.score_margin,
+        "calibrated_confidence": post_res.calibrated_confidence,
+        "cross_query_consistent": post_res.cross_query_consistent,
+        "lexical_alpha": kn_art.structured_content.get("lexical_alpha"),
+        "decomposed_subqueries": list(kn_art.structured_content.get("decomposed_subqueries", [])),
+        "cross_ref_anchors": list(kn_art.structured_content.get("cross_ref_anchors", [])),
+        "abstain_recommended": post_res.abstain_recommended,
+        "filtered_out_count": post_res.filtered_out_count,
+        "quarantined_injection_count": len(post_res.quarantined_injection_ids),
+        "quarantined_conflict_anchors": list(post_res.quarantined_conflict_anchors),
+        "result_count": len(post_res.chunks),
+    }
+
+    top_results = post_res.chunks
     if top_results:
         anchor = str(top_results[0].get("section_anchor", ""))
         fact_keys = _ANCHOR_TO_TAX_FACT_KEYS.get(anchor, ())
@@ -258,4 +321,10 @@ def execute_knowledge_qa_subgraph(
             )
             artifacts.append(tf_art)
 
-    return {"artifacts": artifacts, "budget": budget}
+    return {
+        "artifacts": artifacts,
+        "budget": budget,
+        "safety_flags": sorted(set(safety_flags)),
+        "retrieval_diagnostics": retrieval_diagnostics,
+        "knowledge_snapshot_version": snapshot_version,
+    }

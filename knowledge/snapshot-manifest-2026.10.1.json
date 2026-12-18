@@ -21,6 +21,8 @@
     "zne"
   ],
   "published_at": "2026-10-16T00:00:00Z",
+  "ragshield_conflict_free": true,
+  "ragshield_injection_clean_chunks": 35,
   "ragshield_verified_rate_mentions": 35,
   "snapshot_version": "2026.10.1"
 }

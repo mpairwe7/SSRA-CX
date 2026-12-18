@@ -1,11 +1,12 @@
-"""Claim-to-source groundedness & attribution warrant validator (Principle 1, Section 6.1, 14.2, ClaimRAG-Law arXiv:2605.21071)."""
+"""Claim-to-source groundedness, metadata integrity & attribution warrant validator (Principle 1, Section 6.1, 14.2, ClaimRAG-Law arXiv:2605.21071)."""
 
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import date
 from typing import Any
 
-from ssra_core import Answer
+from ssra_core import Answer, juba_today, tokenize_for_retrieval
 
 _DETERMINISTIC_TOOL_CITATION_IDS: frozenset[str] = frozenset(
     {
@@ -21,6 +22,9 @@ _DETERMINISTIC_TOOL_CITATION_IDS: frozenset[str] = frozenset(
         "cit_scam_case",
         "cit_appt_confirm",
         "cit_case_confirm",
+        "cit_help_etax",
+        "cit_ussd_etax",
+        "cit_l5_static_faq",
     }
 )
 
@@ -29,6 +33,41 @@ _DETERMINISTIC_TOOL_CITATION_IDS: frozenset[str] = frozenset(
 class GroundingResult:
     passed: bool
     reason: str | None = None
+
+
+def _parse_iso_date(raw: str) -> date | None:
+    try:
+        return date.fromisoformat(raw.strip())
+    except ValueError:
+        return None
+
+
+def _has_citation_laundering_mismatch(
+    seg_text: str,
+    cited_chunks: list[dict[str, Any]],
+) -> bool:
+    """Detect citation laundering where a knowledge-grounded segment shares near-zero content tokens with its cited chunks."""
+    evidence_str = " ".join(
+        f"{c.get('doc_title', '')} {c.get('section_anchor', '')} {c.get('content', '')}"
+        for c in cited_chunks
+    )
+    if not evidence_str.strip():
+        return False
+
+    seg_tokens = [t for t in tokenize_for_retrieval(seg_text, drop_stopwords=True) if len(t) >= 3]
+    ev_tokens = set(tokenize_for_retrieval(evidence_str, drop_stopwords=True))
+    if len(seg_tokens) < 4 or not ev_tokens:
+        return False
+
+    # Only compare when segment and evidence share script family (Latin vs Arabic)
+    seg_has_ar = any("\u0600" <= ch <= "\u06ff" for ch in seg_text)
+    ev_has_ar = any("\u0600" <= ch <= "\u06ff" for ch in evidence_str)
+    if seg_has_ar != ev_has_ar:
+        return False
+
+    ev_stems = {t[:4] for t in ev_tokens if len(t) >= 4}
+    supported = sum(1 for t in seg_tokens if t in ev_tokens or (len(t) >= 4 and t[:4] in ev_stems))
+    return (supported / len(seg_tokens)) < 0.25
 
 
 def detect_conflicting_chunks(chunks: list[dict[str, Any]]) -> list[str]:
@@ -57,8 +96,9 @@ def validate_grounding(
     answer: Answer,
     *,
     tool_artifacts: list[dict[str, Any]] | None = None,
+    as_of: date | None = None,
 ) -> GroundingResult:
-    """Ensure every non-abstained Answer cites approved sources and matches turn evidence (ClaimRAG-Law 2026)."""
+    """Ensure every non-abstained Answer cites valid, temporally active sources matching turn evidence (ClaimRAG-Law 2026)."""
     if answer.abstained:
         return GroundingResult(passed=True)
 
@@ -68,18 +108,27 @@ def validate_grounding(
             reason="Non-abstained answer has zero citations (Principle 1: Grounded or silent)",
         )
 
-    valid_ids = {
-        c.id
-        for c in answer.citations
-        if c.doc_title and c.section_anchor and c.snapshot_version and c.effective_from
-    }
+    target_date = as_of or juba_today()
+    valid_ids: set[str] = set()
+    for c in answer.citations:
+        if not (c.doc_title and c.section_anchor and c.snapshot_version and c.effective_from):
+            continue
+        eff_dt = _parse_iso_date(c.effective_from)
+        if eff_dt is None or eff_dt > target_date:
+            return GroundingResult(
+                passed=False,
+                reason=f"Citation '{c.id}' has invalid or future effective_from '{c.effective_from}' (as_of={target_date.isoformat()})",
+            )
+        valid_ids.add(c.id)
+
     if not valid_ids:
         return GroundingResult(
             passed=False,
             reason="Citations are missing required doc_title, section_anchor, snapshot_version, or effective_from",
         )
 
-    # Verify citation existence and non-contradiction against the current turn's retrieved chunks / tool artifacts
+    chunks_by_id: dict[str, dict[str, Any]] = {}
+    # Verify citation existence, metadata parity, and non-contradiction against current turn artifacts
     if tool_artifacts is not None:
         artifact_chunk_ids: set[str] = set()
         allowed_anchors: set[str] = set()
@@ -95,13 +144,17 @@ def validate_grounding(
                     )
                 for r in dict_results:
                     if "id" in r:
-                        artifact_chunk_ids.add(str(r["id"]))
+                        rid = str(r["id"])
+                        artifact_chunk_ids.add(rid)
+                        chunks_by_id[rid] = r
                     if "section_anchor" in r:
                         allowed_anchors.add(str(r["section_anchor"]))
             sec = art.get("section")
             if isinstance(sec, dict):
                 if "id" in sec:
-                    artifact_chunk_ids.add(str(sec["id"]))
+                    sid = str(sec["id"])
+                    artifact_chunk_ids.add(sid)
+                    chunks_by_id[sid] = sec
                 if "section_anchor" in sec:
                     allowed_anchors.add(str(sec["section_anchor"]))
 
@@ -119,6 +172,20 @@ def validate_grounding(
                         passed=False,
                         reason=f"Citation '{cit.id}' ('{cit.section_anchor}') was not present in turn tool artifacts",
                     )
+            matched_chunk = chunks_by_id.get(cit.id)
+            if matched_chunk is not None:
+                chunk_anchor = str(matched_chunk.get("section_anchor", ""))
+                chunk_eff = str(matched_chunk.get("effective_from", ""))
+                if chunk_anchor and cit.section_anchor != chunk_anchor:
+                    return GroundingResult(
+                        passed=False,
+                        reason=f"Citation '{cit.id}' section_anchor mismatch ('{cit.section_anchor}' != '{chunk_anchor}')",
+                    )
+                if chunk_eff and cit.effective_from != chunk_eff:
+                    return GroundingResult(
+                        passed=False,
+                        reason=f"Citation '{cit.id}' effective_from mismatch ('{cit.effective_from}' != '{chunk_eff}')",
+                    )
 
     for seg in answer.segments:
         if not seg.text.strip():
@@ -131,4 +198,17 @@ def validate_grounding(
                 passed=False,
                 reason=f"Segment '{seg.text[:40]}...' lacks a valid citation_id reference",
             )
+        if chunks_by_id:
+            cited_kn_chunks = [chunks_by_id[cid] for cid in seg.citation_ids if cid in chunks_by_id]
+            only_kn_cits = bool(cited_kn_chunks) and all(
+                cid not in _DETERMINISTIC_TOOL_CITATION_IDS for cid in seg.citation_ids
+            )
+            if only_kn_cits and _has_citation_laundering_mismatch(seg.text, cited_kn_chunks):
+                return GroundingResult(
+                    passed=False,
+                    reason=(
+                        f"Segment '{seg.text[:40]}...' failed claim-to-source lexical support "
+                        f"against cited chunk(s) {seg.citation_ids}"
+                    ),
+                )
     return GroundingResult(passed=True)

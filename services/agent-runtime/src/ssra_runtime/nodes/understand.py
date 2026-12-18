@@ -179,7 +179,7 @@ def _extract_official_channel_candidate(text: str, lower: str) -> tuple[str, str
 def classify_intent_deterministic(text: str, locale: LocaleCode) -> Intent:
     """Classify taxpayer user text into a typed Intent with extracted slots."""
     normalized_digits_text = text.translate(_ARABIC_DIGIT_TRANS)
-    lower = normalized_digits_text.lower()
+    lower = " ".join(normalized_digits_text.lower().split())
     slots: dict[str, str | int | float | bool] = {}
 
     has_hs_cue = _HS_CUE_RE.search(lower) is not None

@@ -428,6 +428,7 @@ class StatelessMcpServer:
         token_service: TokenExchangeService | None = None,
         confirmation_manager: ConfirmationTokenManager | None = None,
         audit_ledger: HashChainedAuditLedger | None = None,
+        adapter: Any = None,
     ) -> None:
         self.server_name = server_name
         self.audience = audience or f"mcp-{server_name}"
@@ -435,6 +436,7 @@ class StatelessMcpServer:
         self.token_service = token_service or TokenExchangeService()
         self.confirmation_manager = confirmation_manager or ConfirmationTokenManager()
         self.audit_ledger = audit_ledger or HashChainedAuditLedger()
+        self.adapter: Any = adapter
         self._tools: dict[str, RegisteredTool] = {}
         self._idempotent_cache: dict[str, tuple[str, str, dict[str, Any]]] = {}
         self._tasks: dict[str, dict[str, Any]] = {}
