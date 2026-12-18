@@ -309,7 +309,12 @@ def execute_knowledge_qa_subgraph(
     top_results = post_res.chunks
     if top_results:
         decomposed = kn_art.structured_content.get("decomposed_subqueries") or []
-        anchor_limit = min(len(decomposed), 3) if len(decomposed) > 1 else 1
+        capabilities = state.get("capabilities")
+        max_len = capabilities.max_len if capabilities is not None else 4000
+        allow_multi_anchor = (
+            len(decomposed) > 1 and max_len >= 600 and intent_name == IntentName.KNOWLEDGE_QA
+        )
+        anchor_limit = min(len(decomposed), 3) if allow_multi_anchor else 1
         seen_anchors: set[str] = set()
         seen_fact_keys: set[str] = set()
         for res_chk in top_results:

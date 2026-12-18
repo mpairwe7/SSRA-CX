@@ -1064,7 +1064,11 @@ def compose_node(state: ConversationGraphState) -> dict[str, Any]:
                 )
             ]
         else:
-            per_seg_cap = max(240, capabilities.max_len // len(selected_chunks))
+            separator_budget = max(0, len(selected_chunks) - 1)
+            per_seg_cap = max(
+                1,
+                (capabilities.max_len - separator_budget) // len(selected_chunks),
+            )
             segments_out = []
             for idx, (chk, c_item) in enumerate(zip(selected_chunks, citations_out, strict=True)):
                 seg_body = str(chk["content"])
