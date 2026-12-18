@@ -433,6 +433,64 @@ def main() -> None:
             f"Expected 303 redirect on Keycloak login for registered account, got {resp_login.status}"
         )
 
+        # Zero client-side credential hashes in /signin HTML (AUD-C02) & zero passkey bypass on /auth (AUD-C01)
+        conn = http.client.HTTPConnection("127.0.0.1", 39123, timeout=2.0)
+        conn.request("GET", "/signin", headers={"Accept-Encoding": "identity"})
+        resp_signin_html = conn.getresponse()
+        signin_html = resp_signin_html.read().decode("utf-8")
+        conn.close()
+        assert resp_signin_html.status == 200
+        assert "digestSha256" not in signin_html and "ACCOUNT_DIRECTORY" not in signin_html, (
+            "Client-side credential hashes must never be embedded in /signin HTML"
+        )
+        assert 'method="POST" action="/signin"' in signin_html
+
+        # AUD-C01: passwordless mode=passkey role shortcut must fail closed with 400
+        passkey_body = urllib.parse.urlencode(
+            {
+                "mode": "passkey",
+                "passkey_role": "ssra_admin",
+                "client_id": "ssra-staff-console",
+                "redirect_uri": "http://127.0.0.1:39123/signin/callback",
+                "code_challenge": pkce_challenge,
+                "code_challenge_method": "S256",
+                "state": oauth_state,
+            }
+        )
+        conn = http.client.HTTPConnection("127.0.0.1", 39123, timeout=2.0)
+        conn.request(
+            "POST",
+            "/realms/ssra/protocol/openid-connect/auth",
+            body=passkey_body,
+            headers={"Content-Type": "application/x-www-form-urlencoded"},
+        )
+        resp_pk_bypass = conn.getresponse()
+        resp_pk_bypass.read()
+        conn.close()
+        assert resp_pk_bypass.status == 400, (
+            f"Expected 400 rejecting unauthenticated passkey role bypass, got {resp_pk_bypass.status}"
+        )
+
+        # AUD-C03: /certs must publish a live Ed25519 JWK (not RFC 8037 test vector) matching minted JWT header kid/alg
+        conn = http.client.HTTPConnection("127.0.0.1", 39123, timeout=2.0)
+        conn.request("GET", "/realms/ssra/protocol/openid-connect/certs")
+        resp_certs = conn.getresponse()
+        certs_json = json.loads(resp_certs.read().decode("utf-8"))
+        conn.close()
+        jwk_key = certs_json.get("keys", [{}])[0]
+        assert (
+            resp_certs.status == 200
+            and jwk_key.get("alg") == "EdDSA"
+            and jwk_key.get("crv") == "Ed25519"
+            and jwk_key.get("x") != "11qYAYKxCrfVS_7TyWQHOg7hcvPapiMlrwIaaPcHURo"
+        ), "Expected live Ed25519 JWK at /certs (not RFC 8037 example key)"
+        tok_hdr = json.loads(
+            base64.urlsafe_b64decode(tok_json["access_token"].split(".")[0] + "===").decode("utf-8")
+        )
+        assert tok_hdr.get("alg") == "EdDSA" and tok_hdr.get("kid") == jwk_key.get("kid"), (
+            "Minted JWT header alg/kid must match live /certs Ed25519 JWK"
+        )
+
         # Duplicate registration for the same email must return 409 Conflict
         conn = http.client.HTTPConnection("127.0.0.1", 39123, timeout=2.0)
         conn.request(

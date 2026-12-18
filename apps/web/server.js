@@ -23,6 +23,13 @@ import zlib from "node:zlib";
 import { ICONS } from "../../packages/ui/icons.js";
 import { renderOpsDashboardHtml } from "../../packages/ui/ops-console.js";
 import {
+  createEd25519OidcKeyMaterial,
+  createRegisteredUsersStore,
+  KEYCLOAK_CANONICAL_ISSUER,
+  renderSessionHandoffHtml,
+  timingSafeStringEqual,
+} from "../../packages/ui/server-auth.js";
+import {
   renderThemeBootstrapScript,
   SSRA_PALETTE,
   SSRA_THEME_COLORS,
@@ -6479,104 +6486,16 @@ function sanitizeBrowserTurnBody(rawBodyStr) {
   });
 }
 
-const KEYCLOAK_CANONICAL_ISSUER = "https://sso.ssra.gov.ss/realms/ssra";
-const KEYCLOAK_SIGNING_SECRET =
-  process.env.KEYCLOAK_LOGOUT_VERIFY_KEY || crypto.randomBytes(32).toString("hex");
+const OIDC_KEY_MATERIAL = createEd25519OidcKeyMaterial(
+  process.env.SSRA_OIDC_SIGNING_PRIVATE_KEY_PEM ?? "",
+);
 const KEYCLOAK_PKCE_CHALLENGE_RE = /^[A-Za-z0-9_-]{43}$/;
 const KEYCLOAK_PKCE_VERIFIER_RE = /^[A-Za-z0-9._~-]{43,128}$/;
 const KEYCLOAK_OPAQUE_STATE_RE = /^[\x21-\x7E]{16,256}$/;
 
-const KEYCLOAK_SEEDED_ACCOUNTS = [
-  {
-    role: "ssra_admin",
-    email: "admin@nra.gov.ss",
-    username: "ssra_admin",
-    aliases: [
-      "admin@nra.gov.ss",
-      "admin@ssra.gov.ss",
-      "ssra_admin",
-      "admin",
-      "officer.admin",
-      "officer.admin@nra.gov.ss",
-    ],
-    displayName: "Grace A.",
-    roleLabel: "Administrator",
-    staffId: "stf_admin_grace_01",
-    officeCode: "JUBA_HQ",
-    initials: "GA",
-    landingPath: "/admin",
-    scryptHex: "fac50661299dd8730f57d99548c1b2022565757704508216dd2b10828d843e49",
-    digestSha256: "15e2bad00ca51b94f0f4f6c54b0191467fd68a5678b9fa585a10dbab1db3ab0b",
-  },
-  {
-    role: "ssra_staff",
-    email: "staff@nra.gov.ss",
-    username: "ssra_staff",
-    aliases: [
-      "staff@nra.gov.ss",
-      "staff@ssra.gov.ss",
-      "ssra_staff",
-      "staff",
-      "agent@nra.gov.ss",
-      "officer.staff",
-      "officer.staff@nra.gov.ss",
-    ],
-    displayName: "Deng M.",
-    roleLabel: "Tax Agent",
-    staffId: "stf_agent_deng_02",
-    officeCode: "JUBA_HQ",
-    initials: "DM",
-    landingPath: "/agent",
-    scryptHex: "ead5171cfb0f9d32215c12cb05e210c1df2fbea3bfd2f95e992fd6c907f8d5df",
-    digestSha256: "3974ad6a9bfae75807da570ddae63d49e1c4fe0176c619a0aac998fd7289d347",
-  },
-  {
-    role: "ssra_auditor",
-    email: "auditor@nra.gov.ss",
-    username: "ssra_auditor",
-    aliases: [
-      "auditor@nra.gov.ss",
-      "auditor@ssra.gov.ss",
-      "ssra_auditor",
-      "auditor",
-      "officer.auditor",
-      "officer.auditor@nra.gov.ss",
-    ],
-    displayName: "Nyabol K.",
-    roleLabel: "Forensic Auditor (Read-Only)",
-    staffId: "stf_auditor_nyabol_03",
-    officeCode: "JUBA_HQ",
-    initials: "NK",
-    landingPath: "/analytics",
-    scryptHex: "2eed2c0d224685bb68d25ffe86edb19fe217a55c190ecc0ba283a1c06b086e54",
-    digestSha256: "400c6c4df7c2cf00c0b4ac189325343348e90c64acc7e80fa7cedf3ff4021a46",
-  },
-  {
-    role: "verified_taxpayer",
-    email: "taxpayer@etax.nra.gov.ss",
-    username: "verified_taxpayer",
-    aliases: [
-      "taxpayer@etax.nra.gov.ss",
-      "taxpayer@nra.gov.ss",
-      "taxpayer@ssra.gov.ss",
-      "verified_taxpayer",
-      "taxpayer",
-      "amina@etax.nra.gov.ss",
-    ],
-    displayName: "Amina M. (TIN ••••1234)",
-    roleLabel: "Verified Taxpayer",
-    staffId: "sub_taxpayer_amina_01",
-    officeCode: "JUBA_HQ",
-    initials: "AM",
-    landingPath: "/en",
-    scryptHex: "f5f3586c44ca76d5decccc778dc0a1ab6897c8b5a9284a5d7cd9d5875ae9c141",
-    digestSha256: "13f0de343c3ef088f5b4d62702b01ca6a1ce22748dea5cc0366653e52d405012",
-  },
-];
-
 const KEYCLOAK_USERS_STORE_PATH =
   process.env.SSRA_KEYCLOAK_USERS_FILE || "/tmp/ssra-keycloak-registered-users.json";
-const KEYCLOAK_REGISTERED_USERS = new Map();
+const KEYCLOAK_USERS_STORE = createRegisteredUsersStore(KEYCLOAK_USERS_STORE_PATH);
 const KEYCLOAK_AUTH_CODES = new Map();
 const KEYCLOAK_ACCESS_TOKENS = new Map();
 const KEYCLOAK_REVOKED_JTIS = new Map();
@@ -6766,32 +6685,10 @@ function consumeWebLogoutJti(jti, nowSec, expSec) {
 }
 
 function verifyKeycloakJwt(token, { allowExpired = false } = {}) {
-  const parts = String(token ?? "")
-    .trim()
-    .split(".");
-  if (parts.length !== 3 || !parts[0] || !parts[1] || !parts[2]) return null;
-  try {
-    const hdr = JSON.parse(Buffer.from(parts[0], "base64url").toString("utf8"));
-    if (hdr?.alg !== "HS256") return null;
-    const expectedSig = crypto
-      .createHmac("sha256", KEYCLOAK_SIGNING_SECRET)
-      .update(`${parts[0]}.${parts[1]}`)
-      .digest();
-    const actualSig = Buffer.from(parts[2], "base64url");
-    if (
-      expectedSig.length !== actualSig.length ||
-      !crypto.timingSafeEqual(expectedSig, actualSig)
-    ) {
-      return null;
-    }
-    const pld = JSON.parse(Buffer.from(parts[1], "base64url").toString("utf8"));
-    if (pld?.iss !== KEYCLOAK_CANONICAL_ISSUER) return null;
-    const nowSec = Math.floor(Date.now() / 1000);
-    if (!allowExpired && (typeof pld?.exp !== "number" || nowSec >= pld.exp)) return null;
-    return pld;
-  } catch {
-    return null;
-  }
+  return OIDC_KEY_MATERIAL.verifyJwt(token, {
+    expectedIssuer: KEYCLOAK_CANONICAL_ISSUER,
+    allowExpired,
+  });
 }
 
 function isKeycloakJtiRevoked(jti) {
@@ -6857,37 +6754,6 @@ function revokeKeycloakSessionsForSid(sid) {
   return count;
 }
 
-function loadPersistedKeycloakUsers() {
-  try {
-    if (!fs.existsSync(KEYCLOAK_USERS_STORE_PATH)) return;
-    const raw = fs.readFileSync(KEYCLOAK_USERS_STORE_PATH, "utf8");
-    const parsed = JSON.parse(raw);
-    if (!Array.isArray(parsed)) return;
-    for (const item of parsed.slice(0, 1024)) {
-      if (
-        item &&
-        typeof item.email === "string" &&
-        typeof item.role === "string" &&
-        typeof item.scryptHex === "string" &&
-        Array.isArray(item.aliases)
-      ) {
-        KEYCLOAK_REGISTERED_USERS.set(item.email.toLowerCase(), item);
-      }
-    }
-  } catch {}
-}
-
-function persistKeycloakUsersToDisk() {
-  try {
-    const tmpPath = `${KEYCLOAK_USERS_STORE_PATH}.tmp.${process.pid}`;
-    const payload = JSON.stringify(Array.from(KEYCLOAK_REGISTERED_USERS.values()));
-    fs.writeFileSync(tmpPath, payload, { encoding: "utf8", mode: 0o600 });
-    fs.renameSync(tmpPath, KEYCLOAK_USERS_STORE_PATH);
-  } catch {}
-}
-
-loadPersistedKeycloakUsers();
-
 function escapeKcHtml(str) {
   return String(str ?? "")
     .replace(/&/g, "&amp;")
@@ -6898,48 +6764,8 @@ function escapeKcHtml(str) {
     .replace(/\x60/g, "&#96;");
 }
 
-function computeKcScryptDigest(role, credentialInput) {
-  return crypto
-    .scryptSync(String(credentialInput ?? ""), `ssra-kc-salt-v1:${role}`, 32)
-    .toString("hex");
-}
-
 function timingSafeHexMatch(aHex, bHex) {
-  if (typeof aHex !== "string" || typeof bHex !== "string" || aHex.length !== bHex.length) {
-    return false;
-  }
-  const bufA = Buffer.from(aHex, "utf8");
-  const bufB = Buffer.from(bHex, "utf8");
-  return bufA.length === bufB.length && crypto.timingSafeEqual(bufA, bufB);
-}
-
-function registerKeycloakUserAccount(account) {
-  if (!account || typeof account.email !== "string") return false;
-  loadPersistedKeycloakUsers();
-  const key = account.email.toLowerCase();
-  if (KEYCLOAK_REGISTERED_USERS.has(key)) return false;
-  if (KEYCLOAK_REGISTERED_USERS.size >= 1024) {
-    const oldestKey = KEYCLOAK_REGISTERED_USERS.keys().next().value;
-    if (oldestKey) KEYCLOAK_REGISTERED_USERS.delete(oldestKey);
-  }
-  KEYCLOAK_REGISTERED_USERS.set(key, account);
-  persistKeycloakUsersToDisk();
-  return true;
-}
-
-function findKeycloakAccountByIdentifier(rawIdentifier) {
-  const id = String(rawIdentifier ?? "")
-    .trim()
-    .toLowerCase();
-  if (!id) return null;
-  for (const seeded of KEYCLOAK_SEEDED_ACCOUNTS) {
-    if (seeded.aliases.includes(id)) return seeded;
-  }
-  loadPersistedKeycloakUsers();
-  for (const reg of KEYCLOAK_REGISTERED_USERS.values()) {
-    if (Array.isArray(reg.aliases) && reg.aliases.includes(id)) return reg;
-  }
-  return null;
+  return timingSafeStringEqual(aHex, bHex);
 }
 
 function readCookieValue(cookieHeader, targetName) {
@@ -7042,13 +6868,7 @@ function consumeKeycloakAuthCode(
 }
 
 function signKeycloakJwt(payload) {
-  const headerB64 = Buffer.from(JSON.stringify({ alg: "HS256", typ: "JWT" })).toString("base64url");
-  const payloadB64 = Buffer.from(JSON.stringify(payload)).toString("base64url");
-  const sigB64 = crypto
-    .createHmac("sha256", KEYCLOAK_SIGNING_SECRET)
-    .update(`${headerB64}.${payloadB64}`)
-    .digest("base64url");
-  return `${headerB64}.${payloadB64}.${sigB64}`;
+  return OIDC_KEY_MATERIAL.signJwt(payload, "JWT");
 }
 
 function mintKeycloakTokens(account, clientId, oidcNonce) {
@@ -7064,9 +6884,9 @@ function mintKeycloakTokens(account, clientId, oidcNonce) {
     iat: nowSec,
     exp: nowSec + 300,
     jti,
-    acr: "urn:ssra:acr:passkey",
+    acr: "urn:ssra:acr:pwd-reference",
     email: account.email,
-    email_verified: true,
+    email_verified: Boolean(account.emailVerified),
     preferred_username: account.username,
     name: account.displayName,
     office_code: account.officeCode,
@@ -7109,7 +6929,7 @@ function renderKeycloakRealmAuthHtml({
     code_challenge_method: "S256",
     state,
     ...(oidcNonce ? { nonce: oidcNonce } : {}),
-    acr_values: "urn:ssra:acr:passkey",
+    acr_values: "urn:ssra:acr:pwd-reference",
     ...(isRegister ? {} : { prompt: "create", screen_hint: "signup" }),
   }).toString();
   const switchHref = `/realms/ssra/protocol/openid-connect/auth?${switchQuery}`;
@@ -7255,22 +7075,6 @@ function renderKeycloakRealmAuthHtml({
       font-weight: 500;
     }
     .kc-btn-secondary:hover { border-color: var(--border-2); }
-    .kc-divider {
-      display: flex;
-      align-items: center;
-      gap: 10px;
-      margin: 18px 0 12px;
-      color: var(--text-2);
-      font-size: 0.76rem;
-    }
-    .kc-divider::before, .kc-divider::after {
-      content: "";
-      flex: 1;
-      height: 1px;
-      background: var(--border-1);
-    }
-    .kc-passkey-grid { display: grid; gap: 8px; }
-    .kc-role-tag { font-size: 0.74rem; color: var(--text-2); font-weight: 600; }
     .kc-foot {
       margin-top: 18px;
       padding-top: 14px;
@@ -7299,7 +7103,7 @@ function renderKeycloakRealmAuthHtml({
         <p class="kc-sub">${
           isRegister
             ? "Create a verified taxpayer account in the SSRA Keycloak realm and return directly to SSRA Assist."
-            : "Authenticate via Keycloak OIDC + PKCE S256 or use a WebAuthn Passkey (urn:ssra:acr:passkey)."
+            : "Authenticate via Keycloak OIDC + PKCE S256 with your SSRA account credentials."
         }</p>
       </header>
       ${errorMsg ? `<p class="kc-error" role="alert" data-testid="kc-auth-error">${escapeKcHtml(errorMsg)}</p>` : ""}
@@ -7344,32 +7148,6 @@ function renderKeycloakRealmAuthHtml({
                 <input class="kc-input" id="kc-login-password" data-testid="kc-login-password" type="password" name="password" autocomplete="current-password" required />
               </div>
               <button type="submit" class="kc-btn-primary" id="kc-login-submit-btn" data-testid="kc-login-submit-btn">Sign in with Keycloak SSO</button>
-            </form>
-            <div class="kc-divider">or sign in with WebAuthn Passkey (urn:ssra:acr:passkey)</div>
-            <form class="kc-passkey-grid" method="POST" action="/realms/ssra/protocol/openid-connect/auth">
-              <input type="hidden" name="mode" value="passkey" />
-              <input type="hidden" name="client_id" value="${escapeKcHtml(clientId)}" />
-              <input type="hidden" name="redirect_uri" value="${escapeKcHtml(redirectUri)}" />
-              <input type="hidden" name="code_challenge" value="${escapeKcHtml(codeChallenge)}" />
-              <input type="hidden" name="code_challenge_method" value="S256" />
-              <input type="hidden" name="state" value="${escapeKcHtml(state)}" />
-              <input type="hidden" name="nonce" value="${escapeKcHtml(oidcNonce)}" />
-              <button type="submit" name="passkey_role" value="verified_taxpayer" class="kc-btn-secondary" data-testid="kc-passkey-taxpayer">
-                <span>Amina M. · Verified Taxpayer</span>
-                <span class="kc-role-tag">/en</span>
-              </button>
-              <button type="submit" name="passkey_role" value="ssra_admin" class="kc-btn-secondary" data-testid="kc-passkey-admin">
-                <span>Grace A. · Administrator</span>
-                <span class="kc-role-tag">/admin</span>
-              </button>
-              <button type="submit" name="passkey_role" value="ssra_staff" class="kc-btn-secondary" data-testid="kc-passkey-staff">
-                <span>Deng M. · Tax Agent</span>
-                <span class="kc-role-tag">/agent</span>
-              </button>
-              <button type="submit" name="passkey_role" value="ssra_auditor" class="kc-btn-secondary" data-testid="kc-passkey-auditor">
-                <span>Nyabol K. · Forensic Auditor</span>
-                <span class="kc-role-tag">/analytics</span>
-              </button>
             </form>`
       }
       <footer class="kc-foot">
@@ -7382,45 +7160,6 @@ function renderKeycloakRealmAuthHtml({
       </footer>
     </div>
   </main>
-</body>
-</html>`;
-}
-
-function renderKeycloakSessionExchangeHtml({ nonce, account, targetPath }) {
-  const sessionObj = {
-    role: account.role,
-    email: account.email,
-    username: account.username,
-    displayName: account.displayName,
-    roleLabel: account.roleLabel,
-    staffId: account.staffId,
-    officeCode: account.officeCode,
-    initials: account.initials,
-    landingPath: account.landingPath,
-    signedInAt: new Date().toISOString(),
-  };
-  return `<!DOCTYPE html>
-<html lang="en">
-<head>
-  <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Completing SSRA Sign-In…</title>
-</head>
-<body>
-  <p id="kc-exchange-status" role="status">Completing Keycloak PKCE S256 session handoff…</p>
-  <script nonce="${nonce}">
-    (() => {
-      const sessionObj = ${JSON.stringify(sessionObj)};
-      const targetPath = ${JSON.stringify(targetPath || account.landingPath || "/en")};
-      try {
-        localStorage.setItem("ssra-authenticated-session-v1", JSON.stringify(sessionObj));
-        if (sessionObj.role !== "verified_taxpayer") {
-          localStorage.setItem("ssra-ops-preview-persona", sessionObj.role);
-        }
-      } catch {}
-      window.location.replace(targetPath);
-    })();
-  </script>
 </body>
 </html>`;
 }
@@ -7579,15 +7318,11 @@ const server = http.createServer(async (req, res) => {
                 "urn:ietf:params:oauth:grant-type:token-exchange",
               ],
               subject_types_supported: ["public"],
-              id_token_signing_alg_values_supported: ["ES256", "RS256", "EdDSA", "HS256"],
+              id_token_signing_alg_values_supported: ["EdDSA"],
               code_challenge_methods_supported: ["S256"],
               authorization_response_iss_parameter_supported: true,
               dpop_signing_alg_values_supported: ["ES256", "EdDSA"],
-              acr_values_supported: [
-                "urn:ssra:acr:otp-t1",
-                "urn:ssra:acr:t3-step-up",
-                "urn:ssra:acr:passkey",
-              ],
+              acr_values_supported: ["urn:ssra:acr:pwd-reference"],
             }),
       );
       return;
@@ -7595,22 +7330,7 @@ const server = http.createServer(async (req, res) => {
 
     if (isGetOrHead && pathname === "/realms/ssra/protocol/openid-connect/certs") {
       res.writeHead(200, { "Content-Type": "application/json", ...secHeaders });
-      res.end(
-        method === "HEAD"
-          ? undefined
-          : JSON.stringify({
-              keys: [
-                {
-                  kid: "ssra-kc-2026-10",
-                  kty: "OKP",
-                  crv: "Ed25519",
-                  alg: "EdDSA",
-                  use: "sig",
-                  x: "11qYAYKxCrfVS_7TyWQHOg7hcvPapiMlrwIaaPcHURo",
-                },
-              ],
-            }),
-      );
+      res.end(method === "HEAD" ? undefined : JSON.stringify(OIDC_KEY_MATERIAL.jwksDocument));
       return;
     }
 
@@ -7712,14 +7432,16 @@ const server = http.createServer(async (req, res) => {
         let isNewRegistration = false;
 
         if (mode === "register") {
-          const nameVal = (form.get("name") || "").trim();
-          const emailVal = (form.get("email") || "").trim().toLowerCase();
-          const pwVal = (form.get("password") || "").trim();
-          if (!nameVal || !emailVal.includes("@") || pwVal.length < 8) {
+          const regResult = KEYCLOAK_USERS_STORE.registerTaxpayer({
+            name: form.get("name") || "",
+            email: form.get("email") || "",
+            password: form.get("password") || "",
+          });
+          if (!regResult.ok) {
             sendBodyWithCompression(
               req,
               res,
-              400,
+              regResult.status,
               { "Content-Type": "text/html; charset=utf-8", ...noStoreHeaders },
               renderKeycloakRealmAuthHtml({
                 nonce,
@@ -7729,97 +7451,39 @@ const server = http.createServer(async (req, res) => {
                 codeChallenge,
                 state: stateParam,
                 oidcNonce,
-                errorMsg:
-                  "Enter your full name, a valid email address, and a password of at least 8 characters.",
+                errorMsg: regResult.error,
               }),
             );
             return;
           }
-          const usernameVal = emailVal.split("@")[0] || "taxpayer";
-          if (findKeycloakAccountByIdentifier(emailVal)) {
-            sendBodyWithCompression(
-              req,
-              res,
-              409,
-              { "Content-Type": "text/html; charset=utf-8", ...noStoreHeaders },
-              renderKeycloakRealmAuthHtml({
-                nonce,
-                mode: "register",
-                clientId,
-                redirectUri,
-                codeChallenge,
-                state: stateParam,
-                oidcNonce,
-                errorMsg: "An account already exists for this email address. Sign in instead.",
-              }),
-            );
-            return;
-          }
-          const scryptDigest = computeKcScryptDigest("verified_taxpayer", pwVal);
-          resolvedAccount = {
-            role: "verified_taxpayer",
-            email: emailVal,
-            username: usernameVal,
-            aliases: [emailVal, usernameVal],
-            displayName: nameVal,
-            roleLabel: "Verified Taxpayer",
-            staffId: `sub_taxpayer_${crypto.randomBytes(4).toString("hex")}`,
-            officeCode: "JUBA_HQ",
-            initials: nameVal.slice(0, 2).toUpperCase(),
-            landingPath: "/en",
-            scryptHex: scryptDigest,
-            digestSha256: scryptDigest,
-          };
-          if (!registerKeycloakUserAccount(resolvedAccount)) {
-            sendBodyWithCompression(
-              req,
-              res,
-              409,
-              { "Content-Type": "text/html; charset=utf-8", ...noStoreHeaders },
-              renderKeycloakRealmAuthHtml({
-                nonce,
-                mode: "register",
-                clientId,
-                redirectUri,
-                codeChallenge,
-                state: stateParam,
-                oidcNonce,
-                errorMsg: "An account already exists for this email address. Sign in instead.",
-              }),
-            );
-            return;
-          }
+          resolvedAccount = regResult.account;
           isNewRegistration = true;
         } else if (mode === "passkey") {
-          const passkeyRole = (form.get("passkey_role") || "").trim();
-          resolvedAccount =
-            KEYCLOAK_SEEDED_ACCOUNTS.find((acc) => acc.role === passkeyRole) || null;
-          if (!resolvedAccount) {
-            sendBodyWithCompression(
-              req,
-              res,
-              400,
-              { "Content-Type": "text/html; charset=utf-8", ...noStoreHeaders },
-              renderKeycloakRealmAuthHtml({
-                nonce,
-                mode: "signin",
-                clientId,
-                redirectUri,
-                codeChallenge,
-                state: stateParam,
-                oidcNonce,
-                errorMsg: "Unrecognized WebAuthn Passkey role selection.",
-              }),
-            );
-            return;
-          }
+          // ADR-018 / NIST SP 800-63-4 AAL3: passwordless role-selection shortcuts are forbidden.
+          sendBodyWithCompression(
+            req,
+            res,
+            400,
+            { "Content-Type": "text/html; charset=utf-8", ...noStoreHeaders },
+            renderKeycloakRealmAuthHtml({
+              nonce,
+              mode: "signin",
+              clientId,
+              redirectUri,
+              codeChallenge,
+              state: stateParam,
+              oidcNonce,
+              errorMsg:
+                "WebAuthn Passkey authentication requires a verified FIDO2 cryptographic assertion (NIST SP 800-63-4 AAL3 / OQ-014). Sign in with your account credentials.",
+            }),
+          );
+          return;
         } else {
-          const rawUser = (form.get("username") || "").trim().toLowerCase();
-          const rawPw = (form.get("password") || "").trim();
-          const candidate = findKeycloakAccountByIdentifier(rawUser);
-          const computedDigest = candidate ? computeKcScryptDigest(candidate.role, rawPw) : "";
-          const expectedDigest = candidate?.scryptHex || candidate?.digestSha256 || "";
-          if (!candidate || !rawPw || !timingSafeHexMatch(computedDigest, expectedDigest)) {
+          const candidate = KEYCLOAK_USERS_STORE.verifyCredentials(
+            form.get("username") || "",
+            form.get("password") || "",
+          );
+          if (!candidate) {
             sendBodyWithCompression(
               req,
               res,
@@ -7987,7 +7651,7 @@ const server = http.createServer(async (req, res) => {
             ],
             ...noStoreHeaders,
           },
-          renderKeycloakSessionExchangeHtml({
+          renderSessionHandoffHtml({
             nonce,
             account: record.account,
             targetPath,
@@ -8017,12 +7681,12 @@ const server = http.createServer(async (req, res) => {
         JSON.stringify({
           sub: verified.account.staffId,
           email: verified.account.email,
-          email_verified: true,
+          email_verified: Boolean(verified.account.emailVerified),
           preferred_username: verified.account.username,
           name: verified.account.displayName,
           office_code: verified.account.officeCode,
           realm_access: { roles: [verified.account.role] },
-          acr: "urn:ssra:acr:passkey",
+          acr: verified.claims.acr || "urn:ssra:acr:pwd-reference",
         }),
       );
       return;
@@ -8165,6 +7829,124 @@ const server = http.createServer(async (req, res) => {
       { "Content-Type": "text/html; charset=utf-8", ...secHeaders },
       renderOpsDashboardHtml(pathname, nonce, "/en", { keycloakSsoEnabled: true }),
     );
+    return;
+  }
+
+  if (method === "POST" && (pathname === "/signin" || pathname === "/signup")) {
+    const secureReq = isHttpsRequest(req);
+    const expectedOrigin = `${secureReq ? "https" : "http"}://${hostHeader}`;
+    const noStoreHeaders = {
+      ...secHeaders,
+      "Cache-Control": "no-store",
+      Pragma: "no-cache",
+    };
+    const originCheck = isTrustedSameOriginPost(req, expectedOrigin);
+    if (!originCheck.ok) {
+      res.writeHead(403, { "Content-Type": "application/json", ...noStoreHeaders });
+      res.end(
+        JSON.stringify({
+          error:
+            originCheck.reason === "CROSS_SITE"
+              ? "CROSS_SITE_AUTH_FORBIDDEN"
+              : "ORIGIN_MISMATCH_AUTH_FORBIDDEN",
+        }),
+      );
+      return;
+    }
+    try {
+      const rawBody = await readRequestBody(req);
+      const form = new URLSearchParams(rawBody);
+      if (pathname === "/signup") {
+        const regResult = KEYCLOAK_USERS_STORE.registerTaxpayer({
+          name: form.get("name") || "",
+          email: form.get("email") || "",
+          password: form.get("password") || form.get("new-password") || "",
+        });
+        if (!regResult.ok) {
+          sendBodyWithCompression(
+            req,
+            res,
+            regResult.status,
+            { "Content-Type": "text/html; charset=utf-8", ...noStoreHeaders },
+            renderOpsDashboardHtml("/signup", nonce, "/en", {
+              keycloakSsoEnabled: true,
+              authError: regResult.error,
+            }),
+          );
+          return;
+        }
+        const tokens = mintKeycloakTokens(regResult.account, "ssra-web-bff", "");
+        sendBodyWithCompression(
+          req,
+          res,
+          200,
+          {
+            "Content-Type": "text/html; charset=utf-8",
+            "Set-Cookie": buildKcCookie("ssra_kc_session", tokens.accessToken, {
+              secure: secureReq,
+              maxAge: 300,
+              pathVal: "/",
+            }),
+            ...noStoreHeaders,
+          },
+          renderSessionHandoffHtml({
+            nonce,
+            account: regResult.account,
+            targetPath: "/en",
+          }),
+        );
+        return;
+      }
+
+      const requestedNext = sanitizeKcReturnTo(form.get("next"));
+      const account = KEYCLOAK_USERS_STORE.verifyCredentials(
+        form.get("username") || form.get("email") || "",
+        form.get("password") || "",
+      );
+      if (!account) {
+        sendBodyWithCompression(
+          req,
+          res,
+          401,
+          { "Content-Type": "text/html; charset=utf-8", ...noStoreHeaders },
+          renderOpsDashboardHtml("/signin", nonce, "/en", {
+            keycloakSsoEnabled: true,
+            nextPath: requestedNext,
+            authError:
+              "Invalid email/username or password. Please verify your SSRA account credentials.",
+          }),
+        );
+        return;
+      }
+      const tokens = mintKeycloakTokens(account, "ssra-staff-console", "");
+      const targetPath = resolveKcTargetPathForRole(
+        account.role,
+        requestedNext,
+        account.landingPath,
+      );
+      sendBodyWithCompression(
+        req,
+        res,
+        200,
+        {
+          "Content-Type": "text/html; charset=utf-8",
+          "Set-Cookie": buildKcCookie("ssra_kc_session", tokens.accessToken, {
+            secure: secureReq,
+            maxAge: 300,
+            pathVal: "/",
+          }),
+          ...noStoreHeaders,
+        },
+        renderSessionHandoffHtml({
+          nonce,
+          account,
+          targetPath,
+        }),
+      );
+    } catch {
+      res.writeHead(400, { "Content-Type": "application/json", ...noStoreHeaders });
+      res.end(JSON.stringify({ error: "INVALID_AUTH_REQUEST" }));
+    }
     return;
   }
 

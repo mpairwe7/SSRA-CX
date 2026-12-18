@@ -12,7 +12,17 @@ Run regression tests against a running SSRA Assist stack, after a merge or befor
 4. Other sessions may use the same host and stack. Before you stop or rebuild containers you did not start, check `docker ps` and coordinate.
 5. Use a local `TMPDIR` for browser tools (see [the browser-flow runbook](./browser-flow-assurance.md)).
 
-## Start or refresh the stack
+## Start or refresh the stack (Podman / Podman Compose preferred on rootless hosts)
+
+On rootless Podman hosts (or Docker Compose where configured), build and start the reference stack with `llama.cpp` CPU inference optimizations (`--flash-attn on`, `--cache-type-k q8_0`, `--cache-type-v q8_0`, `--cache-ram 512`, `--cache-prompt`, `--cont-batching`, `--batch-size 512`, `--ubatch-size 256` in `services/llm-sunflower/entrypoint.sh`), and prune dangling images and temporary logs after builds (`task prune`) to conserve disk space:
+
+```bash
+podman compose -f infra/compose/docker-compose.gpu.yml up -d --build
+podman compose -f infra/compose/docker-compose.gpu.yml ps
+podman image prune -f && podman builder prune -f
+```
+
+For Docker hosts:
 
 ```bash
 docker compose -f infra/compose/docker-compose.gpu.yml up -d --build --wait
@@ -52,6 +62,12 @@ To verify the OAuth 2.1 + PKCE `S256` SSO flow (discovery, JWKS, path-traversal 
   ```
 
 Note: Back-channel logout (`POST /api/auth/backchannel-logout`) signature verification, `jti` replay protection, and `sid`/`sub` session invalidation require separate verification via the BFF unit/security suites (`apps/web/tests/web.test.ts`, `libs/ssra_security/tests/test_security.py`) and are not exercised by `verify_hf_auth_and_isolation.mjs`.
+
+To generate a deterministic, zero-secret IT Commissioner audit evidence dossier (SBOM/ML-BOM, SLSA provenance, SARIF SAST/DAST counts, 600-item golden evaluation metrics, knowledge snapshot manifest digest, and open-questions register disclosure):
+
+```bash
+python3 tools/generate_commissioner_audit_pack.py --output /tmp/ssra-commissioner-audit-pack.json
+```
 
 ## Layer 2: Core API and agent runtime
 

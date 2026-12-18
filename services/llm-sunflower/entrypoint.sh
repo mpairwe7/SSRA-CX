@@ -25,6 +25,15 @@ exec "$server" \
   --ctx-size "${SUNFLOWER_MAX_MODEL_LEN:-8192}" \
   --threads "$threads" \
   --threads-batch "${SUNFLOWER_BATCH_THREADS:-$threads}" \
+  --batch-size "${SUNFLOWER_BATCH_SIZE:-512}" \
+  --ubatch-size "${SUNFLOWER_UBATCH_SIZE:-256}" \
+  --flash-attn "${SUNFLOWER_FLASH_ATTN:-on}" \
+  --cache-type-k "${SUNFLOWER_KV_CACHE_TYPE:-q8_0}" \
+  --cache-type-v "${SUNFLOWER_KV_CACHE_TYPE:-q8_0}" \
+  --cache-ram "${SUNFLOWER_CACHE_RAM_MIB:-512}" \
+  --cache-prompt \
+  --cont-batching \
+  --slot-prompt-similarity "${SUNFLOWER_SLOT_PROMPT_SIMILARITY:-0.5}" \
   --parallel "${SUNFLOWER_PARALLEL:-1}" \
   --no-webui \
   --jinja \
