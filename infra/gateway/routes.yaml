@@ -65,12 +65,12 @@ spec:
       - name: notifications
         url: "http://mcp-notifications:8111/mcp"
         audience: "mcp-notifications"
-  # Governed LLM route (ADR-0032). The reference enforcement server
+  # Governed LLM route (ADR-0032/034/035). The reference enforcement server
   # (services/agent-runtime/src/ssra_runtime/gateway_server.py) implements the same contract.
   llm:
     route: "/v1/chat/completions"
-    upstream: "http://sunflower-llm:8001/v1"   # transformers serve, CPU-only (ADR-0031/0032)
-    forcedModel: "Sunbird/Sunflower-Qwen3.5-9B-bnb-4bit@37246b26caf4e8ed8f883fbff1e51dbf00815104"
+    upstream: "http://sunflower-llm:8001/v1"   # CPU-only llama.cpp b12464 GGUF server (ADR-034/035)
+    forcedModel: "ssra-sovereign/sunflower-qwen3.5-9b"
     riskTierHeader: "X-SSRA-Risk-Tier"
     allowedTiers: ["T0", "T1", "T2", "T3"]   # T4 is human-only and never reaches a model
     maxTokensCap: 1024

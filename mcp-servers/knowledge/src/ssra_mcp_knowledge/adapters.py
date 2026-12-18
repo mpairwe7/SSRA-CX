@@ -302,20 +302,58 @@ def _compute_anchor_domain_boost(norm_query: str, anchor: str) -> float:
             "expire",
             "confidential",
             "cancel",
+            "deregistration",
             "two tins",
             "legal status",
+            "status change",
+            "notify",
+            "another person",
             "تنتهي صلاحيه",
             "سريه",
+            "الغاء",
             "bikhlas",
             "sirri",
         )
     )
+    is_etr_ict_query = any(
+        k in norm_query
+        for k in (
+            "etr",
+            "electronic tax register",
+            "digital tax stamp",
+            "digital stamp",
+            "ict policy",
+            "code of conduct",
+            "ethics",
+        )
+    )
+    is_mandate_appeals_query = any(
+        k in norm_query
+        for k in (
+            "legal mandate",
+            "mandate of the south sudan",
+            "appeals board",
+            "divisions exist",
+            "transition from national revenue",
+            "invalidate prior",
+            "administrative remedies",
+        )
+    )
     is_tin_query = (
-        any(
-            k in norm_query
-            for k in ("tin", "tasjil", "register", "الرقم الضريبي", "الرقم التعريفي")
+        (
+            re.search(r"\btin\b", norm_query) is not None
+            or any(
+                k in norm_query
+                for k in ("tasjil", "sajil", "الرقم الضريبي", "الرقم التعريفي", "رقم التعريف")
+            )
+            or (
+                re.search(r"\bregister(?:ing|ed)?\b", norm_query) is not None
+                and not is_etr_ict_query
+            )
         )
         and not is_tin_faq_query
+        and not is_etr_ict_query
+        and not is_mandate_appeals_query
     )
     is_tcc_query = any(
         k in norm_query
@@ -331,14 +369,39 @@ def _compute_anchor_domain_boost(norm_query: str, anchor: str) -> float:
         k in norm_query
         for k in (
             "customs",
+            "tariff",
             "exchange rate",
             "boss",
             "جمارك",
+            "جمرك",
+            "الامتعه",
             "سعر الصرف",
             "gamarik",
             "accreditation permit",
             "trade.eservices.gov.ss",
             "passenger baggage",
+            "baggage",
+            "luggage",
+            "export duty",
+            "re-export",
+            "banknotes",
+            "precious metals",
+            "jewelry",
+            "iron and steel",
+            "medical",
+            "surgical",
+            "chapter 2",
+            "chapter 3",
+            "chapter 22",
+            "chapter 24",
+            "chapter 39",
+            "chapter 41",
+            "chapter 49",
+            "chapter 71",
+            "chapter 99",
+            "chapter 100",
+            "chapter 101",
+            "chapter 102",
         )
     )
     is_bpt_query = any(
@@ -347,8 +410,12 @@ def _compute_anchor_domain_boost(norm_query: str, anchor: str) -> float:
             "business profit tax",
             "bpt",
             "advance bpt",
+            "badaa",
             "rental investment",
+            "fiscal year",
             "ضريبه ارباح الاعمال",
+            "الاستثمارات الايجاريه",
+            "شركات العقارات",
             "dariba ta arbah",
         )
     )
@@ -356,7 +423,12 @@ def _compute_anchor_domain_boost(norm_query: str, anchor: str) -> float:
         k in norm_query
         for k in (
             "withholding tax",
+            "wht",
+            "technical",
+            "management fee",
+            "professional fee",
             "government contractor",
+            "contractor",
             "mobile money commission",
             "end of service",
             "eosb",
@@ -364,16 +436,70 @@ def _compute_anchor_domain_boost(norm_query: str, anchor: str) -> float:
     )
     is_excise_query = any(
         k in norm_query
-        for k in ("excise", "beer", "cigarettes", "tobacco", "perfumes", "passenger cars")
+        for k in (
+            "excise",
+            "beer",
+            "cigarettes",
+            "perfumes",
+            "passenger cars",
+            "lottery",
+            "gaming",
+            "betting",
+            "royalty",
+            "8702",
+            "8703",
+            "8704",
+            "8707",
+            "8711",
+        )
+    )
+    is_paye_bracket_or_filing_query = any(
+        k in norm_query
+        for k in (
+            "paye",
+            "payroll",
+            "marginal",
+            "bracket",
+            "50,000",
+            "50000",
+            "150,000",
+            "150000",
+            "300,000",
+            "300000",
+            "exempt band",
+            "threshold",
+            "deadline",
+            "timezone",
+        )
     )
     is_support_tools_query = any(
-        k in norm_query for k in ("support@nra.gov.ss", "e-invoice-search", "helpdesk", "918806493")
+        k in norm_query
+        for k in (
+            "support@nra.gov.ss",
+            "e-invoice-search",
+            "helpdesk",
+            "918806493",
+            "official support",
+            "verification tools",
+            "public notices",
+        )
     )
     is_einvoice_query = any(
         k in norm_query for k in ("b2b e-invoice", "e-invoice", "qr code", "purchases")
     )
     is_filing_manual_query = any(
-        k in norm_query for k in ("forgot your tin", "excel", "tax-code template", "switch between")
+        k in norm_query
+        for k in (
+            "forgot your tin",
+            "excel",
+            "tax-code template",
+            "switch between",
+            "amend",
+            "declaration",
+            "payment slip",
+            "fee charged",
+            "official ssra fee",
+        )
     )
     is_ecustoms_manual_query = any(
         k in norm_query
@@ -383,7 +509,10 @@ def _compute_anchor_domain_boost(norm_query: str, anchor: str) -> float:
             "sad form 17a",
             "release note",
             "declaration stages",
+            "8 stages",
             "customs declaration",
+            "clearing agent",
+            "selectivity",
         )
     )
     is_faq_penalty_query = any(
@@ -395,6 +524,7 @@ def _compute_anchor_domain_boost(norm_query: str, anchor: str) -> float:
             "late payment",
             "underestimation",
             "penalty",
+            "downpayment",
             "غرامه التاخير",
             "gharama",
         )
@@ -403,15 +533,32 @@ def _compute_anchor_domain_boost(norm_query: str, anchor: str) -> float:
         k in norm_query
         for k in (
             "depreciation",
+            "depreciates",
             "tangible property",
             "intangible property",
             "15 april",
             "quarterly advance",
+            "category 1",
+            "category 2",
+            "category 3",
+            "warehouse",
+            "trucks",
         )
     )
     is_pit_nsif_query = any(
         k in norm_query
-        for k in ("nsif", "social insurance", "pension deduction", "diplomatic", "8%")
+        for k in (
+            "nsif",
+            "social insurance",
+            "pension deduction",
+            "diplomatic",
+            "diplomats",
+            "ngo",
+            "humanitarian",
+            "personal harm",
+            "property damage",
+            "8%",
+        )
     )
 
     if is_tin_faq_query and "FAQs-TIN-Validity-Confidentiality" in anchor:
@@ -422,31 +569,63 @@ def _compute_anchor_domain_boost(norm_query: str, anchor: str) -> float:
         and not is_tcc_query
         and not is_ecustoms_manual_query
         and not is_einvoice_query
+        and not is_bpt_query
+        and not is_filing_manual_query
     ):
         boost += 6.0
     if is_tcc_query and "TCC" in anchor:
-        boost += 7.0
+        boost += 7.5
     if is_customs_query and "Customs-Valuation-FX" in anchor and not is_ecustoms_manual_query:
-        boost += 6.5
-    if is_bpt_query and "Business-Profit-Tax" in anchor:
-        boost += 6.5
-    if is_wht_query and "Withholding-Tax" in anchor:
-        boost += 6.5
-    if is_excise_query and "Excise-Tax-Schedule" in anchor:
-        boost += 6.5
+        boost += 7.5
+    if is_bpt_query and "Business-Profit-Tax" in anchor and not is_depreciation_query:
+        boost += 8.0
+    if is_wht_query and "Withholding-Tax" in anchor and not is_faq_penalty_query:
+        boost += 9.5
+    if (
+        is_excise_query
+        and "Excise-Tax-Schedule" in anchor
+        and not (
+            "customs tariff" in norm_query
+            or "customs import duty" in norm_query
+            or "chapter 22" in norm_query
+            or "chapter 24" in norm_query
+        )
+    ):
+        boost += 7.0
+    if (
+        is_paye_bracket_or_filing_query
+        and "PAYE-Filing" in anchor
+        and not is_pit_nsif_query
+        and not is_faq_penalty_query
+        and not is_filing_manual_query
+    ):
+        boost += 9.0
+    if is_etr_ict_query and "ETR-Digital-Stamps-And-ICT-Policy-2026" in anchor:
+        boost += 9.0
+    if is_mandate_appeals_query and "Mandate-And-Appeals-Board" in anchor:
+        boost += 9.0
     if is_support_tools_query and "Official-Support-And-Verification-Tools" in anchor:
-        boost += 6.5
-    if is_einvoice_query and "B2B-EInvoice" in anchor:
         boost += 7.0
+    if is_einvoice_query and "B2B-EInvoice" in anchor and not is_filing_manual_query:
+        boost += 7.5
     if is_filing_manual_query and "Declaration-And-Filing" in anchor:
-        boost += 7.0
+        boost += 8.5
     if is_ecustoms_manual_query and "eCustoms-Declaration" in anchor:
-        boost += 7.5
+        boost += 8.0
     if is_faq_penalty_query and "Penalties-Extensions-And-Installments" in anchor:
-        boost += 7.5
+        boost += 11.0
     if is_depreciation_query and "Depreciation-And-Quarterly-Advance-Tax" in anchor:
-        boost += 7.5
-    if is_pit_nsif_query and "PIT-Exemptions-And-8-Percent-NSIF" in anchor:
+        boost += 10.5
+    if (
+        is_pit_nsif_query
+        and "PIT-Exemptions-And-8-Percent-NSIF" in anchor
+        and not (
+            "threshold" in norm_query
+            or "exempt band" in norm_query
+            or "50000" in norm_query
+            or "50,000" in norm_query
+        )
+    ):
         boost += 7.5
     return boost
 

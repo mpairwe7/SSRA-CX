@@ -472,6 +472,17 @@ facts:
     approved_by: "SSRA Legal Directorate (Seed 2026.10.1)"
     version: "2026.10.1"
 
+  - key: "customs.banknotes_threshold_ch49.max_usd"
+    value: "10000"
+    unit: "USD"
+    currency: "USD"
+    applies_to: "Chapter 49 foreign currency banknote declaration threshold above which 0.5% duty applies"
+    effective_from: "2024-12-02"
+    effective_to: null
+    legal_ref: "Financial Act 2024/2025 Customs Schedule & Customs Service Act 2013"
+    approved_by: "SSRA Legal Directorate (Seed 2026.10.1)"
+    version: "2026.10.1"
+
   - key: "customs.precious_metals_ch71.rate_percent"
     value: "40"
     unit: "PERCENT"

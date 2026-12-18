@@ -252,6 +252,14 @@ services:
           memory: 1G
           pids: 256
 
+  edge-gateway:
+    deploy:
+      resources:
+        limits:
+          cpus: "2.0"
+          memory: 512M
+          pids: 256
+
   agent-runtime:
     environment:
       SSRA_RUNTIME_MODE: production
