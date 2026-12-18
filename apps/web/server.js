@@ -2128,7 +2128,35 @@ function renderPwaShellHtml(locale, nonce) {
         return null;
       }
 
-      async function clearActiveAuthSession() {
+      const AUTH_BROADCAST_CHANNEL_NAME = "ssra-auth-session-v1";
+      let authSyncChannel = null;
+      try {
+        if (typeof BroadcastChannel === "function") {
+          authSyncChannel = new BroadcastChannel(AUTH_BROADCAST_CHANNEL_NAME);
+        }
+      } catch {}
+      let signOutInFlight = false;
+
+      function clearOidcClientStorage() {
+        try {
+          sessionStorage.removeItem("ssra_pkce_verifier");
+          sessionStorage.removeItem("ssra_oidc_state");
+          sessionStorage.removeItem("ssra_oidc_nonce");
+          sessionStorage.removeItem("ssra_oidc_return_to");
+          sessionStorage.removeItem("ssra_oidc_redirect_uri");
+        } catch {}
+      }
+
+      async function clearActiveAuthSession(triggerBtn) {
+        if (signOutInFlight) return false;
+        signOutInFlight = true;
+        const btn = triggerBtn || document.getElementById("rail-register-btn");
+        const prevText = btn ? btn.textContent : "";
+        if (btn) {
+          btn.disabled = true;
+          btn.setAttribute("aria-busy", "true");
+          btn.textContent = "Signing out…";
+        }
         try {
           const resp = await fetch("/realms/ssra/protocol/openid-connect/logout", {
             method: "POST",
@@ -2139,19 +2167,63 @@ function renderPwaShellHtml(locale, nonce) {
             throw new Error("SERVER_LOGOUT_FAILED");
           }
         } catch {
-          const announcer = document.getElementById("chat-announcer");
-          if (announcer) {
-            announcer.textContent = "Server sign-out did not complete. Please select Sign out again to retry.";
+          signOutInFlight = false;
+          if (btn) {
+            btn.disabled = false;
+            btn.removeAttribute("aria-busy");
+            if (prevText) btn.textContent = prevText;
           }
+          const errMsg = "Server sign-out did not complete. Please select Sign out again to retry.";
+          const announcer = document.getElementById("chat-announcer");
+          if (announcer) announcer.textContent = errMsg;
+          if (hintEl) hintEl.textContent = errMsg;
           return false;
         }
         try {
           localStorage.removeItem(AUTH_SESSION_STORAGE_KEY);
         } catch {}
+        clearOidcClientStorage();
+        try {
+          authSyncChannel?.postMessage({ type: "LOGOUT", reason: "self", ts: Date.now() });
+        } catch {}
         dispatchSwLogoutPurge();
+        signOutInFlight = false;
+        if (btn) {
+          btn.disabled = false;
+          btn.removeAttribute("aria-busy");
+        }
         syncRailAuthButtons();
+        const okMsg = "Signed out cleanly. Close this browser tab if you are on a shared device.";
+        const announcer = document.getElementById("chat-announcer");
+        if (announcer) announcer.textContent = okMsg;
+        if (hintEl) hintEl.textContent = okMsg;
         return true;
       }
+
+      function handleRemoteSessionChange(reason) {
+        clearOidcClientStorage();
+        dispatchSwLogoutPurge();
+        syncRailAuthButtons();
+        if (reason === "logout") {
+          const msg = "Your session ended in another browser tab.";
+          const announcer = document.getElementById("chat-announcer");
+          if (announcer) announcer.textContent = msg;
+          if (hintEl) hintEl.textContent = msg;
+        }
+      }
+      if (authSyncChannel) {
+        authSyncChannel.addEventListener("message", (ev) => {
+          if (ev?.data?.type === "LOGOUT") {
+            try { localStorage.removeItem(AUTH_SESSION_STORAGE_KEY); } catch {}
+            handleRemoteSessionChange("logout");
+          }
+        });
+      }
+      window.addEventListener("storage", (e) => {
+        if (e.key === AUTH_SESSION_STORAGE_KEY) {
+          handleRemoteSessionChange(e.newValue ? "login" : "logout");
+        }
+      });
 
       function syncRailAuthButtons() {
         const signInBtnEl = document.getElementById("rail-signin-btn");
@@ -4663,10 +4735,10 @@ function renderPwaShellHtml(locale, nonce) {
         }
         window.location.assign("/signin");
       });
-      document.getElementById("rail-register-btn")?.addEventListener("click", async () => {
+      document.getElementById("rail-register-btn")?.addEventListener("click", async (e) => {
         const authSess = readActiveAuthSession();
         if (authSess) {
-          await clearActiveAuthSession();
+          await clearActiveAuthSession(e.currentTarget);
           return;
         }
         window.location.assign("/signup");
@@ -4787,8 +4859,9 @@ function renderPwaShellHtml(locale, nonce) {
           speakAssistantReply(sample);
           return;
         }
-        if (e.target.closest("#settings-signout-btn")) {
-          clearActiveAuthSession().then((ok) => {
+        const settingsSignOutBtn = e.target.closest("#settings-signout-btn");
+        if (settingsSignOutBtn) {
+          clearActiveAuthSession(settingsSignOutBtn).then((ok) => {
             if (ok) renderSettingsTabContent("profile");
           });
           return;
@@ -7940,7 +8013,11 @@ const server = http.createServer(async (req, res) => {
           const rawLogoutBody = await readRequestBody(req);
           const formLogout = new URLSearchParams(rawLogoutBody);
           const rawPostRedirect = (formLogout.get("post_logout_redirect_uri") || "/signin").trim();
-          if (rawPostRedirect === "/en" || rawPostRedirect === "/signin") {
+          if (
+            rawPostRedirect === "/en" ||
+            rawPostRedirect === "/signin" ||
+            rawPostRedirect === "/signin?signed_out=1"
+          ) {
             postTarget = rawPostRedirect;
           } else {
             const parsedPost = new URL(rawPostRedirect);
@@ -7948,7 +8025,11 @@ const server = http.createServer(async (req, res) => {
               parsedPost.origin.toLowerCase() === expectedOrigin.toLowerCase() &&
               (parsedPost.pathname === "/en" || parsedPost.pathname === "/signin")
             ) {
-              postTarget = parsedPost.pathname;
+              postTarget =
+                parsedPost.pathname === "/signin" &&
+                parsedPost.searchParams.get("signed_out") === "1"
+                  ? "/signin?signed_out=1"
+                  : parsedPost.pathname;
             }
           }
         } catch {}

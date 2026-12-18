@@ -217,6 +217,16 @@ def main() -> None:
         and "ILLUSTRATIVE_FALLBACK" in ops_ui_src
         and ':root[dir="rtl"] .staff-rail' in ops_ui_src
         and "window.visualViewport" in ops_ui_src
+        and 'id="ops-notif-btn"' in ops_ui_src
+        and 'id="ops-notif-drawer"' in ops_ui_src
+        and 'id="ops-signout-backdrop"' in ops_ui_src
+        and 'id="ops-shortcuts-backdrop"' in ops_ui_src
+        and 'id="ops-density-btn"' in ops_ui_src
+        and "scroll-padding-top:" in ops_ui_src
+        and "BroadcastChannel" in ops_ui_src
+        and "BroadcastChannel" in web_srv_src
+        and "POST_LOGOUT_NOTICE_KEY" in ops_ui_src
+        and "/signin?signed_out=1" in web_srv_src
         and "All Nodes Healthy" not in ops_ui_src
     ), (
         "Lighthouse / Mobile Responsiveness / WCAG 2.2 AA invariants missing (compression, robots.txt, meta description, aria-checked, or mobile drawer)"
@@ -666,6 +676,24 @@ def main() -> None:
         # Verify session token is still valid (200) after denied cross-site GET /logout and before POST /logout
         conn = http.client.HTTPConnection("127.0.0.1", 39123, timeout=2.0)
         conn.request(
+            "POST",
+            "/realms/ssra/protocol/openid-connect/logout",
+            body=urllib.parse.urlencode({"post_logout_redirect_uri": "/signin?signed_out=1"}),
+            headers={
+                "Content-Type": "application/x-www-form-urlencoded",
+                "Sec-Fetch-Site": "same-origin",
+            },
+        )
+        resp_lo_redir = conn.getresponse()
+        lo_redir_loc = resp_lo_redir.getheader("Location") or ""
+        resp_lo_redir.read()
+        conn.close()
+        assert resp_lo_redir.status == 303 and lo_redir_loc == "/signin?signed_out=1", (
+            f"Expected 303 -> /signin?signed_out=1 on POST /logout, got {resp_lo_redir.status} {lo_redir_loc}"
+        )
+
+        conn = http.client.HTTPConnection("127.0.0.1", 39123, timeout=2.0)
+        conn.request(
             "GET",
             "/realms/ssra/protocol/openid-connect/userinfo",
             headers={"Authorization": f"Bearer {sess_token}"},
@@ -707,6 +735,24 @@ def main() -> None:
             and "Secure" in host_clear_cookie
         ), (
             f"Expected 200 + Clear-Site-Data + __Host- expiry on HTTPS POST /logout, got {resp_lo.status}"
+        )
+
+        conn = http.client.HTTPConnection("127.0.0.1", 39123, timeout=2.0)
+        conn.request(
+            "POST",
+            "/realms/ssra/protocol/openid-connect/logout",
+            body=urllib.parse.urlencode({"post_logout_redirect_uri": "/signin?signed_out=1"}),
+            headers={
+                "Content-Type": "application/x-www-form-urlencoded",
+                "Sec-Fetch-Site": "same-origin",
+            },
+        )
+        resp_lo_redir = conn.getresponse()
+        lo_redir_loc = resp_lo_redir.getheader("Location") or ""
+        resp_lo_redir.read()
+        conn.close()
+        assert resp_lo_redir.status == 303 and lo_redir_loc == "/signin?signed_out=1", (
+            f"Expected 303 -> /signin?signed_out=1 on POST /logout, got {resp_lo_redir.status} {lo_redir_loc}"
         )
 
         conn = http.client.HTTPConnection("127.0.0.1", 39123, timeout=2.0)
