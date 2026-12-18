@@ -3,6 +3,8 @@ import {
   checkPerformanceBudgets,
   createBrowserTraceparent,
   isValidW3cTraceparent,
+  sendClientErrorBeacon,
+  sendWebVitalsBeacon,
 } from "../src/index.js";
 
 describe("@ssra/telemetry performance budget gates", () => {
@@ -37,5 +39,38 @@ describe("@ssra/telemetry performance budget gates", () => {
     expect(isValidW3cTraceparent(tp)).toBe(true);
     expect(createBrowserTraceparent(tp)).toBe(tp);
     expect(isValidW3cTraceparent("invalid-tp")).toBe(false);
+
+    const sent: Array<{ url: string; body: string }> = [];
+    expect(
+      sendWebVitalsBeacon("/v1/telemetry/vitals", [], (url, body) => {
+        sent.push({ url, body });
+        return true;
+      }),
+    ).toBe(false);
+    expect(
+      sendWebVitalsBeacon(
+        "/v1/telemetry/vitals",
+        [{ name: "LCP", value: 1250, rating: "good" }],
+        (url, body) => {
+          sent.push({ url, body });
+          return true;
+        },
+      ),
+    ).toBe(true);
+    expect(
+      sendClientErrorBeacon(
+        "/v1/telemetry/errors",
+        { kind: "error", route: "/en/chat", name: "TypeError" },
+        (url, body) => {
+          sent.push({ url, body });
+          return true;
+        },
+      ),
+    ).toBe(true);
+    expect(sent).toHaveLength(2);
+    expect(sent[0]?.url).toBe("/v1/telemetry/vitals");
+    expect(sent[0]?.body).toContain('"metrics":[');
+    expect(sent[1]?.body).toContain('"kind":"error"');
+    expect(sent[1]?.body).not.toContain('"status"');
   });
 });

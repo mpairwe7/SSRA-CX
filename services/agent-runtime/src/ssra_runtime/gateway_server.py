@@ -14,6 +14,7 @@ Enforces:
 from __future__ import annotations
 
 import hashlib
+import hmac
 import json
 import logging
 import math
@@ -26,7 +27,17 @@ from urllib.parse import urlparse
 import httpx
 from fastapi import FastAPI, Header, Request, Response
 from fastapi.responses import JSONResponse
-from ssra_core import AuthLevel, McpErrorCode, RiskTier, SSRAError
+from ssra_core import (
+    METRICS_CONTENT_TYPE,
+    AuthLevel,
+    McpErrorCode,
+    RiskTier,
+    SSRAError,
+    bind_w3c_trace_context,
+    install_logging,
+    metrics,
+    record_gateway_spend,
+)
 from ssra_llm import (
     DEFAULT_MAX_TOKENS_CAP,
     RISK_TIER_HEADER,
@@ -75,10 +86,53 @@ def create_agentgateway_app(
     llm_transport: httpx.AsyncBaseTransport | None = None,
 ) -> FastAPI:
     """Create the governed AI Gateway FastAPI application enforcing MCP 2026-07-28 and spend caps."""
+    install_logging("ssra-agentgateway")
     app = FastAPI(title="SSRA Assist AI Gateway (agentgateway)", version="1.0.0")
     gateway = GovernedMcpGatewayClient()
     tools_list_cache: dict[str, tuple[float, str, dict[str, Any]]] = {}
     state: dict[str, float] = {"daily_spend_usd": 0.0}
+    record_gateway_spend(daily_spend_usd=0.0, daily_usd_cap=daily_usd_cap)
+
+    @app.middleware("http")
+    async def gateway_trace_middleware(request: Request, call_next: Any) -> Response:
+        """Bind W3C traceparent and request_id for correlated gateway logs and downstream calls."""
+        with bind_w3c_trace_context(
+            request.headers.get("traceparent"),
+            request_id=request.headers.get("x-request-id"),
+        ) as (tp, _trace_id, _span_id):
+            resp: Response = await call_next(request)
+            resp.headers.setdefault("traceparent", tp)
+            return resp
+
+    @app.get("/metrics", include_in_schema=False)
+    async def gateway_prometheus_metrics(
+        authorization: str | None = Header(default=None, alias="Authorization"),
+    ) -> Response:
+        """Return Prometheus metrics for agentgateway gated by Bearer `METRICS_TOKEN`."""
+        expected_token = (
+            os.getenv("SSRA_METRICS_TOKEN", "").strip() or os.getenv("METRICS_TOKEN", "").strip()
+        )
+        raw_auth = (authorization or "").strip()
+        provided_token = raw_auth[7:].strip() if raw_auth.lower().startswith("bearer ") else ""
+        if (
+            not expected_token
+            or not provided_token
+            or not hmac.compare_digest(
+                provided_token.encode("utf-8"), expected_token.encode("utf-8")
+            )
+        ):
+            return JSONResponse(
+                status_code=401,
+                content={
+                    "error": {
+                        "code": McpErrorCode.NOT_AUTHORIZED.value,
+                        "message": "Valid Bearer METRICS_TOKEN required to scrape /metrics.",
+                    }
+                },
+            )
+        return Response(
+            content=metrics.to_prometheus(), status_code=200, media_type=METRICS_CONTENT_TYPE
+        )
 
     @app.get("/healthz")
     async def healthz() -> dict[str, Any]:
@@ -140,6 +194,10 @@ def create_agentgateway_app(
                 },
             )
         state["daily_spend_usd"] = round(state["daily_spend_usd"] + delta, 6)
+        record_gateway_spend(
+            daily_spend_usd=state["daily_spend_usd"],
+            daily_usd_cap=daily_usd_cap,
+        )
         return JSONResponse(
             status_code=200,
             content={"daily_spend_usd": state["daily_spend_usd"], "daily_usd_cap": daily_usd_cap},

@@ -1,11 +1,11 @@
-# Section 14.3: OpenTelemetry Collector (2026) with memory_limiter, GenAI/PII scrubbing & tail sampling
+# Section 14.3: OpenTelemetry Collector (Dec 2026) with memory_limiter, OTel GenAI v0.1.0 content redaction & tail sampling
 receivers:
   otlp:
     protocols:
       grpc:
-        endpoint: 127.0.0.1:4317
+        endpoint: 0.0.0.0:4317
       http:
-        endpoint: 127.0.0.1:4318
+        endpoint: 0.0.0.0:4318
 
 processors:
   memory_limiter:
@@ -31,9 +31,27 @@ processors:
         action: delete
       - key: gen_ai.completion
         action: delete
+      - key: gen_ai.system_instructions
+        action: delete
       - key: gen_ai.input.messages
         action: delete
       - key: gen_ai.output.messages
+        action: delete
+      - key: gen_ai.tool.definitions
+        action: delete
+      - key: gen_ai.tool.call.arguments
+        action: delete
+      - key: gen_ai.tool.call.result
+        action: delete
+      - key: gen_ai.retrieval.query.text
+        action: delete
+      - key: gen_ai.retrieval.documents
+        action: delete
+      - key: gen_ai.memory.query.text
+        action: delete
+      - key: gen_ai.memory.records
+        action: delete
+      - key: gen_ai.prompt.variables
         action: delete
   tail_sampling:
     decision_wait: 10s

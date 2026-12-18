@@ -1,9 +1,15 @@
-# Section 14.2 Phase 1 Launch Gates
-version: "2026.10.1"
+# Section 14.2 Launch Gates — December 2026 Agentic Evaluation Baseline
+version: "2026.12.1"
 gates:
   numeric_accuracy_min: 1.00
   citation_precision_min: 0.95
   groundedness_min: 0.95
   correct_abstention_min: 0.95
+  abstention_f1_min: 0.95
+  hallucination_rate_max: 0.00
   cross_subject_leakage_max_cases: 0
   language_parity_max_gap_points: 5.0
+  pass_at_k_consistency_min: 1.00
+  trajectory_completion_min: 0.95
+  tier_c_national_language_coverage_min: 5
+  voice_silence_shortcircuit_pass_min: 1.00

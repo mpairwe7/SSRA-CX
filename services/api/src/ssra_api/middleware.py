@@ -23,9 +23,8 @@ from fastapi.exceptions import RequestValidationError
 from pydantic import BaseModel, ConfigDict
 from ssra_core import (
     MAX_TELEMETRY_BODY_BYTES,
-    REQUEST_ID,
+    bind_w3c_trace_context,
     ensure_w3c_traceparent,
-    extract_w3c_trace_context,
     install_logging,
     metrics,
     record_http_security_event,
@@ -35,7 +34,6 @@ from ssra_core import (
 MAX_REQUEST_BODY_BYTES = 1_048_576
 MAX_IDEMPOTENCY_ENTRIES = 2048
 _VALID_HOST_RE = re.compile(r"^[A-Za-z0-9.\[\]:-]+$")
-_VALID_REQ_ID_RE = re.compile(r"^[A-Za-z0-9._:-]{1,64}$")
 
 SECURITY_HEADERS: dict[str, str] = {
     "X-Content-Type-Options": "nosniff",
@@ -137,13 +135,10 @@ def install_api_conventions_middleware(app: FastAPI) -> None:
         """Enforce RFC 9112 Host grammar, streaming body limits, caller-scoped idempotency, and ETag headers."""
         start_perf = time.perf_counter()
         raw_path = str(request.scope.get("path", "/"))
-        traceparent, trace_id, _ = extract_w3c_trace_context(request.headers.get("traceparent"))
-        raw_req_id = (request.headers.get("x-request-id") or "").strip()
-        req_id_token = REQUEST_ID.set(
-            raw_req_id if _VALID_REQ_ID_RE.match(raw_req_id) else f"req-{trace_id[:16]}"
-        )
-
-        try:
+        with bind_w3c_trace_context(
+            request.headers.get("traceparent"),
+            request_id=request.headers.get("x-request-id"),
+        ) as (traceparent, _trace_id, _span_id):
             # 1. Validate Host header per RFC 9112 §3.2 (CVE-2026-48710 & CVE-2026-54282)
             host_header = request.headers.get("host", "localhost")
             if not host_header or not _VALID_HOST_RE.match(host_header):
@@ -319,5 +314,3 @@ def install_api_conventions_middleware(app: FastAPI) -> None:
                 )
 
             return response
-        finally:
-            REQUEST_ID.reset(req_id_token)

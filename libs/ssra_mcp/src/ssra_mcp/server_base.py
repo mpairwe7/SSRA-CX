@@ -35,6 +35,7 @@ from ssra_core import (
     build_mcp_span_attributes,
     ensure_w3c_traceparent,
     new_id,
+    otlp_exporter,
     utc_now,
 )
 from ssra_security import (
@@ -737,6 +738,12 @@ class StatelessMcpServer:
             data_classification=tool.data_classification,
             traceparent=resolved_tp,
         )
+        otlp_exporter.emit_span(
+            name=otel_span.span_name,
+            attributes=otel_span.to_otel_dict(),
+            traceparent=resolved_tp,
+            service_name=f"ssra-mcp-{self.server_name}",
+        )
         response_envelope = {
             "resultType": "complete",
             "isError": False,
@@ -916,11 +923,17 @@ class StatelessMcpServer:
 
                 tool_name = str(req.params.get("name", ""))
                 arguments = dict(req.params.get("arguments", {}))
+                raw_meta = req.params.get("_meta")
+                meta_tp = (
+                    str(raw_meta.get("traceparent"))
+                    if isinstance(raw_meta, dict) and raw_meta.get("traceparent")
+                    else None
+                )
                 result = self.handle_call_tool(
                     tool_name=tool_name,
                     arguments=arguments,
                     bearer_token=authorization,
-                    traceparent=traceparent,
+                    traceparent=traceparent or meta_tp,
                 )
                 return JSONResponse(content=result, status_code=200)
             except SSRAError as err:

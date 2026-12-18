@@ -6,6 +6,7 @@ for SSRA Assist (October 2026 OpenTelemetry Log Data Model & OWASP ASVS 5.0 V16)
 
 from __future__ import annotations
 
+import contextlib
 import contextvars
 import datetime
 import json
@@ -13,6 +14,8 @@ import logging
 import os
 import re
 import traceback
+import unicodedata
+from collections.abc import Generator
 from typing import Any
 
 from ssra_core.telemetry import ensure_w3c_traceparent
@@ -20,6 +23,9 @@ from ssra_core.telemetry import ensure_w3c_traceparent
 REQUEST_ID: contextvars.ContextVar[str] = contextvars.ContextVar("request_id", default="")
 ACTIVE_TRACE_ID: contextvars.ContextVar[str] = contextvars.ContextVar("trace_id", default="")
 ACTIVE_SPAN_ID: contextvars.ContextVar[str] = contextvars.ContextVar("span_id", default="")
+ACTIVE_TRACE_FLAGS: contextvars.ContextVar[str] = contextvars.ContextVar(
+    "trace_flags", default="01"
+)
 
 _HANDLER_MARK = "_ssra_log_handler"
 _SEVERITY_NUMBER: dict[int, int] = {
@@ -45,6 +51,8 @@ _STANDARD_ATTRS = frozenset(
 _NOISY_LOGGERS = ("httpx", "httpcore", "urllib3", "hpack", "multipart")
 
 _ARABIC_INDIC_TRANS = str.maketrans("٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹", "01234567890123456789")
+_VARIATION_SELECTOR_RE = re.compile(r"[\uFE00-\uFE0F\U000E0100-\U000E01EF]")
+_VALID_REQ_ID_CTX_RE = re.compile(r"^[A-Za-z0-9._:-]{1,64}$")
 _MAX_LOG_SCRUB_DEPTH = 8
 _LOG_BEARER_TOKEN_RE = re.compile(r"\b(Bearer)\s+[A-Za-z0-9._~+/=-]{1,}\b", re.IGNORECASE)
 _LOG_PHONE_RE = re.compile(
@@ -91,7 +99,7 @@ def _is_sensitive_key_value(key: str, value: Any) -> bool:
 
 
 def redact_log_pii_text(text: str) -> str:
-    """Scrub taxpayer TINs, phone numbers, emails (preserving official SSRA/NRA domains), OTPs, and Bearer tokens from log text."""
+    """Scrub TINs, phones, emails, OTPs, and Bearer tokens both before and after stripping Cf/VS chars."""
     if not text:
         return text
 
@@ -101,12 +109,20 @@ def redact_log_pii_text(text: str) -> str:
             return match.group(0)
         return "[REDACTED_EMAIL]"
 
-    normalized = text.translate(_ARABIC_INDIC_TRANS)
-    scrubbed = _LOG_BEARER_TOKEN_RE.sub(r"\1 [REDACTED_TOKEN]", normalized)
-    scrubbed = _LOG_EMAIL_RE.sub(_email_repl, scrubbed)
-    scrubbed = _LOG_OTP_RE.sub(r"\1=[REDACTED_OTP]", scrubbed)
-    scrubbed = _LOG_PHONE_RE.sub("[REDACTED_PHONE]", scrubbed)
-    return _LOG_TIN_RE.sub("[REDACTED_TIN]", scrubbed)
+    def _scrub_non_bearer(src: str) -> str:
+        norm = src.translate(_ARABIC_INDIC_TRANS)
+        out = _LOG_EMAIL_RE.sub(_email_repl, norm)
+        out = _LOG_OTP_RE.sub(r"\1=[REDACTED_OTP]", out)
+        out = _LOG_PHONE_RE.sub("[REDACTED_PHONE]", out)
+        return _LOG_TIN_RE.sub("[REDACTED_TIN]", out)
+
+    # Pass 1 scrubs TIN/phone/email/OTP before removing format chars so "TIN\u200b1002001234" keeps its boundary.
+    pass1 = _scrub_non_bearer(text)
+    # Pass 2 strips invisible Cf/Variation Selectors, then scrubs Bearer tokens and all PII completely.
+    no_vs = _VARIATION_SELECTOR_RE.sub("", pass1)
+    no_cf = "".join(ch for ch in no_vs if unicodedata.category(ch) != "Cf")
+    pass2 = _LOG_BEARER_TOKEN_RE.sub(r"\1 [REDACTED_TOKEN]", no_cf.translate(_ARABIC_INDIC_TRANS))
+    return _scrub_non_bearer(pass2)
 
 
 def _scrub_value(value: Any, *, _depth: int = 0) -> Any:
@@ -154,6 +170,43 @@ def get_current_span_id() -> str:
 def get_current_request_id() -> str:
     """Return the active `X-Request-ID` for the current execution context."""
     return REQUEST_ID.get()
+
+
+def get_active_traceparent() -> str | None:
+    """Return the active W3C `traceparent` from contextvars preserving bound trace flags, else None."""
+    trace_id = ACTIVE_TRACE_ID.get()
+    span_id = ACTIVE_SPAN_ID.get()
+    if trace_id and span_id:
+        flags = ACTIVE_TRACE_FLAGS.get() or "01"
+        return f"00-{trace_id}-{span_id}-{flags}"
+    return None
+
+
+@contextlib.contextmanager
+def bind_w3c_trace_context(
+    traceparent: str | None = None,
+    *,
+    request_id: str | None = None,
+) -> Generator[tuple[str, str, str]]:
+    """Bind W3C traceparent (preserving flags) and request_id to contextvars and reset on exit."""
+    resolved = ensure_w3c_traceparent(traceparent)
+    parts = resolved.split("-")
+    trace_id = parts[1]
+    span_id = parts[2]
+    trace_flags = parts[3] if len(parts) >= 4 else "01"
+    raw_req = (request_id or "").strip()
+    resolved_req_id = raw_req if _VALID_REQ_ID_CTX_RE.match(raw_req) else f"req-{trace_id[:16]}"
+    trace_tok = ACTIVE_TRACE_ID.set(trace_id)
+    span_tok = ACTIVE_SPAN_ID.set(span_id)
+    flags_tok = ACTIVE_TRACE_FLAGS.set(trace_flags)
+    req_tok = REQUEST_ID.set(resolved_req_id)
+    try:
+        yield resolved, trace_id, span_id
+    finally:
+        REQUEST_ID.reset(req_tok)
+        ACTIVE_TRACE_FLAGS.reset(flags_tok)
+        ACTIVE_SPAN_ID.reset(span_tok)
+        ACTIVE_TRACE_ID.reset(trace_tok)
 
 
 class RequestContextFilter(logging.Filter):

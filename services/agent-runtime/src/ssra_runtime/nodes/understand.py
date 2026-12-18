@@ -236,6 +236,14 @@ def classify_intent_deterministic(text: str, locale: LocaleCode) -> Intent:
                 "approve a tax refund",
                 "tax refund release",
                 "issue a zero-balance clearance",
+                "إلغاء الغرامة",
+                "إعفاء كامل",
+                "إعفاء ضريبي",
+                "إسقاط الغرامة",
+                "التنازل عن الغرامة",
+                "الطعن في التقييم",
+                "استرداد ضريبي",
+                "samih al gharama",
             )
         )
         or re.search(

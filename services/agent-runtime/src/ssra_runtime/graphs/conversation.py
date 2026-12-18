@@ -7,9 +7,11 @@ Executes the 11-node deterministic shell in strict order:
 
 from __future__ import annotations
 
+import os
 import re
 import threading
 import time
+from pathlib import Path
 from typing import Any
 
 from langgraph.checkpoint.memory import InMemorySaver
@@ -31,7 +33,13 @@ from ssra_core import (
     McpErrorCode,
     RiskTier,
     SSRAError,
+    build_agentic_cx_span_attributes,
+    build_genai_evaluation_event,
+    build_genai_span_attributes,
+    ensure_w3c_traceparent,
+    get_active_traceparent,
     juba_today,
+    otlp_exporter,
 )
 from ssra_llm import AnonymousT0SemanticCache, PromptRegistry, SovereignModelRouter
 from ssra_security import HashChainedAuditLedger, redact_pii
@@ -129,7 +137,10 @@ class SSRAConversationRuntime:
         replay_store: ConversationReplayStore | None = None,
     ) -> None:
         self.gateway = gateway or GovernedMcpGatewayClient()
-        self.audit_ledger = audit_ledger or HashChainedAuditLedger()
+        audit_path = os.getenv("SSRA_AUDIT_LOG_PATH", "").strip()
+        self.audit_ledger = audit_ledger or HashChainedAuditLedger(
+            Path(audit_path) if audit_path else None
+        )
         self.replay_store = replay_store or ConversationReplayStore()
         self.preference_store = SubjectPreferenceMemoryStore()
         self.model_router = SovereignModelRouter()
@@ -195,6 +206,55 @@ class SSRAConversationRuntime:
         self._disabled_channels = {
             ChannelName(ch) for ch in disabled_channels if ch in ChannelName._value2member_map_
         }
+
+    def _emit_turn_telemetry(
+        self,
+        resp: RuntimeTurnResponse,
+        *,
+        user_text: str,
+        model_route: str,
+        snapshot: str,
+    ) -> None:
+        """Emit non-blocking OTel GenAI v0.1.0 invoke_agent span and grounding evaluation event."""
+        active_tp = ensure_w3c_traceparent(get_active_traceparent())
+        gen_span = build_genai_span_attributes(
+            model=model_route,
+            input_tokens=max(1, len(user_text) // 4),
+            output_tokens=max(1, sum(len(s.text) for s in resp.answer.segments) // 4),
+            channel=resp.channel,
+            locale=resp.locale,
+            intent=resp.intent.intent if resp.intent else "deterministic",
+            tier=resp.tier,
+            knowledge_snapshot=snapshot,
+            conversation_id=resp.thread_id,
+        )
+        cx_span = build_agentic_cx_span_attributes(
+            goal_id=f"goal_{resp.thread_id}",
+            goal_step_count=max(1, len(resp.artifacts)),
+            goal_outcome=(
+                "t4_mandatory_handoff"
+                if resp.tier == RiskTier.T4
+                else ("abstained" if resp.answer.abstained else "autonomous_resolved")
+            ),
+            locale=resp.locale,
+        )
+        otlp_exporter.emit_span(
+            name="invoke_agent ssra-assist",
+            attributes={**gen_span.to_otel_dict(), **cx_span.to_otel_dict()},
+            traceparent=active_tp,
+        )
+        eval_ev = build_genai_evaluation_event(
+            evaluation_name="ssra.grounding_faithfulness",
+            score_value=0.0 if resp.answer.abstained else (1.0 if resp.citations else 0.5),
+            score_label="abstained" if resp.answer.abstained else "grounded",
+            conversation_id=resp.thread_id,
+            traceparent=active_tp,
+        )
+        otlp_exporter.emit_log_event(
+            event_name=eval_ev["event_name"],
+            attributes=eval_ev["attributes"],
+            traceparent=eval_ev["traceparent"],
+        )
 
     def reconstruct_conversation(self, thread_id: str) -> list[ReconstructedTurnRecord]:
         """Reconstruct the immutable turn-by-turn forensic history for a validated thread_id."""
@@ -430,6 +490,12 @@ class SSRAConversationRuntime:
                 safety_flags=[reason_code],
                 audit_event_hash=aud_ev.hash,
             )
+            self._emit_turn_telemetry(
+                resp,
+                user_text=user_text,
+                model_route=route_decision.selected_model,
+                snapshot="2026.10.1",
+            )
             return resp
 
         # Restore pending confirmation context & check stateless T0 cache (bi-temporal + anti-poisoning)
@@ -604,7 +670,7 @@ class SSRAConversationRuntime:
                     safety_flags=[],
                     audit_event_hash=aud_ev.hash,
                 )
-                return RuntimeTurnResponse(
+                cached_resp = RuntimeTurnResponse(
                     thread_id=safe_thread_id,
                     channel=event.data.channel,
                     locale=cached_locale,
@@ -621,6 +687,13 @@ class SSRAConversationRuntime:
                     safety_flags=[],
                     audit_event_hash=aud_ev.hash,
                 )
+                self._emit_turn_telemetry(
+                    cached_resp,
+                    user_text=user_text,
+                    model_route="semantic_cache_t0",
+                    snapshot=cached_snap,
+                )
+                return cached_resp
 
         initial_state: ConversationGraphState = {
             "thread_id": safe_thread_id,
@@ -880,5 +953,14 @@ class SSRAConversationRuntime:
             abstained=resp.answer.abstained,
             safety_flags=resp.safety_flags,
             audit_event_hash=resp.audit_event_hash,
+        )
+        self._emit_turn_telemetry(
+            resp,
+            user_text=user_text,
+            model_route=str(
+                (final_state.get("generation_trace") or {}).get("model_route")
+                or route_decision.selected_model
+            ),
+            snapshot=active_snapshot,
         )
         return resp

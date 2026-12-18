@@ -71,6 +71,32 @@
           "expr": "ssra_qdrant_index_drift"
         }
       ]
+    },
+    {
+      "id": 6,
+      "title": "Agentic Guardrail Triggers & Gateway Spend Ratio (ASI01-ASI08)",
+      "type": "timeseries",
+      "targets": [
+        {
+          "expr": "sum by (guard) (rate(ssra_guardrail_triggers_total[5m]))"
+        },
+        {
+          "expr": "ssra_gateway_spend_ratio"
+        }
+      ]
+    },
+    {
+      "id": 7,
+      "title": "Voice ASR & TTS Outcomes and p95 Latency",
+      "type": "timeseries",
+      "targets": [
+        {
+          "expr": "sum by (backend, outcome) (rate(ssra_voice_asr_total[5m]))"
+        },
+        {
+          "expr": "histogram_quantile(0.95, sum by (le, backend) (rate(ssra_voice_asr_duration_ms_bucket[5m])))"
+        }
+      ]
     }
   ]
 }

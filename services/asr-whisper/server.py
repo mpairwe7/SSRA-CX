@@ -30,6 +30,7 @@ detection is not used (the model card advises against it): an unmapped language 
 
 from __future__ import annotations
 
+import datetime
 import io
 import json
 import logging
@@ -42,7 +43,27 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, urlparse
 
-logging.basicConfig(level=logging.INFO, format="%(asctime)s asr %(levelname)s %(message)s")
+
+class _AsrJsonFormatter(logging.Formatter):
+    """Single-line JSON formatter for ASR structured logs (no PII/audio payloads)."""
+
+    def format(self, record: logging.LogRecord) -> str:
+        return json.dumps(
+            {
+                "timestamp": datetime.datetime.fromtimestamp(
+                    record.created, tz=datetime.UTC
+                ).isoformat(),
+                "level": record.levelname,
+                "logger": record.name,
+                "service": "ssra-asr-whisper",
+                "message": record.getMessage(),
+            }
+        )
+
+
+_asr_handler = logging.StreamHandler()
+_asr_handler.setFormatter(_AsrJsonFormatter())
+logging.basicConfig(level=logging.INFO, handlers=[_asr_handler], force=True)
 log = logging.getLogger("ssra-asr")
 
 MODEL_ID = os.environ.get("SSRA_ASR_MODEL", "Sunbird/faster-whisper-51-african-languages")

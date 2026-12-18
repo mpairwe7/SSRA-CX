@@ -94,3 +94,83 @@ export function createBrowserTraceparent(existing?: string): string {
     .join("");
   return `00-${hex.slice(0, 32)}-${hex.slice(32, 48)}-01`;
 }
+
+export interface WebVitalBeaconMetric {
+  readonly name: "LCP" | "INP" | "CLS" | "FCP" | "TTFB";
+  readonly value: number;
+  readonly rating: "good" | "needs-improvement" | "poor";
+  readonly route?: string;
+  readonly navigation_type?: string;
+}
+
+export interface ClientErrorBeaconPayload {
+  readonly kind: "error" | "unhandledrejection" | "boundary" | "global-boundary";
+  readonly route: string;
+  readonly name?: string;
+  readonly digest?: string;
+  readonly source?: string;
+}
+
+/**
+ * Send anonymous Core Web Vitals beacons to `/v1/telemetry/vitals` matching `WebVitalsBatch`.
+ */
+export function sendWebVitalsBeacon(
+  endpoint: string,
+  metrics: readonly WebVitalBeaconMetric[],
+  sender?: (url: string, body: string) => boolean,
+): boolean {
+  if (metrics.length === 0) {
+    return false;
+  }
+  const bounded = metrics.slice(0, 20).map((m) => ({
+    name: m.name,
+    value: m.value,
+    rating: m.rating,
+    ...(m.route !== undefined ? { route: m.route.slice(0, 200) } : {}),
+    ...(m.navigation_type !== undefined ? { navigation_type: m.navigation_type.slice(0, 32) } : {}),
+  }));
+  const body = JSON.stringify({ metrics: bounded });
+  if (sender) {
+    return sender(endpoint, body);
+  }
+  if (
+    typeof globalThis.navigator !== "undefined" &&
+    typeof globalThis.navigator.sendBeacon === "function"
+  ) {
+    return globalThis.navigator.sendBeacon(
+      endpoint,
+      new Blob([body], { type: "application/json" }),
+    );
+  }
+  return false;
+}
+
+/**
+ * Send message-free anonymous client error telemetry to `/v1/telemetry/errors` matching `ClientError`.
+ */
+export function sendClientErrorBeacon(
+  endpoint: string,
+  report: ClientErrorBeaconPayload,
+  sender?: (url: string, body: string) => boolean,
+): boolean {
+  const body = JSON.stringify({
+    kind: report.kind,
+    route: report.route.slice(0, 200),
+    ...(report.name !== undefined ? { name: report.name.slice(0, 80) } : {}),
+    ...(report.digest !== undefined ? { digest: report.digest.slice(0, 64) } : {}),
+    ...(report.source !== undefined ? { source: report.source.slice(0, 200) } : {}),
+  });
+  if (sender) {
+    return sender(endpoint, body);
+  }
+  if (
+    typeof globalThis.navigator !== "undefined" &&
+    typeof globalThis.navigator.sendBeacon === "function"
+  ) {
+    return globalThis.navigator.sendBeacon(
+      endpoint,
+      new Blob([body], { type: "application/json" }),
+    );
+  }
+  return false;
+}
