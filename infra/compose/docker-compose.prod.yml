@@ -125,7 +125,9 @@ services:
   # OQ-021: the vendored agentgateway v0.11.2 is not yet started with this file (it runs with an
   # empty config), so this procedure only takes effect once OQ-021 is resolved. Until then use the
   # GPU stack, whose reference `ssra-agentgateway` enforces the route (docker-compose.gpu.yml).
-  #   SSRA_LLM_GATEWAY_URL=http://agentgateway:8088/v1 \
+  #   SSRA_LLM_GATEWAY_URL=http://agentgateway:8090/v1 \
+  #   SSRA_LLM_UPSTREAM_URL=http://vllm-sovereign:8001/v1 \
+  #   SSRA_LLM_MODEL=Sunbird/Sunflower-Qwen3.5-9B \
   #   SSRA_GATEWAY_ROUTES_FILE=../gateway/routes.vllm-fp8.yaml \
   #   docker compose -f docker-compose.yml -f docker-compose.prod.yml --profile prod --profile vllm-fp8 \
   #     --scale sunflower-llm=0 up -d
@@ -250,6 +252,14 @@ services:
         limits:
           cpus: "2.0"
           memory: 1G
+          pids: 256
+
+  edge-gateway:
+    deploy:
+      resources:
+        limits:
+          cpus: "2.0"
+          memory: 512M
           pids: 256
 
   agent-runtime:

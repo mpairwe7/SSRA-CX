@@ -14,6 +14,7 @@ from ssra_core import (
     LocaleCode,
     RiskTier,
     evaluate_flag,
+    record_guardrail_trigger,
 )
 
 from ssra_runtime.guardrails import (
@@ -239,6 +240,7 @@ def input_guard_node(state: ConversationGraphState) -> dict[str, Any]:
             citations=[],
             priority="HIGH",
         )
+        record_guardrail_trigger("prompt_injection", reason=",".join(injection.flags[:3]))
         return {
             "locale": detected_loc,
             "language_state": lang_state,
@@ -304,12 +306,16 @@ def output_guard_node(state: ConversationGraphState) -> dict[str, Any]:
     failures: list[str] = []
     if not grounding_res.passed and grounding_res.reason:
         failures.append(f"GROUNDING_FAILED:{grounding_res.reason}")
+        record_guardrail_trigger("grounding", reason=grounding_res.reason[:80])
     if not num_res.passed and num_res.reason:
         failures.append(f"NUMERIC_PROVENANCE_FAILED:{num_res.reason}")
+        record_guardrail_trigger("numeric_provenance", reason=num_res.reason[:80])
     if not pii_res.passed and pii_res.reason:
         failures.append(f"PII_GUARD_FAILED:{pii_res.reason}")
+        record_guardrail_trigger("cross_subject_pii", reason=pii_res.reason[:80])
     if not neutral_res.passed and neutral_res.reason:
         failures.append(f"NEUTRALITY_GUARD_FAILED:{neutral_res.reason}")
+        record_guardrail_trigger("neutrality", reason=neutral_res.reason[:80])
 
     if not failures:
         return {

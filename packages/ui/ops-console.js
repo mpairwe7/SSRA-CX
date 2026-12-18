@@ -43,7 +43,7 @@ const DESTINATIONS = [
     navLabel: "Overview",
     group: "Work",
     icon: ICONS.gauge,
-    roles: ["ssra_admin", "ssra_auditor", "ssra_staff"],
+    roles: ["ssra_admin", "ssra_auditor"],
   },
   {
     href: "/agent",
@@ -436,7 +436,14 @@ function renderAuthDivider() {
   return `<div class="auth-divider"><span class="auth-divider-line" aria-hidden="true"></span><span>or</span><span class="auth-divider-line" aria-hidden="true"></span></div>`;
 }
 
-function renderSignInCard(publicAssistantUrl = "http://127.0.0.1:3000/en") {
+function renderSignInCard(
+  publicAssistantUrl = "http://127.0.0.1:3000/en",
+  authError = "",
+  nextPath = "",
+) {
+  const errorAttr = authError
+    ? 'class="signin-status error" role="alert"'
+    : 'class="signin-status is-hidden" role="status"';
   return `<div class="signin-wrap">
           <div class="signin-card">
             ${renderAuthBrand()}
@@ -445,7 +452,8 @@ function renderSignInCard(publicAssistantUrl = "http://127.0.0.1:3000/en") {
               <p class="signin-sub">Use your SSRA account. You&#39;ll go straight to your workspace.</p>
             </header>
 
-            <form id="console-signin-form" class="signin-form" data-testid="console-signin-form" novalidate>
+            <form id="console-signin-form" class="signin-form" method="POST" action="/signin" data-testid="console-signin-form" novalidate>
+              <input type="hidden" name="next" id="signin-next-input" value="${escapeHtml(nextPath)}" />
               <div class="signin-field">
                 <label for="signin-email-input" class="signin-label">Email or username</label>
                 <input id="signin-email-input" data-testid="signin-email-input" class="signin-input" type="text" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" placeholder="name@example.com" required />
@@ -456,21 +464,25 @@ function renderSignInCard(publicAssistantUrl = "http://127.0.0.1:3000/en") {
               </div>
               <button type="submit" id="console-signin-submit-btn" class="signin-primary" data-testid="console-signin-submit-btn">Sign in</button>
             </form>
-            <p id="signin-status-banner" class="signin-status is-hidden" role="status" aria-live="polite"></p>
+            <p id="signin-status-banner" ${errorAttr} aria-live="polite">${escapeHtml(authError)}</p>
 
             ${renderAuthDivider()}
             <button type="button" id="keycloak-signin-btn" class="signin-secondary" data-testid="keycloak-signin-btn">${ICONS.shieldCheck} Continue with SSRA single sign-on</button>
+            <p id="iframe-sso-notice" class="signin-status info is-hidden" role="note">Embedded view detected. <a id="iframe-top-link" href="/signin" target="_top" rel="noopener">Open in a dedicated tab</a> for full single sign-on and cookie session support.</p>
 
             <footer class="auth-foot">
               <p>Don&#39;t have an account? <a href="/signup" data-nav="/signup">Create one</a></p>
               <a class="auth-back" href="${escapeHtml(publicAssistantUrl)}" data-nav="${escapeHtml(publicAssistantUrl)}">Back to SSRA Assist</a>
             </footer>
           </div>
-          <p class="auth-note">Preview environment: sign-in is checked in this browser only.</p>
+          <p class="auth-note">Reference preview: credentials are verified server-side; staff APIs remain fail-closed (OQ-014).</p>
         </div>`;
 }
 
-function renderSignUpCard(publicAssistantUrl = "http://127.0.0.1:3000/en") {
+function renderSignUpCard(publicAssistantUrl = "http://127.0.0.1:3000/en", authError = "") {
+  const errorAttr = authError
+    ? 'class="signin-status error" role="alert"'
+    : 'class="signin-status is-hidden" role="status"';
   return `<div class="signin-wrap">
           <div class="signin-card">
             ${renderAuthBrand()}
@@ -479,7 +491,7 @@ function renderSignUpCard(publicAssistantUrl = "http://127.0.0.1:3000/en") {
               <p class="signin-sub">For taxpayers. SSRA staff accounts are issued by SSRA, so staff should sign in instead.</p>
             </header>
 
-            <form id="console-signup-form" class="signin-form" data-testid="console-signup-form" novalidate>
+            <form id="console-signup-form" class="signin-form" method="POST" action="/signup" data-testid="console-signup-form" novalidate>
               <div class="signin-field">
                 <label for="signup-name-input" class="signin-label">Full name or business name</label>
                 <input id="signup-name-input" data-testid="signup-name-input" class="signin-input" type="text" name="name" autocomplete="name" required />
@@ -490,21 +502,22 @@ function renderSignUpCard(publicAssistantUrl = "http://127.0.0.1:3000/en") {
               </div>
               <div class="signin-field">
                 <label for="signup-password-input" class="signin-label">Password</label>
-                <input id="signup-password-input" data-testid="signup-password-input" class="signin-input" type="password" name="new-password" autocomplete="new-password" placeholder="At least 8 characters" required />
+                <input id="signup-password-input" data-testid="signup-password-input" class="signin-input" type="password" name="password" autocomplete="new-password" placeholder="At least 8 characters" required />
               </div>
               <button type="submit" id="console-signup-submit-btn" class="signin-primary" data-testid="console-signup-submit-btn">Create account</button>
             </form>
-            <p id="signup-status-banner" class="signin-status is-hidden" role="status" aria-live="polite"></p>
+            <p id="signup-status-banner" ${errorAttr} aria-live="polite">${escapeHtml(authError)}</p>
 
             ${renderAuthDivider()}
             <button type="button" id="keycloak-signup-btn" class="signin-secondary" data-testid="keycloak-signup-btn">${ICONS.shieldCheck} Continue with SSRA single sign-on</button>
+            <p id="iframe-sso-notice" class="signin-status info is-hidden" role="note">Embedded view detected. <a id="iframe-top-link" href="/signup" target="_top" rel="noopener">Open in a dedicated tab</a> for full single sign-on and cookie session support.</p>
 
             <footer class="auth-foot">
               <p>Already have an account? <a href="/signin" data-nav="/signin">Sign in</a></p>
               <a class="auth-back" href="${escapeHtml(publicAssistantUrl)}" data-nav="${escapeHtml(publicAssistantUrl)}">Continue without an account</a>
             </footer>
           </div>
-          <p class="auth-note">Preview environment: accounts are kept in this browser only.</p>
+          <p class="auth-note">Reference preview: accounts are created server-side; staff APIs remain fail-closed (OQ-014).</p>
         </div>`;
 }
 
@@ -527,9 +540,16 @@ function renderSignInCallbackCard(publicAssistantUrl = "http://127.0.0.1:3000/en
         </div>`;
 }
 
-function renderRouteBody(currentPath, currentTitle, currentGroup, publicAssistantUrl) {
-  if (currentPath === "/signin") return renderSignInCard(publicAssistantUrl);
-  if (currentPath === "/signup") return renderSignUpCard(publicAssistantUrl);
+function renderRouteBody(
+  currentPath,
+  currentTitle,
+  currentGroup,
+  publicAssistantUrl,
+  authError = "",
+  nextPath = "",
+) {
+  if (currentPath === "/signin") return renderSignInCard(publicAssistantUrl, authError, nextPath);
+  if (currentPath === "/signup") return renderSignUpCard(publicAssistantUrl, authError);
   if (currentPath === "/signin/callback") return renderSignInCallbackCard(publicAssistantUrl);
   return renderPreviewCard(currentTitle, currentGroup, currentPath);
 }
@@ -594,6 +614,8 @@ export function renderOpsDashboardHtml(rawPathname, nonce, publicWebOrigin, opti
   const currentTitle = currentMeta.label;
   const publicAssistantUrl = resolvePublicAssistantUrl(publicWebOrigin);
   const keycloakSsoEnabled = Boolean(options?.keycloakSsoEnabled);
+  const authError = String(options?.authError ?? "").trim();
+  const nextPath = String(options?.nextPath ?? "").trim();
   const rawHtml = `<!DOCTYPE html>
 <html lang="en" data-theme="light" data-rail-mode="always-open">
 <head>
@@ -1527,13 +1549,13 @@ export function renderOpsDashboardHtml(rawPathname, nonce, publicWebOrigin, opti
 
       <div class="staff-rail-foot">
         <div id="staff-acct-menu" class="staff-acct-menu" role="menu" aria-label="Preview persona and appearance">
-          <div role="group" aria-label="Preview persona, not access control">
+          <div id="staff-preview-persona-group" role="group" aria-label="Preview persona, not access control">
             <div class="staff-acct-heading" aria-hidden="true">Preview persona · not access control</div>
             <button type="button" class="staff-acct-item" data-set-role="ssra_admin" role="menuitemradio" aria-checked="true" tabindex="-1"><span>Administrator view (preview)</span><span>${ICONS.check}</span></button>
             <button type="button" class="staff-acct-item" data-set-role="ssra_staff" role="menuitemradio" aria-checked="false" tabindex="-1"><span>Tax agent view (preview)</span><span></span></button>
             <button type="button" class="staff-acct-item" data-set-role="ssra_auditor" role="menuitemradio" aria-checked="false" tabindex="-1"><span>Auditor view (preview)</span><span></span></button>
           </div>
-          <hr class="staff-acct-hr" role="separator" />
+          <hr id="staff-preview-persona-sep" class="staff-acct-hr" role="separator" />
           <div role="group" aria-label="Appearance">
             <div class="staff-acct-heading" aria-hidden="true">Appearance</div>
             <button type="button" class="staff-acct-item" data-set-theme="system" role="menuitemradio" aria-checked="true" tabindex="-1"><span>${ICONS.monitor} System</span></button>
@@ -1575,7 +1597,7 @@ export function renderOpsDashboardHtml(rawPathname, nonce, publicWebOrigin, opti
       </div>
 
       <main id="staff-main" class="ops-page" data-route="${escapeHtml(currentPath)}" tabindex="-1">
-        ${renderRouteBody(currentPath, currentTitle, currentMeta.group, publicAssistantUrl)}
+        ${renderRouteBody(currentPath, currentTitle, currentMeta.group, publicAssistantUrl, authError, nextPath)}
       </main>
     </div>
   </div>
@@ -1607,142 +1629,7 @@ export function renderOpsDashboardHtml(rawPathname, nonce, publicWebOrigin, opti
         ssra_auditor: { initials: "AU", name: "Auditor preview (read-only)", label: "Not signed in · preview only", landing: "/analytics" },
       };
 
-      const ACCOUNT_DIRECTORY = [
-        {
-          role: "ssra_admin",
-          email: "admin@nra.gov.ss",
-          username: "ssra_admin",
-          aliases: ["admin@nra.gov.ss", "admin@ssra.gov.ss", "ssra_admin", "admin", "officer.admin", "officer.admin@nra.gov.ss"],
-          displayName: "Grace A.",
-          roleLabel: "Administrator",
-          staffId: "stf_admin_grace_01",
-          officeCode: "JUBA_HQ",
-          initials: "GA",
-          landingPath: "/admin",
-          digestSha256: "15e2bad00ca51b94f0f4f6c54b0191467fd68a5678b9fa585a10dbab1db3ab0b",
-        },
-        {
-          role: "ssra_staff",
-          email: "staff@nra.gov.ss",
-          username: "ssra_staff",
-          aliases: ["staff@nra.gov.ss", "staff@ssra.gov.ss", "ssra_staff", "staff", "agent@nra.gov.ss", "officer.staff", "officer.staff@nra.gov.ss"],
-          displayName: "Deng M.",
-          roleLabel: "Tax Agent",
-          staffId: "stf_agent_deng_02",
-          officeCode: "JUBA_HQ",
-          initials: "DM",
-          landingPath: "/agent",
-          digestSha256: "3974ad6a9bfae75807da570ddae63d49e1c4fe0176c619a0aac998fd7289d347",
-        },
-        {
-          role: "ssra_auditor",
-          email: "auditor@nra.gov.ss",
-          username: "ssra_auditor",
-          aliases: ["auditor@nra.gov.ss", "auditor@ssra.gov.ss", "ssra_auditor", "auditor", "officer.auditor", "officer.auditor@nra.gov.ss"],
-          displayName: "Nyabol K.",
-          roleLabel: "Forensic Auditor (Read-Only)",
-          staffId: "stf_auditor_nyabol_03",
-          officeCode: "JUBA_HQ",
-          initials: "NK",
-          landingPath: "/analytics",
-          digestSha256: "400c6c4df7c2cf00c0b4ac189325343348e90c64acc7e80fa7cedf3ff4021a46",
-        },
-        {
-          role: "verified_taxpayer",
-          email: "taxpayer@etax.nra.gov.ss",
-          username: "verified_taxpayer",
-          aliases: ["taxpayer@etax.nra.gov.ss", "taxpayer@nra.gov.ss", "taxpayer@ssra.gov.ss", "verified_taxpayer", "taxpayer", "amina@etax.nra.gov.ss"],
-          displayName: "Amina M. (TIN ••••1234)",
-          roleLabel: "Verified Taxpayer",
-          staffId: "sub_taxpayer_amina_01",
-          officeCode: "JUBA_HQ",
-          initials: "AM",
-          landingPath: "/en",
-          digestSha256: "13f0de343c3ef088f5b4d62702b01ca6a1ce22748dea5cc0366653e52d405012",
-        },
-      ];
-
       const AUTH_SESSION_STORAGE_KEY = "ssra-authenticated-session-v1";
-      const REGISTERED_ACCOUNTS_STORAGE_KEY = "ssra-registered-accounts-v1";
-
-      function readRegisteredAccounts() {
-        try {
-          const raw = localStorage.getItem(REGISTERED_ACCOUNTS_STORAGE_KEY);
-          if (!raw) return [];
-          const parsed = JSON.parse(raw);
-          if (!Array.isArray(parsed)) return [];
-          return parsed.filter(
-            (item) =>
-              item &&
-              typeof item.email === "string" &&
-              typeof item.role === "string" &&
-              typeof item.digestSha256 === "string" &&
-              Array.isArray(item.aliases),
-          );
-        } catch {
-          return [];
-        }
-      }
-
-      function saveRegisteredAccount(account) {
-        try {
-          const existing = readRegisteredAccounts().filter((item) => item.email !== account.email);
-          existing.push(account);
-          localStorage.setItem(
-            REGISTERED_ACCOUNTS_STORAGE_KEY,
-            JSON.stringify(existing.slice(-64)),
-          );
-        } catch {}
-      }
-
-      function sha256Hex(ascii) {
-        const K = [
-          0x428a2f98,0x71374491,0xb5c0fbcf,0xe9b5dba5,0x3956c25b,0x59f111f1,0x923f82a4,0xab1c5ed5,
-          0xd807aa98,0x12835b01,0x243185be,0x550c7dc3,0x72be5d74,0x80deb1fe,0x9bdc06a7,0xc19bf174,
-          0xe49b69c1,0xefbe4786,0x0fc19dc6,0x240ca1cc,0x2de92c6f,0x4a7484aa,0x5cb0a9dc,0x76f988da,
-          0x983e5152,0xa831c66d,0xb00327c8,0xbf597fc7,0xc6e00bf3,0xd5a79147,0x06ca6351,0x14292967,
-          0x27b70a85,0x2e1b2138,0x4d2c6dfc,0x53380d13,0x650a7354,0x766a0abb,0x81c2c92e,0x92722c85,
-          0xa2bfe8a1,0xa81a664b,0xc24b8b70,0xc76c51a3,0xd192e819,0xd6990624,0xf40e3585,0x106aa070,
-          0x19a4c116,0x1e376c08,0x2748774c,0x34b0bcb5,0x391c0cb3,0x4ed8aa4a,0x5b9cca4f,0x682e6ff3,
-          0x748f82ee,0x78a5636f,0x84c87814,0x8cc70208,0x90befffa,0xa4506ceb,0xbef9a3f7,0xc67178f2
-        ];
-        const bytes = Array.from(new TextEncoder().encode(ascii));
-        const bitLen = bytes.length * 8;
-        bytes.push(0x80);
-        while ((bytes.length % 64) !== 56) bytes.push(0);
-        const hi = Math.floor(bitLen / 0x100000000);
-        const lo = bitLen >>> 0;
-        for (let i = 3; i >= 0; i--) bytes.push((hi >>> (i * 8)) & 0xff);
-        for (let i = 3; i >= 0; i--) bytes.push((lo >>> (i * 8)) & 0xff);
-        let h0 = 0x6a09e667, h1 = 0xbb67ae85, h2 = 0x3c6ef372, h3 = 0xa54ff53a;
-        let h4 = 0x510e527f, h5 = 0x9b05688c, h6 = 0x1f83d9ab, h7 = 0x5be0cd19;
-        const w = new Int32Array(64);
-        const ror = (v, n) => (v >>> n) | (v << (32 - n));
-        for (let off = 0; off < bytes.length; off += 64) {
-          for (let i = 0; i < 16; i++) {
-            const j = off + i * 4;
-            w[i] = (bytes[j] << 24) | (bytes[j + 1] << 16) | (bytes[j + 2] << 8) | bytes[j + 3];
-          }
-          for (let i = 16; i < 64; i++) {
-            const s0 = ror(w[i - 15], 7) ^ ror(w[i - 15], 18) ^ (w[i - 15] >>> 3);
-            const s1 = ror(w[i - 2], 17) ^ ror(w[i - 2], 19) ^ (w[i - 2] >>> 10);
-            w[i] = (w[i - 16] + s0 + w[i - 7] + s1) | 0;
-          }
-          let a = h0, b = h1, c = h2, d = h3, e = h4, f = h5, g = h6, h = h7;
-          for (let i = 0; i < 64; i++) {
-            const S1 = ror(e, 6) ^ ror(e, 11) ^ ror(e, 25);
-            const ch = (e & f) ^ (~e & g);
-            const temp1 = (h + S1 + ch + K[i] + w[i]) | 0;
-            const S0 = ror(a, 2) ^ ror(a, 13) ^ ror(a, 22);
-            const maj = (a & b) ^ (a & c) ^ (b & c);
-            const temp2 = (S0 + maj) | 0;
-            h = g; g = f; f = e; e = (d + temp1) | 0; d = c; c = b; b = a; a = (temp1 + temp2) | 0;
-          }
-          h0 = (h0 + a) | 0; h1 = (h1 + b) | 0; h2 = (h2 + c) | 0; h3 = (h3 + d) | 0;
-          h4 = (h4 + e) | 0; h5 = (h5 + f) | 0; h6 = (h6 + g) | 0; h7 = (h7 + h) | 0;
-        }
-        return [h0, h1, h2, h3, h4, h5, h6, h7].map((x) => (x >>> 0).toString(16).padStart(8, "0")).join("");
-      }
 
       const mainEl = document.getElementById("staff-main");
       const railEl = document.getElementById("staff-rail");
@@ -1823,37 +1710,24 @@ export function renderOpsDashboardHtml(rawPathname, nonce, publicWebOrigin, opti
         },
       };
 
-      function setAuthenticatedSession(account) {
-        const sessionObj = {
-          role: account.role,
-          email: account.email,
-          username: account.username,
-          displayName: account.displayName,
-          roleLabel: account.roleLabel,
-          staffId: account.staffId,
-          officeCode: account.officeCode,
-          initials: account.initials,
-          landingPath: account.landingPath,
-          signedInAt: new Date().toISOString(),
-        };
-        try {
-          localStorage.setItem(AUTH_SESSION_STORAGE_KEY, JSON.stringify(sessionObj));
-        } catch {}
-        if (account.role === "verified_taxpayer") {
-          window.location.assign(PUBLIC_ASSISTANT_URL);
-          return;
-        }
-        state.session = sessionObj;
-        state.role = account.role;
-        writeUiPreference("ssra-ops-preview-persona", account.role);
-        navigateTo(account.landingPath || "/admin");
-      }
-
       function clearAuthenticatedSession() {
         state.session = null;
         try {
           localStorage.removeItem(AUTH_SESSION_STORAGE_KEY);
         } catch {}
+        if (KEYCLOAK_SSO_ENABLED && document.body) {
+          const logoutForm = document.createElement("form");
+          logoutForm.method = "POST";
+          logoutForm.action = "/realms/ssra/protocol/openid-connect/logout";
+          const redirectInput = document.createElement("input");
+          redirectInput.type = "hidden";
+          redirectInput.name = "post_logout_redirect_uri";
+          redirectInput.value = "/signin";
+          logoutForm.appendChild(redirectInput);
+          document.body.appendChild(logoutForm);
+          logoutForm.submit();
+          return;
+        }
         navigateTo("/signin");
       }
 
@@ -1958,6 +1832,8 @@ export function renderOpsDashboardHtml(rawPathname, nonce, publicWebOrigin, opti
           barSignInEl?.classList.add("is-hidden");
           barSignUpEl?.classList.add("is-hidden");
           barSignOutBtn?.classList.remove("is-hidden");
+          document.getElementById("staff-preview-persona-group")?.classList.add("is-hidden");
+          document.getElementById("staff-preview-persona-sep")?.classList.add("is-hidden");
         } else {
           if (presencePillEl) {
             presencePillEl.classList.remove("is-authenticated");
@@ -1971,6 +1847,14 @@ export function renderOpsDashboardHtml(rawPathname, nonce, publicWebOrigin, opti
           barSignInEl?.classList.remove("is-hidden");
           barSignUpEl?.classList.remove("is-hidden");
           barSignOutBtn?.classList.add("is-hidden");
+          document.getElementById("staff-preview-persona-group")?.classList.remove("is-hidden");
+          document.getElementById("staff-preview-persona-sep")?.classList.remove("is-hidden");
+        }
+        const brandLink = document.querySelector(".staff-brand");
+        if (brandLink) {
+          const homeHref = roleMeta.landing || "/admin";
+          brandLink.setAttribute("href", homeHref);
+          brandLink.setAttribute("data-nav", homeHref);
         }
         document.querySelectorAll("[data-set-theme]").forEach((btn) => {
           const isSelected = btn.getAttribute("data-set-theme") === state.themeChoice;
@@ -2575,14 +2459,28 @@ export function renderOpsDashboardHtml(rawPathname, nonce, publicWebOrigin, opti
         if (!mainEl.hasAttribute("data-auth-wired")) {
           mainEl.setAttribute("data-auth-wired", "true");
 
+          const nextHiddenEl = document.getElementById("signin-next-input");
+          const queryNext = readSafeNextPath();
+          if (nextHiddenEl && queryNext) nextHiddenEl.value = queryNext;
+          try {
+            if (window.top !== window.self) {
+              const iframeNotice = document.getElementById("iframe-sso-notice");
+              const iframeTopLink = document.getElementById("iframe-top-link");
+              if (iframeTopLink) iframeTopLink.setAttribute("href", window.location.href);
+              iframeNotice?.classList.remove("is-hidden");
+            }
+          } catch {
+            document.getElementById("iframe-sso-notice")?.classList.remove("is-hidden");
+          }
+
           document.getElementById("console-signin-form")?.addEventListener("submit", (e) => {
-            e.preventDefault();
             const emailInput = document.getElementById("signin-email-input");
             const pwInput = document.getElementById("signin-password-input");
             const bannerEl = document.getElementById("signin-status-banner");
             const rawId = (emailInput?.value || "").trim().toLowerCase();
             const rawPw = (pwInput?.value || "").trim();
             if (!rawId || !rawPw) {
+              e.preventDefault();
               if (bannerEl) {
                 bannerEl.classList.remove("is-hidden", "ok");
                 bannerEl.classList.add("error");
@@ -2592,37 +2490,18 @@ export function renderOpsDashboardHtml(rawPathname, nonce, publicWebOrigin, opti
               (rawId ? pwInput : emailInput)?.focus();
               return;
             }
-            const allAccounts = [...ACCOUNT_DIRECTORY, ...readRegisteredAccounts()];
-            const account = allAccounts.find(
-              (item) => Array.isArray(item.aliases) && item.aliases.includes(rawId),
-            );
-            const computedDigest = account ? sha256Hex("ssra-console-auth-v1:" + account.role + ":" + rawPw) : "";
-            if (!account || !timingSafeEqualStr(computedDigest, account.digestSha256)) {
-              if (bannerEl) {
-                bannerEl.classList.remove("is-hidden", "ok");
-                bannerEl.classList.add("error");
-                bannerEl.setAttribute("role", "alert");
-                bannerEl.textContent = "Invalid email/username or password. Please verify your SSRA account credentials.";
-              }
-              pwInput?.focus();
-              return;
-            }
-            if (bannerEl) {
-              bannerEl.classList.remove("is-hidden", "error");
-              bannerEl.classList.add("ok");
-              bannerEl.setAttribute("role", "status");
-              bannerEl.textContent = "Authenticated as " + account.displayName + " (" + account.roleLabel + "). Opening " + account.landingPath + "…";
-            }
-            setAuthenticatedSession(account);
+            const nextHidden = document.getElementById("signin-next-input");
+            const freshQueryNext = readSafeNextPath();
+            if (nextHidden && freshQueryNext) nextHidden.value = freshQueryNext;
           });
 
           document.getElementById("console-signup-form")?.addEventListener("submit", (e) => {
-            e.preventDefault();
             const nameVal = (document.getElementById("signup-name-input")?.value || "").trim();
             const emailVal = (document.getElementById("signup-email-input")?.value || "").trim().toLowerCase();
             const pwVal = (document.getElementById("signup-password-input")?.value || "").trim();
             const bannerEl = document.getElementById("signup-status-banner");
-            if (!nameVal || !emailVal || pwVal.length < 8) {
+            if (!nameVal || !emailVal.includes("@") || pwVal.length < 8) {
+              e.preventDefault();
               if (bannerEl) {
                 bannerEl.classList.remove("is-hidden", "ok");
                 bannerEl.classList.add("error");
@@ -2631,38 +2510,6 @@ export function renderOpsDashboardHtml(rawPathname, nonce, publicWebOrigin, opti
               }
               return;
             }
-            if (
-              [...ACCOUNT_DIRECTORY, ...readRegisteredAccounts()].some(
-                (item) =>
-                  item.email === emailVal ||
-                  (Array.isArray(item.aliases) && item.aliases.includes(emailVal)),
-              )
-            ) {
-              if (bannerEl) {
-                bannerEl.classList.remove("is-hidden", "ok");
-                bannerEl.classList.add("error");
-                bannerEl.setAttribute("role", "alert");
-                bannerEl.textContent =
-                  "An account already exists for this email. Sign in instead.";
-              }
-              return;
-            }
-            const usernameVal = emailVal.split("@")[0] || "taxpayer";
-            const customTaxpayer = {
-              role: "verified_taxpayer",
-              email: emailVal,
-              username: usernameVal,
-              aliases: [emailVal, usernameVal],
-              displayName: nameVal,
-              roleLabel: "Verified Taxpayer",
-              staffId: "sub_taxpayer_" + randomHex(4),
-              officeCode: "JUBA_HQ",
-              initials: nameVal.slice(0, 2).toUpperCase(),
-              landingPath: "/en",
-              digestSha256: sha256Hex("ssra-console-auth-v1:verified_taxpayer:" + pwVal),
-            };
-            saveRegisteredAccount(customTaxpayer);
-            setAuthenticatedSession(customTaxpayer);
           });
 
         const startKeycloakRedirect = async (mode, promptVal) => {
@@ -2671,12 +2518,14 @@ export function renderOpsDashboardHtml(rawPathname, nonce, publicWebOrigin, opti
           const csrfState = randomHex(32);
           const oidcNonce = randomHex(32);
           const returnTo = readSafeNextPath();
+          const callbackRedirectUri = window.location.origin + "/signin/callback";
           lastCallbackOutcome = null;
           let storageReady = false;
           try {
             sessionStorage.setItem("ssra_pkce_verifier", verifier);
             sessionStorage.setItem("ssra_oidc_state", csrfState);
             sessionStorage.setItem("ssra_oidc_nonce", oidcNonce);
+            sessionStorage.setItem("ssra_oidc_redirect_uri", callbackRedirectUri);
             if (returnTo) sessionStorage.setItem("ssra_oidc_return_to", returnTo);
             else sessionStorage.removeItem("ssra_oidc_return_to");
             storageReady = true;
@@ -2697,13 +2546,16 @@ export function renderOpsDashboardHtml(rawPathname, nonce, publicWebOrigin, opti
           const authUrl = new URL("https://sso.ssra.gov.ss/realms/ssra/protocol/openid-connect/auth");
           authUrl.searchParams.set("response_type", "code");
           authUrl.searchParams.set("client_id", "ssra-staff-console");
-          authUrl.searchParams.set("redirect_uri", window.location.origin + "/signin/callback");
+          authUrl.searchParams.set("redirect_uri", callbackRedirectUri);
           authUrl.searchParams.set("scope", "openid profile email");
           authUrl.searchParams.set("code_challenge", challenge);
           authUrl.searchParams.set("code_challenge_method", "S256");
           authUrl.searchParams.set("state", csrfState);
           authUrl.searchParams.set("nonce", oidcNonce);
-          authUrl.searchParams.set("acr_values", "urn:ssra:acr:passkey");
+          authUrl.searchParams.set(
+            "acr_values",
+            KEYCLOAK_SSO_ENABLED ? "urn:ssra:acr:pwd-reference" : "urn:ssra:acr:passkey",
+          );
           if (mode === "signup") {
             new URLSearchParams("prompt=create&screen_hint=signup").forEach((value, key) => authUrl.searchParams.set(key, value));
           } else if (promptVal) {
@@ -2767,14 +2619,17 @@ export function renderOpsDashboardHtml(rawPathname, nonce, publicWebOrigin, opti
             let expectedState = null;
             let verifier = null;
             let returnTo = "";
+            let redirectUri = "";
             try {
               expectedState = sessionStorage.getItem("ssra_oidc_state");
               verifier = sessionStorage.getItem("ssra_pkce_verifier");
               returnTo = sessionStorage.getItem("ssra_oidc_return_to") || "";
+              redirectUri = sessionStorage.getItem("ssra_oidc_redirect_uri") || "";
               sessionStorage.removeItem("ssra_oidc_state");
               sessionStorage.removeItem("ssra_pkce_verifier");
               sessionStorage.removeItem("ssra_oidc_nonce");
               sessionStorage.removeItem("ssra_oidc_return_to");
+              sessionStorage.removeItem("ssra_oidc_redirect_uri");
             } catch {}
             if (rawSearch) {
               try {
@@ -2822,6 +2677,7 @@ export function renderOpsDashboardHtml(rawPathname, nonce, publicWebOrigin, opti
                 verifier,
                 state: st,
                 returnTo,
+                redirectUri: redirectUri || window.location.origin + "/signin/callback",
               };
             }
           }
@@ -2847,6 +2703,7 @@ export function renderOpsDashboardHtml(rawPathname, nonce, publicWebOrigin, opti
                 ["code_verifier", lastCallbackOutcome.verifier],
                 ["state", lastCallbackOutcome.state],
                 ["client_id", "ssra-staff-console"],
+                ["redirect_uri", lastCallbackOutcome.redirectUri || window.location.origin + "/signin/callback"],
                 ["return_to", lastCallbackOutcome.returnTo || ""],
               ]) {
                 const inp = document.createElement("input");
@@ -2867,9 +2724,12 @@ export function renderOpsDashboardHtml(rawPathname, nonce, publicWebOrigin, opti
           lastCallbackOutcome = null;
         }
         const isAuthRoute = state.route === "/signin" || state.route === "/signup" || state.route === "/signin/callback";
+        if (state.session && ROLE_META[state.session.role]) {
+          state.role = state.session.role;
+        }
         if (!isAuthRoute) {
           const matchedDest = DESTINATIONS.find((destination) => destination.href === state.route);
-          if (matchedDest && !matchedDest.roles.includes(state.role)) {
+          if ((matchedDest && !matchedDest.roles.includes(state.role)) || (state.session && !matchedDest)) {
             state.route = ROLE_META[state.role]?.landing || "/admin";
             try {
               window.history.replaceState({}, "", state.route);
@@ -3105,7 +2965,10 @@ export function renderOpsDashboardHtml(rawPathname, nonce, publicWebOrigin, opti
       });
 
       // AccountMenu (APG menu button): arrow keys move, Escape closes and returns focus.
-      const menuItems = () => Array.from(acctMenu?.querySelectorAll('[role^="menuitem"]') || []);
+      const menuItems = () =>
+        Array.from(acctMenu?.querySelectorAll('[role^="menuitem"]') || []).filter(
+          (item) => !item.closest(".is-hidden"),
+        );
       function openAcctMenu() {
         acctMenu?.classList.add("open");
         acctTrigger?.setAttribute("aria-expanded", "true");
@@ -3119,6 +2982,7 @@ export function renderOpsDashboardHtml(rawPathname, nonce, publicWebOrigin, opti
         applyChrome();
       }
       function setPreviewPersona(role) {
+        if (state.session) return;
         state.role = ROLE_META[role] ? role : "ssra_admin";
         writeUiPreference("ssra-ops-preview-persona", state.role);
         const isAuthRoute = state.route === "/signin" || state.route === "/signup" || state.route === "/signin/callback";
@@ -3194,9 +3058,13 @@ export function renderOpsDashboardHtml(rawPathname, nonce, publicWebOrigin, opti
           { label: "Sign in — Keycloak 26 OIDC + Passkey (/signin)", hint: "Auth", run: () => navigateTo("/signin") },
           { label: "Create an account — Keycloak Registration (/signup)", hint: "Auth", run: () => navigateTo("/signup") },
           { label: "Open Taxpayer MainChat (/en)", hint: "Surface", run: () => window.location.assign(PUBLIC_ASSISTANT_URL) },
-          { label: "Preview persona: Administrator", hint: "Preview", run: () => setPreviewPersona("ssra_admin") },
-          { label: "Preview persona: Tax Agent", hint: "Preview", run: () => setPreviewPersona("ssra_staff") },
-          { label: "Preview persona: Auditor", hint: "Preview", run: () => setPreviewPersona("ssra_auditor") },
+          ...(state.session
+            ? []
+            : [
+                { label: "Preview persona: Administrator", hint: "Preview", run: () => setPreviewPersona("ssra_admin") },
+                { label: "Preview persona: Tax Agent", hint: "Preview", run: () => setPreviewPersona("ssra_staff") },
+                { label: "Preview persona: Auditor", hint: "Preview", run: () => setPreviewPersona("ssra_auditor") },
+              ]),
           { label: "Cycle Theme (Dark / Light / High-Contrast)", hint: "Appearance", run: () => {
             state.themeChoice = state.theme === "dark" ? "light" : state.theme === "light" ? "high-contrast" : "dark";
             writeThemeChoice(state.themeChoice);

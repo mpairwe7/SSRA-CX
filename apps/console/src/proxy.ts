@@ -123,8 +123,9 @@ export function authorizeConsoleRoute(
       return { allowed: false, reason: "INSUFFICIENT_ROLE_ADMIN_REQUIRED" };
     }
   }
-  // OWASP API5:2023 BFLA: Audit, Replay, Quality, Flags, Overrides, Outbox, and Analytics routes require Admin/Supervisor/Auditor role
+  // OWASP API5:2023 BFLA: Operations Overview (/admin), Audit, Replay, Quality, Flags, Overrides, Outbox, and Analytics routes require Admin/Supervisor/Auditor role
   if (
+    cleanPath === "/admin" ||
     pathname.startsWith("/admin/audit") ||
     pathname.startsWith("/admin/replay") ||
     pathname.startsWith("/admin/quality") ||

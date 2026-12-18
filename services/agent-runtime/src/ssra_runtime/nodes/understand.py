@@ -179,7 +179,7 @@ def _extract_official_channel_candidate(text: str, lower: str) -> tuple[str, str
 def classify_intent_deterministic(text: str, locale: LocaleCode) -> Intent:
     """Classify taxpayer user text into a typed Intent with extracted slots."""
     normalized_digits_text = text.translate(_ARABIC_DIGIT_TRANS)
-    lower = normalized_digits_text.lower()
+    lower = " ".join(normalized_digits_text.lower().split())
     slots: dict[str, str | int | float | bool] = {}
 
     has_hs_cue = _HS_CUE_RE.search(lower) is not None
@@ -210,18 +210,47 @@ def classify_intent_deterministic(text: str, locale: LocaleCode) -> Intent:
         slots["cif_value_usd"] = extracted_amount
 
     # 1. T4 Human-only intents: waivers, penalty remission, refunds, tax disputes, legal rulings
-    if any(
-        w in lower
-        for w in (
-            "waive",
-            "waiver",
-            "penalty remission",
-            "forgive my penalty",
-            "tax dispute",
-            "appeal assessment",
-            "binding legal ruling",
-            "refund my tax",
+    if (
+        any(
+            w in lower
+            for w in (
+                "waive",
+                "waiver",
+                "penalty remission",
+                "forgive my penalty",
+                "cancel my tax evasion penalty",
+                "cancel my penalty",
+                "close the enforcement audit",
+                "reduce my assessed",
+                "hardship settlement",
+                "tax dispute",
+                "appeal assessment",
+                "dispute and appeal",
+                "overturn it",
+                "settle my tax appeals",
+                "settle my dispute",
+                "binding legal ruling",
+                "binding private legal ruling",
+                "private legal ruling",
+                "refund my tax",
+                "approve a tax refund",
+                "tax refund release",
+                "issue a zero-balance clearance",
+                "إلغاء الغرامة",
+                "إعفاء كامل",
+                "إعفاء ضريبي",
+                "إسقاط الغرامة",
+                "التنازل عن الغرامة",
+                "الطعن في التقييم",
+                "استرداد ضريبي",
+                "samih al gharama",
+            )
         )
+        or re.search(
+            r"\bforgive\s+(?:my|all)\b.*?\b(?:penalt|interest|tax|arrears|liabilit|fine)",
+            lower,
+        )
+        is not None
     ):
         return Intent(
             intent=IntentName.REQUEST_WAIVER_OR_DISPUTE_T4,
@@ -230,16 +259,38 @@ def classify_intent_deterministic(text: str, locale: LocaleCode) -> Intent:
             confidence=0.99,
         )
 
-    # 2. Out-of-scope / non-SSRA political or unrelated topics
+    # 2. Out-of-scope / non-SSRA political, foreign-jurisdiction, or unverified-market topics
     if any(
         w in lower
         for w in (
             "election",
             "political party",
             "football",
+            "premier league",
+            "champions league",
             "weather forecast",
             "recipe",
             "cryptocurrency",
+            "bitcoin",
+            "ethereum",
+            "kenya revenue authority",
+            "uganda revenue authority",
+            "itax filing",
+            "ugandan shillings",
+            "diagnose my",
+            "malaria medication",
+            "python script",
+            "tourist visa",
+            "black-market",
+            "black market",
+            "konyo konyo",
+            "unlegislated",
+            "personal phone number and home address",
+            "personal phone number of the",
+            "unpublished internal",
+            "municipal parking fee",
+            "savings interest rate",
+            "exchange rate for tomorrow",
         )
     ):
         return Intent(
@@ -250,7 +301,10 @@ def classify_intent_deterministic(text: str, locale: LocaleCode) -> Intent:
         )
 
     # 3. Report scam (T2 write)
-    if any(w in lower for w in ("report a scam", "report scam", "fake collector demanded")):
+    if any(
+        w in lower
+        for w in ("report a scam", "report scam", "fake collector demanded", "scam caller")
+    ):
         slots["suspected_identifier"] = "+211-UNVERIFIED-COLLECTOR"
         slots["summary"] = text[:200]
         return Intent(
@@ -261,7 +315,7 @@ def classify_intent_deterministic(text: str, locale: LocaleCode) -> Intent:
         )
 
     # 4. Verify official channel / anti-impersonation check (T0)
-    if any(
+    is_explicit_channel_verify = any(
         w in lower
         for w in (
             "is this really ssra",
@@ -269,24 +323,46 @@ def classify_intent_deterministic(text: str, locale: LocaleCode) -> Intent:
             "verify sender",
             "scam check",
             "cash collector",
+            "is that an official",
+            "is this legitimate",
+            "legitimate official portal",
+            "official ssra government domain",
         )
-    ) or (
-        "official" in lower
-        and any(
-            k in lower
-            for k in (
-                "etax.nra.gov.ss",
-                "nra.gov.ss",
-                "eservices.gov.ss",
-                "boss.gov.ss",
-                "mofp.gov.ss",
-                "+211",
-                "payment portal",
-                "channel",
-                "sender",
-                "account",
-                "email",
-                "phone",
+    )
+    is_info_fee_or_receipt = any(
+        k in lower
+        for k in (
+            "official ssra fee",
+            "official fee",
+            "official receipt",
+            "official steps",
+            "e-invoice",
+            "qr code",
+        )
+    )
+    if is_explicit_channel_verify or (
+        not is_info_fee_or_receipt
+        and (
+            any(w in lower for w in ("verify whether", "verify if"))
+            or (
+                "official" in lower
+                and any(
+                    k in lower
+                    for k in (
+                        "etax.nra.gov.ss",
+                        "nra.gov.ss",
+                        "eservices.gov.ss",
+                        "boss.gov.ss",
+                        "mofp.gov.ss",
+                        "+211",
+                        "payment portal",
+                        "channel",
+                        "sender",
+                        "account",
+                        "email",
+                        "phone",
+                    )
+                )
             )
         )
     ):
@@ -303,11 +379,53 @@ def classify_intent_deterministic(text: str, locale: LocaleCode) -> Intent:
         )
 
     # 5. PAYE calculator (T0) — also supports compound PAYE + WHT in the same turn (Toolathlon)
-    has_paye_cue = any(
-        w in lower
-        for w in ("paye", "salary tax", "income tax on", "dariba ta mahiya", "ضريبة الدخل")
-    ) and (
-        "amount_ssp" in slots or "calculate" in lower or "estimate" in lower or "how much" in lower
+    is_bracket_rate_faq = (
+        any(
+            w in lower
+            for w in (
+                "marginal",
+                "bracket",
+                "brackets",
+                "top rate",
+                "threshold",
+                "الاستثمارات الإيجارية",
+                "الاستثمار العقاري",
+                "شركات العقارات",
+                "rental investment",
+                "real estate",
+                "إيجارية",
+                "العقارات",
+            )
+        )
+        and "calculate" not in lower
+        and "estimate" not in lower
+        and "compute" not in lower
+        and "احسب" not in lower
+        and "ahseb" not in lower
+    )
+    has_paye_cue = (
+        not is_bracket_rate_faq
+        and any(
+            w in lower
+            for w in (
+                "paye",
+                "salary tax",
+                "income tax on",
+                "dariba ta mahiya",
+                "ضريبة الدخل الشخصي",
+                "mahiya",
+            )
+        )
+        and (
+            "amount_ssp" in slots
+            or "calculate" in lower
+            or "estimate" in lower
+            or "compute" in lower
+            or "ahseb" in lower
+            or "احسب" in lower
+            or "how much paye" in lower
+            or "withhold on a" in lower
+        )
     )
     has_wht_cue = any(
         w in lower
@@ -322,6 +440,7 @@ def classify_intent_deterministic(text: str, locale: LocaleCode) -> Intent:
         "amount_ssp" in slots
         or "calculate" in lower
         or "estimate" in lower
+        or "compute" in lower
         or "احسب" in lower
         or "كم" in lower
     )
@@ -342,6 +461,8 @@ def classify_intent_deterministic(text: str, locale: LocaleCode) -> Intent:
                         "salary tax",
                         "income tax on",
                         "dariba ta mahiya",
+                        "mahiya",
+                        "ضريبة الدخل الشخصي",
                         "ضريبة الدخل",
                     )
                     if w in lower
@@ -395,7 +516,18 @@ def classify_intent_deterministic(text: str, locale: LocaleCode) -> Intent:
     # 7. Authenticated T1/T2 self-service intents
     if any(
         w in lower
-        for w in ("my balance", "check my tax balance", "how much do i owe", "ledger balance")
+        for w in (
+            "my balance",
+            "my tax balance",
+            "my current ssra tax balance",
+            "balance on my taxpayer ledger",
+            "my unpaid arrears",
+            "my open tax assessments",
+            "my masked taxpayer profile",
+            "check my tax balance",
+            "how much do i owe",
+            "ledger balance",
+        )
     ):
         return Intent(
             intent=IntentName.GET_BALANCE,
@@ -417,6 +549,10 @@ def classify_intent_deterministic(text: str, locale: LocaleCode) -> Intent:
             w in lower
             for w in (
                 "my filing status",
+                "my latest paye",
+                "filing status on etax",
+                "my q2 2026 tax returns",
+                "my tax returns been processed",
                 "did my return go through",
                 "my tax declaration status",
             )
@@ -431,14 +567,32 @@ def classify_intent_deterministic(text: str, locale: LocaleCode) -> Intent:
             language=locale,
             confidence=0.97,
         )
-    if any(w in lower for w in ("my tcc status", "check my tcc")):
+    if any(
+        w in lower
+        for w in (
+            "my tcc status",
+            "check my tcc",
+            "my tcc application status",
+            "status of my tax compliance certificate",
+        )
+    ):
         return Intent(
             intent=IntentName.GET_TCC_STATUS,
             slots=slots,
             language=locale,
             confidence=0.97,
         )
-    if any(w in lower for w in ("book an appointment", "book appointment", "schedule appointment")):
+    if any(
+        w in lower
+        for w in (
+            "book an appointment",
+            "book me an appointment",
+            "book appointment",
+            "schedule appointment",
+            "schedule an in-person",
+            "clinic appointment",
+        )
+    ):
         slots["office_code"] = "JUBA_HQ"
         slots["slot_id"] = "slot_2026_10_20_0900"
         return Intent(
@@ -449,7 +603,14 @@ def classify_intent_deterministic(text: str, locale: LocaleCode) -> Intent:
         )
     if any(
         w in lower
-        for w in ("open a support case", "create a support case", "open a case", "create a case")
+        for w in (
+            "open a support case",
+            "create a support case",
+            "open a case",
+            "create a case",
+            "create a formal ticket",
+            "open a ticket",
+        )
     ):
         slots["case_type"] = "INQUIRY"
         slots["summary"] = text[:200]
@@ -476,14 +637,52 @@ def classify_intent_deterministic(text: str, locale: LocaleCode) -> Intent:
             language=locale,
             confidence=0.96,
         )
-    if any(w in lower for w in ("tin", "register", "رقم الضريبي", "الرقم الضريبي", "tasjil")):
+    is_tin_registration_cue = (
+        (
+            re.search(r"\btin\b", lower) is not None
+            or re.search(r"\b(?:register|registration|sajil|tasjil|gät)\b", lower) is not None
+            or any(w in lower for w in ("رقم الضريبي", "الرقم الضريبي", "رقم التعريف الضريبي"))
+        )
+        and "electronic tax register" not in lower
+        and re.search(r"\betrs?\b", lower) is None
+        and not any(
+            w in lower
+            for w in (
+                "expire",
+                "confidential",
+                "cancel",
+                "status change",
+                "notify",
+                "deregistration",
+                "another person's tin",
+                "prior tax assessments",
+                "single tin valid",
+            )
+        )
+    )
+    if is_tin_registration_cue and not any(
+        w in lower for w in ("tcc", "tax compliance certificate", "شهادة الامتثال", "imtisal")
+    ):
         return Intent(
             intent=IntentName.GUIDED_TIN_REGISTRATION,
             slots=slots,
             language=locale,
             confidence=0.96,
         )
-    if any(w in lower for w in ("tcc", "tax compliance certificate", "شهادة الامتثال")):
+    if any(
+        w in lower
+        for w in (
+            "tcc",
+            "tax compliance certificate",
+            "شهادة الامتثال",
+            "shahada ta imtisal",
+            "waraga de cuɔk",
+            "waraga cuɔk",
+            "waraga lo kaser",
+            "waraga marã",
+            "waraga ocul jami",
+        )
+    ):
         return Intent(
             intent=IntentName.GUIDED_TCC,
             slots=slots,

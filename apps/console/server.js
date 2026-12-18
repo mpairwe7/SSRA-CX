@@ -12,6 +12,63 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import zlib from "node:zlib";
 import { renderOpsDashboardHtml } from "../../packages/ui/ops-console.js";
+import {
+  createRegisteredUsersStore,
+  renderSessionHandoffHtml,
+} from "../../packages/ui/server-auth.js";
+
+const CONSOLE_STAFF_ALLOWED_ROUTES = new Set([
+  "/agent",
+  "/admin/tickets",
+  "/calls",
+  "/admin/discrepancies",
+  "/admin/connectors",
+]);
+const CONSOLE_ALL_ROUTES = new Set([
+  "/admin",
+  "/agent",
+  "/admin/tickets",
+  "/calls",
+  "/admin/quality",
+  "/admin/audit",
+  "/admin/replay",
+  "/admin/flags",
+  "/admin/discrepancies",
+  "/admin/overrides",
+  "/admin/outbox",
+  "/admin/connectors",
+  "/analytics",
+  "/analytics/evaluation",
+]);
+const CONSOLE_ROUTE_ALIASES = Object.freeze({
+  "/auditor": "/admin/audit",
+  "/queue": "/agent",
+  "/ops": "/admin",
+});
+
+function sanitizeConsoleNext(raw) {
+  const trimmed = String(raw ?? "").trim();
+  if (!trimmed.startsWith("/") || trimmed.startsWith("//") || !/^[A-Za-z0-9/_-]*$/.test(trimmed)) {
+    return "";
+  }
+  const seg = trimmed.split("/")[1] || "";
+  if (["signin", "signup", "api", "v1", "realms"].includes(seg)) return "";
+  return CONSOLE_ROUTE_ALIASES[trimmed] || trimmed;
+}
+
+function resolveConsoleTargetForRole(role, requestedNext, fallbackLanding) {
+  const defaultLanding = fallbackLanding || "/admin";
+  if (!requestedNext) return defaultLanding;
+  if (role === "ssra_admin" || role === "ssra_auditor") {
+    return CONSOLE_ALL_ROUTES.has(requestedNext) ? requestedNext : defaultLanding;
+  }
+  if (role === "ssra_staff") {
+    return CONSOLE_STAFF_ALLOWED_ROUTES.has(requestedNext) ? requestedNext : "/agent";
+  }
+  return defaultLanding;
+}
+
+const CONSOLE_USERS_STORE = createRegisteredUsersStore(process.env.SSRA_CONSOLE_USERS_FILE || "");
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const FONTS_DIR = path.resolve(__dirname, "../../packages/ui/fonts");
@@ -312,13 +369,14 @@ const server = http.createServer(async (req, res) => {
       const nowSec = Math.floor(Date.now() / 1000);
       const claimsOk =
         sigOk &&
+        hdr?.typ === "logout+jwt" &&
         pld?.iss === "https://sso.ssra.gov.ss/realms/ssra" &&
         pld?.aud === "ssra-staff-console" &&
         pld?.nonce === undefined &&
         typeof pld?.jti === "string" &&
         typeof pld?.iat === "number" &&
         typeof pld?.exp === "number" &&
-        nowSec <= pld.exp &&
+        nowSec < pld.exp &&
         Math.abs(nowSec - pld.iat) <= 120 &&
         Boolean(pld?.events?.["http://schemas.openid.net/event/backchannel-logout"]) &&
         Boolean(pld?.sid || pld?.sub);
@@ -345,6 +403,117 @@ const server = http.createServer(async (req, res) => {
         ...secHeaders,
       });
       res.end(JSON.stringify({ error: "INVALID_BACKCHANNEL_LOGOUT_REQUEST" }));
+    }
+    return;
+  }
+
+  if (method === "POST" && (pathname === "/signin" || pathname === "/signup")) {
+    const protoHdr = String(req.headers["x-forwarded-proto"] ?? "")
+      .split(",")[0]
+      ?.trim()
+      .toLowerCase();
+    const expectedOrigin = `${protoHdr === "https" ? "https" : "http"}://${hostHeader}`;
+    const secFetchSite = String(req.headers["sec-fetch-site"] ?? "").toLowerCase();
+    const rawOrigin = req.headers.origin;
+    let originOk = true;
+    if (
+      secFetchSite &&
+      secFetchSite !== "same-origin" &&
+      secFetchSite !== "same-site" &&
+      secFetchSite !== "none"
+    ) {
+      originOk = false;
+    } else if (rawOrigin !== undefined) {
+      const cleanOrigin = String(rawOrigin).trim();
+      if (cleanOrigin.toLowerCase() === "null") {
+        originOk = secFetchSite === "same-origin";
+      } else {
+        try {
+          originOk = new URL(cleanOrigin).origin.toLowerCase() === expectedOrigin.toLowerCase();
+        } catch {
+          originOk = false;
+        }
+      }
+    }
+    if (!originOk) {
+      res.writeHead(403, {
+        "Content-Type": "application/json",
+        "Cache-Control": "no-store",
+        ...secHeaders,
+      });
+      res.end(JSON.stringify({ error: "CROSS_SITE_AUTH_FORBIDDEN" }));
+      return;
+    }
+    try {
+      const rawBody = await readConsoleBody(req);
+      const form = new URLSearchParams(rawBody);
+      if (pathname === "/signup") {
+        // Standalone console only serves staff preview; taxpayer registration must establish its
+        // session on the public web origin (WHATWG storage origin isolation).
+        sendBodyWithCompression(
+          req,
+          res,
+          403,
+          { "Content-Type": "text/html; charset=utf-8", ...secHeaders },
+          renderOpsDashboardHtml("/signup", nonce, undefined, {
+            authError:
+              "Taxpayer account registration is served on the public SSRA Assist web portal, not the staff console origin.",
+          }),
+        );
+        return;
+      }
+
+      const requestedNext = sanitizeConsoleNext(form.get("next"));
+      const account = CONSOLE_USERS_STORE.verifyCredentials(
+        form.get("username") || form.get("email") || "",
+        form.get("password") || "",
+      );
+      if (!account) {
+        sendBodyWithCompression(
+          req,
+          res,
+          401,
+          { "Content-Type": "text/html; charset=utf-8", ...secHeaders },
+          renderOpsDashboardHtml("/signin", nonce, undefined, {
+            nextPath: requestedNext,
+            authError:
+              "Invalid email/username or password. Please verify your SSRA account credentials.",
+          }),
+        );
+        return;
+      }
+      if (account.role === "verified_taxpayer") {
+        sendBodyWithCompression(
+          req,
+          res,
+          403,
+          { "Content-Type": "text/html; charset=utf-8", ...secHeaders },
+          renderOpsDashboardHtml("/signin", nonce, undefined, {
+            authError:
+              "Taxpayer accounts must sign in on the public SSRA Assist web portal (staff console is restricted to SSRA personnel).",
+          }),
+        );
+        return;
+      }
+      const targetPath = resolveConsoleTargetForRole(
+        account.role,
+        requestedNext,
+        account.landingPath || "/admin",
+      );
+      sendBodyWithCompression(
+        req,
+        res,
+        200,
+        { "Content-Type": "text/html; charset=utf-8", ...secHeaders },
+        renderSessionHandoffHtml({
+          nonce,
+          account,
+          targetPath,
+        }),
+      );
+    } catch {
+      res.writeHead(400, { "Content-Type": "application/json", ...secHeaders });
+      res.end(JSON.stringify({ error: "INVALID_AUTH_REQUEST" }));
     }
     return;
   }

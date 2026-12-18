@@ -2,15 +2,20 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
 import pytest
 from hypothesis import given
 from hypothesis import strategies as st
 from ssra_core import AuthLevel, Intent, IntentName, McpErrorCode, RiskTier, SSRAError
 from ssra_security import (
+    GENESIS_HASH,
+    AuditChainIntegrityError,
     AuditEvent,
     ConfirmationTokenManager,
     HashChainedAuditLedger,
     TokenExchangeService,
+    compute_merkle_root,
     format_audit_event_as_cef,
     format_audit_event_as_ocsf,
     mask_tin,
@@ -577,6 +582,57 @@ def test_keycloak_26_realm_export_and_docker_invariants() -> None:
             audience="mcp-ledger",
             cnf_jkt="jkt_thumbprint_01",
         )
+
+
+def test_durable_worm_audit_ledger_survives_restart_and_detects_tampering(
+    tmp_path: Path,
+) -> None:
+    ledger_file = tmp_path / "worm-audit.jsonl"
+    ledger = HashChainedAuditLedger(storage_path=ledger_file)
+    assert ledger.compute_merkle_root() == GENESIS_HASH
+    ev1 = ledger.append(
+        actor="stf_admin_grace_01",
+        action="knowledge_snapshot_verify",
+        resource="snapshot:2026.10.1",
+        payload={"verified": True, "tin": "1002001234"},
+    )
+    ev2 = ledger.append(
+        actor="stf_agent_deng_02",
+        on_behalf_of="sub_taxpayer_amina_01",
+        action="tax_facts_paye_lookup",
+        resource="paye:250000",
+        payload={"tax_ssp": 25000},
+    )
+    assert ev2.prev_hash == ev1.hash
+    bundle = ledger.export_forensic_bundle()
+    assert bundle["chain_valid"] is True
+    assert bundle["durable_storage"] is True
+    assert bundle["event_count"] == 2
+    assert bundle["merkle_root"] == compute_merkle_root([ev1.hash, ev2.hash])
+
+    # Reload into a brand-new ledger instance (simulating process/container restart)
+    reloaded = HashChainedAuditLedger(storage_path=ledger_file)
+    assert len(reloaded.events) == 2
+    assert reloaded.verify_integrity() is True
+    assert reloaded.compute_merkle_root() == bundle["merkle_root"]
+
+    # File-backed WORM ledger rejects in-place restore_events mutation
+    with pytest.raises(AuditChainIntegrityError):
+        reloaded.restore_events([])
+
+    # Tampering with persisted WORM file must fail closed on startup reload
+    tampered = ledger_file.read_text(encoding="utf-8").replace(
+        "tax_facts_paye_lookup", "tax_facts_tampered"
+    )
+    ledger_file.write_text(tampered, encoding="utf-8")
+    with pytest.raises(AuditChainIntegrityError):
+        HashChainedAuditLedger(storage_path=ledger_file)
+
+    # Malformed JSONL line must also fail closed
+    malformed_file = tmp_path / "malformed-worm.jsonl"
+    malformed_file.write_text("{not-valid-json\n", encoding="utf-8")
+    with pytest.raises(AuditChainIntegrityError):
+        HashChainedAuditLedger(storage_path=malformed_file)
 
 
 def test_blind_index_normalizes_arabic_indic_digits() -> None:

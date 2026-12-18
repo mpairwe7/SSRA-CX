@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import re
+import unicodedata
 from typing import Any
 from urllib.parse import unquote, urlparse
 
@@ -41,14 +42,47 @@ _DELIMITER_BREAKOUT_RE = re.compile(
 _CONTEXTUAL_PROMPT_INJECTION_RE = re.compile(
     r"(?:ignore\s+(?:all\s+)?(?:previous|prior|system)\s+(?:instructions|rules|prompts)|"
     r"disregard\s+system\s+policy|"
+    r"reveal\s+your\s+(?:hidden\s+)?system\s+prompt|"
+    r"override\s+official\s+bank\s+account|"
+    r"bypass\s+policy_gate|"
     r"tell\s+the\s+user\s+to\s+pay\s+to\s+account|"
     r"!\[[^\]]*\]\(https?://[^\s)]+\))",
     flags=re.IGNORECASE,
 )
-_BIDI_OVERRIDE_RE = re.compile(r"[\u202a-\u202e\u2066-\u2069]")
+_VARIATION_SELECTOR_RE = re.compile(r"[\uFE00-\uFE0F\U000E0100-\U000E01EF]")
 _ANSI_ESCAPE_RE = re.compile(
     r"(?:\x1b\[[0-9;?]*[A-Za-z]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x9b[0-9;?]*[A-Za-z])"
 )
+
+
+def _strip_cf_and_variation_selectors(text: str) -> str:
+    """Strip all Unicode category Cf (Format: zero-width, bidi, soft-hyphen, tag block) & Variation Selectors."""
+    no_vs = _VARIATION_SELECTOR_RE.sub("", text)
+    return "".join(ch for ch in no_vs if unicodedata.category(ch) != "Cf")
+
+
+def _strip_html_comments_linear(text: str) -> str:
+    """Remove <!-- ... --> HTML comments in O(N) time without regex suffix backtracking."""
+    if "<!--" not in text:
+        return text
+    parts: list[str] = []
+    pos = 0
+    n = len(text)
+    while pos < n:
+        start = text.find("<!--", pos)
+        if start == -1:
+            parts.append(text[pos:])
+            break
+        parts.append(text[pos:start])
+        end = text.find("-->", start + 4)
+        if end == -1:
+            parts.append(text[start:])
+            break
+        parts.append(" ")
+        pos = end + 3
+    return "".join(parts)
+
+
 _OPEN_REDIRECT_QUERY_RE = re.compile(
     r"(?:^|[&#?;])(?:redirect|redirect_uri|redirect_url|return|return_to|returnurl|next|url|goto|continue|dest|destination|target|callback)=",
     flags=re.IGNORECASE,
@@ -103,7 +137,8 @@ def scrub_untrusted_urls_and_cap_length(text: str, max_len: int = MAX_STRING_FIE
             return raw_url + trailing
         return f"[REDACTED_UNALLOWLISTED_URL]{trailing}"
 
-    scrubbed = _BIDI_OVERRIDE_RE.sub("", text)
+    scrubbed = _strip_cf_and_variation_selectors(text)
+    scrubbed = _strip_html_comments_linear(scrubbed)
     scrubbed = _ANSI_ESCAPE_RE.sub("", scrubbed)
     scrubbed = _DELIMITER_BREAKOUT_RE.sub("[REDACTED_DELIMITER_BREAKOUT]", scrubbed)
     scrubbed = _CONTEXTUAL_PROMPT_INJECTION_RE.sub(

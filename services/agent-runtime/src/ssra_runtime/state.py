@@ -62,6 +62,8 @@ class ConversationGraphState(TypedDict, total=False):
     # time.monotonic() by which the turn must answer (web BFF deadline minus delivery margin).
     turn_deadline_monotonic: float
     generation_trace: dict[str, Any] | None
+    retrieval_diagnostics: dict[str, Any] | None
+    knowledge_snapshot_version: str
     validator_feedback: str | None
     running_summary: str
     audit_event_hash: str

@@ -17,10 +17,15 @@ import hmac
 import json
 import os
 import re
+import unicodedata
+from datetime import date
 from pathlib import Path
+from urllib.parse import urlparse
 
 import yaml
 from ssra_rules import TaxFactsRegistry
+from ssra_runtime.guardrails.grounding import detect_conflicting_chunks
+from ssra_runtime.guardrails.injection import check_prompt_injection
 
 ROOT = Path(__file__).resolve().parents[1]
 SOURCES_YAML = ROOT / "knowledge" / "sources.yaml"
@@ -31,7 +36,61 @@ TERMBASE_YAML = ROOT / "ai" / "termbase" / "glossary.yaml"
 MANIFEST_OUT = ROOT / "knowledge" / "snapshot-manifest-2026.10.1.json"
 
 _PERCENT_RE = re.compile(r"\b(\d+(?:\.\d+)?)%")
+_URL_RE = re.compile(r"https?://[^\s)\]>\"',;]+", flags=re.IGNORECASE)
+_INVISIBLE_STEGO_RE = re.compile(r"[\uFE00-\uFE0F\U000E0000-\U000E007F\U000E0100-\U000E01EF]")
+_PUBLIC_PII_OR_SECRET_RE = re.compile(
+    r"(?:\b\d{3}-\d{3}-\d{4}\b|"
+    r"\bTIN[:\s#-]*\d{3}[\s-]?\d{3}[\s-]?\d{3,6}\b|"
+    r"-----BEGIN\s+(?:RSA\s+|EC\s+|OPENSSH\s+)?PRIVATE\s+KEY-----|"
+    r"\bsk-[A-Za-z0-9]{20,}\b)",
+    flags=re.IGNORECASE,
+)
 _MACRO_POLICY_TARGETS = {"6"}  # 6% Tax-to-GDP ratio by 2027 vision target in SSRA Act 2023
+_ALLOWED_CORPUS_HOSTS: frozenset[str] = frozenset(
+    {
+        "etax.nra.gov.ss",
+        "nra.gov.ss",
+        "www.nra.gov.ss",
+        "cms.nra.gov.ss",
+        "ecustoms.nra.gov.ss",
+        "customs.eservices.gov.ss",
+        "business.eservices.gov.ss",
+        "trade.eservices.gov.ss",
+        "www.trade.eservices.gov.ss",
+        "mofp.gov.ss",
+        "boss.gov.ss",
+        "ssra.gov.ss",
+    }
+)
+
+
+def _verify_ragshield_chunk_hygiene(chunks: list[dict[str, object]]) -> int:
+    """Verify every published chunk is free of indirect prompt injection, delimiter breakouts, active conflicts, and untrusted URLs."""
+    conflicts = detect_conflicting_chunks([dict(c) for c in chunks])
+    if conflicts:
+        raise ValueError(f"RAGShield active bi-temporal conflict detected: {conflicts[0]}")
+
+    clean_chunks = 0
+    for chk in chunks:
+        cid = str(chk.get("id", "unknown"))
+        combined = (
+            f"{chk.get('doc_title', '')}\n{chk.get('section_anchor', '')}\n{chk.get('content', '')}"
+        )
+        scan = check_prompt_injection(combined)
+        if scan.is_blocked:
+            raise ValueError(
+                f"RAGShield indirect prompt injection detected in chunk '{cid}': {scan.flags}"
+            )
+        for field_val in (str(chk.get("url", "")), str(chk.get("content", ""))):
+            for raw_url in _URL_RE.findall(field_val):
+                cleaned_url = raw_url.rstrip(".,;:!?)")
+                host = (urlparse(cleaned_url).hostname or "").lower()
+                if host not in _ALLOWED_CORPUS_HOSTS:
+                    raise ValueError(
+                        f"RAGShield unallowlisted URL host '{host}' in chunk '{cid}': {cleaned_url}"
+                    )
+        clean_chunks += 1
+    return clean_chunks
 
 
 def _verify_cross_source_numerical_consistency(
@@ -53,6 +112,73 @@ def _verify_cross_source_numerical_consistency(
                 )
             verified_rate_mentions += 1
     return verified_rate_mentions
+
+
+def _verify_data_governance_and_lineage(
+    chunks: list[dict[str, object]],
+    sources: list[dict[str, object]],
+) -> dict[str, object]:
+    """Enforce ISO/IEC 42001 Annex A.7 & EU AI Act Art. 10 data governance, lineage, and hygiene checks."""
+    known_source_ids = {str(s.get("id", "")) for s in sources if s.get("id")}
+    seen_chunk_ids: set[str] = set()
+    bitemporal_valid = 0
+    pii_free_public = 0
+    stego_free = 0
+
+    for chk in chunks:
+        raw_id = chk.get("id")
+        if not isinstance(raw_id, str) or not raw_id.strip():
+            raise ValueError(
+                f"Data governance violation: missing or non-string chunk id {raw_id!r}"
+            )
+        cid = raw_id.strip()
+        if cid in seen_chunk_ids:
+            raise ValueError(f"Data governance violation: duplicate chunk id '{cid}'")
+        seen_chunk_ids.add(cid)
+
+        doc_id = str(chk.get("doc_id", "")).strip()
+        if doc_id not in known_source_ids:
+            raise ValueError(
+                f"Data governance lineage violation: chunk '{cid}' doc_id '{doc_id}' not in knowledge/sources.yaml"
+            )
+
+        eff_from_raw = str(chk.get("effective_from", "")).strip()
+        eff_from = date.fromisoformat(eff_from_raw)
+        eff_to_raw = chk.get("effective_to")
+        if eff_to_raw is not None and str(eff_to_raw).strip():
+            eff_to = date.fromisoformat(str(eff_to_raw).strip())
+            if eff_to < eff_from:
+                raise ValueError(
+                    f"Data governance bi-temporal violation in '{cid}': effective_to {eff_to} < effective_from {eff_from}"
+                )
+        bitemporal_valid += 1
+
+        combined = (
+            f"{chk.get('doc_title', '')}\n{chk.get('section_anchor', '')}\n{chk.get('content', '')}"
+        )
+        if _INVISIBLE_STEGO_RE.search(combined) or any(
+            unicodedata.category(ch) == "Cf" for ch in combined
+        ):
+            raise ValueError(
+                f"Data governance steganography violation: invisible Cf/tag/variation-selector characters in chunk '{cid}'"
+            )
+        stego_free += 1
+
+        audience = str(chk.get("audience") or "PUBLIC").strip().upper()
+        if audience == "PUBLIC":
+            if _PUBLIC_PII_OR_SECRET_RE.search(combined):
+                raise ValueError(f"Data governance PII/secret violation in PUBLIC chunk '{cid}'")
+            pii_free_public += 1
+
+    return {
+        "standard": "ISO/IEC 42001 Annex A.7 & EU AI Act Art. 10",
+        "iso42001_annex_a7_verified": True,
+        "unique_chunk_ids": len(seen_chunk_ids),
+        "source_lineage_verified": True,
+        "bitemporal_valid_chunks": bitemporal_valid,
+        "steganography_free_chunks": stego_free,
+        "pii_free_public_chunks": pii_free_public,
+    }
 
 
 def build_snapshot_manifest() -> dict[str, object]:
@@ -84,6 +210,10 @@ def build_snapshot_manifest() -> dict[str, object]:
 
     chunks = list(corpus_raw["chunks"])
     verified_rate_mentions = _verify_cross_source_numerical_consistency(chunks, registry)
+    injection_clean_chunks = _verify_ragshield_chunk_hygiene(chunks)
+    data_governance = _verify_data_governance_and_lineage(
+        chunks, list(sources_raw.get("sources", []))
+    )
     facts = [f.model_dump(mode="json") for f in registry.list_facts()]
     terms = list(termbase_raw.get("terms", []))
 
@@ -116,6 +246,9 @@ def build_snapshot_manifest() -> dict[str, object]:
         "checksum_sha256": checksum,
         "attestation_hmac_sha256": attestation_hmac,
         "ragshield_verified_rate_mentions": verified_rate_mentions,
+        "ragshield_injection_clean_chunks": injection_clean_chunks,
+        "ragshield_conflict_free": True,
+        "data_governance": data_governance,
         "counts": {
             "sources": len(sources_raw.get("sources", [])),
             "official_pdfs": len(pdf_files),

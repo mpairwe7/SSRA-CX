@@ -21,7 +21,7 @@ from collections import OrderedDict
 from dataclasses import dataclass
 from typing import Any, Literal
 
-from ssra_core import Answer, AuthLevel, LocaleCode, McpErrorCode, RiskTier, SSRAError
+from ssra_core import Answer, AuthLevel, LocaleCode, McpErrorCode, RiskTier, SSRAError, juba_today
 
 from ssra_llm.prompts import load_routing_config
 
@@ -143,13 +143,19 @@ class SovereignModelRouter:
 
 
 class AnonymousT0SemanticCache:
-    """Section 13: Bounded LRU semantic cache ONLY for anonymous T0 answers, keyed by snapshot & locale."""
+    """Section 13: Bounded LRU cache ONLY for anonymous T0 answers with bi-temporal & anti-poisoning keys.
+
+    Keyed by `(snapshot_version, as_of_date, locale, channel_profile, normalized_query)`.
+    Never caches T1-T3 turns, abstained answers, uncited answers, or turns with safety/injection flags
+    (NDSS 2026 semantic cache poisoning & bi-temporal staleness mitigation).
+    """
 
     def __init__(self, *, max_entries: int = 1024) -> None:
         if max_entries <= 0:
             raise ValueError("max_entries must be positive")
         self._max_entries = max_entries
         self._store: OrderedDict[str, Answer] = OrderedDict()
+        self._bundles: dict[str, dict[str, Any]] = {}
         self.hits = 0
         self.misses = 0
 
@@ -159,9 +165,20 @@ class AnonymousT0SemanticCache:
         return round(self.hits / total, 4) if total > 0 else 0.0
 
     @staticmethod
-    def _make_key(*, snapshot_version: str, locale: LocaleCode, query: str) -> str:
+    def _make_key(
+        *,
+        snapshot_version: str,
+        locale: LocaleCode,
+        query: str,
+        as_of_date: str | None = None,
+        channel_profile: str | None = None,
+    ) -> str:
         norm_q = " ".join(query.strip().lower().split())
-        digest = hashlib.sha256(f"{snapshot_version}:{locale.value}:{norm_q}".encode()).hexdigest()
+        temporal_part = (as_of_date or juba_today().isoformat()).strip()
+        profile_part = (channel_profile or "default").strip()
+        digest = hashlib.sha256(
+            f"{snapshot_version}:{temporal_part}:{locale.value}:{profile_part}:{norm_q}".encode()
+        ).hexdigest()
         return f"t0_cache:{snapshot_version}:{locale.value}:{digest}"
 
     def get(
@@ -172,10 +189,18 @@ class AnonymousT0SemanticCache:
         query: str,
         tier: RiskTier,
         auth_level: AuthLevel,
+        as_of_date: str | None = None,
+        channel_profile: str | None = None,
     ) -> Answer | None:
         if tier != RiskTier.T0 or auth_level != AuthLevel.ANONYMOUS:
             return None
-        key = self._make_key(snapshot_version=snapshot_version, locale=locale, query=query)
+        key = self._make_key(
+            snapshot_version=snapshot_version,
+            locale=locale,
+            query=query,
+            as_of_date=as_of_date,
+            channel_profile=channel_profile,
+        )
         found = self._store.get(key)
         if found is None:
             self.misses += 1
@@ -183,6 +208,36 @@ class AnonymousT0SemanticCache:
         self._store.move_to_end(key)
         self.hits += 1
         return found
+
+    def get_bundle(
+        self,
+        *,
+        snapshot_version: str,
+        locale: LocaleCode,
+        query: str,
+        tier: RiskTier,
+        auth_level: AuthLevel,
+        as_of_date: str | None = None,
+        channel_profile: str | None = None,
+    ) -> dict[str, Any] | None:
+        """Retrieve a cached `(answer, artifacts, citations, intent)` provenance bundle if present."""
+        if tier != RiskTier.T0 or auth_level != AuthLevel.ANONYMOUS:
+            return None
+        key = self._make_key(
+            snapshot_version=snapshot_version,
+            locale=locale,
+            query=query,
+            as_of_date=as_of_date,
+            channel_profile=channel_profile,
+        )
+        found = self._bundles.get(key)
+        if found is None:
+            self.misses += 1
+            return None
+        if key in self._store:
+            self._store.move_to_end(key)
+        self.hits += 1
+        return copy.deepcopy(found)
 
     def put(
         self,
@@ -193,15 +248,36 @@ class AnonymousT0SemanticCache:
         tier: RiskTier,
         auth_level: AuthLevel,
         answer: Answer,
+        as_of_date: str | None = None,
+        channel_profile: str | None = None,
+        safety_flags: list[str] | tuple[str, ...] = (),
+        bundle: dict[str, Any] | None = None,
     ) -> bool:
-        if tier != RiskTier.T0 or auth_level != AuthLevel.ANONYMOUS or answer.abstained:
+        if (
+            tier != RiskTier.T0
+            or auth_level != AuthLevel.ANONYMOUS
+            or answer.abstained
+            or not answer.citations
+            or bool(safety_flags)
+        ):
             return False
-        key = self._make_key(snapshot_version=snapshot_version, locale=locale, query=query)
+        key = self._make_key(
+            snapshot_version=snapshot_version,
+            locale=locale,
+            query=query,
+            as_of_date=as_of_date,
+            channel_profile=channel_profile,
+        )
         if key in self._store:
             self._store.move_to_end(key)
         elif len(self._store) >= self._max_entries:
-            self._store.popitem(last=False)
+            evicted_key, _ = self._store.popitem(last=False)
+            self._bundles.pop(evicted_key, None)
         self._store[key] = answer
+        if bundle is not None:
+            self._bundles[key] = copy.deepcopy(bundle)
+        else:
+            self._bundles.pop(key, None)
         return True
 
     def invalidate_snapshot(self, snapshot_version: str) -> int:
@@ -209,6 +285,7 @@ class AnonymousT0SemanticCache:
         keys = [k for k in self._store if k.startswith(prefix)]
         for k in keys:
             del self._store[k]
+            self._bundles.pop(k, None)
         return len(keys)
 
 

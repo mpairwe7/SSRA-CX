@@ -74,6 +74,48 @@ def test_local_whisper_drops_text_whisper_invents_on_silence() -> None:
         {"text": "Thank you.", "no_speech_prob": 0.9, "avg_logprob": -1.5, "compression_ratio": 1.0}
     )
     assert silent(_WAV, "en") == ""
+    assert silent.transcribe_with_outcome(_WAV, "en") == ("", "no_speech")
+
+    # GAP-04: Verified local silence short-circuits immediately instead of calling cloud fallbacks.
+    res_silence = transcribe_with_cloudflare_fallback(
+        _WAV, locale=LocaleCode.EN, local_transcriber=silent, env={}
+    )
+    assert res_silence["status"] == "ok"
+    assert res_silence["text"] == ""
+    assert res_silence["silence_detected"] is True
+    assert res_silence["backend"] == LOCAL_FASTER_WHISPER_BACKEND
+
+    # Empty VAD segment list (and legacy empty text without segment_signals) short-circuits cleanly as silence.
+    vad_empty = _client({"text": "", "segment_signals": []})
+    res_vad = transcribe_with_cloudflare_fallback(
+        _WAV, locale=LocaleCode.EN, local_transcriber=vad_empty, env={}
+    )
+    assert res_vad["status"] == "ok" and res_vad["silence_detected"] is True
+    legacy_empty = _client({"text": "   "})
+    res_legacy = transcribe_with_cloudflare_fallback(
+        _WAV, locale=LocaleCode.EN, local_transcriber=legacy_empty, env={}
+    )
+    assert res_legacy["status"] == "ok" and res_legacy["silence_detected"] is True
+
+    # Unreliable hallucination (high compression ratio) STILL falls through to next tier.
+    unreliable = _client(
+        {
+            "text": "hello hello hello",
+            "segment_signals": [
+                {
+                    "text": "hello hello hello",
+                    "no_speech_prob": 0.05,
+                    "avg_logprob": -0.2,
+                    "compression_ratio": 3.5,
+                }
+            ],
+        }
+    )
+    assert unreliable.transcribe_with_outcome(_WAV, "en") == ("", "unreliable")
+    res_unrel = transcribe_with_cloudflare_fallback(
+        _WAV, locale=LocaleCode.EN, local_transcriber=unreliable, env={}
+    )
+    assert res_unrel["status"] == "degraded"
 
 
 def test_local_asr_config_and_chain() -> None:
@@ -270,3 +312,10 @@ def test_server_beam_size_override_and_floor(monkeypatch: pytest.MonkeyPatch) ->
     assert _server_module().BEAM_SIZE == 1
     monkeypatch.setenv("SSRA_ASR_BEAM_SIZE", "0")
     assert _server_module().BEAM_SIZE == 1  # never below greedy
+    monkeypatch.setenv("SSRA_ASR_BEAM_SIZE", "auto")
+    monkeypatch.setenv("SSRA_ASR_CPU_THREADS", "2")
+    assert _server_module().BEAM_SIZE == 1
+    monkeypatch.setenv("SSRA_ASR_CPU_THREADS", "4")
+    assert _server_module().BEAM_SIZE == 2
+    monkeypatch.setenv("SSRA_ASR_CPU_THREADS", "8")
+    assert _server_module().BEAM_SIZE == 3

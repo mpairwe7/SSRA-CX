@@ -5104,7 +5104,10 @@ class LocalWhisperAsrClient:
         self.timeout_seconds = timeout_seconds
         self._transport = transport
 
-    def __call__(self, audio_bytes: bytes, locale: str) -> str:
+    def transcribe_with_outcome(
+        self, audio_bytes: bytes, locale: str
+    ) -> tuple[str, Literal["accept", "no_speech", "unreliable"]]:
+        """Transcribe audio and return a request-local (text, outcome) tuple safe for concurrent callers."""
         import httpx
 
         with httpx.Client(
@@ -5120,8 +5123,11 @@ class LocalWhisperAsrClient:
             )
         if resp.status_code != 200:
             raise RuntimeError(f"local faster-whisper ASR returned HTTP {resp.status_code}")
-        data = resp.json()
-        return _accepted_local_transcript(data)
+        return _evaluate_local_transcript(resp.json())
+
+    def __call__(self, audio_bytes: bytes, locale: str) -> str:
+        text, _ = self.transcribe_with_outcome(audio_bytes, locale)
+        return text
 
 
 def _segment_verdict(raw: Mapping[str, Any]) -> Literal["accept", "no_speech", "unreliable"]:
@@ -5136,30 +5142,32 @@ def _segment_verdict(raw: Mapping[str, Any]) -> Literal["accept", "no_speech", "
     return assess_whisper_segment(signals)
 
 
-def _accepted_local_transcript(data: Mapping[str, Any]) -> str:
-    """Apply the Whisper hallucination guard to every segment the local server returned.
-
-    A segment Whisper flags as silence is dropped. Any unreliable segment rejects the whole
-    transcript (returns "", so the caller falls back): clean segments never hide a bad one.
-    """
+def _evaluate_local_transcript(
+    data: Mapping[str, Any],
+) -> tuple[str, Literal["accept", "no_speech", "unreliable"]]:
+    """Judge every local Whisper segment, distinguishing verified silence (`no_speech`) from unreliable output."""
     segments = data.get("segment_signals")
     if not isinstance(segments, list):
-        # Older server: judge the worst-case aggregates it reports.
-        return str(data.get("text") or "") if _segment_verdict(data) == "accept" else ""
+        raw_text = str(data.get("text") or "").strip()
+        if not raw_text:
+            return "", "no_speech"
+        verdict = _segment_verdict(data)
+        return (raw_text, "accept") if verdict == "accept" else ("", verdict)
     kept: list[str] = []
     for raw in cast("list[Any]", segments):
         if not isinstance(raw, Mapping):
-            return ""
+            return "", "unreliable"
         seg = cast("Mapping[str, Any]", raw)
         text = str(seg.get("text") or "").strip()
         if not text:
             continue
         verdict = _segment_verdict(seg)
         if verdict == "unreliable":
-            return ""
+            return "", "unreliable"
         if verdict == "accept":
             kept.append(text)
-    return " ".join(kept)
+    joined = " ".join(kept)
+    return (joined, "accept") if joined else ("", "no_speech")
 
 
 def get_local_asr_transcriber(
@@ -5199,12 +5207,32 @@ def transcribe_with_cloudflare_fallback(
     last_err: str | None = None
     if local_transcriber is not None:
         try:
-            local_text = local_transcriber(audio_bytes, locale.value).strip()
+            local_outcome: str | None = None
+            if isinstance(local_transcriber, LocalWhisperAsrClient):
+                raw_local_text, local_outcome = local_transcriber.transcribe_with_outcome(
+                    audio_bytes, locale.value
+                )
+                local_text = raw_local_text.strip()
+            else:
+                local_text = local_transcriber(audio_bytes, locale.value).strip()
             if local_text:
                 repaired = repair_ssra_asr_entities(local_text)
                 return {
                     "status": "ok",
                     "text": repaired,
+                    "backend": str(getattr(local_transcriber, "backend_name", "local_hf_asr")),
+                    "model": str(
+                        getattr(local_transcriber, "model_id", ASR_MODEL_BY_LOCALE[locale])
+                    ),
+                    "locale": locale.value,
+                }
+            # GAP-04: If local sovereign Whisper authoritatively verified silence (VAD empty / no_speech),
+            # short-circuit immediately instead of burning ~25s calling cloud fallbacks on silence.
+            if local_outcome == "no_speech":
+                return {
+                    "status": "ok",
+                    "text": "",
+                    "silence_detected": True,
                     "backend": str(getattr(local_transcriber, "backend_name", "local_hf_asr")),
                     "model": str(
                         getattr(local_transcriber, "model_id", ASR_MODEL_BY_LOCALE[locale])

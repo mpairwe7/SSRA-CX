@@ -21,6 +21,11 @@ allowBuilds: {}
 # Remediate CVE-2026-140118, CVE-2026-140119, CVE-2026-140229..140238 (node-tar
 # < 8.0.0 path traversal / DoS in transitive @go-task/cli -> tar dependency)
 # using 8.1.4 (published 2026-12-06, satisfies the 7-day minimumReleaseAge policy).
+#
+# Remediate CVE-2026-140097 / GHSA-p4f5-76q4-ffq7 (vite >= 8.3.0 < 8.3.7
+# arbitrary file read / SSRF in transitive vitest -> vite dependency) using
+# 8.3.7 (published 2026-11-09, satisfies the 7-day minimumReleaseAge policy).
 overrides:
   basic-ftp: "6.2.3"
   tar: "8.1.4"
+  vite: "8.3.7"

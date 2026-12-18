@@ -618,9 +618,16 @@ def test_knowledge_adapter_ports_and_security_primitives_branches() -> None:
         "withholding tax on government contractor",
         "support@nra.gov.ss helpdesk",
         "forgot your tin excel template",
-        "zzzz_nonmatching_token_xyz",
     ):
         assert len(kn_adapter.search_knowledge(query=q, language="en")) >= 1
+    # CRAG fail-closed abstention: zero-match queries must never return unrelated fallback chunks
+    no_match_res = kn_adapter.search_knowledge_with_diagnostics(
+        query="zzzz_nonmatching_token_xyz",
+        language="en",
+    )
+    assert no_match_res.results == []
+    assert no_match_res.retrieval_grade == "INCORRECT"
+    assert no_match_res.abstention_recommended is True
     with pytest.raises(SSRAError):
         kn_adapter.get_section(section_anchor="nonexistent_anchor")
     with pytest.raises(SSRAError):
@@ -1585,7 +1592,7 @@ def test_runtime_nodes_subgraphs_gateway_and_channels_remaining_branches() -> No
         tier=RiskTier.T0,
     )
     otel_map = span_attrs.to_otel_dict()
-    assert otel_map["gen_ai.usage.cache_read_input_tokens"] == 800
+    assert otel_map["gen_ai.usage.cache_read.input_tokens"] == 800
     assert otel_map["gen_ai.response.ttft_ms"] == 420.5
 
     fin_normal = evaluate_finops_turn_budget(tier=RiskTier.T0, daily_budget_utilization=0.40)
@@ -2000,7 +2007,9 @@ def test_agentic_tool_audit_phases_1_to_4_regression() -> None:
                 "doc_title": "Act",
                 "section_anchor": "Sec-18",
                 "language": "en",
+                "audience": "PUBLIC",
                 "approval_state": "PUBLISHED",
+                "snapshot_version": "2026.10.1",
                 "effective_from": "2023-07-01",
                 "content": "Rate is 20%",
             },
@@ -2009,7 +2018,9 @@ def test_agentic_tool_audit_phases_1_to_4_regression() -> None:
                 "doc_title": "Act",
                 "section_anchor": "Sec-18",
                 "language": "en",
+                "audience": "PUBLIC",
                 "approval_state": "PUBLISHED",
+                "snapshot_version": "2026.10.1",
                 "effective_from": "2024-12-02",
                 "content": "Rate is 30%",
             },
@@ -2018,7 +2029,9 @@ def test_agentic_tool_audit_phases_1_to_4_regression() -> None:
                 "doc_title": "Act",
                 "section_anchor": "Sec-19",
                 "language": "en",
+                "audience": "PUBLIC",
                 "approval_state": "PUBLISHED",
+                "snapshot_version": "2026.10.1",
                 "effective_from": "2024-12-02",
                 "content": "Clean PAYE rate rule",
             },
@@ -2036,7 +2049,9 @@ def test_agentic_tool_audit_phases_1_to_4_regression() -> None:
                 "doc_title": "Act",
                 "section_anchor": "Sec-20",
                 "language": "en",
+                "audience": "PUBLIC",
                 "approval_state": "PUBLISHED",
+                "snapshot_version": "2026.10.1",
                 "effective_from": "2023-07-01",
                 "content": "Same content",
             },
@@ -2045,7 +2060,9 @@ def test_agentic_tool_audit_phases_1_to_4_regression() -> None:
                 "doc_title": "Act",
                 "section_anchor": "Sec-20",
                 "language": "en",
+                "audience": "PUBLIC",
                 "approval_state": "PUBLISHED",
+                "snapshot_version": "2026.10.1",
                 "effective_from": "2024-12-02",
                 "content": "Same content",
             },
@@ -2054,7 +2071,9 @@ def test_agentic_tool_audit_phases_1_to_4_regression() -> None:
                 "doc_title": "Act",
                 "section_anchor": "Sec-21",
                 "language": "en",
+                "audience": "PUBLIC",
                 "approval_state": "PUBLISHED",
+                "snapshot_version": "2026.10.1",
                 "effective_from": "2024-12-02",
                 "content": "Clean PAYE rule",
             },

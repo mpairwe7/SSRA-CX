@@ -99,7 +99,8 @@ def build_sbom() -> dict[str, Any]:
                     }
                 )
 
-    # CycloneDX 1.6 Data-BOM: Include immutable KnowledgeSnapshot & TaxFacts manifest
+    # CycloneDX 1.6 Data-BOM: Include immutable KnowledgeSnapshot & TaxFacts manifest with ISO 42001 A.7 metadata
+    data_gov = snap_data.get("data_governance") or {}
     components.append(
         {
             "type": "data",
@@ -111,8 +112,92 @@ def build_sbom() -> dict[str, Any]:
                     "content": str(snap_data.get("checksum_sha256", "")),
                 }
             ],
+            "data": [
+                {
+                    "type": "dataset",
+                    "name": "SSRA Official Public Statutory Corpus",
+                    "classification": "PUBLIC_STATUTORY",
+                    "governance": {
+                        "owners": [
+                            {
+                                "organization": {
+                                    "name": str(
+                                        snap_data.get(
+                                            "approved_by",
+                                            "SSRA Legal & Tax Policy Directorate",
+                                        )
+                                    )
+                                }
+                            }
+                        ]
+                    },
+                    "contents": {
+                        "properties": [
+                            {
+                                "name": "ssra:data:approval_state",
+                                "value": str(snap_data.get("approval_state", "PUBLISHED")),
+                            },
+                            {
+                                "name": "ssra:data:published_at",
+                                "value": str(snap_data.get("published_at", "")),
+                            },
+                            {
+                                "name": "ssra:data:locales_covered",
+                                "value": ",".join(snap_data.get("locales_covered", [])),
+                            },
+                            {
+                                "name": "ssra:data:ragshield_conflict_free",
+                                "value": str(
+                                    bool(snap_data.get("ragshield_conflict_free", False))
+                                ).lower(),
+                            },
+                            {
+                                "name": "ssra:data:iso42001_annex_a7_verified",
+                                "value": str(
+                                    bool(data_gov.get("iso42001_annex_a7_verified", False))
+                                ).lower(),
+                            },
+                            {
+                                "name": "ssra:data:pii_free_public_chunks",
+                                "value": str(data_gov.get("pii_free_public_chunks", 0)),
+                            },
+                            {
+                                "name": "ssra:data:steganography_free_chunks",
+                                "value": str(data_gov.get("steganography_free_chunks", 0)),
+                            },
+                        ]
+                    },
+                }
+            ],
         }
     )
+    tax_facts_path = ROOT / "knowledge" / "tax-facts" / "seed-2026.10.1.yaml"
+    if tax_facts_path.is_file():
+        components.append(
+            {
+                "type": "data",
+                "name": "ssra-tax-facts-registry",
+                "version": str(snap_data.get("snapshot_version", "2026.10.1")),
+                "hashes": [
+                    {
+                        "alg": "SHA-256",
+                        "content": hashlib.sha256(tax_facts_path.read_bytes()).hexdigest(),
+                    }
+                ],
+                "data": [
+                    {
+                        "type": "dataset",
+                        "name": "SSRA Deterministic TaxFacts Registry",
+                        "classification": "PUBLIC_STATUTORY_RATES",
+                        "governance": {
+                            "owners": [
+                                {"organization": {"name": "SSRA Legal & Domestic Tax Directorate"}}
+                            ]
+                        },
+                    }
+                ],
+            }
+        )
 
     return {
         "bomFormat": "CycloneDX",

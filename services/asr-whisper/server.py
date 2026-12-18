@@ -30,6 +30,7 @@ detection is not used (the model card advises against it): an unmapped language 
 
 from __future__ import annotations
 
+import datetime
 import io
 import json
 import logging
@@ -42,15 +43,56 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, urlparse
 
-logging.basicConfig(level=logging.INFO, format="%(asctime)s asr %(levelname)s %(message)s")
+
+class _AsrJsonFormatter(logging.Formatter):
+    """Single-line JSON formatter for ASR structured logs (no PII/audio payloads)."""
+
+    def format(self, record: logging.LogRecord) -> str:
+        return json.dumps(
+            {
+                "timestamp": datetime.datetime.fromtimestamp(
+                    record.created, tz=datetime.UTC
+                ).isoformat(),
+                "level": record.levelname,
+                "logger": record.name,
+                "service": "ssra-asr-whisper",
+                "message": record.getMessage(),
+            }
+        )
+
+
+_asr_handler = logging.StreamHandler()
+_asr_handler.setFormatter(_AsrJsonFormatter())
+logging.basicConfig(level=logging.INFO, handlers=[_asr_handler], force=True)
 log = logging.getLogger("ssra-asr")
 
 MODEL_ID = os.environ.get("SSRA_ASR_MODEL", "Sunbird/faster-whisper-51-african-languages")
 REVISION = os.environ.get("SSRA_ASR_REVISION", "") or None
 DEVICE = os.environ.get("SSRA_ASR_DEVICE", "cpu")
 COMPUTE_TYPE = os.environ.get("SSRA_ASR_COMPUTE_TYPE", "int8")
-CPU_THREADS = int(os.environ.get("SSRA_ASR_CPU_THREADS", "4"))
-BEAM_SIZE = max(1, int(os.environ.get("SSRA_ASR_BEAM_SIZE", "5")))
+CPU_THREADS = max(1, int(os.environ.get("SSRA_ASR_CPU_THREADS", "4")))
+
+
+def _resolve_beam_size(raw: str | None, cpu_threads: int) -> int:
+    """Resolve beam size: 'auto' adapts to vCPU budget (1 on <=2, 2 on <=4, 3 on >4); unset stays 5."""
+    val = (raw or "").strip().lower()
+    if not val:
+        return 5
+    if val == "auto":
+        if cpu_threads <= 2:
+            return 1
+        if cpu_threads <= 4:
+            return 2
+        return 3
+    try:
+        return max(1, int(val))
+    except ValueError:
+        return 2
+
+
+BEAM_SIZE = _resolve_beam_size(os.environ.get("SSRA_ASR_BEAM_SIZE"), CPU_THREADS)
+VAD_MIN_SILENCE_MS = max(100, int(os.environ.get("SSRA_ASR_VAD_MIN_SILENCE_MS", "350")))
+VAD_SPEECH_PAD_MS = max(50, int(os.environ.get("SSRA_ASR_VAD_SPEECH_PAD_MS", "200")))
 HOST = os.environ.get("SSRA_ASR_HOST", "127.0.0.1")
 PORT = int(os.environ.get("SSRA_ASR_PORT", "8003"))
 MAX_AUDIO_BYTES = int(os.environ.get("SSRA_ASR_MAX_AUDIO_BYTES", str(10 * 1024 * 1024)))
@@ -199,13 +241,22 @@ def _warm_up(model: Any) -> None:
 
 
 def transcribe(audio: bytes, language: str) -> dict[str, Any]:
+    started = time.monotonic()
     pcm = decode_audio_bounded(audio)
     model = _state["model"]
+    # December 2026 CTranslate2 CPU tuning: disable unused timestamp tokens, single deterministic
+    # temperature=0.0 pass (eliminates 6x fallback retry cascades), and tight conversational VAD.
     segments, info = model.transcribe(
         pcm,
         language=language,
         beam_size=BEAM_SIZE,
+        temperature=0.0,
+        without_timestamps=True,
         vad_filter=True,
+        vad_parameters={
+            "min_silence_duration_ms": VAD_MIN_SILENCE_MS,
+            "speech_pad_ms": VAD_SPEECH_PAD_MS,
+        },
         condition_on_previous_text=False,
     )
     seg_signals: list[dict[str, Any]] = []
@@ -218,10 +269,14 @@ def transcribe(audio: bytes, language: str) -> dict[str, Any]:
                 "compression_ratio": round(float(seg.compression_ratio), 4),
             }
         )
+    decode_ms = round((time.monotonic() - started) * 1000.0, 1)
     return {
         "text": " ".join(str(s["text"]) for s in seg_signals if s["text"]),
         "language": language,
         "duration_seconds": round(float(info.duration), 2),
+        "decode_ms": decode_ms,
+        "beam_size": BEAM_SIZE,
+        "cpu_threads": CPU_THREADS,
         "segments": len(seg_signals),
         # Each segment's Whisper signals, so the runtime's hallucination guard judges every segment
         # and a clean segment can never hide an unreliable one.
@@ -242,18 +297,30 @@ class Handler(BaseHTTPRequestHandler):
 
     def _json(self, status: int, payload: dict[str, Any]) -> None:
         body = json.dumps(payload).encode("utf-8")
-        self.send_response(status)
-        self.send_header("Content-Type", "application/json")
-        self.send_header("Content-Length", str(len(body)))
-        self.end_headers()
-        self.wfile.write(body)
+        try:
+            self.send_response(status)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+        except (BrokenPipeError, ConnectionResetError):
+            log.info("client disconnected before ASR response status=%d was written", status)
 
     def do_GET(self) -> None:
         if urlparse(self.path).path != "/healthz":
             self._json(404, {"error": "not_found"})
             return
         if _state["model"] is not None:
-            self._json(200, {"status": "ok", "model": MODEL_ID, "revision": REVISION})
+            self._json(
+                200,
+                {
+                    "status": "ok",
+                    "model": MODEL_ID,
+                    "revision": REVISION,
+                    "beam_size": BEAM_SIZE,
+                    "cpu_threads": CPU_THREADS,
+                },
+            )
         else:
             self._json(503, {"status": "loading" if _state["error"] is None else "unavailable"})
 

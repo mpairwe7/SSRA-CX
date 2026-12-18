@@ -24,6 +24,7 @@ from ssra_core import (
     UpstreamCircuitBreaker,
     ensure_w3c_traceparent,
     execute_with_idempotent_retry,
+    get_active_traceparent,
     new_id,
 )
 from ssra_mcp import StatelessMcpServer
@@ -139,6 +140,15 @@ class GovernedMcpGatewayClient:
                         )
                 self._pinned_description_hashes[tool_key] = tool.description_sha256
 
+    def get_active_knowledge_snapshot_version(self) -> str:
+        """Return the authoritative active snapshot_version from the mounted knowledge MCP server."""
+        kn_server = self._servers.get("knowledge")
+        adapter = kn_server.adapter if kn_server is not None else None
+        snap = getattr(adapter, "snapshot_version", None) if adapter is not None else None
+        if isinstance(snap, str) and snap.strip():
+            return snap.strip()
+        return ""
+
     def verify_no_cross_server_tool_shadowing(self) -> None:
         """Prevent duplicate tool names or cross-server tool shadowing across the 11 MCP servers (CVE-2026-30856 / MCP03)."""
         seen_tools: dict[str, str] = {}
@@ -162,9 +172,11 @@ class GovernedMcpGatewayClient:
     ) -> None:
         """Scan MCP tool descriptions and JSON schemas for embedded prompt injection (CSA July 2026 MCP03:2025)."""
         desc_scan = check_prompt_injection(description)
-        in_scan = check_prompt_injection(json.dumps(input_schema, sort_keys=True))
+        in_scan = check_prompt_injection(
+            json.dumps(input_schema, sort_keys=True, ensure_ascii=False)
+        )
         out_scan = (
-            check_prompt_injection(json.dumps(output_schema, sort_keys=True))
+            check_prompt_injection(json.dumps(output_schema, sort_keys=True, ensure_ascii=False))
             if output_schema is not None
             else None
         )
@@ -292,7 +304,7 @@ class GovernedMcpGatewayClient:
             )
             bearer = f"Bearer {exchanged}"
 
-        resolved_tp = ensure_w3c_traceparent(traceparent)
+        resolved_tp = ensure_w3c_traceparent(traceparent or get_active_traceparent())
         cb = self._circuit_breakers[server_name]
         is_retryable_read = bool(tool.annotations.readOnlyHint and tool.annotations.idempotentHint)
 

@@ -4,16 +4,26 @@ from __future__ import annotations
 
 from typing import Any
 
-from ssra_core import AuthLevel, IntentName, LocaleCode, SSRAError
+from ssra_core import AuthLevel, IntentName, LocaleCode, SSRAError, juba_today
 
 from ssra_runtime.nodes.verifier import verify_plan_outcomes
+from ssra_runtime.retrieval import postprocess_retrieved_chunks_with_diagnostics
 from ssra_runtime.schemas import ToolArtifact
 from ssra_runtime.state import ConversationGraphState
 from ssra_runtime.tools import GovernedMcpGatewayClient
 
 # Deterministic mapping from knowledge section_anchor to authoritative TaxFact keys
 _ANCHOR_TO_TAX_FACT_KEYS: dict[str, tuple[str, ...]] = {
-    "Part-IV-Sec-18-PAYE-Filing": ("paye.filing.deadline_day",),
+    "Part-IV-Sec-18-PAYE-Filing": (
+        "paye.bracket.1.max_monthly_ssp",
+        "paye.bracket.1.rate_percent",
+        "paye.bracket.2.max_monthly_ssp",
+        "paye.bracket.2.rate_percent",
+        "paye.bracket.3.max_monthly_ssp",
+        "paye.bracket.3.rate_percent",
+        "paye.bracket.4.rate_percent",
+        "paye.filing.deadline_day",
+    ),
     "Module-2-Slides-1-19-Declaration-And-Filing": ("etax.filing_and_einvoice.fee_ssp",),
     "Slides-1-18-B2B-EInvoice-Generation-And-Validation": ("etax.filing_and_einvoice.fee_ssp",),
     "Sec-4-FAQs-TIN-Validity-Confidentiality-And-Cancellation": (
@@ -37,8 +47,12 @@ _ANCHOR_TO_TAX_FACT_KEYS: dict[str, tuple[str, ...]] = {
         "bpt.standard.rate_percent",
         "bpt.imported_goods_advance.rate_percent",
         "bpt.rental_investment.rate_percent",
+        "fiscal.year.start_month",
     ),
     "Chapter-XIV-Sec-92-Withholding-Tax": (
+        "wht.goods_and_services.rate_percent",
+        "wht.rent.rate_percent",
+        "wht.technical_fees.rate_percent",
         "wht.government_contractors_resident.rate_percent",
         "wht.government_contractors_non_resident.rate_percent",
         "wht.mobile_money_commissions.rate_percent",
@@ -56,8 +70,28 @@ _ANCHOR_TO_TAX_FACT_KEYS: dict[str, tuple[str, ...]] = {
         "excise.goods_vehicles_8704.rate_percent",
         "excise.vehicle_bodies_8707.rate_percent",
         "excise.motorcycles_8711.rate_percent",
+        "gaming.excise.rate_percent",
+        "gaming.gross_gaming_tax.rate_percent",
+        "gaming.platform_royalty.rate_percent",
+        "paye.filing.deadline_day",
     ),
-    "Part-V-Sec-12-Customs-Valuation-FX": ("customs.passenger_baggage_exemption.max_usd",),
+    "Part-V-Sec-12-Customs-Valuation-FX": (
+        "customs.passenger_baggage_exemption.max_usd",
+        "customs.meat_ch02.rate_percent",
+        "customs.fish_ch03.rate_percent",
+        "customs.beverages_ch22.rate_percent",
+        "customs.tobacco_ch24.rate_percent",
+        "customs.plastics_primary_3901_3908.rate_percent",
+        "customs.plastics_articles_3909_3926.rate_percent",
+        "customs.leather_ch41_43.rate_percent",
+        "customs.banknotes_over_10k_usd_ch49.rate_percent",
+        "customs.banknotes_threshold_ch49.max_usd",
+        "customs.precious_metals_ch71.rate_percent",
+        "customs.exports_ch99.rate_percent",
+        "customs.re_export_strategic_ch100.rate_percent",
+        "customs.iron_steel_raw_ch101.rate_percent",
+        "customs.medical_optical_ch102.rate_percent",
+    ),
 }
 
 
@@ -224,8 +258,14 @@ def execute_knowledge_qa_subgraph(
             "outcome_verification": verif.model_dump(mode="json"),
         }
 
-    # Default: search published knowledge corpus
-    query = state.get("redacted_user_text") or state.get("raw_user_text", "SSRA eTax")
+    # Default: search published knowledge corpus using canonical English-Router query when available
+    router_env = state.get("english_router_envelope")
+    raw_query = state.get("redacted_user_text") or state.get("raw_user_text", "SSRA eTax")
+    query = (
+        router_env.canonical_en_query
+        if router_env is not None and router_env.canonical_en_query.strip()
+        else raw_query
+    )
     if slots.get("guided_step_number"):
         guided_query_map = {
             IntentName.GUIDED_TIN_REGISTRATION: "TIN registration e-Tax",
@@ -233,29 +273,115 @@ def execute_knowledge_qa_subgraph(
             IntentName.GUIDED_FILING_AND_PAYMENT: "how to file and pay tax return e-Tax",
         }
         query = guided_query_map.get(intent_name, query)
+    bounded_query = query.strip()[:500] or "SSRA eTax"
+    as_of_today = juba_today()
     kn_art = gateway.invoke_tool(
         server_name="knowledge",
         tool_name="search_knowledge",
-        arguments={"query": query, "language": locale.value, "top_k": 3},
+        arguments={
+            "query": bounded_query,
+            "language": locale.value,
+            "top_k": 5,
+            "as_of": as_of_today.isoformat(),
+        },
         auth_level=auth_level,
         subject_ref=subject_ref,
         budget=budget,
     )
-    artifacts.append(kn_art)
 
-    top_results = kn_art.structured_content.get("results", [])
+    # 5-stage December 2026 post-retrieval defense & CRAG gate:
+    # Metadata/Snapshot/Approval ACL -> Indirect Injection Quarantine -> Conflict Quarantine -> Rerank -> CRAG
+    snapshot_version = str(kn_art.structured_content.get("snapshot_version", "2026.10.1"))
+    raw_results = list(kn_art.structured_content.get("results", []))
+    post_res = postprocess_retrieved_chunks_with_diagnostics(
+        raw_results,
+        query=bounded_query,
+        locale=locale.value,
+        snapshot_version=snapshot_version,
+        as_of=as_of_today,
+        audience="PUBLIC",
+        top_k=3,
+        enforce_crag_abstention=True,
+    )
+
+    sanitized_sc = dict(kn_art.structured_content)
+    sanitized_sc["results"] = post_res.chunks
+    sanitized_sc["retrieval_grade"] = post_res.retrieval_grade
+    sanitized_sc["abstention_recommended"] = post_res.abstain_recommended
+    sanitized_sc["top_relevance_score"] = post_res.top_relevance_score
+    sanitized_sc["score_margin"] = post_res.score_margin
+    sanitized_sc["calibrated_confidence"] = post_res.calibrated_confidence
+    sanitized_sc["cross_query_consistent"] = post_res.cross_query_consistent
+    sanitized_kn_art = kn_art.model_copy(update={"structured_content": sanitized_sc})
+    artifacts.append(sanitized_kn_art)
+
+    safety_flags = list(state.get("safety_flags", []))
+    if post_res.quarantined_injection_ids:
+        safety_flags.append("RAG_INDIRECT_INJECTION_QUARANTINED")
+    if post_res.quarantined_conflict_anchors:
+        safety_flags.append("RAG_CONFLICTING_STATUTE_QUARANTINED")
+
+    retrieval_diagnostics: dict[str, Any] = {
+        "snapshot_version": snapshot_version,
+        "as_of": as_of_today.isoformat(),
+        "retrieval_grade": post_res.retrieval_grade,
+        "top_relevance_score": post_res.top_relevance_score,
+        "score_margin": post_res.score_margin,
+        "calibrated_confidence": post_res.calibrated_confidence,
+        "cross_query_consistent": post_res.cross_query_consistent,
+        "lexical_alpha": kn_art.structured_content.get("lexical_alpha"),
+        "decomposed_subqueries": list(kn_art.structured_content.get("decomposed_subqueries", [])),
+        "cross_ref_anchors": list(kn_art.structured_content.get("cross_ref_anchors", [])),
+        "abstain_recommended": post_res.abstain_recommended,
+        "filtered_out_count": post_res.filtered_out_count,
+        "quarantined_injection_count": len(post_res.quarantined_injection_ids),
+        "quarantined_conflict_anchors": list(post_res.quarantined_conflict_anchors),
+        "result_count": len(post_res.chunks),
+    }
+
+    top_results = post_res.chunks
     if top_results:
-        anchor = str(top_results[0].get("section_anchor", ""))
-        fact_keys = _ANCHOR_TO_TAX_FACT_KEYS.get(anchor, ())
-        for fkey in fact_keys:
-            tf_art = gateway.invoke_tool(
-                server_name="tax-facts",
-                tool_name="get_tax_fact",
-                arguments={"key": fkey},
-                auth_level=auth_level,
-                subject_ref=subject_ref,
-                budget=budget,
-            )
-            artifacts.append(tf_art)
+        decomposed = kn_art.structured_content.get("decomposed_subqueries") or []
+        capabilities = state.get("capabilities")
+        max_len = capabilities.max_len if capabilities is not None else 4000
+        allow_multi_anchor = (
+            len(decomposed) > 1 and max_len >= 600 and intent_name == IntentName.KNOWLEDGE_QA
+        )
+        anchor_limit = min(len(decomposed), 3) if allow_multi_anchor else 1
+        seen_anchors: set[str] = set()
+        seen_fact_keys: set[str] = set()
+        # `top_results` uses U-shaped Lost-in-the-Middle ordering ([1st, 3rd, ..., 2nd]);
+        # fetch TaxFacts in exact rank order matching compose.py ([1st, 2nd, 3rd, ...]).
+        ranked_results = (
+            [top_results[0], top_results[-1], *top_results[1:-1]]
+            if len(top_results) >= 3
+            else top_results
+        )
+        for res_chk in ranked_results:
+            anchor = str(res_chk.get("section_anchor", ""))
+            if not anchor or anchor in seen_anchors:
+                continue
+            seen_anchors.add(anchor)
+            for fkey in _ANCHOR_TO_TAX_FACT_KEYS.get(anchor, ()):
+                if fkey in seen_fact_keys:
+                    continue
+                seen_fact_keys.add(fkey)
+                tf_art = gateway.invoke_tool(
+                    server_name="tax-facts",
+                    tool_name="get_tax_fact",
+                    arguments={"key": fkey},
+                    auth_level=auth_level,
+                    subject_ref=subject_ref,
+                    budget=budget,
+                )
+                artifacts.append(tf_art)
+            if len(seen_anchors) >= anchor_limit:
+                break
 
-    return {"artifacts": artifacts, "budget": budget}
+    return {
+        "artifacts": artifacts,
+        "budget": budget,
+        "safety_flags": sorted(set(safety_flags)),
+        "retrieval_diagnostics": retrieval_diagnostics,
+        "knowledge_snapshot_version": snapshot_version,
+    }

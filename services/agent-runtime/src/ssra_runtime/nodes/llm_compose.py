@@ -34,12 +34,20 @@ import time
 from dataclasses import dataclass
 from typing import Any
 
-from ssra_core import ChannelCapabilities, LocaleCode, RiskTier, SSRAError
+from ssra_core import (
+    ChannelCapabilities,
+    LocaleCode,
+    RiskTier,
+    SSRAError,
+    normalize_arabic_text,
+    tokenize_for_retrieval,
+)
 from ssra_llm import PromptRegistry, load_routing_config
 
 from ssra_runtime.guardrails.neutrality import validate_neutrality_and_promises
 from ssra_runtime.guardrails.numeric_provenance import numbers_absent_from_evidence
 from ssra_runtime.guardrails.pii import verify_no_cross_subject_or_unmasked_pii
+from ssra_runtime.retrieval.rerank import order_chunks_for_llm_context
 from ssra_runtime.tools.llm_client import GovernedLlmClient, get_default_llm_client
 
 logger = logging.getLogger("ssra_runtime.llm_compose")
@@ -75,7 +83,30 @@ _STOPWORDS = frozenset(
         "would", "your", "yours", "you", "please", "first", "next", "after", "before",
     }
 )  # fmt: skip
+_TEMPORAL_UNIT_CANONICAL: dict[str, str] = {
+    "daily": "freq_day",
+    "weekly": "freq_week",
+    "monthly": "freq_month",
+    "quarterly": "freq_quarter",
+    "annual": "freq_year",
+    "annually": "freq_year",
+    "yearly": "freq_year",
+    "day": "unit_day",
+    "days": "unit_day",
+    "week": "unit_week",
+    "weeks": "unit_week",
+    "month": "unit_month",
+    "months": "unit_month",
+    "quarter": "unit_quarter",
+    "quarters": "unit_quarter",
+    "year": "unit_year",
+    "years": "unit_year",
+}
+_ARABIC_NEGATIONS = frozenset(
+    {"لا", "ليس", "ليست", "غير", "بدون", "لن", "لم", "ممنوع", "يمنع", "محظور"}
+)
 _MIN_CONTENT_COVERAGE = 0.8
+_MIN_ARABIC_CONTENT_COVERAGE = 0.7
 _STEM_CHARS = 5
 # Leave the web BFF time to run guards and return the extractive answer after the model gives up.
 _DEADLINE_RESERVE_SECONDS = 2.0
@@ -83,6 +114,24 @@ _MIN_MODEL_SECONDS = 1.0
 PROMPT_ID = "compose_knowledge_v1"
 MODEL_ROUTE_LLM = "agentgateway:llm_primary"
 MODEL_ROUTE_RETRIEVAL_ONLY = "none:retrieval-only-cards"
+# Adaptive half-open CPU backpressure state: when a CPU LLM call times out/fails, fast-return
+# grounded extractive answers during the configured cooldown instead of queuing 9s timeouts.
+_CPU_COOLDOWN_STATE: dict[str, float] = {"until": 0.0}
+
+
+def _cpu_timeout_cooldown_seconds() -> float:
+    raw = os.environ.get("SSRA_LLM_TIMEOUT_COOLDOWN_SECONDS", "").strip()
+    if not raw:
+        return 0.0
+    try:
+        return max(0.0, min(float(raw), 120.0))
+    except ValueError:
+        return 0.0
+
+
+def reset_llm_cpu_cooldown() -> None:
+    """Clear the adaptive CPU LLM cooldown window (used in tests and recovery drills)."""
+    _CPU_COOLDOWN_STATE["until"] = 0.0
 
 
 @dataclass(frozen=True)
@@ -126,10 +175,10 @@ def _words(text: str) -> list[str]:
 
 
 def claim_support_issue(reply: str, *, evidence: str) -> str | None:
-    """Lexical claim-support check for an English reply against its single cited chunk.
+    """Lexical claim-support check for an English reply against its cited evidence.
 
-    It cannot prove entailment; it rejects the cheap failure modes of a rephrase: a negation the
-    source does not contain (which can flip an instruction) and wording the source does not support.
+    Rejects cheap rephrase failure modes: introduced negations, wording not supported by the
+    cited statutory chunk, and swapped temporal units (e.g. 'monthly' -> 'daily').
     """
     reply_words = _words(reply)
     evidence_words = set(_words(evidence))
@@ -144,6 +193,35 @@ def claim_support_issue(reply: str, *, evidence: str) -> str | None:
         1 for w in content if w in evidence_words or w[: min(_STEM_CHARS, len(w))] in stems
     )
     if supported / len(content) < _MIN_CONTENT_COVERAGE:
+        return "UNSUPPORTED_CLAIM"
+    reply_units = {
+        _TEMPORAL_UNIT_CANONICAL[w] for w in reply_words if w in _TEMPORAL_UNIT_CANONICAL
+    }
+    evidence_units = {
+        _TEMPORAL_UNIT_CANONICAL[w] for w in evidence_words if w in _TEMPORAL_UNIT_CANONICAL
+    }
+    if reply_units - evidence_units:
+        return "UNSUPPORTED_TEMPORAL_UNIT"
+    return None
+
+
+def arabic_claim_support_issue(reply: str, *, evidence: str) -> str | None:
+    """Orthography-normalized Arabic claim-support & negation check against Arabic evidence."""
+    reply_ar = normalize_arabic_text(reply)
+    ev_ar = normalize_arabic_text(evidence)
+    if not any("\u0600" <= ch <= "\u06ff" for ch in ev_ar):
+        return "CLAIM_SUPPORT_UNVERIFIABLE_LOCALE"
+    raw_reply_toks = set(tokenize_for_retrieval(reply_ar, drop_stopwords=False))
+    raw_ev_toks = set(tokenize_for_retrieval(ev_ar, drop_stopwords=False))
+    if any(neg in raw_reply_toks and neg not in raw_ev_toks for neg in _ARABIC_NEGATIONS):
+        return "UNSUPPORTED_NEGATION"
+    content = [t for t in tokenize_for_retrieval(reply_ar, drop_stopwords=True) if len(t) >= 3]
+    if not content:
+        return None
+    ev_content = set(tokenize_for_retrieval(ev_ar, drop_stopwords=True))
+    ev_prefixes = {t[:4] for t in ev_content if len(t) >= 4}
+    supported = sum(1 for t in content if t in ev_content or (len(t) >= 4 and t[:4] in ev_prefixes))
+    if supported / len(content) < _MIN_ARABIC_CONTENT_COVERAGE:
         return "UNSUPPORTED_CLAIM"
     return None
 
@@ -178,6 +256,10 @@ def check_model_reply(
         unsupported = claim_support_issue(text, evidence=evidence)
         if unsupported is not None:
             return unsupported
+    elif locale == LocaleCode.AR:
+        unsupported_ar = arabic_claim_support_issue(text, evidence=evidence)
+        if unsupported_ar is not None and locale.value not in _unverified_locales():
+            return unsupported_ar
     elif locale.value not in _unverified_locales():
         return "CLAIM_SUPPORT_UNVERIFIABLE_LOCALE"
     if not validate_neutrality_and_promises(text).passed:
@@ -191,6 +273,7 @@ def compose_with_llm(
     *,
     question: str,
     chunk: dict[str, Any],
+    extra_chunks: list[dict[str, Any]] | None = None,
     locale: LocaleCode,
     capabilities: ChannelCapabilities,
     tier: RiskTier,
@@ -199,7 +282,7 @@ def compose_with_llm(
     deadline_monotonic: float | None = None,
     client: GovernedLlmClient | None = None,
 ) -> LlmComposeOutcome:
-    """Try to phrase a grounded answer from *chunk* with the text model; never raises."""
+    """Try to phrase a grounded answer from *chunk* (and optional U-ordered *extra_chunks*) with the text model; never raises."""
     base: dict[str, Any] = {"prompt_id": PROMPT_ID, "model_route": MODEL_ROUTE_RETRIEVAL_ONLY}
     skip_reason: str | None = None
     remaining: float | None = None
@@ -219,6 +302,12 @@ def compose_with_llm(
         skip_reason = "EMPTY_QUESTION"
     elif remaining is not None and remaining < _MIN_MODEL_SECONDS:
         skip_reason = "TURN_DEADLINE"
+    elif (
+        client is None
+        and _cpu_timeout_cooldown_seconds() > 0.0
+        and time.monotonic() < _CPU_COOLDOWN_STATE["until"]
+    ):
+        skip_reason = "CPU_BACKPRESSURE_COOLDOWN"
     if skip_reason is not None:
         return LlmComposeOutcome(text=None, trace={**base, "outcome": skip_reason})
     try:
@@ -230,7 +319,8 @@ def compose_with_llm(
     if active is None:
         return LlmComposeOutcome(text=None, trace={**base, "outcome": "LLM_ROUTE_NOT_CONFIGURED"})
 
-    evidence_text = str(chunk.get("content", ""))
+    ordered_chunks = order_chunks_for_llm_context([chunk, *(extra_chunks or [])])
+    evidence_text = "\n\n".join(str(c.get("content", "")) for c in ordered_chunks)
     registry = PromptRegistry.load_default()
     envelope = registry.build_layered_prompt(
         prompt_id=PROMPT_ID,
@@ -239,11 +329,12 @@ def compose_with_llm(
         user_input_redacted=question,
         retrieved_evidence=[
             {
-                "doc_title": chunk.get("doc_title"),
-                "section_anchor": chunk.get("section_anchor"),
-                "effective_from": chunk.get("effective_from"),
-                "content": evidence_text,
+                "doc_title": c.get("doc_title"),
+                "section_anchor": c.get("section_anchor"),
+                "effective_from": c.get("effective_from"),
+                "content": str(c.get("content", "")),
             }
+            for c in ordered_chunks
         ],
         tool_artifacts=[],
     )
@@ -261,8 +352,16 @@ def compose_with_llm(
             timeout_seconds=remaining,
         )
     except SSRAError as exc:
-        logger.warning("llm_compose_unavailable code=%s", exc.code.value)
+        cooldown_s = _cpu_timeout_cooldown_seconds()
+        if client is None and cooldown_s > 0.0:
+            _CPU_COOLDOWN_STATE["until"] = time.monotonic() + cooldown_s
+        logger.warning(
+            "llm_compose_unavailable code=%s cooldown_s=%.1f", exc.code.value, cooldown_s
+        )
         return LlmComposeOutcome(text=None, trace={**trace, "outcome": "UPSTREAM_UNAVAILABLE"})
+
+    if client is None:
+        _CPU_COOLDOWN_STATE["until"] = 0.0
 
     trace["latency_ms"] = completion.latency_ms
     rejection = check_model_reply(completion.text, evidence=evidence_text, locale=locale)

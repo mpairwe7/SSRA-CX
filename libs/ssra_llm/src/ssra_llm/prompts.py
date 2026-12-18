@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import functools
 import json
+import re
+import secrets
 from pathlib import Path
 from typing import Any
 
@@ -15,6 +17,15 @@ _REPO_ROOT = Path(__file__).resolve().parents[4]
 _PROMPTS_FILE = _REPO_ROOT / "ai" / "prompts" / "registry.yaml"
 _TERMBASE_FILE = _REPO_ROOT / "ai" / "termbase" / "glossary.yaml"
 _ROUTING_FILE = _REPO_ROOT / "ai" / "routing" / "model-routing.yaml"
+_SPOTLIGHT_TAG_ESCAPE_RE = re.compile(
+    r"<\s*(/?)\s*(untrusted_(?:user_input|retrieved_evidence|tool_artifacts|user_document|knowledge_chunk|tool_result))\b([^>]*)>",
+    flags=re.IGNORECASE,
+)
+
+
+def _escape_spotlight_delimiters(text: str) -> str:
+    """Neutralize embedded spotlight tag breakouts inside untrusted payloads (OWASP LLM01 / LLM08)."""
+    return _SPOTLIGHT_TAG_ESCAPE_RE.sub(r"[\1\2\3]", text)
 
 
 class LayeredPromptEnvelope(BaseModel):
@@ -63,14 +74,21 @@ class PromptRegistry:
         l2 = str(layers.get("L2_persona_and_tone", "")).strip()
         l3 = str(spec.get("task_instruction", "")).strip()
 
-        # L4 & L5 wrapped strictly inside untrusted data-only delimiters (Principle 5)
-        l4_json = json.dumps(retrieved_evidence, ensure_ascii=False, sort_keys=True)
-        l5_json = json.dumps(tool_artifacts, ensure_ascii=False, sort_keys=True)
+        # L4 & L5 wrapped strictly inside nonce-framed, breakout-escaped untrusted data delimiters (Principle 5 & OWASP LLM08)
+        boundary_nonce = secrets.token_hex(8)
+        safe_user_input = _escape_spotlight_delimiters(user_input_redacted)
+        l4_json = _escape_spotlight_delimiters(
+            json.dumps(retrieved_evidence, ensure_ascii=False, sort_keys=True)
+        )
+        l5_json = _escape_spotlight_delimiters(
+            json.dumps(tool_artifacts, ensure_ascii=False, sort_keys=True)
+        )
 
         spotlighted_data = (
-            f"<untrusted_user_input>\n{user_input_redacted}\n</untrusted_user_input>\n"
-            f"<untrusted_retrieved_evidence>\n{l4_json}\n</untrusted_retrieved_evidence>\n"
-            f"<untrusted_tool_artifacts>\n{l5_json}\n</untrusted_tool_artifacts>"
+            f"[DATA_BOUNDARY_NONCE={boundary_nonce}]\n"
+            f'<untrusted_user_input nonce="{boundary_nonce}">\n{safe_user_input}\n</untrusted_user_input>\n'
+            f'<untrusted_retrieved_evidence nonce="{boundary_nonce}">\n{l4_json}\n</untrusted_retrieved_evidence>\n'
+            f'<untrusted_tool_artifacts nonce="{boundary_nonce}">\n{l5_json}\n</untrusted_tool_artifacts>'
         )
 
         return LayeredPromptEnvelope(

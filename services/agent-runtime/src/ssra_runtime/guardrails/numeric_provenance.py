@@ -33,10 +33,13 @@ _SAFE_CONTEXT_PATTERNS: tuple[re.Pattern[str], ...] = (
     re.compile(r"RSS/SSRA/[A-Z0-9/.\-\s]+VOL\.\s*II/\d+", flags=re.IGNORECASE),
     re.compile(
         r"\b(?:Parts?|Secs?|Sections?|Regulations?|Chapters?|Articles?|Orders?|Circulars?|Modules?|Slides?)"
-        r"\s*(?:No\.?\s*)?[0-9IVX]+(?:[.\-/][0-9A-Za-z()]+)*(?:\s*(?:to|and|,|-|–)\s*[0-9IVX]+(?:[.\-/][0-9A-Za-z()]+)*)*",
+        r"\s*(?:No\.?\s*)?[0-9IVX]+(?:[.\-/][0-9A-Za-z()]+)*(?:\s*(?:,\s*and|,\s*or|to|and|,|-|–)\s*[0-9IVX]+(?:[.\-/][0-9A-Za-z()]+)*)*",
         flags=re.IGNORECASE,
     ),
-    re.compile(r"\bHS\s*\d{2,4}\.\d{2}(?:\s*-\s*\d{2,4}\.\d{2})?\b", flags=re.IGNORECASE),
+    re.compile(
+        r"\bHS\s*\d{2,4}(?:\.\d{2})?(?:\s*-\s*\d{2,4}(?:\.\d{2})?)?\b",
+        flags=re.IGNORECASE,
+    ),
     re.compile(r"\b\d+-digit\b", flags=re.IGNORECASE),
     re.compile(r"\b10\+\s*persons\b", flags=re.IGNORECASE),
     re.compile(
@@ -54,7 +57,7 @@ _SAFE_CONTEXT_PATTERNS: tuple[re.Pattern[str], ...] = (
     ),
     re.compile(r"\b20\d{2}/20\d{2}\b"),
     re.compile(
-        r"\b(?:Act,?\s+|Order\s+|Regulations\s+|Ethics\s+|Policy\s+|by\s+|"
+        r"\b(?:Act,?\s+|Order\s+|Regulations\s+|Ethics\s+|Policy\s+|R\.E\.\s+|by\s+|"
         r"January\s+|February\s+|March\s+|April\s+|May\s+|June\s+|"
         r"July\s+|August\s+|September\s+|October\s+|November\s+|December\s+|"
         r"أكتوبر\s+|مارس\s+|لعام\s+|عام\s+|Maris\s+)\(?20\d{2}\)?\b",

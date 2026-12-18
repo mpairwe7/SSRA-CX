@@ -137,11 +137,14 @@ services:
       - /tmp:rw,noexec,nosuid,size=64m
     environment:
       SSRA_RUNTIME_MODE: reference
+      SSRA_METRICS_TOKEN: ${SSRA_METRICS_TOKEN:-}
     ports:
       - "127.0.0.1:8000:8000"
     networks:
-      - edge_net
-      - sovereign_internal_net
+      edge_net: {}
+      sovereign_internal_net:
+        aliases:
+          - ssra-api
     depends_on:
       postgres:
         condition: service_healthy
@@ -157,20 +160,35 @@ services:
 
   agentgateway:
     <<: *hardened-defaults
-    image: ghcr.io/agentgateway/agentgateway:0.11.2@sha256:6c133b6e5951a9d63f1d0b7c7742a9573f5b107c7026d8d4a7c8759467e19b47
+    build:
+      context: ../..
+      dockerfile: services/agent-runtime/Dockerfile
+    command:
+      - "uvicorn"
+      - "ssra_runtime.gateway_server:gateway_app"
+      - "--host"
+      - "0.0.0.0"
+      - "--port"
+      - "8090"
+      - "--no-access-log"
     user: "10001:10001"
     read_only: true
     tmpfs:
       - /tmp:rw,noexec,nosuid,size=32m
+    environment:
+      SSRA_GATEWAY_ROUTES_FILE: /etc/agentgateway/routes.yaml
+      SSRA_LLM_UPSTREAM_URL: ${SSRA_LLM_UPSTREAM_URL:-http://sunflower-llm:8001/v1}
+      SSRA_LLM_MODEL: ${SSRA_LLM_MODEL:-ssra-sovereign/sunflower-qwen3.5-9b}
+      SSRA_METRICS_TOKEN: ${SSRA_METRICS_TOKEN:-}
     expose:
-      - "8088"
+      - "8090"
     volumes:
-      # ADR-0032: SSRA_GATEWAY_ROUTES_FILE selects the route set; the FP8 vLLM profile uses routes.vllm-fp8.yaml.
+      # ADR-0032/034: SSRA_GATEWAY_ROUTES_FILE selects the route set; the FP8 vLLM profile uses routes.vllm-fp8.yaml.
       - ${SSRA_GATEWAY_ROUTES_FILE:-../gateway/routes.yaml}:/etc/agentgateway/routes.yaml:ro
     networks:
       - sovereign_internal_net
     healthcheck:
-      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8088/healthz"]
+      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8090/healthz')"]
       interval: 10s
       timeout: 5s
       retries: 5
@@ -185,15 +203,20 @@ services:
       - /tmp:rw,noexec,nosuid,size=64m
     environment:
       SSRA_RUNTIME_MODE: reference
-      # ADR-0032: agentgateway LLM route (e.g. http://agentgateway:8088/v1). Empty keeps answers
+      # ADR-0032: agentgateway LLM route (e.g. http://agentgateway:8090/v1). Empty keeps answers
       # retrieval-only; the GPU stack (docker-compose.gpu.yml) sets it by default.
       SSRA_LLM_GATEWAY_URL: ${SSRA_LLM_GATEWAY_URL:-}
       SSRA_LLM_COMPOSE_MODE: ${SSRA_LLM_COMPOSE_MODE:-off}
+      SSRA_METRICS_TOKEN: ${SSRA_METRICS_TOKEN:-}
+      OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
+      OTEL_INSTRUMENTATION_GENAI_CAPTURE_CONTENT: ${OTEL_INSTRUMENTATION_GENAI_CAPTURE_CONTENT:-NO_CONTENT}
     expose:
       - "8001"
     # Principle 8: Attached only to internal network; zero direct host port exposure or outbound internet access
     networks:
-      - sovereign_internal_net
+      sovereign_internal_net:
+        aliases:
+          - ssra-agent-runtime
     depends_on:
       api:
         condition: service_healthy
@@ -252,8 +275,10 @@ services:
     ports:
       - "127.0.0.1:3033:3000"
     networks:
-      - edge_net
-      - sovereign_internal_net
+      edge_net: {}
+      sovereign_internal_net:
+        aliases:
+          - ssra-frontend
     depends_on:
       api:
         condition: service_healthy
@@ -282,6 +307,42 @@ services:
     depends_on:
       api:
         condition: service_healthy
+
+  # Hardened Non-Root Edge API Gateway & L7 Load Balancer (NGINX 1.29 Alpine Unprivileged)
+  # Terminates north-south ingress, enforces rate limits & SSE/AG-UI streaming, and load-balances
+  # frontend, console, api, channel-gateway, and keycloak pools via least_conn.
+  edge-gateway:
+    <<: *hardened-defaults
+    image: nginxinc/nginx-unprivileged:1.29-alpine@sha256:0c79d56aee561a1d81c63f00eee5fb5fe29279560cdc55e91425133104c7fbe6
+    user: "101:101"
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=32m
+      - /var/cache/nginx:rw,noexec,nosuid,size=32m
+      - /var/run:rw,noexec,nosuid,size=8m
+    volumes:
+      - ../edge/nginx.conf:/etc/nginx/nginx.conf:ro
+    ports:
+      - "127.0.0.1:${SSRA_EDGE_PORT:-8443}:8080"
+    networks:
+      - edge_net
+      - sovereign_internal_net
+    depends_on:
+      frontend:
+        condition: service_started
+      console:
+        condition: service_started
+      api:
+        condition: service_healthy
+      channel-gateway:
+        condition: service_healthy
+      keycloak:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/edge/healthz"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
 
   # Default text-to-text model (ADR-031), CPU inference: pinned Sunflower Q4_K_M GGUF via llama.cpp.
   sunflower-llm:
@@ -330,6 +391,106 @@ services:
       options:
         max-size: "10m"
         max-file: "3"
+
+  # Sovereign Observability Stack (`--profile observability`): OTel Collector, Tempo, Prometheus, Alertmanager, Loki, Blackbox
+  tempo:
+    <<: *hardened-defaults
+    profiles: ["observability"]
+    image: grafana/tempo:2.9.0@sha256:65a5789759435f1ef696f1953258b9bbdb18eb571d5ce711ff812d2e128288a4
+    user: "10001:10001"
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=256m
+      - /var/tempo:rw,noexec,nosuid,size=512m
+    expose:
+      - "3200"
+      - "4317"
+    networks:
+      - sovereign_internal_net
+
+  otel-collector:
+    <<: *hardened-defaults
+    profiles: ["observability"]
+    image: otel/opentelemetry-collector-contrib:0.140.1@sha256:5901567d6f684547bafee53f02403869b5655e13a4e0af65aa6ae9f6301075d9
+    user: "10001:10001"
+    read_only: true
+    command: ["--config=/etc/otelcol/config.yaml"]
+    volumes:
+      - ../observability/otel-collector-config.yaml:/etc/otelcol/config.yaml:ro
+    expose:
+      - "4317"
+      - "4318"
+      - "8888"
+      - "8889"
+      - "13133"
+    networks:
+      - sovereign_internal_net
+    depends_on:
+      - tempo
+      - loki
+
+  prometheus:
+    <<: *hardened-defaults
+    profiles: ["observability"]
+    image: prom/prometheus:v3.7.3@sha256:49214755b6153f90a597adcbff0252cc61069f8ab69ce8411285cd4a560e8038
+    user: "65534:65534"
+    read_only: true
+    tmpfs:
+      - /prometheus:rw,noexec,nosuid,size=512m
+    volumes:
+      - ../observability/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ../observability/recording-rules.yml:/etc/prometheus/recording-rules.yml:ro
+      - ../observability/alerting-rules.yml:/etc/prometheus/alerting-rules.yml:ro
+      - ${SSRA_METRICS_TOKEN_FILE:-/dev/null}:/run/secrets/ssra_metrics_token:ro
+    ports:
+      - "127.0.0.1:9090:9090"
+    networks:
+      - sovereign_internal_net
+
+  alertmanager:
+    <<: *hardened-defaults
+    profiles: ["observability"]
+    image: prom/alertmanager:v0.29.0@sha256:88743b63b3e09ea6e31e140ced5bf45f4a8e82c617c2a963f78841f4995ad1d7
+    user: "65534:65534"
+    read_only: true
+    tmpfs:
+      - /alertmanager:rw,noexec,nosuid,size=64m
+    volumes:
+      - ../observability/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
+      - ${SSRA_ALERTMANAGER_WEBHOOK_FILE:-/dev/null}:/run/secrets/alertmanager_webhook_url:ro
+    expose:
+      - "9093"
+    networks:
+      - sovereign_internal_net
+
+  loki:
+    <<: *hardened-defaults
+    profiles: ["observability"]
+    image: grafana/loki:3.5.7@sha256:0eaee7bf39cc83aaef46914fb58f287d4f4c4be6ec96b86c2ed55719a75e49c8
+    user: "10001:10001"
+    read_only: true
+    command: ["-config.file=/etc/loki/local-config.yaml"]
+    tmpfs:
+      - /loki:rw,noexec,nosuid,size=512m
+    volumes:
+      - ../observability/loki.yaml:/etc/loki/local-config.yaml:ro
+    expose:
+      - "3100"
+    networks:
+      - sovereign_internal_net
+
+  blackbox-exporter:
+    <<: *hardened-defaults
+    profiles: ["observability"]
+    image: prom/blackbox-exporter:v0.27.0@sha256:a50c4c0eda297baa1678cd4dc4712a67fdea713b832d43ce7fcc5f9bea05094d
+    user: "65534:65534"
+    read_only: true
+    volumes:
+      - ../observability/blackbox.yml:/etc/blackbox_exporter/config.yml:ro
+    expose:
+      - "9115"
+    networks:
+      - sovereign_internal_net
 
 networks:
   edge_net:

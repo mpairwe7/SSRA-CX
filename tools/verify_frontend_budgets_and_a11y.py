@@ -384,6 +384,7 @@ def main() -> None:
             {
                 "grant_type": "authorization_code",
                 "client_id": "ssra-staff-console",
+                "redirect_uri": "http://127.0.0.1:39123/signin/callback",
                 "code": auth_code,
                 "code_verifier": pkce_verifier,
             }
@@ -447,6 +448,64 @@ def main() -> None:
             f"Expected 303 redirect on Keycloak login for registered account, got {resp_login.status}"
         )
 
+        # Zero client-side credential hashes in /signin HTML (AUD-C02) & zero passkey bypass on /auth (AUD-C01)
+        conn = http.client.HTTPConnection("127.0.0.1", 39123, timeout=2.0)
+        conn.request("GET", "/signin", headers={"Accept-Encoding": "identity"})
+        resp_signin_html = conn.getresponse()
+        signin_html = resp_signin_html.read().decode("utf-8")
+        conn.close()
+        assert resp_signin_html.status == 200
+        assert "digestSha256" not in signin_html and "ACCOUNT_DIRECTORY" not in signin_html, (
+            "Client-side credential hashes must never be embedded in /signin HTML"
+        )
+        assert 'method="POST" action="/signin"' in signin_html
+
+        # AUD-C01: passwordless mode=passkey role shortcut must fail closed with 400
+        passkey_body = urllib.parse.urlencode(
+            {
+                "mode": "passkey",
+                "passkey_role": "ssra_admin",
+                "client_id": "ssra-staff-console",
+                "redirect_uri": "http://127.0.0.1:39123/signin/callback",
+                "code_challenge": pkce_challenge,
+                "code_challenge_method": "S256",
+                "state": oauth_state,
+            }
+        )
+        conn = http.client.HTTPConnection("127.0.0.1", 39123, timeout=2.0)
+        conn.request(
+            "POST",
+            "/realms/ssra/protocol/openid-connect/auth",
+            body=passkey_body,
+            headers={"Content-Type": "application/x-www-form-urlencoded"},
+        )
+        resp_pk_bypass = conn.getresponse()
+        resp_pk_bypass.read()
+        conn.close()
+        assert resp_pk_bypass.status == 400, (
+            f"Expected 400 rejecting unauthenticated passkey role bypass, got {resp_pk_bypass.status}"
+        )
+
+        # AUD-C03: /certs must publish a live Ed25519 JWK (not RFC 8037 test vector) matching minted JWT header kid/alg
+        conn = http.client.HTTPConnection("127.0.0.1", 39123, timeout=2.0)
+        conn.request("GET", "/realms/ssra/protocol/openid-connect/certs")
+        resp_certs = conn.getresponse()
+        certs_json = json.loads(resp_certs.read().decode("utf-8"))
+        conn.close()
+        jwk_key = certs_json.get("keys", [{}])[0]
+        assert (
+            resp_certs.status == 200
+            and jwk_key.get("alg") == "EdDSA"
+            and jwk_key.get("crv") == "Ed25519"
+            and jwk_key.get("x") != "11qYAYKxCrfVS_7TyWQHOg7hcvPapiMlrwIaaPcHURo"
+        ), "Expected live Ed25519 JWK at /certs (not RFC 8037 example key)"
+        tok_hdr = json.loads(
+            base64.urlsafe_b64decode(tok_json["access_token"].split(".")[0] + "===").decode("utf-8")
+        )
+        assert tok_hdr.get("alg") == "EdDSA" and tok_hdr.get("kid") == jwk_key.get("kid"), (
+            "Minted JWT header alg/kid must match live /certs Ed25519 JWK"
+        )
+
         # Duplicate registration for the same email must return 409 Conflict
         conn = http.client.HTTPConnection("127.0.0.1", 39123, timeout=2.0)
         conn.request(
@@ -460,6 +519,207 @@ def main() -> None:
         conn.close()
         assert resp_dup.status == 409, (
             f"Expected 409 on duplicate registration, got {resp_dup.status}"
+        )
+
+        # RFC 9207 / RFC 10017: GET /auth and GET /signin/callback with URL-encoded query URLs (%2F) must return 200
+        auth_qs = urllib.parse.urlencode(
+            {
+                "response_type": "code",
+                "client_id": "ssra-staff-console",
+                "redirect_uri": "http://127.0.0.1:39123/signin/callback",
+                "scope": "openid profile email",
+                "code_challenge": pkce_challenge,
+                "code_challenge_method": "S256",
+                "state": oauth_state,
+                "nonce": "n" * 32,
+            }
+        )
+        conn = http.client.HTTPConnection("127.0.0.1", 39123, timeout=2.0)
+        conn.request("GET", f"/realms/ssra/protocol/openid-connect/auth?{auth_qs}")
+        resp_auth_get = conn.getresponse()
+        resp_auth_get.read()
+        conn.close()
+        assert resp_auth_get.status == 200, (
+            f"Expected 200 on GET /auth with URL-encoded redirect_uri, got {resp_auth_get.status}"
+        )
+
+        conn = http.client.HTTPConnection("127.0.0.1", 39123, timeout=2.0)
+        conn.request("GET", login_loc)
+        resp_cb_get = conn.getresponse()
+        resp_cb_get.read()
+        conn.close()
+        assert resp_cb_get.status == 200, (
+            f"Expected 200 on GET {login_loc}, got {resp_cb_get.status}"
+        )
+
+        # Path-segment traversal & NUL bytes (including query NUL) remain blocked with 400
+        for bad_target in ("/%2e%2e/etc/passwd", "/admin%2fflags", "/en%00", "/en?q=%00"):
+            conn = http.client.HTTPConnection("127.0.0.1", 39123, timeout=2.0)
+            conn.request("GET", bad_target)
+            resp_bad = conn.getresponse()
+            resp_bad.read()
+            conn.close()
+            assert resp_bad.status == 400, (
+                f"Expected 400 on traversal target {bad_target}, got {resp_bad.status}"
+            )
+
+        # RFC 9700 exact redirect_uri matching: reject unregistered third-party callback URI
+        bad_redir_qs = urllib.parse.urlencode(
+            {
+                "response_type": "code",
+                "client_id": "ssra-staff-console",
+                "redirect_uri": "https://evil.example/signin/callback",
+                "code_challenge": pkce_challenge,
+                "code_challenge_method": "S256",
+                "state": oauth_state,
+            }
+        )
+        conn = http.client.HTTPConnection("127.0.0.1", 39123, timeout=2.0)
+        conn.request("GET", f"/realms/ssra/protocol/openid-connect/auth?{bad_redir_qs}")
+        resp_bad_redir = conn.getresponse()
+        resp_bad_redir.read()
+        conn.close()
+        assert resp_bad_redir.status == 400, (
+            f"Expected 400 on unregistered redirect_uri, got {resp_bad_redir.status}"
+        )
+
+        # OWASP ASVS 5.0 V3.3.3 (__Host- cookie on HTTPS) + BFLA server-side dashboard isolation + V7.4.1 revocation
+        login_qs = urllib.parse.parse_qs(urllib.parse.urlsplit(login_loc).query)
+        login_code = login_qs.get("code", [""])[0]
+        exch_body = urllib.parse.urlencode(
+            {
+                "code": login_code,
+                "code_verifier": pkce_verifier,
+                "state": oauth_state,
+                "client_id": "ssra-staff-console",
+                "redirect_uri": "http://127.0.0.1:39123/signin/callback",
+                "return_to": "/admin/flags",
+            }
+        )
+        conn = http.client.HTTPConnection("127.0.0.1", 39123, timeout=2.0)
+        conn.request(
+            "POST",
+            "/realms/ssra/protocol/openid-connect/session-exchange",
+            body=exch_body,
+            headers={
+                "Content-Type": "application/x-www-form-urlencoded",
+                "X-Forwarded-Proto": "https",
+                "Sec-Fetch-Site": "same-origin",
+            },
+        )
+        resp_exch = conn.getresponse()
+        exch_cookies = resp_exch.headers.get_all("Set-Cookie") or []
+        exch_html = resp_exch.read().decode("utf-8")
+        conn.close()
+        assert resp_exch.status == 200, f"Expected 200 on session-exchange, got {resp_exch.status}"
+        host_sess_cookie = next(
+            (c for c in exch_cookies if c.startswith("__Host-ssra_kc_session=")), ""
+        )
+        assert host_sess_cookie, "Expected __Host-ssra_kc_session Set-Cookie on HTTPS exchange"
+        cookie_parts = [p.strip() for p in host_sess_cookie.split(";")[1:] if p.strip()]
+        cookie_flags = {p.lower() for p in cookie_parts if "=" not in p}
+        cookie_kv = {
+            p.split("=", 1)[0].strip().lower(): p.split("=", 1)[1].strip()
+            for p in cookie_parts
+            if "=" in p
+        }
+        assert "secure" in cookie_flags, "__Host-ssra_kc_session missing Secure flag"
+        assert "httponly" in cookie_flags, "__Host-ssra_kc_session missing HttpOnly flag"
+        assert cookie_kv.get("path") == "/", "__Host-ssra_kc_session must set exact Path=/"
+        assert cookie_kv.get("samesite") == "Lax", "__Host-ssra_kc_session must set SameSite=Lax"
+        assert "domain" not in cookie_kv, "__Host-ssra_kc_session must omit Domain attribute"
+        assert 'const targetPath = "/en"' in exch_html, (
+            "Taxpayer session-exchange return_to=/admin/flags must clamp to /en"
+        )
+        sess_cookie_pair = host_sess_cookie.split(";", 1)[0]
+        sess_token = sess_cookie_pair.split("=", 1)[1]
+
+        # Server-side dashboard isolation: taxpayer session cookie requesting /admin redirects to /en
+        conn = http.client.HTTPConnection("127.0.0.1", 39123, timeout=2.0)
+        conn.request(
+            "GET",
+            "/admin",
+            headers={"Accept": "text/html", "Cookie": sess_cookie_pair},
+        )
+        resp_iso = conn.getresponse()
+        iso_loc = resp_iso.getheader("Location") or ""
+        resp_iso.read()
+        conn.close()
+        assert resp_iso.status == 303 and iso_loc == "/en", (
+            f"Expected 303 -> /en for taxpayer cookie on /admin, got {resp_iso.status} {iso_loc}"
+        )
+
+        # OWASP ASVS 5.0 V10.6.2: cross-site GET /logout without id_token_hint is blocked (403)
+        conn = http.client.HTTPConnection("127.0.0.1", 39123, timeout=2.0)
+        conn.request(
+            "GET",
+            "/realms/ssra/protocol/openid-connect/logout",
+            headers={"Sec-Fetch-Site": "cross-site", "Cookie": sess_cookie_pair},
+        )
+        resp_forced = conn.getresponse()
+        resp_forced.read()
+        conn.close()
+        assert resp_forced.status == 403, (
+            f"Expected 403 on cross-site GET /logout, got {resp_forced.status}"
+        )
+
+        # Verify session token is still valid (200) after denied cross-site GET /logout and before POST /logout
+        conn = http.client.HTTPConnection("127.0.0.1", 39123, timeout=2.0)
+        conn.request(
+            "GET",
+            "/realms/ssra/protocol/openid-connect/userinfo",
+            headers={"Authorization": f"Bearer {sess_token}"},
+        )
+        resp_ui_before = conn.getresponse()
+        resp_ui_before.read()
+        conn.close()
+        assert resp_ui_before.status == 200, (
+            f"Expected 200 on /userinfo before POST /logout, got {resp_ui_before.status}"
+        )
+
+        # OWASP ASVS 5.0 V7.4.1: same-origin HTTPS POST /logout expires __Host- cookie and revokes token
+        conn = http.client.HTTPConnection("127.0.0.1", 39123, timeout=2.0)
+        conn.request(
+            "POST",
+            "/realms/ssra/protocol/openid-connect/logout",
+            headers={
+                "X-Forwarded-Proto": "https",
+                "Sec-Fetch-Site": "same-origin",
+                "X-SSRA-Logout": "1",
+                "Cookie": sess_cookie_pair,
+            },
+        )
+        resp_lo = conn.getresponse()
+        lo_cookies = resp_lo.headers.get_all("Set-Cookie") or []
+        lo_csd = resp_lo.getheader("Clear-Site-Data") or ""
+        resp_lo.read()
+        conn.close()
+        host_clear_cookie = next(
+            (c for c in lo_cookies if c.startswith("__Host-ssra_kc_session=")), ""
+        )
+        assert (
+            resp_lo.status == 200
+            and '"cookies"' in lo_csd
+            and '"storage"' in lo_csd
+            and host_clear_cookie
+            and "Path=/" in host_clear_cookie
+            and "Max-Age=0" in host_clear_cookie
+            and "Secure" in host_clear_cookie
+        ), (
+            f"Expected 200 + Clear-Site-Data + __Host- expiry on HTTPS POST /logout, got {resp_lo.status}"
+        )
+
+        conn = http.client.HTTPConnection("127.0.0.1", 39123, timeout=2.0)
+        conn.request(
+            "GET",
+            "/realms/ssra/protocol/openid-connect/userinfo",
+            headers={"Authorization": f"Bearer {sess_token}"},
+        )
+        resp_ui_revoked = conn.getresponse()
+        resp_ui_revoked.read()
+        conn.close()
+        assert resp_ui_revoked.status == 401, (
+            f"Expected 401 on /userinfo for revoked token, got {resp_ui_revoked.status}"
         )
     finally:
         proc.terminate()

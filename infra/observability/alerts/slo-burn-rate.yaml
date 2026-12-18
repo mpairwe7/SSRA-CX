@@ -3,14 +3,14 @@ groups:
   - name: ssra-cx.slo.rules
     rules:
       - alert: SSRAAvailabilityFastBurn
-        expr: sum(rate(http_requests_total{status=~"5.."}[5m])) / sum(rate(http_requests_total[5m])) > (14.4 * 0.001) and sum(rate(http_requests_total{status=~"5.."}[1h])) / sum(rate(http_requests_total[1h])) > (14.4 * 0.001)
+        expr: sum(rate(ssra_http_requests_total{status=~"5.."}[5m])) / sum(rate(ssra_http_requests_total[5m])) > (14.4 * 0.001) and sum(rate(ssra_http_requests_total{status=~"5.."}[1h])) / sum(rate(ssra_http_requests_total[1h])) > (14.4 * 0.001)
         for: 2m
         labels:
           severity: critical
         annotations:
           summary: "SSRA Assist 99.9% availability error budget burning > 14.4x (1h/5m multi-window)"
       - alert: SSRAAvailabilitySlowBurn
-        expr: sum(rate(http_requests_total{status=~"5.."}[30m])) / sum(rate(http_requests_total[30m])) > (6.0 * 0.001) and sum(rate(http_requests_total{status=~"5.."}[6h])) / sum(rate(http_requests_total[6h])) > (6.0 * 0.001)
+        expr: sum(rate(ssra_http_requests_total{status=~"5.."}[30m])) / sum(rate(ssra_http_requests_total[30m])) > (6.0 * 0.001) and sum(rate(ssra_http_requests_total{status=~"5.."}[6h])) / sum(rate(ssra_http_requests_total[6h])) > (6.0 * 0.001)
         for: 15m
         labels:
           severity: high

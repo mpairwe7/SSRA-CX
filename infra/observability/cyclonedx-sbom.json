@@ -454,13 +454,88 @@
       "version": "c44496fdfa162c4ecd15c846fcbcac15bba28951"
     },
     {
+      "data": [
+        {
+          "classification": "PUBLIC_STATUTORY",
+          "contents": {
+            "properties": [
+              {
+                "name": "ssra:data:approval_state",
+                "value": "PUBLISHED"
+              },
+              {
+                "name": "ssra:data:published_at",
+                "value": "2026-10-16T00:00:00Z"
+              },
+              {
+                "name": "ssra:data:locales_covered",
+                "value": "ar,bfa,din,en,nus,pga,shk,zne"
+              },
+              {
+                "name": "ssra:data:ragshield_conflict_free",
+                "value": "true"
+              },
+              {
+                "name": "ssra:data:iso42001_annex_a7_verified",
+                "value": "true"
+              },
+              {
+                "name": "ssra:data:pii_free_public_chunks",
+                "value": "35"
+              },
+              {
+                "name": "ssra:data:steganography_free_chunks",
+                "value": "35"
+              }
+            ]
+          },
+          "governance": {
+            "owners": [
+              {
+                "organization": {
+                  "name": "SSRA Legal & Policy Directorate (Seed Baseline \u2014 Subject to OQ-009 Sign-off)"
+                }
+              }
+            ]
+          },
+          "name": "SSRA Official Public Statutory Corpus",
+          "type": "dataset"
+        }
+      ],
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "77c2c5ef4b747ecc446462378056986304ee01d7aed0c058d5eeafa48f4f51b6"
+          "content": "7c976d27c0f73053d712ef097a0a05a282708074bbe25e7f8cc7534ebdff981c"
         }
       ],
       "name": "ssra-knowledge-snapshot",
+      "type": "data",
+      "version": "2026.10.1"
+    },
+    {
+      "data": [
+        {
+          "classification": "PUBLIC_STATUTORY_RATES",
+          "governance": {
+            "owners": [
+              {
+                "organization": {
+                  "name": "SSRA Legal & Domestic Tax Directorate"
+                }
+              }
+            ]
+          },
+          "name": "SSRA Deterministic TaxFacts Registry",
+          "type": "dataset"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "89be868ffe5705231874dcd2a18ded7902679e1be6c4eb86eab11deaa4eda33b"
+        }
+      ],
+      "name": "ssra-tax-facts-registry",
       "type": "data",
       "version": "2026.10.1"
     }

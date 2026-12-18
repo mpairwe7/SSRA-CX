@@ -2,10 +2,12 @@
 
 from ssra_security.audit import (
     GENESIS_HASH,
+    AuditChainIntegrityError,
     AuditEvent,
     HashChainedAuditLedger,
     compute_audit_event_hash,
     compute_canonical_digest,
+    compute_merkle_root,
 )
 from ssra_security.auth import (
     ConfirmationRecord,
@@ -63,6 +65,7 @@ __all__ = [
     "REQUIRED_KEYCLOAK_CLIENTS",
     "SOVEREIGN_ENDPOINT_ENV_VARS",
     "AiGovernanceComplianceReport",
+    "AuditChainIntegrityError",
     "AuditEvent",
     "BackchannelLogoutClaims",
     "ConfirmationRecord",
@@ -84,6 +87,7 @@ __all__ = [
     "compute_audit_event_hash",
     "compute_canonical_digest",
     "compute_least_privilege_mcp_scope",
+    "compute_merkle_root",
     "evaluate_iso42001_nist_ai600_compliance",
     "evaluate_sovereign_and_production_readiness",
     "format_audit_event_as_cef",

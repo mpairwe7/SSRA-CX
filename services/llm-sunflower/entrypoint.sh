@@ -14,9 +14,12 @@ if [ ! -s "$model" ]; then
   exit 1
 fi
 
-echo "Starting Sunflower TTT server: model=${SUNFLOWER_MODEL:-ssra-sovereign/sunflower-qwen3.5-9b} device=cpu threads=${threads}" >&2
+echo "Starting Sunflower TTT server: model=${SUNFLOWER_MODEL:-ssra-sovereign/sunflower-qwen3.5-9b} device=cpu threads=${threads} ctx=${SUNFLOWER_MAX_MODEL_LEN:-8192} poll=${SUNFLOWER_POLL:-0}" >&2
 export LD_LIBRARY_PATH="${SUNFLOWER_LD_LIBRARY_PATH:-${LD_LIBRARY_PATH:-/opt/llama-cpp}}"
 export GGML_BACKEND_PATH="${GGML_BACKEND_PATH:-/opt/llama-cpp}"
+# Avoid OpenMP active spin-wait contention when co-located with faster-whisper / ASGI on CPU.
+export OMP_WAIT_POLICY="${OMP_WAIT_POLICY:-PASSIVE}"
+export GOMP_SPINCOUNT="${GOMP_SPINCOUNT:-0}"
 exec "$server" \
   --model "$model" \
   --alias "${SUNFLOWER_MODEL:-ssra-sovereign/sunflower-qwen3.5-9b}" \
@@ -25,6 +28,17 @@ exec "$server" \
   --ctx-size "${SUNFLOWER_MAX_MODEL_LEN:-8192}" \
   --threads "$threads" \
   --threads-batch "${SUNFLOWER_BATCH_THREADS:-$threads}" \
+  --threads-http "${SUNFLOWER_HTTP_THREADS:-1}" \
+  --poll "${SUNFLOWER_POLL:-0}" \
+  --batch-size "${SUNFLOWER_BATCH_SIZE:-512}" \
+  --ubatch-size "${SUNFLOWER_UBATCH_SIZE:-256}" \
+  --flash-attn "${SUNFLOWER_FLASH_ATTN:-on}" \
+  --cache-type-k "${SUNFLOWER_KV_CACHE_TYPE:-q8_0}" \
+  --cache-type-v "${SUNFLOWER_KV_CACHE_TYPE:-q8_0}" \
+  --cache-ram "${SUNFLOWER_CACHE_RAM_MIB:-512}" \
+  --cache-prompt \
+  --cont-batching \
+  --slot-prompt-similarity "${SUNFLOWER_SLOT_PROMPT_SIMILARITY:-0.5}" \
   --parallel "${SUNFLOWER_PARALLEL:-1}" \
   --no-webui \
   --jinja \

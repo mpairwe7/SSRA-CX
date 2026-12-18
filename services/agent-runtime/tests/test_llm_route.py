@@ -284,10 +284,14 @@ def test_non_english_replies_need_operator_opt_in(monkeypatch: pytest.MonkeyPatc
 def test_runtime_knowledge_turn_uses_model_text_with_original_citation(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    expected = (
+        "Employers must withhold PAYE and file returns on https://etax.nra.gov.ss/ "
+        "by day 15 of the following month."
+    )
     monkeypatch.setattr(
         llm_compose,
         "get_default_llm_client",
-        lambda: _client_returning("Under the Taxation Act 2009 and Tax Act Regulations 2012."),
+        lambda: _client_returning(expected),
     )
     runtime = SSRAConversationRuntime()
     turn = runtime.run_turn(
@@ -295,10 +299,9 @@ def test_runtime_knowledge_turn_uses_model_text_with_original_citation(
     )
     assert turn.answer is not None
     assert not turn.answer.abstained
-    assert turn.answer.segments[0].text.endswith(
-        "Under the Taxation Act 2009 and Tax Act Regulations 2012."
-    )
+    assert turn.answer.segments[0].text.endswith(expected)
     assert turn.answer.citations
+    assert turn.answer.citations[0].section_anchor == "Part-IV-Sec-18-PAYE-Filing"
     assert turn.answer.segments[0].citation_ids == [turn.answer.citations[0].id]
 
 
@@ -543,3 +546,97 @@ def test_timed_out_request_closes_its_connection_and_frees_the_worker() -> None:
         client.complete(system_prompt="s", user_prompt="u", tier=RiskTier.T0, timeout_seconds=0.5)
     assert closed.wait(timeout=1.0)  # the worker closed the stream shortly after the budget
     assert len(sent) < 40
+
+
+def test_compose_with_llm_cpu_backpressure_cooldown(monkeypatch: pytest.MonkeyPatch) -> None:
+    """When CPU LLM misses deadline, adaptive cooldown skips subsequent calls until expiry/reset."""
+    from ssra_core import ChannelCapabilities, LocaleCode
+    from ssra_runtime.nodes import llm_compose as lc
+
+    lc.reset_llm_cpu_cooldown()
+    monkeypatch.setenv("SSRA_LLM_COMPOSE_MODE", "rephrase")
+    monkeypatch.setenv("SSRA_LLM_TIMEOUT_COOLDOWN_SECONDS", "30")
+
+    calls = 0
+
+    class FailingClient:
+        def complete(self, **_kwargs: Any) -> Any:
+            nonlocal calls
+            calls += 1
+            raise SSRAError(McpErrorCode.UPSTREAM_UNAVAILABLE, "cpu timeout", status_code=504)
+
+    monkeypatch.setattr(lc, "get_default_llm_client", lambda: FailingClient())
+    chunk = {
+        "doc_title": "Taxation Act 2009",
+        "section_anchor": "Part-IV-Sec-18-PAYE-Filing",
+        "effective_from": "2024-07-01",
+        "content": "Monthly PAYE returns are due by day 15 of the following month.",
+    }
+    caps = ChannelCapabilities(max_len=4000, rich_ui=True)
+
+    out1 = lc.compose_with_llm(
+        question="When is PAYE due?",
+        chunk=chunk,
+        locale=LocaleCode.EN,
+        capabilities=caps,
+        tier=RiskTier.T0,
+        llm_enabled_by_ladder=True,
+        is_regeneration=False,
+    )
+    assert out1.text is None
+    assert out1.trace["outcome"] == "UPSTREAM_UNAVAILABLE"
+    assert calls == 1
+
+    # Second call during cooldown fast-skips without hitting the overloaded CPU server
+    out2 = lc.compose_with_llm(
+        question="When is PAYE due?",
+        chunk=chunk,
+        locale=LocaleCode.EN,
+        capabilities=caps,
+        tier=RiskTier.T0,
+        llm_enabled_by_ladder=True,
+        is_regeneration=False,
+    )
+    assert out2.text is None
+    assert out2.trace["outcome"] == "CPU_BACKPRESSURE_COOLDOWN"
+    assert calls == 1
+
+    # Invalid cooldown env safely falls back to 0.0 (disabled), and successful call clears cooldown
+    lc.reset_llm_cpu_cooldown()
+    monkeypatch.setenv("SSRA_LLM_TIMEOUT_COOLDOWN_SECONDS", "not-a-number")
+    out_bad = lc.compose_with_llm(
+        question="When is PAYE due?",
+        chunk=chunk,
+        locale=LocaleCode.EN,
+        capabilities=caps,
+        tier=RiskTier.T0,
+        llm_enabled_by_ladder=True,
+        is_regeneration=False,
+    )
+    assert out_bad.trace["outcome"] == "UPSTREAM_UNAVAILABLE"
+
+    monkeypatch.setenv("SSRA_LLM_TIMEOUT_COOLDOWN_SECONDS", "30")
+
+    class OkClient:
+        def complete(self, **_kwargs: Any) -> Any:
+            from ssra_runtime.tools.llm_client import LlmCompletion
+
+            return LlmCompletion(
+                text="Monthly PAYE returns are due by day 15 of the following month.",
+                latency_ms=42,
+                max_tokens=160,
+            )
+
+    monkeypatch.setattr(lc, "get_default_llm_client", lambda: OkClient())
+    out3 = lc.compose_with_llm(
+        question="When is PAYE due?",
+        chunk=chunk,
+        locale=LocaleCode.EN,
+        capabilities=caps,
+        tier=RiskTier.T0,
+        llm_enabled_by_ladder=True,
+        is_regeneration=False,
+    )
+    assert out3.text is not None
+    assert out3.trace["outcome"] == "ACCEPTED"
+    lc.reset_llm_cpu_cooldown()
