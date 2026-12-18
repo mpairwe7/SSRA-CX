@@ -270,3 +270,10 @@ def test_server_beam_size_override_and_floor(monkeypatch: pytest.MonkeyPatch) ->
     assert _server_module().BEAM_SIZE == 1
     monkeypatch.setenv("SSRA_ASR_BEAM_SIZE", "0")
     assert _server_module().BEAM_SIZE == 1  # never below greedy
+    monkeypatch.setenv("SSRA_ASR_BEAM_SIZE", "auto")
+    monkeypatch.setenv("SSRA_ASR_CPU_THREADS", "2")
+    assert _server_module().BEAM_SIZE == 1
+    monkeypatch.setenv("SSRA_ASR_CPU_THREADS", "4")
+    assert _server_module().BEAM_SIZE == 2
+    monkeypatch.setenv("SSRA_ASR_CPU_THREADS", "8")
+    assert _server_module().BEAM_SIZE == 3

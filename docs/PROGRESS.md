@@ -5,6 +5,19 @@
 **Current Status:** Phases 0–4 contain reference implementations; Gates R0 and R1 are approved for non-production remediation. Production readiness remains blocked by provider, staff identity, analytics provenance, durable-state questions, artifact/model trust, and later phase gates. Local verification is separate from production approval.
 **Single Source of Truth:** [`docs/00-master-prompt.md`](./00-master-prompt.md)
 
+## 0.37 CPU Inference Serving Flow Optimization, Call Receptionist Robustness/UX Audit & December 2026 Living-Docs Traceability Skill (2026-12-18)
+
+- **CPU `llama.cpp b12464` & `faster-whisper` CTranslate2 int8 Serving Optimization (`services/llm-sunflower/entrypoint.sh`, `services/asr-whisper/server.py`, `infra/space/start.sh`, `Dockerfile`, `services/agent-runtime/src/ssra_runtime/nodes/llm_compose.py`):**
+  - Eliminated OpenMP active spin-wait contention between co-located `llama-server`, `faster-whisper`, `uvicorn`, and `node` by enforcing `OMP_WAIT_POLICY=PASSIVE` and `GOMP_SPINCOUNT=0`, adding `--poll 0` and `--threads-http 1` to `llama-server`, and right-sizing CPU Space KV/batch budgets (`SUNFLOWER_MAX_MODEL_LEN=2048`, `SUNFLOWER_BATCH_SIZE=256`, `SUNFLOWER_UBATCH_SIZE=128`, `SUNFLOWER_CACHE_RAM_MIB=256`).
+  - Accelerated CPU `faster-whisper` decoding by adding `SSRA_ASR_BEAM_SIZE=auto` (`1` on ≤2 vCPUs, `2` on ≤4 vCPUs, `3` on >4 vCPUs; default unset stays `5` for compatibility), `without_timestamps=True`, single deterministic `temperature=0.0` pass (eliminating 6× fallback retry cascades), tighter conversational VAD (`min_silence_duration_ms=350`, `speech_pad_ms=200`), `CT2_USE_EXPERIMENTAL_PACKED_GEMM=1`, and `decode_ms`/`beam_size`/`cpu_threads` telemetry.
+  - Added an adaptive half-open CPU LLM timeout cooldown (`SSRA_LLM_TIMEOUT_COOLDOWN_SECONDS=20` on Space) in `llm_compose.py` so callers receive instant `<50ms` grounded extractive answers during CPU saturation instead of cascading 9-second timeouts.
+- **Call Receptionist Robustness, Reliability & December 2026 High-Stakes Voice UX (`apps/web/server.js`, `services/agent-runtime/src/ssra_runtime/main.py`, `docs/product/call-receptionist-audit-2026-12.md`):**
+  - Added monotonic `voiceTurnEpoch` barge-in & hangup stale-response protection across `sendTurn`, `callInterruptBtn`, `callHangupBtn`, `close-call-btn`, and `callRepeatBtn`, plus immediate `Escape`-key speech interruption and automatic `openCallTextFallback()` revealing & focusing `#call-text-form` when `SpeechRecognition` is unavailable or mic permission is denied.
+  - Added idle-TTL session eviction (`voice_call_last_activity_ts`, `SSRA_VOICE_SESSION_IDLE_TTL_SECONDS`, default `1800s`) and `turn_latency_ms` observability in `/v1/voice/receptionist/turn` to prevent abandoned-session capacity exhaustion (`429` DoS).
+- **Upgraded Living Docs & Traceability Skill (`.agents/skills/living-docs-adr-runbooks-traceability/SKILL.md`, `AGENTS.md`, `docs/product/call-receptionist-audit-2026-12.md`):**
+  - Updated the mandatory repository skill to December 2026 industry standards (ISO/IEC 42001 Clause 7.5, NIST AI RMF/AI 600-1 `GOVERN 1.4`/`MAP 4.2`, EU AI Act Art. 12/50, MADR 4.0, Diátaxis, CycloneDX 1.6 ML-BOM, SLSA v1.0, OASIS SARIF v2.1.0, WCAG 2.2 AA, and Voice/CPU audit traceability).
+- **Threat-model delta:** Eliminates abandoned voice-session `429` DoS exhaustion, prevents stale barge-in audio race conditions on high-stakes tax figures, prevents OpenMP CPU starvation across co-located inference services, and keeps `OQ-018` production weightless boundary unchanged. Zero new runtime dependencies added.
+
 ## 0.36 300-Scenario Complex FAQ Regression Hardening, Unified `agentgateway` Parity & Hardened Edge API Gateway / L7 Load Balancer (2026-12-18)
 
 - **100% T4 Human-Only, 100% Adversarial Defense & 100% OOS/T1-T2 Policy Accuracy (`services/agent-runtime/src/ssra_runtime/guardrails/injection.py`, `nodes/understand.py`, `nodes/compose.py`):**

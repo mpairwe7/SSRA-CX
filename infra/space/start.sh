@@ -10,14 +10,17 @@ set -u
 # CPU budget (cpu-basic has 2 vCPUs, cpu-upgrade 8). Only the model servers get multi-threaded
 # BLAS/OpenMP pools; the API, runtime, gateway and web processes are pinned to one math thread so
 # they never compete with inference for cores (oversubscription is the main CPU slowdown).
+# Passive OpenMP wait policy prevents libgomp spin-wait starvation between llama.cpp and faster-whisper.
+export OMP_WAIT_POLICY="${OMP_WAIT_POLICY:-PASSIVE}"
+export GOMP_SPINCOUNT="${GOMP_SPINCOUNT:-0}"
 NPROC="$(nproc 2>/dev/null || echo 2)"
 case "${SSRA_ASR_CPU_THREADS:-auto}" in
   ''|auto) ASR_THREADS=$(( NPROC < 4 ? NPROC : 4 )) ;;
   *) ASR_THREADS="${SSRA_ASR_CPU_THREADS}" ;;
 esac
-SINGLE="OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1"
+SINGLE="OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 OMP_WAIT_POLICY=PASSIVE GOMP_SPINCOUNT=0"
 # shellcheck disable=SC2086 # ${SINGLE} below is intentionally split into env assignments
-echo "CPU budget: ${NPROC} vCPU(s); ASR threads=${ASR_THREADS}; text model threads=${OMP_NUM_THREADS:-${NPROC}}" >&2
+echo "CPU budget: ${NPROC} vCPU(s); ASR threads=${ASR_THREADS} beam=${SSRA_ASR_BEAM_SIZE:-auto}; text model threads=${SUNFLOWER_THREADS:-${NPROC}} ctx=${SUNFLOWER_MAX_MODEL_LEN:-2048}" >&2
 
 env ${SINGLE} uvicorn ssra_api.main:app --host 127.0.0.1 --port 8000 --no-access-log &
 API_PID=$!
@@ -49,7 +52,9 @@ case "${SSRA_ASR_ENABLED:-1}" in
     unset SSRA_LOCAL_ASR_URL
     ;;
   *)
-    SSRA_ASR_CPU_THREADS="${ASR_THREADS}" OMP_NUM_THREADS="${ASR_THREADS}" PYTHONPATH="" \
+    SSRA_ASR_CPU_THREADS="${ASR_THREADS}" OMP_NUM_THREADS="${ASR_THREADS}" \
+      OMP_WAIT_POLICY=PASSIVE GOMP_SPINCOUNT=0 CT2_VERBOSE=0 \
+      CT2_USE_EXPERIMENTAL_PACKED_GEMM=1 PYTHONPATH="" \
       nice -n 5 /opt/asr-venv/bin/python /app/services/asr-whisper/server.py &
     ASR_PID=$!
     ;;

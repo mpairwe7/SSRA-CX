@@ -3269,6 +3269,7 @@ function renderPwaShellHtml(locale, nonce) {
       let activeSpeechRec = null;
       let activeUtterance = null;
       let voiceContinuousActive = false;
+      let voiceTurnEpoch = 0;
       let voiceConsecutiveEmptyRetries = 0;
       let lastSpokenAssistantText = "";
       let lastTtsEndedAtMs = 0;
@@ -3568,6 +3569,8 @@ function renderPwaShellHtml(locale, nonce) {
 
         const controller = new AbortController();
         activeTurnAbortController = controller;
+        voiceTurnEpoch += 1;
+        const turnEpoch = voiceTurnEpoch;
         let timedOut = false;
         const timeoutId = window.setTimeout(() => {
           timedOut = true;
@@ -3617,7 +3620,14 @@ function renderPwaShellHtml(locale, nonce) {
                 thread_id: typeof data.thread_id === "string" ? data.thread_id : conv.id,
               },
             };
-            if ((state.autoNarrate || fromVoiceLoop || voiceContinuousActive) && "speechSynthesis" in window) {
+            const isStaleVoiceTurn =
+              turnEpoch !== voiceTurnEpoch ||
+              callStatusPillEl?.getAttribute("data-status") === "ended";
+            if (
+              !isStaleVoiceTurn &&
+              (state.autoNarrate || fromVoiceLoop || voiceContinuousActive) &&
+              "speechSynthesis" in window
+            ) {
               speakAssistantReply(replyText);
             }
           }
@@ -3652,7 +3662,13 @@ function renderPwaShellHtml(locale, nonce) {
         saveState();
         renderApp();
         announceReply(reply);
-        if (voiceContinuousActive && !assistantCurrentlySpeaking && !activeSpeechRec) {
+        if (
+          turnEpoch === voiceTurnEpoch &&
+          voiceContinuousActive &&
+          !assistantCurrentlySpeaking &&
+          !activeSpeechRec &&
+          callStatusPillEl?.getAttribute("data-status") !== "ended"
+        ) {
           setVoiceStatus("Listening for your next question…");
           scheduleNextVoiceTurnListen();
         }
@@ -5397,6 +5413,7 @@ function renderPwaShellHtml(locale, nonce) {
       });
 
       callHangupBtn?.addEventListener("click", () => {
+        voiceTurnEpoch += 1;
         voiceContinuousActive = false;
         if (activeTurnAbortController) activeTurnAbortController.abort();
         stopActiveSpeechRecognition();
@@ -5421,8 +5438,20 @@ function renderPwaShellHtml(locale, nonce) {
       const callTextForm = document.getElementById("call-text-form");
       const callTextInput = document.getElementById("call-text-input");
 
+      function openCallTextFallback(statusMessage) {
+        if (callBackdrop?.classList.contains("open") && callTextForm) {
+          callTextForm.classList.remove("is-hidden");
+          callTypeToggleBtn?.classList.add("is-active");
+          callTypeToggleBtn?.setAttribute("aria-expanded", "true");
+          window.requestAnimationFrame(() => callTextInput?.focus());
+        }
+        if (statusMessage) setVoiceStatus(statusMessage);
+      }
+
       callRepeatBtn?.addEventListener("click", () => {
         if (!lastSpokenAssistantText || callStatusPillEl?.getAttribute("data-status") === "ended") return;
+        voiceTurnEpoch += 1;
+        if (activeTurnAbortController) activeTurnAbortController.abort();
         appendCallCaption("system", "Repeating last answer…");
         speakAssistantReply(lastSpokenAssistantText);
       });
@@ -5537,14 +5566,18 @@ function renderPwaShellHtml(locale, nonce) {
         if (!speechLocale) {
           voiceContinuousActive = false;
           syncVoiceModalButtons();
-          setVoiceStatus("Voice typing is unavailable for this selected language. Type your question instead.");
+          openCallTextFallback(
+            "Voice typing is unavailable for this selected language. Type your question below instead.",
+          );
           return;
         }
         const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
         if (!SR) {
           voiceContinuousActive = false;
           syncVoiceModalButtons();
-          setVoiceStatus("Speech recognition is unavailable right now — you can type instead.");
+          openCallTextFallback(
+            "Browser speech recognition is unavailable right now — type your question below to continue.",
+          );
           return;
         }
         stopActiveSpeechRecognition();
@@ -5642,7 +5675,13 @@ function renderPwaShellHtml(locale, nonce) {
           }
           voiceContinuousActive = false;
           syncVoiceModalButtons();
-          setVoiceStatus("Voice typing stopped. Type your question instead.");
+          if (isFatal) {
+            openCallTextFallback(
+              "Microphone permission or capture failed — allow microphone access or type your question below.",
+            );
+          } else {
+            setVoiceStatus("Voice typing stopped. Type your question instead.");
+          }
         };
         rec.onend = () => {
           if (activeSpeechRec === rec) {
@@ -5704,6 +5743,7 @@ function renderPwaShellHtml(locale, nonce) {
       });
 
       callInterruptBtn?.addEventListener("click", () => {
+        voiceTurnEpoch += 1;
         stopAssistantSpeechPlayback();
         if (activeTurnAbortController) {
           activeTurnAbortController.abort();
@@ -5712,9 +5752,21 @@ function renderPwaShellHtml(locale, nonce) {
         startVoiceRecognition({ continuousLoop: true });
       });
 
+      callBackdrop?.addEventListener("keydown", (e) => {
+        if (e.key === "Escape" && assistantCurrentlySpeaking) {
+          e.preventDefault();
+          e.stopPropagation();
+          voiceTurnEpoch += 1;
+          stopAssistantSpeechPlayback();
+          if (activeTurnAbortController) activeTurnAbortController.abort();
+          setVoiceStatus("Speech interrupted. Tap Speak or type your follow-up.");
+        }
+      });
+
       // Voice input options dialog
       document.getElementById("open-call-btn")?.addEventListener("click", (e) => {
         if (voiceContinuousActive) {
+          voiceTurnEpoch += 1;
           voiceContinuousActive = false;
           state.autoNarrate = false;
           stopActiveSpeechRecognition();
@@ -5724,6 +5776,7 @@ function renderPwaShellHtml(locale, nonce) {
         syncVoiceModalButtons();
       });
       document.getElementById("close-call-btn")?.addEventListener("click", () => {
+        voiceTurnEpoch += 1;
         voiceContinuousActive = false;
         if (activeTurnAbortController) activeTurnAbortController.abort();
         stopActiveSpeechRecognition();
@@ -5733,6 +5786,7 @@ function renderPwaShellHtml(locale, nonce) {
       });
       callBackdrop?.addEventListener("click", (e) => {
         if (e.target === callBackdrop) {
+          voiceTurnEpoch += 1;
           voiceContinuousActive = false;
           if (activeTurnAbortController) activeTurnAbortController.abort();
           stopActiveSpeechRecognition();
