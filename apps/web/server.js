@@ -2094,6 +2094,14 @@ function renderPwaShellHtml(locale, nonce) {
         try {
           localStorage.removeItem(AUTH_SESSION_STORAGE_KEY);
         } catch {}
+        try {
+          fetch("/realms/ssra/protocol/openid-connect/logout", {
+            method: "POST",
+            credentials: "same-origin",
+            keepalive: true,
+            headers: { "X-SSRA-Logout": "1" },
+          }).catch(() => {});
+        } catch {}
         dispatchSwLogoutPurge();
         syncRailAuthButtons();
       }
@@ -6561,6 +6569,249 @@ const KEYCLOAK_USERS_STORE_PATH =
 const KEYCLOAK_REGISTERED_USERS = new Map();
 const KEYCLOAK_AUTH_CODES = new Map();
 const KEYCLOAK_ACCESS_TOKENS = new Map();
+const KEYCLOAK_REVOKED_JTIS = new Map();
+const KEYCLOAK_CONSUMED_LOGOUT_JTIS = new Map();
+const MAX_KEYCLOAK_JTIS = 4096;
+
+const KEYCLOAK_ALLOWED_CLIENT_IDS = new Set(["ssra-staff-console", "ssra-web-bff"]);
+const KEYCLOAK_STAFF_ALLOWED_ROUTES = new Set([
+  "/agent",
+  "/admin/tickets",
+  "/calls",
+  "/admin/discrepancies",
+  "/admin/connectors",
+]);
+const KEYCLOAK_CONSOLE_ALL_ROUTES = new Set([
+  "/admin",
+  "/agent",
+  "/admin/tickets",
+  "/calls",
+  "/admin/quality",
+  "/admin/audit",
+  "/admin/replay",
+  "/admin/flags",
+  "/admin/discrepancies",
+  "/admin/overrides",
+  "/admin/outbox",
+  "/admin/connectors",
+  "/analytics",
+  "/analytics/evaluation",
+]);
+
+function isConsoleRouteAllowedForRole(role, routePath) {
+  if (role === "ssra_admin" || role === "ssra_auditor") {
+    return KEYCLOAK_CONSOLE_ALL_ROUTES.has(routePath);
+  }
+  if (role === "ssra_staff") {
+    return KEYCLOAK_STAFF_ALLOWED_ROUTES.has(routePath);
+  }
+  return false;
+}
+
+function resolveKcTargetPathForRole(role, requestedReturnTo, fallbackLandingPath) {
+  const defaultLanding =
+    fallbackLandingPath ||
+    (role === "ssra_admin"
+      ? "/admin"
+      : role === "ssra_staff"
+        ? "/agent"
+        : role === "ssra_auditor"
+          ? "/analytics"
+          : "/en");
+  if (!requestedReturnTo) return defaultLanding;
+  if (role === "verified_taxpayer") {
+    const seg = requestedReturnTo.split("/").filter(Boolean)[0] ?? "";
+    return SUPPORTED_LOCALES.has(seg) ? `/${seg}` : "/en";
+  }
+  return isConsoleRouteAllowedForRole(role, requestedReturnTo) ? requestedReturnTo : defaultLanding;
+}
+
+function isHttpsRequest(req) {
+  const protoHdr = String(req.headers["x-forwarded-proto"] ?? "")
+    .split(",")[0]
+    ?.trim()
+    .toLowerCase();
+  return protoHdr === "https" || IS_HF_SPACE_EMBED;
+}
+
+function buildKcCookie(name, value, { secure, maxAge, pathVal = "/" }) {
+  // RFC 6265bis §4.1.3 & OWASP ASVS 5.0 V3.3.1/V3.3.3: __Host- requires Secure, Path=/, and no Domain.
+  const cookieName = secure ? `__Host-${name}` : name;
+  const effectivePath = secure ? "/" : pathVal;
+  const attrs = [
+    `${cookieName}=${value}`,
+    `Path=${effectivePath}`,
+    "HttpOnly",
+    "SameSite=Lax",
+    `Max-Age=${maxAge}`,
+  ];
+  if (secure) attrs.push("Secure");
+  return attrs.join("; ");
+}
+
+function readKcCookie(req, baseName) {
+  return (
+    readCookieValue(req.headers.cookie, `__Host-${baseName}`) ||
+    readCookieValue(req.headers.cookie, baseName)
+  );
+}
+
+function buildClearKcSessionCookies(secure) {
+  const cookies = ["ssra_kc_session=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0"];
+  if (secure) {
+    cookies.push("__Host-ssra_kc_session=; Path=/; HttpOnly; SameSite=Lax; Secure; Max-Age=0");
+  }
+  return cookies;
+}
+
+function buildClearKcFlowStateCookies(secure) {
+  const cookies = [
+    "ssra_kc_flow_state=; Path=/realms/ssra/protocol/openid-connect/session-exchange; HttpOnly; SameSite=Lax; Max-Age=0",
+    "ssra_kc_flow_state=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0",
+  ];
+  if (secure) {
+    cookies.push("__Host-ssra_kc_flow_state=; Path=/; HttpOnly; SameSite=Lax; Secure; Max-Age=0");
+  }
+  return cookies;
+}
+
+function isTrustedSameOriginPost(req, hostHeader) {
+  const secFetchSite = String(req.headers["sec-fetch-site"] ?? "").toLowerCase();
+  if (
+    secFetchSite &&
+    secFetchSite !== "same-origin" &&
+    secFetchSite !== "same-site" &&
+    secFetchSite !== "none"
+  ) {
+    return { ok: false, reason: "CROSS_SITE" };
+  }
+  const rawOrigin = req.headers.origin;
+  if (rawOrigin !== undefined) {
+    const cleanOrigin = String(rawOrigin).trim();
+    if (cleanOrigin.toLowerCase() === "null") {
+      // WHATWG Fetch: HTML <form method="POST"> from a same-origin page with
+      // `Referrer-Policy: no-referrer` sends `Origin: null` alongside `Sec-Fetch-Site: same-origin`.
+      // Reject `Origin: null` whenever Fetch Metadata does not prove `same-origin` (CVE-2026-27978).
+      if (secFetchSite !== "same-origin") {
+        return { ok: false, reason: "ORIGIN_MISMATCH" };
+      }
+      return { ok: true };
+    }
+    try {
+      const origHost = new URL(cleanOrigin).host.toLowerCase();
+      if (origHost !== hostHeader.toLowerCase()) {
+        return { ok: false, reason: "ORIGIN_MISMATCH" };
+      }
+    } catch {
+      return { ok: false, reason: "ORIGIN_MISMATCH" };
+    }
+  }
+  return { ok: true };
+}
+
+function validateKcRedirectUri(rawRedirectUri, scheme, hostHeader) {
+  const trimmed = String(rawRedirectUri ?? "").trim();
+  if (!trimmed || trimmed.includes("#") || trimmed.includes("?")) return null;
+  if (trimmed === "/signin/callback") return trimmed;
+  const expectedOriginCallback = `${scheme}://${hostHeader}/signin/callback`;
+  if (timingSafeHexMatch(trimmed, expectedOriginCallback)) {
+    return trimmed;
+  }
+  return null;
+}
+
+function consumeWebLogoutJti(jti, nowSec, expSec) {
+  for (const [key, expiry] of KEYCLOAK_CONSUMED_LOGOUT_JTIS) {
+    if (expiry <= nowSec) KEYCLOAK_CONSUMED_LOGOUT_JTIS.delete(key);
+  }
+  if (
+    KEYCLOAK_CONSUMED_LOGOUT_JTIS.has(jti) ||
+    KEYCLOAK_CONSUMED_LOGOUT_JTIS.size >= MAX_KEYCLOAK_JTIS
+  ) {
+    return false;
+  }
+  KEYCLOAK_CONSUMED_LOGOUT_JTIS.set(jti, Math.max(expSec, nowSec + 120));
+  return true;
+}
+
+function verifyKeycloakJwt(token, { allowExpired = false } = {}) {
+  const parts = String(token ?? "")
+    .trim()
+    .split(".");
+  if (parts.length !== 3 || !parts[0] || !parts[1] || !parts[2]) return null;
+  try {
+    const hdr = JSON.parse(Buffer.from(parts[0], "base64url").toString("utf8"));
+    if (hdr?.alg !== "HS256") return null;
+    const expectedSig = crypto
+      .createHmac("sha256", KEYCLOAK_SIGNING_SECRET)
+      .update(`${parts[0]}.${parts[1]}`)
+      .digest();
+    const actualSig = Buffer.from(parts[2], "base64url");
+    if (
+      expectedSig.length !== actualSig.length ||
+      !crypto.timingSafeEqual(expectedSig, actualSig)
+    ) {
+      return null;
+    }
+    const pld = JSON.parse(Buffer.from(parts[1], "base64url").toString("utf8"));
+    if (pld?.iss !== KEYCLOAK_CANONICAL_ISSUER) return null;
+    const nowSec = Math.floor(Date.now() / 1000);
+    if (!allowExpired && (typeof pld?.exp !== "number" || nowSec > pld.exp)) return null;
+    return pld;
+  } catch {
+    return null;
+  }
+}
+
+function isKeycloakJtiRevoked(jti) {
+  const nowSec = Math.floor(Date.now() / 1000);
+  for (const [k, exp] of KEYCLOAK_REVOKED_JTIS) {
+    if (exp <= nowSec) KEYCLOAK_REVOKED_JTIS.delete(k);
+  }
+  return Boolean(jti && KEYCLOAK_REVOKED_JTIS.has(jti));
+}
+
+function resolveVerifiedKeycloakSession(token) {
+  const clean = String(token ?? "").trim();
+  if (!clean) return null;
+  const pld = verifyKeycloakJwt(clean);
+  if (!pld || isKeycloakJtiRevoked(pld.jti)) return null;
+  const entry = KEYCLOAK_ACCESS_TOKENS.get(clean);
+  if (!entry || Date.now() > entry.expiresAt) {
+    if (entry) KEYCLOAK_ACCESS_TOKENS.delete(clean);
+    return null;
+  }
+  return { account: entry.account, claims: pld };
+}
+
+function revokeKeycloakToken(token) {
+  const clean = String(token ?? "").trim();
+  if (!clean) return false;
+  const existed = KEYCLOAK_ACCESS_TOKENS.delete(clean);
+  const pld = verifyKeycloakJwt(clean, { allowExpired: true });
+  if (pld?.jti) {
+    const nowSec = Math.floor(Date.now() / 1000);
+    if (KEYCLOAK_REVOKED_JTIS.size >= MAX_KEYCLOAK_JTIS) {
+      const oldest = KEYCLOAK_REVOKED_JTIS.keys().next().value;
+      if (oldest) KEYCLOAK_REVOKED_JTIS.delete(oldest);
+    }
+    KEYCLOAK_REVOKED_JTIS.set(pld.jti, Math.max(Number(pld.exp) || nowSec + 300, nowSec + 60));
+  }
+  return existed;
+}
+
+function revokeKeycloakSessionsForSubject(sub) {
+  const targetSub = String(sub ?? "").trim();
+  if (!targetSub) return 0;
+  let count = 0;
+  for (const [tok, entry] of KEYCLOAK_ACCESS_TOKENS.entries()) {
+    if (entry?.account?.staffId === targetSub) {
+      revokeKeycloakToken(tok);
+      count += 1;
+    }
+  }
+  return count;
+}
 
 function loadPersistedKeycloakUsers() {
   try {
@@ -6699,10 +6950,18 @@ function issueKeycloakAuthCode({
   return code;
 }
 
-function consumeKeycloakAuthCode(code, codeVerifier, expectedState = "") {
+function consumeKeycloakAuthCode(
+  code,
+  codeVerifier,
+  expectedState = "",
+  expectedClientId = "",
+  expectedRedirectUri = "",
+) {
   const cleanCode = String(code ?? "").trim();
   const cleanVerifier = String(codeVerifier ?? "").trim();
   const cleanExpectedState = String(expectedState ?? "").trim();
+  const cleanExpectedClientId = String(expectedClientId ?? "").trim();
+  const cleanExpectedRedirectUri = String(expectedRedirectUri ?? "").trim();
   if (!cleanCode || !KEYCLOAK_PKCE_VERIFIER_RE.test(cleanVerifier)) {
     return null;
   }
@@ -6710,6 +6969,15 @@ function consumeKeycloakAuthCode(code, codeVerifier, expectedState = "") {
   // CVE-2026-1035: atomic single-use deletion before verification
   KEYCLOAK_AUTH_CODES.delete(cleanCode);
   if (!record || Date.now() > record.expiresAt) {
+    return null;
+  }
+  if (cleanExpectedClientId && !timingSafeHexMatch(cleanExpectedClientId, record.clientId)) {
+    return null;
+  }
+  if (
+    cleanExpectedRedirectUri &&
+    !timingSafeHexMatch(cleanExpectedRedirectUri, record.redirectUri)
+  ) {
     return null;
   }
   if (cleanExpectedState && !timingSafeHexMatch(cleanExpectedState, record.state)) {
@@ -7132,13 +7400,24 @@ const server = http.createServer(async (req, res) => {
   let pathname = "/";
   try {
     const rawTarget = req.url ?? "/";
-    const lowerTarget = rawTarget.toLowerCase();
     if (
       !rawTarget.startsWith("/") ||
-      rawTarget.includes("..") ||
-      lowerTarget.includes("%2e") ||
-      lowerTarget.includes("%2f") ||
-      lowerTarget.includes("%5c")
+      rawTarget.includes("\0") ||
+      rawTarget.toLowerCase().includes("%00")
+    ) {
+      throw new Error("INVALID_TARGET");
+    }
+    // Validate traversal and encoded path separators against the pathname segment only so
+    // RFC 9207 `iss` and OAuth 2.1 `redirect_uri` query values (`https%3A%2F%2F...`) pass safely.
+    const queryIdx = rawTarget.indexOf("?");
+    const rawPath = queryIdx >= 0 ? rawTarget.slice(0, queryIdx) : rawTarget;
+    const lowerRawPath = rawPath.toLowerCase();
+    if (
+      rawPath.includes("..") ||
+      rawPath.includes("\\") ||
+      lowerRawPath.includes("%2e") ||
+      lowerRawPath.includes("%2f") ||
+      lowerRawPath.includes("%5c")
     ) {
       throw new Error("INVALID_TARGET");
     }
@@ -7221,11 +7500,14 @@ const server = http.createServer(async (req, res) => {
   }
 
   if (pathname.startsWith("/realms/ssra/")) {
-    const protoHdr = String(req.headers["x-forwarded-proto"] ?? "")
-      .split(",")[0]
-      ?.trim();
-    const scheme = protoHdr === "https" || IS_HF_SPACE_EMBED ? "https" : "http";
+    const secureReq = isHttpsRequest(req);
+    const scheme = secureReq ? "https" : "http";
     const realmBase = `${scheme}://${hostHeader}/realms/ssra`;
+    const noStoreHeaders = {
+      ...secHeaders,
+      "Cache-Control": "no-store",
+      Pragma: "no-cache",
+    };
 
     if (isGetOrHead && pathname === "/realms/ssra/.well-known/openid-configuration") {
       res.writeHead(200, { "Content-Type": "application/json", ...secHeaders });
@@ -7290,7 +7572,8 @@ const server = http.createServer(async (req, res) => {
       const urlObj = new URL(req.url ?? pathname, "http://127.0.0.1");
       const q = urlObj.searchParams;
       const clientId = (q.get("client_id") || "ssra-staff-console").trim();
-      const redirectUri = (q.get("redirect_uri") || "/signin/callback").trim();
+      const rawRedirectUri = (q.get("redirect_uri") || "/signin/callback").trim();
+      const redirectUri = validateKcRedirectUri(rawRedirectUri, scheme, hostHeader);
       const codeChallenge = (q.get("code_challenge") || "").trim();
       const codeChallengeMethod = (q.get("code_challenge_method") || "S256").trim();
       const stateParam = (q.get("state") || "").trim();
@@ -7299,7 +7582,10 @@ const server = http.createServer(async (req, res) => {
       const screenHint = (q.get("screen_hint") || "").trim();
       const isReg =
         pathname.endsWith("/registrations") || promptParam === "create" || screenHint === "signup";
+      const clientValid = KEYCLOAK_ALLOWED_CLIENT_IDS.has(clientId);
       const paramsValid =
+        clientValid &&
+        Boolean(redirectUri) &&
         KEYCLOAK_PKCE_CHALLENGE_RE.test(codeChallenge) &&
         codeChallengeMethod === "S256" &&
         KEYCLOAK_OPAQUE_STATE_RE.test(stateParam);
@@ -7307,18 +7593,20 @@ const server = http.createServer(async (req, res) => {
         req,
         res,
         paramsValid ? 200 : 400,
-        { "Content-Type": "text/html; charset=utf-8", ...secHeaders },
+        { "Content-Type": "text/html; charset=utf-8", ...noStoreHeaders },
         renderKeycloakRealmAuthHtml({
           nonce,
           mode: isReg ? "register" : "signin",
-          clientId,
-          redirectUri,
+          clientId: clientValid ? clientId : "ssra-staff-console",
+          redirectUri: redirectUri || "/signin/callback",
           codeChallenge,
           state: stateParam,
           oidcNonce,
           errorMsg: paramsValid
             ? ""
-            : "Missing or invalid OAuth 2.1 PKCE S256 parameters (code_challenge, state). Start again from /signin or /signup.",
+            : !clientValid || !redirectUri
+              ? "Invalid OAuth 2.1 client_id or unregistered redirect_uri (RFC 9700 exact match required)."
+              : "Missing or invalid OAuth 2.1 PKCE S256 parameters (code_challenge, state). Start again from /signin or /signup.",
         }),
       );
       return;
@@ -7334,13 +7622,16 @@ const server = http.createServer(async (req, res) => {
         const form = new URLSearchParams(rawBody);
         const mode = (form.get("mode") || "signin").trim();
         const clientId = (form.get("client_id") || "ssra-staff-console").trim();
-        const redirectUri = (form.get("redirect_uri") || "/signin/callback").trim();
+        const rawRedirectUri = (form.get("redirect_uri") || "/signin/callback").trim();
+        const redirectUri = validateKcRedirectUri(rawRedirectUri, scheme, hostHeader);
         const codeChallenge = (form.get("code_challenge") || "").trim();
         const codeChallengeMethod = (form.get("code_challenge_method") || "S256").trim();
         const stateParam = (form.get("state") || "").trim();
         const oidcNonce = (form.get("nonce") || "").trim();
 
         if (
+          !KEYCLOAK_ALLOWED_CLIENT_IDS.has(clientId) ||
+          !redirectUri ||
           !KEYCLOAK_PKCE_CHALLENGE_RE.test(codeChallenge) ||
           codeChallengeMethod !== "S256" ||
           !KEYCLOAK_OPAQUE_STATE_RE.test(stateParam)
@@ -7349,16 +7640,19 @@ const server = http.createServer(async (req, res) => {
             req,
             res,
             400,
-            { "Content-Type": "text/html; charset=utf-8", ...secHeaders },
+            { "Content-Type": "text/html; charset=utf-8", ...noStoreHeaders },
             renderKeycloakRealmAuthHtml({
               nonce,
               mode: mode === "register" ? "register" : "signin",
-              clientId,
-              redirectUri,
+              clientId: KEYCLOAK_ALLOWED_CLIENT_IDS.has(clientId) ? clientId : "ssra-staff-console",
+              redirectUri: redirectUri || "/signin/callback",
               codeChallenge,
               state: stateParam,
               oidcNonce,
-              errorMsg: "Invalid PKCE S256 code_challenge or OAuth state parameter.",
+              errorMsg:
+                !KEYCLOAK_ALLOWED_CLIENT_IDS.has(clientId) || !redirectUri
+                  ? "Invalid OAuth 2.1 client_id or unregistered redirect_uri (RFC 9700 exact match required)."
+                  : "Invalid PKCE S256 code_challenge or OAuth state parameter.",
             }),
           );
           return;
@@ -7376,7 +7670,7 @@ const server = http.createServer(async (req, res) => {
               req,
               res,
               400,
-              { "Content-Type": "text/html; charset=utf-8", ...secHeaders },
+              { "Content-Type": "text/html; charset=utf-8", ...noStoreHeaders },
               renderKeycloakRealmAuthHtml({
                 nonce,
                 mode: "register",
@@ -7397,7 +7691,7 @@ const server = http.createServer(async (req, res) => {
               req,
               res,
               409,
-              { "Content-Type": "text/html; charset=utf-8", ...secHeaders },
+              { "Content-Type": "text/html; charset=utf-8", ...noStoreHeaders },
               renderKeycloakRealmAuthHtml({
                 nonce,
                 mode: "register",
@@ -7431,7 +7725,7 @@ const server = http.createServer(async (req, res) => {
               req,
               res,
               409,
-              { "Content-Type": "text/html; charset=utf-8", ...secHeaders },
+              { "Content-Type": "text/html; charset=utf-8", ...noStoreHeaders },
               renderKeycloakRealmAuthHtml({
                 nonce,
                 mode: "register",
@@ -7455,7 +7749,7 @@ const server = http.createServer(async (req, res) => {
               req,
               res,
               400,
-              { "Content-Type": "text/html; charset=utf-8", ...secHeaders },
+              { "Content-Type": "text/html; charset=utf-8", ...noStoreHeaders },
               renderKeycloakRealmAuthHtml({
                 nonce,
                 mode: "signin",
@@ -7480,7 +7774,7 @@ const server = http.createServer(async (req, res) => {
               req,
               res,
               401,
-              { "Content-Type": "text/html; charset=utf-8", ...secHeaders },
+              { "Content-Type": "text/html; charset=utf-8", ...noStoreHeaders },
               renderKeycloakRealmAuthHtml({
                 nonce,
                 mode: "signin",
@@ -7514,13 +7808,16 @@ const server = http.createServer(async (req, res) => {
         }).toString();
         res.writeHead(303, {
           Location: `/signin/callback?${callbackQs}`,
-          "Set-Cookie": `ssra_kc_flow_state=${stateParam}; Path=/realms/ssra/protocol/openid-connect/session-exchange; HttpOnly; SameSite=Lax; Max-Age=300`,
-          "Cache-Control": "no-store",
-          ...secHeaders,
+          "Set-Cookie": buildKcCookie("ssra_kc_flow_state", stateParam, {
+            secure: secureReq,
+            maxAge: 300,
+            pathVal: "/realms/ssra/protocol/openid-connect/session-exchange",
+          }),
+          ...noStoreHeaders,
         });
         res.end();
       } catch {
-        res.writeHead(400, { "Content-Type": "application/json", ...secHeaders });
+        res.writeHead(400, { "Content-Type": "application/json", ...noStoreHeaders });
         res.end(JSON.stringify({ error: "INVALID_KEYCLOAK_AUTH_REQUEST" }));
       }
       return;
@@ -7535,13 +7832,10 @@ const server = http.createServer(async (req, res) => {
         const code = (params.get("code") || "").trim();
         const codeVerifier = (params.get("code_verifier") || "").trim();
         const clientId = (params.get("client_id") || "ssra-staff-console").trim();
-        const record = consumeKeycloakAuthCode(code, codeVerifier);
+        const redirectUri = (params.get("redirect_uri") || "").trim();
+        const record = consumeKeycloakAuthCode(code, codeVerifier, "", clientId, redirectUri);
         if (!record) {
-          res.writeHead(400, {
-            "Content-Type": "application/json",
-            "Cache-Control": "no-store",
-            ...secHeaders,
-          });
+          res.writeHead(400, { "Content-Type": "application/json", ...noStoreHeaders });
           res.end(
             JSON.stringify({
               error: "invalid_grant",
@@ -7552,11 +7846,7 @@ const server = http.createServer(async (req, res) => {
           return;
         }
         const tokens = mintKeycloakTokens(record.account, clientId, record.nonce);
-        res.writeHead(200, {
-          "Content-Type": "application/json",
-          "Cache-Control": "no-store",
-          ...secHeaders,
-        });
+        res.writeHead(200, { "Content-Type": "application/json", ...noStoreHeaders });
         res.end(
           JSON.stringify({
             access_token: tokens.accessToken,
@@ -7578,7 +7868,7 @@ const server = http.createServer(async (req, res) => {
           }),
         );
       } catch {
-        res.writeHead(400, { "Content-Type": "application/json", ...secHeaders });
+        res.writeHead(400, { "Content-Type": "application/json", ...noStoreHeaders });
         res.end(JSON.stringify({ error: "invalid_request" }));
       }
       return;
@@ -7586,58 +7876,47 @@ const server = http.createServer(async (req, res) => {
 
     if (method === "POST" && pathname === "/realms/ssra/protocol/openid-connect/session-exchange") {
       try {
-        const secFetchSite = String(req.headers["sec-fetch-site"] ?? "").toLowerCase();
-        if (
-          secFetchSite &&
-          secFetchSite !== "same-origin" &&
-          secFetchSite !== "same-site" &&
-          secFetchSite !== "none"
-        ) {
-          res.writeHead(403, {
-            "Content-Type": "application/json",
-            "Cache-Control": "no-store",
-            ...secHeaders,
-          });
-          res.end(JSON.stringify({ error: "CROSS_SITE_SESSION_EXCHANGE_FORBIDDEN" }));
+        const originCheck = isTrustedSameOriginPost(req, hostHeader);
+        if (!originCheck.ok) {
+          res.writeHead(403, { "Content-Type": "application/json", ...noStoreHeaders });
+          res.end(
+            JSON.stringify({
+              error:
+                originCheck.reason === "CROSS_SITE"
+                  ? "CROSS_SITE_SESSION_EXCHANGE_FORBIDDEN"
+                  : "ORIGIN_MISMATCH_SESSION_EXCHANGE_FORBIDDEN",
+            }),
+          );
           return;
-        }
-        if (req.headers.origin) {
-          const origHost = new URL(String(req.headers.origin)).host.toLowerCase();
-          if (origHost !== hostHeader.toLowerCase()) {
-            res.writeHead(403, {
-              "Content-Type": "application/json",
-              "Cache-Control": "no-store",
-              ...secHeaders,
-            });
-            res.end(JSON.stringify({ error: "ORIGIN_MISMATCH_SESSION_EXCHANGE_FORBIDDEN" }));
-            return;
-          }
         }
         const rawBody = await readRequestBody(req);
         const params = new URLSearchParams(rawBody);
         const code = (params.get("code") || "").trim();
         const codeVerifier = (params.get("code_verifier") || "").trim();
         const stateParam = (params.get("state") || "").trim();
-        const flowStateCookie = readCookieValue(req.headers.cookie, "ssra_kc_flow_state");
+        const flowStateCookie = readKcCookie(req, "ssra_kc_flow_state");
         const clientId = (params.get("client_id") || "ssra-staff-console").trim();
         const returnTo = sanitizeKcReturnTo(params.get("return_to"));
         const stateCookieOk = !flowStateCookie || timingSafeHexMatch(flowStateCookie, stateParam);
         const record =
           stateParam && stateCookieOk
-            ? consumeKeycloakAuthCode(code, codeVerifier, stateParam)
+            ? consumeKeycloakAuthCode(code, codeVerifier, stateParam, clientId)
             : null;
         if (!record) {
           res.writeHead(303, {
             Location:
               "/signin/callback?error=invalid_grant&error_description=PKCE+S256+exchange+expired+or+already+consumed",
-            "Cache-Control": "no-store",
-            ...secHeaders,
+            ...noStoreHeaders,
           });
           res.end();
           return;
         }
         const tokens = mintKeycloakTokens(record.account, clientId, record.nonce);
-        const targetPath = returnTo || record.account.landingPath || "/en";
+        const targetPath = resolveKcTargetPathForRole(
+          record.account.role,
+          returnTo,
+          record.account.landingPath,
+        );
         sendBodyWithCompression(
           req,
           res,
@@ -7645,10 +7924,14 @@ const server = http.createServer(async (req, res) => {
           {
             "Content-Type": "text/html; charset=utf-8",
             "Set-Cookie": [
-              `ssra_kc_session=${tokens.accessToken}; Path=/; HttpOnly; SameSite=Lax; Max-Age=300`,
-              "ssra_kc_flow_state=; Path=/realms/ssra/protocol/openid-connect/session-exchange; HttpOnly; SameSite=Lax; Max-Age=0",
+              buildKcCookie("ssra_kc_session", tokens.accessToken, {
+                secure: secureReq,
+                maxAge: 300,
+                pathVal: "/",
+              }),
+              ...buildClearKcFlowStateCookies(secureReq),
             ],
-            ...secHeaders,
+            ...noStoreHeaders,
           },
           renderKeycloakSessionExchangeHtml({
             nonce,
@@ -7659,8 +7942,7 @@ const server = http.createServer(async (req, res) => {
       } catch {
         res.writeHead(303, {
           Location: "/signin?error=session_exchange_failed",
-          "Cache-Control": "no-store",
-          ...secHeaders,
+          ...noStoreHeaders,
         });
         res.end();
       }
@@ -7670,61 +7952,132 @@ const server = http.createServer(async (req, res) => {
     if (isGetOrHead && pathname === "/realms/ssra/protocol/openid-connect/userinfo") {
       const authHdr = String(req.headers.authorization ?? "").trim();
       const token = authHdr.startsWith("Bearer ") ? authHdr.slice(7).trim() : "";
-      const entry = token ? KEYCLOAK_ACCESS_TOKENS.get(token) : null;
-      if (!entry || Date.now() > entry.expiresAt) {
-        res.writeHead(401, {
-          "Content-Type": "application/json",
-          "Cache-Control": "no-store",
-          ...secHeaders,
-        });
+      const verified = resolveVerifiedKeycloakSession(token);
+      if (!verified) {
+        res.writeHead(401, { "Content-Type": "application/json", ...noStoreHeaders });
         res.end(JSON.stringify({ error: "invalid_token" }));
         return;
       }
-      res.writeHead(200, {
-        "Content-Type": "application/json",
-        "Cache-Control": "no-store",
-        ...secHeaders,
-      });
+      res.writeHead(200, { "Content-Type": "application/json", ...noStoreHeaders });
       res.end(
         JSON.stringify({
-          sub: entry.account.staffId,
-          email: entry.account.email,
+          sub: verified.account.staffId,
+          email: verified.account.email,
           email_verified: true,
-          preferred_username: entry.account.username,
-          name: entry.account.displayName,
-          office_code: entry.account.officeCode,
-          realm_access: { roles: [entry.account.role] },
+          preferred_username: verified.account.username,
+          name: verified.account.displayName,
+          office_code: verified.account.officeCode,
+          realm_access: { roles: [verified.account.role] },
           acr: "urn:ssra:acr:passkey",
         }),
       );
       return;
     }
 
-    if (isGetOrHead && pathname === "/realms/ssra/protocol/openid-connect/logout") {
+    if (
+      (isGetOrHead || method === "POST") &&
+      pathname === "/realms/ssra/protocol/openid-connect/logout"
+    ) {
+      const secFetchSite = String(req.headers["sec-fetch-site"] ?? "").toLowerCase();
       const urlObj = new URL(req.url ?? pathname, "http://127.0.0.1");
-      const rawRedirect = urlObj.searchParams.get("post_logout_redirect_uri") || "/signin";
+
+      if (method === "POST") {
+        const originCheck = isTrustedSameOriginPost(req, hostHeader);
+        if (!originCheck.ok) {
+          res.writeHead(403, { "Content-Type": "application/json", ...noStoreHeaders });
+          res.end(
+            JSON.stringify({
+              error:
+                originCheck.reason === "CROSS_SITE"
+                  ? "CROSS_SITE_LOGOUT_FORBIDDEN"
+                  : "ORIGIN_MISMATCH_LOGOUT_FORBIDDEN",
+            }),
+          );
+          return;
+        }
+        const activeToken = readKcCookie(req, "ssra_kc_session");
+        revokeKeycloakToken(activeToken);
+        const isAjaxLogout = String(req.headers["x-ssra-logout"] ?? "").trim() === "1";
+        if (isAjaxLogout) {
+          res.writeHead(200, {
+            "Content-Type": "application/json",
+            "Set-Cookie": buildClearKcSessionCookies(secureReq),
+            "Clear-Site-Data": '"cookies", "storage"',
+            ...noStoreHeaders,
+          });
+          res.end(JSON.stringify({ status: "logged_out" }));
+          return;
+        }
+        let postTarget = "/signin";
+        try {
+          const rawLogoutBody = await readRequestBody(req);
+          const formLogout = new URLSearchParams(rawLogoutBody);
+          const rawPostRedirect = (formLogout.get("post_logout_redirect_uri") || "/signin").trim();
+          if (rawPostRedirect === "/en" || rawPostRedirect === "/signin") {
+            postTarget = rawPostRedirect;
+          } else {
+            const parsedPost = new URL(rawPostRedirect);
+            if (
+              parsedPost.host.toLowerCase() === hostHeader.toLowerCase() &&
+              (parsedPost.pathname === "/en" || parsedPost.pathname === "/signin")
+            ) {
+              postTarget = parsedPost.pathname;
+            }
+          }
+        } catch {}
+        res.writeHead(303, {
+          Location: postTarget,
+          "Set-Cookie": buildClearKcSessionCookies(secureReq),
+          "Clear-Site-Data": '"cookies", "storage"',
+          ...noStoreHeaders,
+        });
+        res.end();
+        return;
+      }
+
+      // OWASP ASVS 5.0 V10.6.2: Block cross-site GET forced-logout DoS unless a valid
+      // server-signed id_token_hint proves the logout originates from an authentic session.
+      const idTokenHint = (urlObj.searchParams.get("id_token_hint") || "").trim();
+      const hintClaims = idTokenHint
+        ? verifyKeycloakJwt(idTokenHint, { allowExpired: true })
+        : null;
+      if (secFetchSite === "cross-site" && !hintClaims) {
+        res.writeHead(403, { "Content-Type": "application/json", ...noStoreHeaders });
+        res.end(JSON.stringify({ error: "FORCED_LOGOUT_BLOCKED" }));
+        return;
+      }
+
+      const rawRedirect = (urlObj.searchParams.get("post_logout_redirect_uri") || "/signin").trim();
       let target = "/signin";
       if (rawRedirect === "/en" || rawRedirect === "/signin") {
         target = rawRedirect;
       } else {
         try {
           const parsed = new URL(rawRedirect);
-          if (parsed.pathname === "/en" || parsed.pathname === "/signin") {
+          if (
+            parsed.host.toLowerCase() === hostHeader.toLowerCase() &&
+            (parsed.pathname === "/en" || parsed.pathname === "/signin")
+          ) {
             target = parsed.pathname;
           }
         } catch {}
       }
+      const activeToken = readKcCookie(req, "ssra_kc_session");
+      revokeKeycloakToken(activeToken);
+      if (hintClaims?.sub) {
+        revokeKeycloakSessionsForSubject(hintClaims.sub);
+      }
       res.writeHead(303, {
         Location: target,
-        "Set-Cookie": "ssra_kc_session=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0",
-        "Cache-Control": "no-store",
-        ...secHeaders,
+        "Set-Cookie": buildClearKcSessionCookies(secureReq),
+        "Clear-Site-Data": '"cookies", "storage"',
+        ...noStoreHeaders,
       });
       res.end();
       return;
     }
 
-    res.writeHead(404, { "Content-Type": "application/json", ...secHeaders });
+    res.writeHead(404, { "Content-Type": "application/json", ...noStoreHeaders });
     res.end(JSON.stringify({ error: "KEYCLOAK_REALM_ROUTE_NOT_FOUND" }));
     return;
   }
@@ -7750,6 +8103,25 @@ const server = http.createServer(async (req, res) => {
     const isBrowserDocNav =
       acceptHdr.includes("text/html") || req.headers["sec-fetch-mode"] === "navigate";
     if (isGetOrHead && isBrowserDocNav) {
+      // OWASP API5:2023 BFLA server-side isolation: when a verified Keycloak session cookie is
+      // present, redirect unauthorized roles away from restricted console routes before rendering.
+      const verifiedSession = resolveVerifiedKeycloakSession(readKcCookie(req, "ssra_kc_session"));
+      if (
+        verifiedSession &&
+        !isConsoleRouteAllowedForRole(verifiedSession.account.role, pathname)
+      ) {
+        res.writeHead(303, {
+          Location: resolveKcTargetPathForRole(
+            verifiedSession.account.role,
+            "",
+            verifiedSession.account.landingPath,
+          ),
+          "Cache-Control": "no-store",
+          ...secHeaders,
+        });
+        res.end();
+        return;
+      }
       sendBodyWithCompression(
         req,
         res,
@@ -7834,20 +8206,21 @@ const server = http.createServer(async (req, res) => {
         expectedSig.length === actualSig.length &&
         crypto.timingSafeEqual(expectedSig, actualSig);
       const nowSec = Math.floor(Date.now() / 1000);
-      if (
-        !sigOk ||
-        !["ES256", "RS256", "PS256", "EdDSA"].includes(hdr?.alg) ||
-        pld?.iss !== "https://sso.ssra.gov.ss/realms/ssra" ||
-        pld?.aud !== "ssra-web-bff" ||
-        pld?.nonce !== undefined ||
-        typeof pld?.jti !== "string" ||
-        typeof pld?.iat !== "number" ||
-        typeof pld?.exp !== "number" ||
-        nowSec > pld.exp ||
-        Math.abs(nowSec - pld.iat) > 120 ||
-        !pld?.events?.["http://schemas.openid.net/event/backchannel-logout"] ||
-        (!pld?.sid && !pld?.sub)
-      ) {
+      const claimsOk =
+        sigOk &&
+        hdr?.typ === "logout+jwt" &&
+        ["ES256", "RS256", "PS256", "EdDSA"].includes(hdr?.alg) &&
+        pld?.iss === "https://sso.ssra.gov.ss/realms/ssra" &&
+        pld?.aud === "ssra-web-bff" &&
+        pld?.nonce === undefined &&
+        typeof pld?.jti === "string" &&
+        typeof pld?.iat === "number" &&
+        typeof pld?.exp === "number" &&
+        nowSec <= pld.exp &&
+        Math.abs(nowSec - pld.iat) <= 120 &&
+        Boolean(pld?.events?.["http://schemas.openid.net/event/backchannel-logout"]) &&
+        Boolean(pld?.sid || pld?.sub);
+      if (!claimsOk || !consumeWebLogoutJti(pld.jti, nowSec, pld.exp)) {
         res.writeHead(400, {
           "Content-Type": "application/json",
           "Cache-Control": "no-store",
@@ -7855,6 +8228,9 @@ const server = http.createServer(async (req, res) => {
         });
         res.end(JSON.stringify({ error: "INVALID_BACKCHANNEL_LOGOUT_CLAIMS" }));
         return;
+      }
+      if (pld?.sub) {
+        revokeKeycloakSessionsForSubject(pld.sub);
       }
       res.writeHead(200, {
         "Content-Type": "application/json",

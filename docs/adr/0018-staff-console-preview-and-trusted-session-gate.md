@@ -60,6 +60,9 @@ R2-F renders the preview card, heading, and page title on the server for every r
    - The sign-in page offers no role choice. The role, and with it the landing workspace, is resolved from the account the credentials match (later, from the Keycloak token's roles). It is never chosen in the browser.
    - The passkey shortcut that signed in as a selected role without credentials is removed.
    - Single sign-on stays a disclosed, unconnected preview (OQ-005/OQ-014).
+8. **Defense-in-Depth Dashboard Isolation & Role-Locked Workbenches (2026-12-18):**
+   - Removes `"ssra_staff"` from `/admin` (`Operations overview`) in `packages/ui/ops-console.js` `DESTINATIONS`, aligning with `ROUTE_SPECS["/admin"]` and `apps/console/src/roles-and-audit.ts` (`["ssra_admin", "ssra_auditor"]`), and guards exact `cleanPath === "/admin"` in `apps/console/src/proxy.ts` (`ADMIN_OR_AUDITOR_ROLES`).
+   - Enforces four-layer OWASP API5:2023 BFLA isolation: (1) server-side `return_to` role clamping in `POST /realms/ssra/protocol/openid-connect/session-exchange`; (2) server-side verified session-cookie route redirection (`303 See Other`) on `apps/web/server.js` for unauthorized role routes; (3) client-side route enforcement plus hiding the preview persona switcher (`#staff-preview-persona-group`) and Command Palette preview-persona entries whenever an authenticated session is active, with top-level `POST /logout` form sign-out revoking the `HttpOnly` cookie; and (4) `apps/console/src/proxy.ts` route/method RBAC. Backend `/api/*` and `/v1/*` staff routes remain fail-closed (`403`) until OQ-014 is resolved.
 
 
 

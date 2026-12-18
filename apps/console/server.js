@@ -312,6 +312,7 @@ const server = http.createServer(async (req, res) => {
       const nowSec = Math.floor(Date.now() / 1000);
       const claimsOk =
         sigOk &&
+        hdr?.typ === "logout+jwt" &&
         pld?.iss === "https://sso.ssra.gov.ss/realms/ssra" &&
         pld?.aud === "ssra-staff-console" &&
         pld?.nonce === undefined &&

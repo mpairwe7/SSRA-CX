@@ -43,7 +43,7 @@ const DESTINATIONS = [
     navLabel: "Overview",
     group: "Work",
     icon: ICONS.gauge,
-    roles: ["ssra_admin", "ssra_auditor", "ssra_staff"],
+    roles: ["ssra_admin", "ssra_auditor"],
   },
   {
     href: "/agent",
@@ -1523,13 +1523,13 @@ export function renderOpsDashboardHtml(rawPathname, nonce, publicWebOrigin, opti
 
       <div class="staff-rail-foot">
         <div id="staff-acct-menu" class="staff-acct-menu" role="menu" aria-label="Preview persona and appearance">
-          <div role="group" aria-label="Preview persona, not access control">
+          <div id="staff-preview-persona-group" role="group" aria-label="Preview persona, not access control">
             <div class="staff-acct-heading" aria-hidden="true">Preview persona · not access control</div>
             <button type="button" class="staff-acct-item" data-set-role="ssra_admin" role="menuitemradio" aria-checked="true" tabindex="-1"><span>Administrator view (preview)</span><span>${ICONS.check}</span></button>
             <button type="button" class="staff-acct-item" data-set-role="ssra_staff" role="menuitemradio" aria-checked="false" tabindex="-1"><span>Tax agent view (preview)</span><span></span></button>
             <button type="button" class="staff-acct-item" data-set-role="ssra_auditor" role="menuitemradio" aria-checked="false" tabindex="-1"><span>Auditor view (preview)</span><span></span></button>
           </div>
-          <hr class="staff-acct-hr" role="separator" />
+          <hr id="staff-preview-persona-sep" class="staff-acct-hr" role="separator" />
           <div role="group" aria-label="Appearance">
             <div class="staff-acct-heading" aria-hidden="true">Appearance</div>
             <button type="button" class="staff-acct-item" data-set-theme="system" role="menuitemradio" aria-checked="true" tabindex="-1"><span>${ICONS.monitor} System</span></button>
@@ -1842,7 +1842,11 @@ export function renderOpsDashboardHtml(rawPathname, nonce, publicWebOrigin, opti
         state.session = sessionObj;
         state.role = account.role;
         writeUiPreference("ssra-ops-preview-persona", account.role);
-        navigateTo(account.landingPath || "/admin");
+        const requestedNext = readSafeNextPath();
+        const nextDest = requestedNext
+          ? DESTINATIONS.find((d) => d.href === requestedNext && d.roles.includes(account.role))
+          : null;
+        navigateTo(nextDest ? nextDest.href : account.landingPath || "/admin");
       }
 
       function clearAuthenticatedSession() {
@@ -1850,6 +1854,19 @@ export function renderOpsDashboardHtml(rawPathname, nonce, publicWebOrigin, opti
         try {
           localStorage.removeItem(AUTH_SESSION_STORAGE_KEY);
         } catch {}
+        if (KEYCLOAK_SSO_ENABLED && document.body) {
+          const logoutForm = document.createElement("form");
+          logoutForm.method = "POST";
+          logoutForm.action = "/realms/ssra/protocol/openid-connect/logout";
+          const redirectInput = document.createElement("input");
+          redirectInput.type = "hidden";
+          redirectInput.name = "post_logout_redirect_uri";
+          redirectInput.value = "/signin";
+          logoutForm.appendChild(redirectInput);
+          document.body.appendChild(logoutForm);
+          logoutForm.submit();
+          return;
+        }
         navigateTo("/signin");
       }
 
@@ -1954,6 +1971,8 @@ export function renderOpsDashboardHtml(rawPathname, nonce, publicWebOrigin, opti
           barSignInEl?.classList.add("is-hidden");
           barSignUpEl?.classList.add("is-hidden");
           barSignOutBtn?.classList.remove("is-hidden");
+          document.getElementById("staff-preview-persona-group")?.classList.add("is-hidden");
+          document.getElementById("staff-preview-persona-sep")?.classList.add("is-hidden");
         } else {
           if (presencePillEl) {
             presencePillEl.classList.remove("is-authenticated");
@@ -1967,6 +1986,14 @@ export function renderOpsDashboardHtml(rawPathname, nonce, publicWebOrigin, opti
           barSignInEl?.classList.remove("is-hidden");
           barSignUpEl?.classList.remove("is-hidden");
           barSignOutBtn?.classList.add("is-hidden");
+          document.getElementById("staff-preview-persona-group")?.classList.remove("is-hidden");
+          document.getElementById("staff-preview-persona-sep")?.classList.remove("is-hidden");
+        }
+        const brandLink = document.querySelector(".staff-brand");
+        if (brandLink) {
+          const homeHref = roleMeta.landing || "/admin";
+          brandLink.setAttribute("href", homeHref);
+          brandLink.setAttribute("data-nav", homeHref);
         }
         document.querySelectorAll("[data-set-theme]").forEach((btn) => {
           const isSelected = btn.getAttribute("data-set-theme") === state.themeChoice;
@@ -2863,9 +2890,12 @@ export function renderOpsDashboardHtml(rawPathname, nonce, publicWebOrigin, opti
           lastCallbackOutcome = null;
         }
         const isAuthRoute = state.route === "/signin" || state.route === "/signup" || state.route === "/signin/callback";
+        if (state.session && ROLE_META[state.session.role]) {
+          state.role = state.session.role;
+        }
         if (!isAuthRoute) {
           const matchedDest = DESTINATIONS.find((destination) => destination.href === state.route);
-          if (matchedDest && !matchedDest.roles.includes(state.role)) {
+          if ((matchedDest && !matchedDest.roles.includes(state.role)) || (state.session && !matchedDest)) {
             state.route = ROLE_META[state.role]?.landing || "/admin";
             try {
               window.history.replaceState({}, "", state.route);
@@ -3101,7 +3131,10 @@ export function renderOpsDashboardHtml(rawPathname, nonce, publicWebOrigin, opti
       });
 
       // AccountMenu (APG menu button): arrow keys move, Escape closes and returns focus.
-      const menuItems = () => Array.from(acctMenu?.querySelectorAll('[role^="menuitem"]') || []);
+      const menuItems = () =>
+        Array.from(acctMenu?.querySelectorAll('[role^="menuitem"]') || []).filter(
+          (item) => !item.closest(".is-hidden"),
+        );
       function openAcctMenu() {
         acctMenu?.classList.add("open");
         acctTrigger?.setAttribute("aria-expanded", "true");
@@ -3115,6 +3148,7 @@ export function renderOpsDashboardHtml(rawPathname, nonce, publicWebOrigin, opti
         applyChrome();
       }
       function setPreviewPersona(role) {
+        if (state.session) return;
         state.role = ROLE_META[role] ? role : "ssra_admin";
         writeUiPreference("ssra-ops-preview-persona", state.role);
         const isAuthRoute = state.route === "/signin" || state.route === "/signup" || state.route === "/signin/callback";
@@ -3190,9 +3224,13 @@ export function renderOpsDashboardHtml(rawPathname, nonce, publicWebOrigin, opti
           { label: "Sign in — Keycloak 26 OIDC + Passkey (/signin)", hint: "Auth", run: () => navigateTo("/signin") },
           { label: "Create an account — Keycloak Registration (/signup)", hint: "Auth", run: () => navigateTo("/signup") },
           { label: "Open Taxpayer MainChat (/en)", hint: "Surface", run: () => window.location.assign(PUBLIC_ASSISTANT_URL) },
-          { label: "Preview persona: Administrator", hint: "Preview", run: () => setPreviewPersona("ssra_admin") },
-          { label: "Preview persona: Tax Agent", hint: "Preview", run: () => setPreviewPersona("ssra_staff") },
-          { label: "Preview persona: Auditor", hint: "Preview", run: () => setPreviewPersona("ssra_auditor") },
+          ...(state.session
+            ? []
+            : [
+                { label: "Preview persona: Administrator", hint: "Preview", run: () => setPreviewPersona("ssra_admin") },
+                { label: "Preview persona: Tax Agent", hint: "Preview", run: () => setPreviewPersona("ssra_staff") },
+                { label: "Preview persona: Auditor", hint: "Preview", run: () => setPreviewPersona("ssra_auditor") },
+              ]),
           { label: "Cycle Theme (Dark / Light / High-Contrast)", hint: "Appearance", run: () => {
             state.themeChoice = state.theme === "dark" ? "light" : state.theme === "light" ? "high-contrast" : "dark";
             writeThemeChoice(state.themeChoice);

@@ -1,8 +1,8 @@
 # SSRA Assist — Threat Model v1 & Controls Matrix (`docs/security/threat-model.md`)
 
-**Status:** v1.5 (Phase 0–4 Reference Baseline + December 2026 GGUF Containment & High-Stakes RAG Hardening)
-**Date:** 2026-12-17
-**Frameworks:** STRIDE, OWASP Top 10 for Agentic Applications 2026 (`ASI01`–`ASI10`), OWASP Top 10 for LLM Applications 2025, OWASP MCP Top 10, NSA AI Security Center MCP Guidance (May 2026), OWASP ASVS 5.0 (L2/L3), OpenID FAPI 2.0, RFC 9207, SLSA v1 Build Level 3  
+**Status:** v1.6 (Phase 0–4 Reference Baseline + December 2026 GGUF Containment, RAG Hardening & OAuth 2.1 / Dashboard Isolation Hardening)
+**Date:** 2026-12-18
+**Frameworks:** STRIDE, OWASP Top 10 for Agentic Applications 2026 (`ASI01`–`ASI10`), OWASP Top 10 for LLM Applications 2025, OWASP MCP Top 10, NSA AI Security Center MCP Guidance (May 2026), OWASP ASVS 5.0 (L2/L3), RFC 10017 (BCP 212), RFC 9700 (BCP 240), OpenID FAPI 2.0, RFC 9207, SLSA v1 Build Level 3  
 **References:** [`docs/00-master-prompt.md`](../00-master-prompt.md) Sections 4, 8.2, 12.1–12.4
 
 ---
@@ -35,9 +35,9 @@ On 2026-12-15, cleanup run `49594316195` removed the recorded embedded image, si
 
 ## 3. OWASP Top 10 for Agentic Applications (2026) `ASI01`–`ASI10` & Required Abuse Cases
 
-### Frontend trust boundary (October 2026 audit)
+### Frontend trust boundary (October 2026 audit; hardened December 2026)
 
-The public BFF now accepts chat turns only through the sanitizer-backed `/api/turns` and `/api/chat/stream` routes and allows direct `/v1/*` access only for feedback submission. Staff API routes in the server-rendered console fail closed until OQ-014 is resolved. The console currently renders a non-operational preview; browser-selected personas do not authorize access. Live metrics must include trusted source and observation time, and must distinguish stale, unavailable, and synthetic data. See [ADR-018](../adr/0018-staff-console-preview-and-trusted-session-gate.md).
+The public BFF now accepts chat turns only through the sanitizer-backed `/api/turns` and `/api/chat/stream` routes and allows direct `/v1/*` access only for feedback submission. Staff API routes in the server-rendered console fail closed until OQ-014 is resolved. The console currently renders a non-operational preview; browser-selected personas do not authorize access, and authenticated reference sessions enforce four-layer OWASP API5:2023 BFLA dashboard isolation (`ssra_staff` excluded from `/admin` and governance/audit/analytics routes; `ssra_auditor` strictly read-only; `verified_taxpayer` excluded from all console routes), RFC 10017 / RFC 9700 exact `redirect_uri` & `client_id` binding, `__Host-` HTTPS session cookies (ASVS 5.0 V3.3), server-side token revocation on logout (ASVS 5.0 V7.4.1), cross-site forced-logout protection (ASVS 5.0 V10.6.2), strict `logout+jwt` back-channel logout replay defense (ASVS 5.0 V10.5.5), and PWA Service Worker bypass for all auth and console paths (`apps/web/public/sw.js` `v2026.12.1`). Live metrics must include trusted source and observation time, and must distinguish stale, unavailable, and synthetic data. See [ADR-012](../adr/0012-bff-authentication-keycloak-passkeys-and-sessions.md) and [ADR-018](../adr/0018-staff-console-preview-and-trusted-session-gate.md).
 
 Every required abuse case from Section 12.2 is mapped below to its OWASP Agentic risk code, deterministic control, and automated red-team verification suite:
 

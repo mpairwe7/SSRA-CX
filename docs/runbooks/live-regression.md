@@ -38,6 +38,13 @@ LIVE_WEB_URL=https://<tunnel-host> LIVE_CONSOLE_URL=http://127.0.0.1:3034 \
 
 The script checks security headers, `/healthz`, locale fallback, denial of `/v1/*` and staff paths, `400` for malformed input, and that forged identity stays anonymous. It then asks eight public questions (TIN steps, PAYE, WHT, a phishing URL, the official portal, a personal balance, an out-of-scope request, and Juba Arabic) and checks that each is answered with no invented defaults, no internal telemetry, and no estimate without an approved source. Finally it checks the announcer, the thread identifier, Arabic RTL, and the staff preview's heading, capability claims, combobox, and API denial. The exit code is non-zero if any check fails. It retries a navigation only on Chromium's `ERR_NETWORK_CHANGED`, which Docker interface changes can trigger, and records how many retries it made.
 
+To verify the full OAuth 2.1 + PKCE `S256` SSO lifecycle, OWASP ASVS 5.0 session/logout controls, and four-role dashboard isolation (`ssra_admin`, `ssra_staff`, `ssra_auditor`, `verified_taxpayer`) against either the deployed Hugging Face R&D Space or a local BFF using `.env` reference credentials (without printing or logging secrets):
+
+```bash
+node tools/verify_hf_auth_and_isolation.mjs \
+  --url https://landwind22-ssra-assist.hf.space --env .env
+```
+
 ## Layer 2: Core API and agent runtime
 
 ```bash

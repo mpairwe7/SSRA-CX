@@ -2,7 +2,7 @@
 // Security Invariant: Caches ONLY verified T0 public assets; purges stale caches on activate;
 // sends ngrok-skip-browser-warning header so Ngrok interstitials (ERR_NGROK_6024 / allerrors.js) are never cached.
 
-const CACHE_NAME = "ssra-assist-public-shell-v2026.10.8";
+const CACHE_NAME = "ssra-assist-public-shell-v2026.12.1";
 
 self.addEventListener("install", () => {
   self.skipWaiting();
@@ -45,6 +45,11 @@ self.addEventListener("fetch", (event) => {
     url.pathname.startsWith("/api/") ||
     url.pathname.startsWith("/v1/") ||
     url.pathname.startsWith("/realms/") ||
+    url.pathname === "/signin" ||
+    url.pathname.startsWith("/signin/") ||
+    url.pathname === "/signup" ||
+    url.pathname.startsWith("/signup/") ||
+    /^\/(?:admin|agent|calls|analytics|queue|auditor|ops)(?:\/|$)/.test(url.pathname) ||
     url.pathname.includes("/account")
   ) {
     return;
