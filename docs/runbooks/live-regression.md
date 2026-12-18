@@ -53,6 +53,12 @@ To verify the OAuth 2.1 + PKCE `S256` SSO flow (discovery, JWKS, path-traversal 
 
 Note: Back-channel logout (`POST /api/auth/backchannel-logout`) signature verification, `jti` replay protection, and `sid`/`sub` session invalidation require separate verification via the BFF unit/security suites (`apps/web/tests/web.test.ts`, `libs/ssra_security/tests/test_security.py`) and are not exercised by `verify_hf_auth_and_isolation.mjs`.
 
+To generate a deterministic, zero-secret IT Commissioner audit evidence dossier (SBOM/ML-BOM, SLSA provenance, SARIF SAST/DAST counts, 600-item golden evaluation metrics, knowledge snapshot manifest digest, and open-questions register disclosure):
+
+```bash
+python3 tools/generate_commissioner_audit_pack.py --output /tmp/ssra-commissioner-audit-pack.json
+```
+
 ## Layer 2: Core API and agent runtime
 
 ```bash

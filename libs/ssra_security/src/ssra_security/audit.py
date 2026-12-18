@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 from datetime import datetime
+from pathlib import Path
 from typing import Any
 
 from pydantic import BaseModel, ConfigDict
@@ -13,6 +15,26 @@ from ssra_core import new_id, utc_now
 from ssra_security.redaction import redact_pii
 
 GENESIS_HASH = "0" * 64
+
+
+class AuditChainIntegrityError(RuntimeError):
+    """Raised when a persisted WORM audit ledger fails cryptographic hash-chain verification."""
+
+
+def compute_merkle_root(hashes: list[str]) -> str:
+    """Compute a deterministic SHA-256 Merkle root over an ordered list of event hashes."""
+    if not hashes:
+        return GENESIS_HASH
+    level = list(hashes)
+    while len(level) > 1:
+        next_level: list[str] = []
+        for idx in range(0, len(level), 2):
+            left = level[idx]
+            right = level[idx + 1] if idx + 1 < len(level) else left
+            combined = f"{left}:{right}".encode("utf-8")
+            next_level.append(hashlib.sha256(combined).hexdigest())
+        level = next_level
+    return level[0]
 
 
 def _sanitise_audit_field(raw: str) -> str:
@@ -79,11 +101,50 @@ def compute_audit_event_hash(
 
 
 class HashChainedAuditLedger:
-    """Append-only, hash-chained audit ledger with cryptographic integrity verification."""
+    """Append-only, hash-chained audit ledger with optional durable JSONL WORM persistence & Merkle sealing."""
 
-    def __init__(self) -> None:
-        """Initialise an empty append-only hash-chained audit ledger."""
+    def __init__(self, storage_path: Path | None = None) -> None:
+        """Initialise an append-only hash-chained audit ledger, reloading and verifying persisted WORM lines."""
+        self._storage_path = storage_path
         self._events: list[AuditEvent] = []
+        if self._storage_path is not None:
+            self._load_persisted_events()
+
+    def _load_persisted_events(self) -> None:
+        if self._storage_path is None or not self._storage_path.exists():
+            return
+        loaded: list[AuditEvent] = []
+        with self._storage_path.open("r", encoding="utf-8") as fh:
+            for line_num, raw_line in enumerate(fh, start=1):
+                line = raw_line.strip()
+                if not line:
+                    continue
+                try:
+                    loaded.append(AuditEvent.model_validate_json(line))
+                except Exception as exc:
+                    raise AuditChainIntegrityError(
+                        f"Malformed WORM audit entry at line {line_num}"
+                    ) from exc
+        self._events = loaded
+        if not self.verify_integrity():
+            self._events = []
+            raise AuditChainIntegrityError(
+                "Persisted WORM audit ledger failed SHA-256 hash-chain verification on load"
+            )
+
+    def _persist_event(self, event: AuditEvent) -> None:
+        if self._storage_path is None:
+            return
+        self._storage_path.parent.mkdir(parents=True, exist_ok=True)
+        fd = os.open(
+            self._storage_path,
+            os.O_WRONLY | os.O_CREAT | os.O_APPEND,
+            0o600,
+        )
+        with os.fdopen(fd, "a", encoding="utf-8") as fh:
+            fh.write(event.model_dump_json() + "\n")
+            fh.flush()
+            os.fsync(fh.fileno())
 
     @property
     def events(self) -> tuple[AuditEvent, ...]:
@@ -138,8 +199,26 @@ class HashChainedAuditLedger:
             hash=event_hash,
             at=timestamp,
         )
+        self._persist_event(event)
         self._events.append(event)
         return event
+
+    def compute_merkle_root(self) -> str:
+        """Return the deterministic SHA-256 Merkle root over all recorded audit event hashes."""
+        return compute_merkle_root([ev.hash for ev in self._events])
+
+    def export_forensic_bundle(self) -> dict[str, Any]:
+        """Export a self-contained cryptographic audit bundle for regulatory cross-examination."""
+        chain_valid = self.verify_integrity()
+        return {
+            "genesis_hash": GENESIS_HASH,
+            "latest_hash": self._events[-1].hash if self._events else GENESIS_HASH,
+            "merkle_root": self.compute_merkle_root(),
+            "event_count": len(self._events),
+            "chain_valid": chain_valid,
+            "durable_storage": self._storage_path is not None,
+            "events": [ev.model_dump(mode="json") for ev in self._events],
+        }
 
     def verify_integrity(self) -> bool:
         """Verify the unbroken SHA-256 hash chain from GENESIS_HASH through the latest event."""

@@ -174,11 +174,89 @@ check(
 
 const jwksRes = await api.get(`${TARGET_URL}/realms/ssra/protocol/openid-connect/certs`);
 const jwks = jwksRes.ok() ? await jwksRes.json() : {};
+const activeJwk = Array.isArray(jwks.keys) ? jwks.keys[0] : null;
+const liveEd25519PubKey =
+  activeJwk && activeJwk.kty === "OKP" && activeJwk.crv === "Ed25519"
+    ? crypto.createPublicKey({ key: activeJwk, format: "jwk" })
+    : null;
 check(
   "oidc.jwks",
-  jwksRes.status() === 200 && Array.isArray(jwks.keys) && jwks.keys.length > 0,
-  `status=${jwksRes.status()} keys=${jwks.keys?.length}`,
+  jwksRes.status() === 200 &&
+    Boolean(activeJwk) &&
+    activeJwk.alg === "EdDSA" &&
+    activeJwk.crv === "Ed25519" &&
+    activeJwk.x !== "11qYAYKxCrfVS_7TyWQHOg7hcvPapiMlrwIaaPcHURo" &&
+    Boolean(liveEd25519PubKey),
+  `status=${jwksRes.status()} kid=${activeJwk?.kid} alg=${activeJwk?.alg}`,
 );
+
+function verifyJwtAgainstLiveJwks(jwtStr) {
+  if (!liveEd25519PubKey || typeof jwtStr !== "string") return { ok: false, claims: null };
+  const parts = jwtStr.split(".");
+  if (parts.length !== 3) return { ok: false, claims: null };
+  try {
+    const hdr = JSON.parse(Buffer.from(parts[0], "base64url").toString("utf8"));
+    if (hdr.alg !== "EdDSA" || hdr.kid !== activeJwk.kid) return { ok: false, claims: null };
+    const sigOk = crypto.verify(
+      null,
+      Buffer.from(`${parts[0]}.${parts[1]}`, "utf8"),
+      liveEd25519PubKey,
+      Buffer.from(parts[2], "base64url"),
+    );
+    if (!sigOk) return { ok: false, claims: null };
+    const claims = JSON.parse(Buffer.from(parts[1], "base64url").toString("utf8"));
+    return { ok: true, claims };
+  } catch {
+    return { ok: false, claims: null };
+  }
+}
+
+// AUD-C02: /signin HTML must NEVER expose client-side password hashes or ACCOUNT_DIRECTORY
+{
+  const signinHtml = await (await api.get(`${TARGET_URL}/signin`)).text();
+  check(
+    "security.signin_no_client_hashes",
+    !signinHtml.includes("digestSha256") &&
+      !signinHtml.includes("ACCOUNT_DIRECTORY") &&
+      signinHtml.includes('method="POST" action="/signin"'),
+    `hasDigest=${signinHtml.includes("digestSha256")} hasPostForm=${signinHtml.includes('method="POST" action="/signin"')}`,
+  );
+}
+
+// AUD-C01: unauthenticated mode=passkey role bypass must be absent from HTML and rejected (400) on POST
+{
+  const pkce = makePkce();
+  const qs = new URLSearchParams({
+    response_type: "code",
+    client_id: "ssra-staff-console",
+    redirect_uri: `${TARGET_URL}/signin/callback`,
+    scope: "openid profile email",
+    code_challenge: pkce.challenge,
+    code_challenge_method: "S256",
+    state: pkce.state,
+  }).toString();
+  const authHtml = await (
+    await api.get(`${TARGET_URL}/realms/ssra/protocol/openid-connect/auth?${qs}`)
+  ).text();
+  check(
+    "security.sso_no_passkey_shortcut_buttons",
+    !authHtml.includes("kc-passkey-admin") && !authHtml.includes("kc-passkey-grid"),
+    `hasPasskeyBtn=${authHtml.includes("kc-passkey-admin")}`,
+  );
+  const pkPost = await api.post(`${TARGET_URL}/realms/ssra/protocol/openid-connect/auth`, {
+    form: {
+      mode: "passkey",
+      passkey_role: "ssra_admin",
+      client_id: "ssra-staff-console",
+      redirect_uri: `${TARGET_URL}/signin/callback`,
+      code_challenge: pkce.challenge,
+      code_challenge_method: "S256",
+      state: pkce.state,
+    },
+    maxRedirects: 0,
+  });
+  check("security.passkey_bypass_post_400", pkPost.status() === 400, `status=${pkPost.status()}`);
+}
 
 function rawGetStatus(baseUrl, rawPath) {
   return new Promise((resolve) => {
@@ -321,16 +399,19 @@ for (const acc of ACCOUNTS) {
     },
   });
   const tokJson = tokRes.ok() ? await tokRes.json() : {};
+  const accessCheck = verifyJwtAgainstLiveJwks(tokJson.access_token);
+  const idCheck = verifyJwtAgainstLiveJwks(tokJson.id_token);
   check(
     `oidc.${acc.key}.token_exchange`,
     tokRes.status() === 200 &&
-      Boolean(tokJson.access_token) &&
-      Boolean(tokJson.id_token) &&
+      accessCheck.ok &&
+      idCheck.ok &&
+      accessCheck.claims?.acr === "urn:ssra:acr:pwd-reference" &&
       tokJson.account?.role === acc.role &&
       tokJson.account?.email === acc.email &&
       (!acc.staffId || tokJson.account?.staffId === acc.staffId) &&
       tokJson.account?.landingPath === acc.landingPath,
-    `status=${tokRes.status()} role=${tokJson.account?.role} landing=${tokJson.account?.landingPath}`,
+    `status=${tokRes.status()} eddsaAccess=${accessCheck.ok} eddsaId=${idCheck.ok} acr=${accessCheck.claims?.acr} role=${tokJson.account?.role}`,
   );
 
   const replayRes = await api.post(`${TARGET_URL}/realms/ssra/protocol/openid-connect/token`, {
@@ -707,6 +788,39 @@ try {
       check("browser.sso_pkce.signup_renders_register_form", true, "kc-reg-email visible");
     } catch (err) {
       check("browser.sso_pkce.signup_renders_register_form", false, String(err.message).slice(0, 200));
+    } finally {
+      await ctx.close();
+    }
+  }
+
+  // Direct server-side POST /signin verification (including staff alias "agent") sets HttpOnly cookie & enforces isolation
+  {
+    const staffAcc = ACCOUNTS.find((a) => a.key === "staff");
+    const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+    const page = await ctx.newPage();
+    try {
+      await page.goto(`${TARGET_URL}/signin`, { waitUntil: "domcontentloaded" });
+      await page.getByTestId("signin-email-input").fill("agent");
+      await page.getByTestId("signin-password-input").fill(staffAcc.password);
+      await page.getByTestId("console-signin-submit-btn").click();
+      await page.waitForURL((u) => new URL(u).pathname === "/agent", { timeout: 15_000 });
+      const cookies = await ctx.cookies();
+      const directCookie = cookies.find((c) => c.name === expectedSessionCookieName);
+      await page.goto(`${TARGET_URL}/admin`, { waitUntil: "domcontentloaded" });
+      check(
+        "browser.direct_post_signin.staff_alias_agent_cookie_and_isolation",
+        Boolean(directCookie) &&
+          directCookie.httpOnly === true &&
+          (!isHttpsTarget || directCookie.secure === true) &&
+          new URL(page.url()).pathname === "/agent",
+        `cookie=${directCookie?.name} httpOnly=${directCookie?.httpOnly} afterAdmin=${new URL(page.url()).pathname}`,
+      );
+    } catch (err) {
+      check(
+        "browser.direct_post_signin.staff_alias_agent_cookie_and_isolation",
+        false,
+        String(err.message).slice(0, 200),
+      );
     } finally {
       await ctx.close();
     }
