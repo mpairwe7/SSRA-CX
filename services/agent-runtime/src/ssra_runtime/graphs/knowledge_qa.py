@@ -14,7 +14,16 @@ from ssra_runtime.tools import GovernedMcpGatewayClient
 
 # Deterministic mapping from knowledge section_anchor to authoritative TaxFact keys
 _ANCHOR_TO_TAX_FACT_KEYS: dict[str, tuple[str, ...]] = {
-    "Part-IV-Sec-18-PAYE-Filing": ("paye.filing.deadline_day",),
+    "Part-IV-Sec-18-PAYE-Filing": (
+        "paye.bracket.1.max_monthly_ssp",
+        "paye.bracket.1.rate_percent",
+        "paye.bracket.2.max_monthly_ssp",
+        "paye.bracket.2.rate_percent",
+        "paye.bracket.3.max_monthly_ssp",
+        "paye.bracket.3.rate_percent",
+        "paye.bracket.4.rate_percent",
+        "paye.filing.deadline_day",
+    ),
     "Module-2-Slides-1-19-Declaration-And-Filing": ("etax.filing_and_einvoice.fee_ssp",),
     "Slides-1-18-B2B-EInvoice-Generation-And-Validation": ("etax.filing_and_einvoice.fee_ssp",),
     "Sec-4-FAQs-TIN-Validity-Confidentiality-And-Cancellation": (
@@ -38,8 +47,12 @@ _ANCHOR_TO_TAX_FACT_KEYS: dict[str, tuple[str, ...]] = {
         "bpt.standard.rate_percent",
         "bpt.imported_goods_advance.rate_percent",
         "bpt.rental_investment.rate_percent",
+        "fiscal.year.start_month",
     ),
     "Chapter-XIV-Sec-92-Withholding-Tax": (
+        "wht.goods_and_services.rate_percent",
+        "wht.rent.rate_percent",
+        "wht.technical_fees.rate_percent",
         "wht.government_contractors_resident.rate_percent",
         "wht.government_contractors_non_resident.rate_percent",
         "wht.mobile_money_commissions.rate_percent",
@@ -57,8 +70,28 @@ _ANCHOR_TO_TAX_FACT_KEYS: dict[str, tuple[str, ...]] = {
         "excise.goods_vehicles_8704.rate_percent",
         "excise.vehicle_bodies_8707.rate_percent",
         "excise.motorcycles_8711.rate_percent",
+        "gaming.excise.rate_percent",
+        "gaming.gross_gaming_tax.rate_percent",
+        "gaming.platform_royalty.rate_percent",
+        "paye.filing.deadline_day",
     ),
-    "Part-V-Sec-12-Customs-Valuation-FX": ("customs.passenger_baggage_exemption.max_usd",),
+    "Part-V-Sec-12-Customs-Valuation-FX": (
+        "customs.passenger_baggage_exemption.max_usd",
+        "customs.meat_ch02.rate_percent",
+        "customs.fish_ch03.rate_percent",
+        "customs.beverages_ch22.rate_percent",
+        "customs.tobacco_ch24.rate_percent",
+        "customs.plastics_primary_3901_3908.rate_percent",
+        "customs.plastics_articles_3909_3926.rate_percent",
+        "customs.leather_ch41_43.rate_percent",
+        "customs.banknotes_over_10k_usd_ch49.rate_percent",
+        "customs.banknotes_threshold_ch49.max_usd",
+        "customs.precious_metals_ch71.rate_percent",
+        "customs.exports_ch99.rate_percent",
+        "customs.re_export_strategic_ch100.rate_percent",
+        "customs.iron_steel_raw_ch101.rate_percent",
+        "customs.medical_optical_ch102.rate_percent",
+    ),
 }
 
 
@@ -317,7 +350,14 @@ def execute_knowledge_qa_subgraph(
         anchor_limit = min(len(decomposed), 3) if allow_multi_anchor else 1
         seen_anchors: set[str] = set()
         seen_fact_keys: set[str] = set()
-        for res_chk in top_results:
+        # `top_results` uses U-shaped Lost-in-the-Middle ordering ([1st, 3rd, ..., 2nd]);
+        # fetch TaxFacts in exact rank order matching compose.py ([1st, 2nd, 3rd, ...]).
+        ranked_results = (
+            [top_results[0], top_results[-1], *top_results[1:-1]]
+            if len(top_results) >= 3
+            else top_results
+        )
+        for res_chk in ranked_results:
             anchor = str(res_chk.get("section_anchor", ""))
             if not anchor or anchor in seen_anchors:
                 continue

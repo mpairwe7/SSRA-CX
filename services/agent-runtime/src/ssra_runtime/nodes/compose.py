@@ -237,12 +237,20 @@ def compose_node(state: ConversationGraphState) -> dict[str, Any]:
         eff = sc["effective_rate_percent"]
         due_day = sc["filing_deadline_day"]
 
-        text = (
-            f"ESTIMATE ONLY (Not an official assessment): For a gross monthly salary of {gross} SSP, "
-            f"the estimated monthly PAYE tax is {tax} SSP (effective rate {eff}%), leaving an estimated "
-            f"net monthly pay of {net} SSP. Monthly PAYE returns and bank payments via "
-            f"https://etax.nra.gov.ss/ are due by day {due_day} of the following month (Africa/Juba time)."
-        )
+        if locale == LocaleCode.AR:
+            text = (
+                f"تقدير فقط (ليس تقييماً رسمياً — ESTIMATE ONLY): لراتب شهري إجمالي قدره {gross} SSP، "
+                f"تُقدَّر ضريبة الدخل الشخصي الشهرية (PAYE) بمبلغ {tax} SSP (بنسبة فعلية {eff}%)، "
+                f"بصافي راتب شهري يُقدَّر بمبلغ {net} SSP. تُقدَّم إقرارات PAYE الشهرية وتُسدد عبر "
+                f"https://etax.nra.gov.ss/ بحلول اليوم {due_day} من الشهر التالي (بتوقيت جوبا Africa/Juba)."
+            )
+        else:
+            text = (
+                f"ESTIMATE ONLY (Not an official assessment): For a gross monthly salary of {gross} SSP, "
+                f"the estimated monthly PAYE tax is {tax} SSP (effective rate {eff}%), leaving an estimated "
+                f"net monthly pay of {net} SSP. Monthly PAYE returns and bank payments via "
+                f"https://etax.nra.gov.ss/ are due by day {due_day} of the following month (Africa/Juba time)."
+            )
         wht_comp = next((a for a in artifacts if a.tool == "calculate_withholding_estimate"), None)
         if wht_comp is not None:
             wsc = wht_comp.structured_content
@@ -316,10 +324,16 @@ def compose_node(state: ConversationGraphState) -> dict[str, Any]:
         rate = sc["rate_percent"]
         wht = sc["withholding_tax_ssp"]
         net = sc["net_payable_ssp"]
-        text = (
-            f"ESTIMATE ONLY: For a gross payment of {gross} SSP ({sc['category']}), "
-            f"the withholding tax at {rate}% is {wht} SSP, with {net} SSP net payable."
-        )
+        if locale == LocaleCode.AR:
+            text = (
+                f"تقدير فقط (ESTIMATE ONLY): لمبلغ إجمالي قدره {gross} SSP ({sc['category']})، "
+                f"تُقدَّر ضريبة الاستقطاع بنسبة {rate}% بمبلغ {wht} SSP، وصافي المبلغ المستحق للدفع هو {net} SSP."
+            )
+        else:
+            text = (
+                f"ESTIMATE ONLY: For a gross payment of {gross} SSP ({sc['category']}), "
+                f"the withholding tax at {rate}% is {wht} SSP, with {net} SSP net payable."
+            )
         text += _append_secondary_customs_clause(wht_cits, numbers)
         text += step_failed_suffix
         return {
@@ -956,7 +970,10 @@ def compose_node(state: ConversationGraphState) -> dict[str, Any]:
         ):
             max_compound = min(len(decomposed_subqueries), 3)
             seen_anchors = {str(top.get("section_anchor", ""))}
-            for extra in results[1:]:
+            # `results` uses U-shaped Lost-in-the-Middle ordering ([1st, 3rd, ..., 2nd]),
+            # so prioritize the tail (2nd highest-ranked) before middle items when selecting top-N.
+            ranked_extras = [results[-1], *results[1:-1]] if len(results) >= 3 else results[1:]
+            for extra in ranked_extras:
                 extra_anchor = str(extra.get("section_anchor", ""))
                 if extra_anchor and extra_anchor in seen_anchors:
                     continue

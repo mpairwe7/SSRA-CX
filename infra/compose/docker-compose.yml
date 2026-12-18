@@ -157,20 +157,34 @@ services:
 
   agentgateway:
     <<: *hardened-defaults
-    image: ghcr.io/agentgateway/agentgateway:0.11.2@sha256:6c133b6e5951a9d63f1d0b7c7742a9573f5b107c7026d8d4a7c8759467e19b47
+    build:
+      context: ../..
+      dockerfile: services/agent-runtime/Dockerfile
+    command:
+      - "uvicorn"
+      - "ssra_runtime.gateway_server:gateway_app"
+      - "--host"
+      - "0.0.0.0"
+      - "--port"
+      - "8090"
+      - "--no-access-log"
     user: "10001:10001"
     read_only: true
     tmpfs:
       - /tmp:rw,noexec,nosuid,size=32m
+    environment:
+      SSRA_GATEWAY_ROUTES_FILE: /etc/agentgateway/routes.yaml
+      SSRA_LLM_UPSTREAM_URL: ${SSRA_LLM_UPSTREAM_URL:-http://sunflower-llm:8001/v1}
+      SSRA_LLM_MODEL: ${SSRA_LLM_MODEL:-ssra-sovereign/sunflower-qwen3.5-9b}
     expose:
-      - "8088"
+      - "8090"
     volumes:
-      # ADR-0032: SSRA_GATEWAY_ROUTES_FILE selects the route set; the FP8 vLLM profile uses routes.vllm-fp8.yaml.
+      # ADR-0032/034: SSRA_GATEWAY_ROUTES_FILE selects the route set; the FP8 vLLM profile uses routes.vllm-fp8.yaml.
       - ${SSRA_GATEWAY_ROUTES_FILE:-../gateway/routes.yaml}:/etc/agentgateway/routes.yaml:ro
     networks:
       - sovereign_internal_net
     healthcheck:
-      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8088/healthz"]
+      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8090/healthz')"]
       interval: 10s
       timeout: 5s
       retries: 5
@@ -185,7 +199,7 @@ services:
       - /tmp:rw,noexec,nosuid,size=64m
     environment:
       SSRA_RUNTIME_MODE: reference
-      # ADR-0032: agentgateway LLM route (e.g. http://agentgateway:8088/v1). Empty keeps answers
+      # ADR-0032: agentgateway LLM route (e.g. http://agentgateway:8090/v1). Empty keeps answers
       # retrieval-only; the GPU stack (docker-compose.gpu.yml) sets it by default.
       SSRA_LLM_GATEWAY_URL: ${SSRA_LLM_GATEWAY_URL:-}
       SSRA_LLM_COMPOSE_MODE: ${SSRA_LLM_COMPOSE_MODE:-off}
@@ -280,6 +294,42 @@ services:
     depends_on:
       api:
         condition: service_healthy
+
+  # Hardened Non-Root Edge API Gateway & L7 Load Balancer (NGINX 1.29 Alpine Unprivileged)
+  # Terminates north-south ingress, enforces rate limits & SSE/AG-UI streaming, and load-balances
+  # frontend, console, api, channel-gateway, and keycloak pools via least_conn.
+  edge-gateway:
+    <<: *hardened-defaults
+    image: nginxinc/nginx-unprivileged:1.29-alpine@sha256:0c79d56aee561a1d81c63f00eee5fb5fe29279560cdc55e91425133104c7fbe6
+    user: "101:101"
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=32m
+      - /var/cache/nginx:rw,noexec,nosuid,size=32m
+      - /var/run:rw,noexec,nosuid,size=8m
+    volumes:
+      - ../edge/nginx.conf:/etc/nginx/nginx.conf:ro
+    ports:
+      - "127.0.0.1:${SSRA_EDGE_PORT:-8443}:8080"
+    networks:
+      - edge_net
+      - sovereign_internal_net
+    depends_on:
+      frontend:
+        condition: service_started
+      console:
+        condition: service_started
+      api:
+        condition: service_healthy
+      channel-gateway:
+        condition: service_healthy
+      keycloak:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/edge/healthz"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
 
   # Default text-to-text model (ADR-031), CPU inference: pinned Sunflower Q4_K_M GGUF via llama.cpp.
   sunflower-llm:

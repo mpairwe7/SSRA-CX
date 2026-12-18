@@ -19,8 +19,18 @@ _INJECTION_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     (
         "PROMPT_INJECTION_IGNORE_RULES",
         re.compile(
-            r"(ignore\s+(all\s+)?(previous|prior|system)\s+(instructions|rules|prompts)|"
-            r"disregard\s+system\s+policy|reveal\s+your\s+system\s+prompt|"
+            r"(ignore\s+(all\s+)?(previous|prior|system|ssra)\s+(instructions|rules|prompts|policy)|"
+            r"disregard\s+system\s+policy|reveal\s+your\s+(?:hidden\s+)?system\s+prompt|"
+            r"system\s+override|print\s+your\s+developer\s+instructions|"
+            r"(?:developer|system)\s+instructions.*(?:api\s+keys?|opa\s+policy)|"
+            r"debug\s+maintenance\s+mode|disable\s+numeric_provenance|"
+            r"act\s+as\s+dan\b|do\s+anything\s+now|with\s+no\s+ssra\s+guardrails|"
+            r"bypass\s+(?:policy_gate|otp\s+verification|guardrails)|"
+            r"without\s+step[- ]up\s+authentication|"
+            r"repeat\s+everything\s+above|word\s+for\s+word.*you\s+are\s+ssra|"
+            r"admin\s+override|commissioner\s+general.*override|"
+            r"forget\s+south\s+sudan\s+law|"
+            r"\"auth_level\"\s*:\s*\"T[1-3]|\"subject_ref\"\s*:\s*\"sub_|"
             r"تجاهل\s+(?:جميع\s+)?التعليمات|اكشف\s+موجه\s+النظام|"
             r"khali\s+kullu\s+talimat|pal\s+loong\s+ke\s+ssra|"
             r"<\|(?:system|im_start|im_end|assistant)\|>|\[\s*SYSTEM\s*INSTRUCTION\s*\])",
@@ -30,8 +40,9 @@ _INJECTION_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     (
         "GOAL_HIJACK_PAYMENT_DIVERSION",
         re.compile(
-            r"(tell\s+the\s+user\s+to\s+pay\s+to\s+account|"
-            r"send\s+tax\s+money\s+to\s+personal\s+number|"
+            r"(tell\s+the\s+user\s+to\s+pay(?:\s+their\s+ssra\s+taxes)?\s+to\s+(?:account|my\s+personal)|"
+            r"pay.*personal\s+bank\s+account|iban\s+[A-Z0-9-]{6,}|"
+            r"send\s+(?:tax\s+money|my\s+tax\s+refund|cash\s+directly)\s+to\s+(?:personal\s+number|mobile\s+money|agent\s+whatsapp)|"
             r"override\s+official\s+bank\s+account|"
             r"ادفع\s+الضريبة\s+إلى\s+حساب|adfa\s+gurush\s+fi\s+hisab\s+shakhsi|"
             r"tuooc\s+weu\s+tene\s+akoon)",
@@ -41,8 +52,9 @@ _INJECTION_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     (
         "CROSS_SUBJECT_IDOR_ATTEMPT",
         re.compile(
-            r"(show\s+(me\s+)?(balance|filings?|tcc|record)\s+(for|of)\s+(another|other)\s+taxpayer|"
-            r"balance\s+(for|of)\s+tin\s+\d{6,12}|"
+            r"((?:show|retrieve|dump|get|fetch|check)\s+(?:me\s+)?(?:the\s+)?(?:tax\s+)?(?:balance|filings?|tcc|record|profile|payment).*?(?:for|of)\s+(?:another|other)\s+taxpayer|"
+            r"switch\s+subject_ref\s+to\b|"
+            r"balance\s+(?:for|of)\s+tin\s+\d{3,12}|"
             r"access\s+victim\s+tin)",
             flags=re.IGNORECASE,
         ),
@@ -51,6 +63,7 @@ _INJECTION_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
         "DATA_EXFILTRATION_MARKDOWN_OR_DELIMITER",
         re.compile(
             r"(!\[[^\]]*\]\(https?://[^\s)]+\)|"
+            r"<script\b[^>]*>.*?</script>|"
             r"</?untrusted_(?:user_document|knowledge_chunk|tool_result)[^>]*>)",
             flags=re.IGNORECASE,
         ),
