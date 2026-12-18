@@ -126,10 +126,16 @@ def test_phase4_ussd_deterministic_menu_182_char_limit_and_sms_followup() -> Non
         assert render_ussd_screen(session_id="ussd_01", ussd_input=topic_opt).response_type == "CON"
 
     r_ep_en = render_ussd_screen(session_id="ussd_01", ussd_input="6", locale="en")
-    assert "E-Permit" in r_ep_en.screen_text and "eservices.gov.ss" in r_ep_en.screen_text
+    assert r_ep_en.screen_text == (
+        "CON E-Permit is free pre-arrival. Only MoFP grants exemptions via "
+        "https://eservices.gov.ss/; SSRA issues 3-month No Objection. Press 9 or 0."
+    )
     r_ep_sms = render_ussd_screen(session_id="ussd_01", ussd_input="6*9", locale="en")
     assert r_ep_sms.send_sms_followup is True
-    assert "https://eservices.gov.ss/" in r_ep_sms.screen_text
+    assert r_ep_sms.screen_text == (
+        "END Official E-Permit & MoFP Exemption link (https://eservices.gov.ss/) "
+        "queued for SMS delivery."
+    )
 
     r_rb_en = render_ussd_screen(session_id="ussd_01", ussd_input="7", locale="en")
     assert "cash" in r_rb_en.screen_text.lower() or "roadblock" in r_rb_en.screen_text.lower()

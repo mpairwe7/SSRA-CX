@@ -279,8 +279,8 @@ def test_rls_transaction_scope_blocks_auditor_writes_and_validates_migration_000
     executed_sql: list[str] = []
 
     class _FakePgSession:
-        def execute(self, clause: Any) -> None:
-            executed_sql.append(str(clause))
+        def execute(self, statement: Any) -> None:
+            executed_sql.append(str(statement))
 
     apply_rls_statements_to_session(_FakePgSession(), auditor_ctx.to_set_local_sql())
     assert any("transaction_read_only = on" in s for s in executed_sql)
