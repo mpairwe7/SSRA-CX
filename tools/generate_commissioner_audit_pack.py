@@ -42,9 +42,22 @@ def _git_head_sha() -> str:
         return "UNKNOWN"
 
 
+def _git_head_commit_timestamp() -> str:
+    try:
+        out = subprocess.check_output(
+            ["git", "show", "-s", "--format=%cI", "HEAD"],  # noqa: S607
+            cwd=ROOT,
+            text=True,
+            stderr=subprocess.DEVNULL,
+        )
+        return out.strip()
+    except Exception:
+        return datetime.now(tz=UTC).isoformat()
+
+
 def _parse_open_questions(path: Path) -> dict[str, Any]:
     if not path.exists():
-        return {"open": [], "closed": [], "open_count": 0, "closed_count": 0}
+        raise FileNotFoundError(f"Required governance open-questions register is missing: {path}")
     open_ids: list[str] = []
     closed_ids: list[str] = []
     row_re = re.compile(
@@ -115,8 +128,8 @@ def _summarize_eval(path: Path) -> dict[str, Any]:
     }
 
 
-def build_commissioner_audit_pack() -> dict[str, Any]:
-    """Assemble the complete, zero-secret IT Commissioner audit evidence pack."""
+def build_commissioner_audit_pack(generated_at_utc: str | None = None) -> dict[str, Any]:
+    """Assemble the complete, deterministic, zero-secret IT Commissioner audit evidence pack."""
     sbom_path = ROOT / "infra" / "observability" / "cyclonedx-sbom.json"
     slsa_path = ROOT / "infra" / "observability" / "slsa-provenance-v1.json"
     sarif_path = ROOT / "infra" / "observability" / "sast-dast-sarif-v2.1.0.json"
@@ -129,7 +142,7 @@ def build_commissioner_audit_pack() -> dict[str, Any]:
 
     body: dict[str, Any] = {
         "schema_version": "ssra-commissioner-audit-pack-v1.0",
-        "generated_at_utc": datetime.now(tz=UTC).isoformat(),
+        "generated_at_utc": generated_at_utc or _git_head_commit_timestamp(),
         "jurisdiction": "Republic of South Sudan (Africa/Juba UTC+02:00)",
         "authority": "South Sudan Revenue Authority (SSRA / NRA)",
         "git_commit_sha": _git_head_sha(),
@@ -176,8 +189,14 @@ def main() -> None:
         default=None,
         help="Optional JSON output path; prints to stdout when omitted.",
     )
+    parser.add_argument(
+        "--generated-at",
+        type=str,
+        default=None,
+        help="Optional explicit ISO-8601 UTC timestamp (defaults to git HEAD commit timestamp).",
+    )
     args = parser.parse_args()
-    pack = build_commissioner_audit_pack()
+    pack = build_commissioner_audit_pack(generated_at_utc=args.generated_at)
     rendered = json.dumps(pack, indent=2)
     if args.output is not None:
         args.output.parent.mkdir(parents=True, exist_ok=True)

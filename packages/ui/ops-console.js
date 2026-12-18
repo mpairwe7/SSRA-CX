@@ -436,7 +436,11 @@ function renderAuthDivider() {
   return `<div class="auth-divider"><span class="auth-divider-line" aria-hidden="true"></span><span>or</span><span class="auth-divider-line" aria-hidden="true"></span></div>`;
 }
 
-function renderSignInCard(publicAssistantUrl = "http://127.0.0.1:3000/en", authError = "") {
+function renderSignInCard(
+  publicAssistantUrl = "http://127.0.0.1:3000/en",
+  authError = "",
+  nextPath = "",
+) {
   const errorAttr = authError
     ? 'class="signin-status error" role="alert"'
     : 'class="signin-status is-hidden" role="status"';
@@ -449,7 +453,7 @@ function renderSignInCard(publicAssistantUrl = "http://127.0.0.1:3000/en", authE
             </header>
 
             <form id="console-signin-form" class="signin-form" method="POST" action="/signin" data-testid="console-signin-form" novalidate>
-              <input type="hidden" name="next" id="signin-next-input" value="" />
+              <input type="hidden" name="next" id="signin-next-input" value="${escapeHtml(nextPath)}" />
               <div class="signin-field">
                 <label for="signin-email-input" class="signin-label">Email or username</label>
                 <input id="signin-email-input" data-testid="signin-email-input" class="signin-input" type="text" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" placeholder="name@example.com" required />
@@ -542,8 +546,9 @@ function renderRouteBody(
   currentGroup,
   publicAssistantUrl,
   authError = "",
+  nextPath = "",
 ) {
-  if (currentPath === "/signin") return renderSignInCard(publicAssistantUrl, authError);
+  if (currentPath === "/signin") return renderSignInCard(publicAssistantUrl, authError, nextPath);
   if (currentPath === "/signup") return renderSignUpCard(publicAssistantUrl, authError);
   if (currentPath === "/signin/callback") return renderSignInCallbackCard(publicAssistantUrl);
   return renderPreviewCard(currentTitle, currentGroup, currentPath);
@@ -610,6 +615,7 @@ export function renderOpsDashboardHtml(rawPathname, nonce, publicWebOrigin, opti
   const publicAssistantUrl = resolvePublicAssistantUrl(publicWebOrigin);
   const keycloakSsoEnabled = Boolean(options?.keycloakSsoEnabled);
   const authError = String(options?.authError ?? "").trim();
+  const nextPath = String(options?.nextPath ?? "").trim();
   const rawHtml = `<!DOCTYPE html>
 <html lang="en" data-theme="light" data-rail-mode="always-open">
 <head>
@@ -1587,7 +1593,7 @@ export function renderOpsDashboardHtml(rawPathname, nonce, publicWebOrigin, opti
       </div>
 
       <main id="staff-main" class="ops-page" data-route="${escapeHtml(currentPath)}" tabindex="-1">
-        ${renderRouteBody(currentPath, currentTitle, currentMeta.group, publicAssistantUrl, authError)}
+        ${renderRouteBody(currentPath, currentTitle, currentMeta.group, publicAssistantUrl, authError, nextPath)}
       </main>
     </div>
   </div>
@@ -2450,7 +2456,8 @@ export function renderOpsDashboardHtml(rawPathname, nonce, publicWebOrigin, opti
           mainEl.setAttribute("data-auth-wired", "true");
 
           const nextHiddenEl = document.getElementById("signin-next-input");
-          if (nextHiddenEl) nextHiddenEl.value = readSafeNextPath();
+          const queryNext = readSafeNextPath();
+          if (nextHiddenEl && queryNext) nextHiddenEl.value = queryNext;
           try {
             if (window.top !== window.self) {
               const iframeNotice = document.getElementById("iframe-sso-notice");
@@ -2480,7 +2487,8 @@ export function renderOpsDashboardHtml(rawPathname, nonce, publicWebOrigin, opti
               return;
             }
             const nextHidden = document.getElementById("signin-next-input");
-            if (nextHidden) nextHidden.value = readSafeNextPath();
+            const freshQueryNext = readSafeNextPath();
+            if (nextHidden && freshQueryNext) nextHidden.value = freshQueryNext;
           });
 
           document.getElementById("console-signup-form")?.addEventListener("submit", (e) => {
@@ -2540,7 +2548,10 @@ export function renderOpsDashboardHtml(rawPathname, nonce, publicWebOrigin, opti
           authUrl.searchParams.set("code_challenge_method", "S256");
           authUrl.searchParams.set("state", csrfState);
           authUrl.searchParams.set("nonce", oidcNonce);
-          authUrl.searchParams.set("acr_values", "urn:ssra:acr:passkey");
+          authUrl.searchParams.set(
+            "acr_values",
+            KEYCLOAK_SSO_ENABLED ? "urn:ssra:acr:pwd-reference" : "urn:ssra:acr:passkey",
+          );
           if (mode === "signup") {
             new URLSearchParams("prompt=create&screen_hint=signup").forEach((value, key) => authUrl.searchParams.set(key, value));
           } else if (promptVal) {

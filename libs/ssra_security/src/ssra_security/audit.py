@@ -100,6 +100,15 @@ def compute_audit_event_hash(
     return hashlib.sha256(material.encode("utf-8")).hexdigest()
 
 
+def _fsync_directory(directory: Path) -> None:
+    """Fsync a directory descriptor on POSIX systems so newly created entries survive crashes."""
+    dir_fd = os.open(directory, os.O_RDONLY)
+    try:
+        os.fsync(dir_fd)
+    finally:
+        os.close(dir_fd)
+
+
 class HashChainedAuditLedger:
     """Append-only, hash-chained audit ledger with optional durable JSONL WORM persistence & Merkle sealing."""
 
@@ -107,6 +116,7 @@ class HashChainedAuditLedger:
         """Initialise an append-only hash-chained audit ledger, reloading and verifying persisted WORM lines."""
         self._storage_path = storage_path
         self._events: list[AuditEvent] = []
+        self._write_poisoned = False
         if self._storage_path is not None:
             self._load_persisted_events()
 
@@ -135,16 +145,49 @@ class HashChainedAuditLedger:
     def _persist_event(self, event: AuditEvent) -> None:
         if self._storage_path is None:
             return
-        self._storage_path.parent.mkdir(parents=True, exist_ok=True)
+        if self._write_poisoned:
+            raise AuditChainIntegrityError(
+                "WORM audit ledger is halted after an unrecovered storage write failure"
+            )
+        parent = self._storage_path.parent
+        existed_before = self._storage_path.exists()
+        missing_dirs: list[Path] = []
+        cursor = parent
+        while not cursor.exists():
+            missing_dirs.append(cursor)
+            if cursor.parent == cursor:
+                break
+            cursor = cursor.parent
+        parent.mkdir(parents=True, exist_ok=True)
+        for created_dir in reversed(missing_dirs):
+            _fsync_directory(created_dir.parent)
+            _fsync_directory(created_dir)
+
+        payload_bytes = (event.model_dump_json() + "\n").encode()
         fd = os.open(
             self._storage_path,
-            os.O_WRONLY | os.O_CREAT | os.O_APPEND,
+            os.O_RDWR | os.O_CREAT,
             0o600,
         )
-        with os.fdopen(fd, "a", encoding="utf-8") as fh:
-            fh.write(event.model_dump_json() + "\n")
-            fh.flush()
-            os.fsync(fh.fileno())
+        prior_size = os.fstat(fd).st_size
+        try:
+            os.lseek(fd, 0, os.SEEK_END)
+            view = memoryview(payload_bytes)
+            written = 0
+            while written < len(payload_bytes):
+                written += os.write(fd, view[written:])
+            os.fsync(fd)
+        except Exception:
+            try:
+                os.ftruncate(fd, prior_size)
+                os.fsync(fd)
+            except Exception:
+                self._write_poisoned = True
+            raise
+        finally:
+            os.close(fd)
+        if not existed_before:
+            _fsync_directory(parent)
 
     @property
     def events(self) -> tuple[AuditEvent, ...]:
@@ -157,6 +200,11 @@ class HashChainedAuditLedger:
 
     def restore_events(self, events: list[AuditEvent]) -> None:
         """Restore a list of audit events during DR restore drills."""
+        if self._storage_path is not None:
+            raise AuditChainIntegrityError(
+                "Cannot mutate an active file-backed WORM audit ledger via restore_events; "
+                "restore into a fresh ledger file and reload for chain verification"
+            )
         self._events = list(events)
 
     def append(

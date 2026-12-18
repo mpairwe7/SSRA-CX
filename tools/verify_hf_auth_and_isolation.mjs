@@ -175,10 +175,16 @@ check(
 const jwksRes = await api.get(`${TARGET_URL}/realms/ssra/protocol/openid-connect/certs`);
 const jwks = jwksRes.ok() ? await jwksRes.json() : {};
 const activeJwk = Array.isArray(jwks.keys) ? jwks.keys[0] : null;
-const liveEd25519PubKey =
-  activeJwk && activeJwk.kty === "OKP" && activeJwk.crv === "Ed25519"
-    ? crypto.createPublicKey({ key: activeJwk, format: "jwk" })
-    : null;
+let liveEd25519PubKey = null;
+let jwkImportError = "";
+if (activeJwk && activeJwk.kty === "OKP" && activeJwk.crv === "Ed25519") {
+  try {
+    liveEd25519PubKey = crypto.createPublicKey({ key: activeJwk, format: "jwk" });
+  } catch {
+    liveEd25519PubKey = null;
+    jwkImportError = "INVALID_ED25519_JWK";
+  }
+}
 check(
   "oidc.jwks",
   jwksRes.status() === 200 &&
@@ -187,7 +193,7 @@ check(
     activeJwk.crv === "Ed25519" &&
     activeJwk.x !== "11qYAYKxCrfVS_7TyWQHOg7hcvPapiMlrwIaaPcHURo" &&
     Boolean(liveEd25519PubKey),
-  `status=${jwksRes.status()} kid=${activeJwk?.kid} alg=${activeJwk?.alg}`,
+  jwkImportError || `status=${jwksRes.status()} kid=${activeJwk?.kid} alg=${activeJwk?.alg}`,
 );
 
 function verifyJwtAgainstLiveJwks(jwtStr) {

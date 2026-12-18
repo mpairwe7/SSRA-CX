@@ -4,17 +4,20 @@
  *
  * Security Invariants (December 2026 — RFC 10017 / RFC 9700 / OWASP ASVS 5.0 / NIST SP 800-63-4):
  * - NEVER imported into browser bundles; zero password hashes are ever embedded in HTML/JS.
- * - Password verification uses server-side `crypto.scryptSync` + constant-time `crypto.timingSafeEqual`.
+ * - Password verification uses server-side `crypto.scryptSync` + constant-time `crypto.timingSafeEqual`
+ *   with per-account random salts for newly registered accounts and timing-padded misses.
  * - Mints asymmetric Ed25519 (`EdDSA`) JWTs whose `kid` and public key match `/certs` (`jwks_uri`)
  *   1-for-1 (eliminating the RFC 8037 test-vector / HS256 mismatch).
- * - Truthfully emits `acr: "urn:ssra:acr:pwd-reference"` for password-authenticated sessions;
- *   never asserts `urn:ssra:acr:passkey` without a verified FIDO2/WebAuthn assertion.
+ * - Truthfully emits `acr: "urn:ssra:acr:pwd-reference"` for password-authenticated sessions and
+ *   `email_verified: false` for unverified self-registered accounts.
  */
 
 import crypto from "node:crypto";
 import fs from "node:fs";
+import path from "node:path";
 
 export const KEYCLOAK_CANONICAL_ISSUER = "https://sso.ssra.gov.ss/realms/ssra";
+const MAX_REGISTERED_USERS = 1024;
 
 export const SEEDED_REFERENCE_ACCOUNTS = Object.freeze([
   Object.freeze({
@@ -36,6 +39,7 @@ export const SEEDED_REFERENCE_ACCOUNTS = Object.freeze([
     officeCode: "JUBA_HQ",
     initials: "GA",
     landingPath: "/admin",
+    emailVerified: true,
     scryptHex: "fac50661299dd8730f57d99548c1b2022565757704508216dd2b10828d843e49",
   }),
   Object.freeze({
@@ -60,6 +64,7 @@ export const SEEDED_REFERENCE_ACCOUNTS = Object.freeze([
     officeCode: "JUBA_HQ",
     initials: "DM",
     landingPath: "/agent",
+    emailVerified: true,
     scryptHex: "ead5171cfb0f9d32215c12cb05e210c1df2fbea3bfd2f95e992fd6c907f8d5df",
   }),
   Object.freeze({
@@ -81,6 +86,7 @@ export const SEEDED_REFERENCE_ACCOUNTS = Object.freeze([
     officeCode: "JUBA_HQ",
     initials: "NK",
     landingPath: "/analytics",
+    emailVerified: true,
     scryptHex: "2eed2c0d224685bb68d25ffe86edb19fe217a55c190ecc0ba283a1c06b086e54",
   }),
   Object.freeze({
@@ -102,14 +108,14 @@ export const SEEDED_REFERENCE_ACCOUNTS = Object.freeze([
     officeCode: "JUBA_HQ",
     initials: "AM",
     landingPath: "/en",
+    emailVerified: true,
     scryptHex: "f5f3586c44ca76d5decccc778dc0a1ab6897c8b5a9284a5d7cd9d5875ae9c141",
   }),
 ]);
 
-export function computeAccountScryptDigest(role, credentialInput) {
-  return crypto
-    .scryptSync(String(credentialInput ?? ""), `ssra-kc-salt-v1:${role}`, 32)
-    .toString("hex");
+export function computeAccountScryptDigest(role, credentialInput, perAccountSalt = "") {
+  const salt = perAccountSalt ? `ssra-kc-salt-v2:${perAccountSalt}` : `ssra-kc-salt-v1:${role}`;
+  return crypto.scryptSync(String(credentialInput ?? ""), salt, 32).toString("hex");
 }
 
 export function timingSafeStringEqual(a, b) {
@@ -119,17 +125,27 @@ export function timingSafeStringEqual(a, b) {
   return bufA.length === bufB.length && crypto.timingSafeEqual(bufA, bufB);
 }
 
+function serializeForHtmlScript(value) {
+  return JSON.stringify(value)
+    .replace(/</g, "\\u003c")
+    .replace(/>/g, "\\u003e")
+    .replace(/&/g, "\\u0026")
+    .replace(/\u2028/g, "\\u2028")
+    .replace(/\u2029/g, "\\u2029");
+}
+
 export function createRegisteredUsersStore(storePath) {
   const registeredUsers = new Map();
+  const hasPersistentStore = Boolean(storePath && String(storePath).trim());
 
   function load() {
-    if (!storePath) return;
+    if (!hasPersistentStore) return;
     try {
       if (!fs.existsSync(storePath)) return;
       const raw = fs.readFileSync(storePath, "utf8");
       const parsed = JSON.parse(raw);
       if (!Array.isArray(parsed)) return;
-      for (const item of parsed.slice(0, 1024)) {
+      for (const item of parsed.slice(0, MAX_REGISTERED_USERS)) {
         if (
           item &&
           typeof item.email === "string" &&
@@ -143,14 +159,31 @@ export function createRegisteredUsersStore(storePath) {
     } catch {}
   }
 
-  function persist() {
-    if (!storePath) return;
+  function persistSnapshot(entries) {
+    if (!hasPersistentStore) return true;
+    const tmpPath = `${storePath}.tmp.${process.pid}.${crypto.randomBytes(4).toString("hex")}`;
+    let fd = null;
     try {
-      const tmpPath = `${storePath}.tmp.${process.pid}`;
-      const payload = JSON.stringify(Array.from(registeredUsers.values()));
-      fs.writeFileSync(tmpPath, payload, { encoding: "utf8", mode: 0o600 });
+      fs.mkdirSync(path.dirname(storePath), { recursive: true });
+      const payload = JSON.stringify(entries);
+      fd = fs.openSync(tmpPath, "w", 0o600);
+      fs.writeSync(fd, payload, 0, "utf8");
+      fs.fsyncSync(fd);
+      fs.closeSync(fd);
+      fd = null;
       fs.renameSync(tmpPath, storePath);
-    } catch {}
+      return true;
+    } catch {
+      if (fd !== null) {
+        try {
+          fs.closeSync(fd);
+        } catch {}
+      }
+      try {
+        if (fs.existsSync(tmpPath)) fs.unlinkSync(tmpPath);
+      } catch {}
+      return false;
+    }
   }
 
   function findByIdentifier(rawIdentifier) {
@@ -169,6 +202,14 @@ export function createRegisteredUsersStore(storePath) {
   }
 
   function registerTaxpayer({ name, email, password }) {
+    if (!hasPersistentStore) {
+      return {
+        ok: false,
+        status: 503,
+        error:
+          "Account registration requires a persistent user store and is unavailable on this standalone preview.",
+      };
+    }
     const nameVal = String(name ?? "").trim();
     const emailVal = String(email ?? "")
       .trim()
@@ -190,27 +231,39 @@ export function createRegisteredUsersStore(storePath) {
         error: "An account already exists for this email address. Sign in instead.",
       };
     }
-    const usernameVal = emailVal.split("@")[0] || "taxpayer";
-    const scryptHex = computeAccountScryptDigest("verified_taxpayer", pwVal);
+    if (registeredUsers.size >= MAX_REGISTERED_USERS) {
+      return {
+        ok: false,
+        status: 503,
+        error: "Reference account store is at capacity. Contact SSRA support.",
+      };
+    }
+    const scryptSalt = crypto.randomBytes(16).toString("hex");
+    const scryptHex = computeAccountScryptDigest("verified_taxpayer", pwVal, scryptSalt);
     const account = {
       role: "verified_taxpayer",
       email: emailVal,
-      username: usernameVal,
-      aliases: [emailVal, usernameVal],
+      username: emailVal,
+      aliases: [emailVal],
       displayName: nameVal,
       roleLabel: "Verified Taxpayer",
       staffId: `sub_taxpayer_${crypto.randomBytes(4).toString("hex")}`,
       officeCode: "JUBA_HQ",
       initials: nameVal.slice(0, 2).toUpperCase(),
       landingPath: "/en",
+      emailVerified: false,
+      scryptSalt,
       scryptHex,
     };
-    if (registeredUsers.size >= 1024) {
-      const oldestKey = registeredUsers.keys().next().value;
-      if (oldestKey) registeredUsers.delete(oldestKey);
+    const nextEntries = [...Array.from(registeredUsers.values()), account];
+    if (!persistSnapshot(nextEntries)) {
+      return {
+        ok: false,
+        status: 503,
+        error: "Could not persist the new account. Please try again shortly.",
+      };
     }
     registeredUsers.set(emailVal, account);
-    persist();
     return { ok: true, status: 200, account };
   }
 
@@ -222,7 +275,11 @@ export function createRegisteredUsersStore(storePath) {
       computeAccountScryptDigest("verified_taxpayer", cleanPw || "dummy_timing_pad");
       return null;
     }
-    const computed = computeAccountScryptDigest(candidate.role, cleanPw);
+    const computed = computeAccountScryptDigest(
+      candidate.role,
+      cleanPw,
+      typeof candidate.scryptSalt === "string" ? candidate.scryptSalt : "",
+    );
     if (!timingSafeStringEqual(computed, candidate.scryptHex)) {
       return null;
     }
@@ -230,18 +287,25 @@ export function createRegisteredUsersStore(storePath) {
   }
 
   load();
-  return { findByIdentifier, registerTaxpayer, verifyCredentials };
+  return { hasPersistentStore, findByIdentifier, registerTaxpayer, verifyCredentials };
 }
 
 /**
  * Create a real Ed25519 (OKP / EdDSA) OIDC signing keypair and matching RFC 7517 / RFC 7638 JWKS.
- * Optionally loads a persistent PKCS#8 PEM private key from `SSRA_OIDC_SIGNING_PRIVATE_KEY_PEM`.
+ * Optionally loads a persistent Ed25519 PKCS#8 PEM private key from `SSRA_OIDC_SIGNING_PRIVATE_KEY_PEM`.
+ * Fails closed if a non-empty configured key is invalid or not Ed25519.
  */
 export function createEd25519OidcKeyMaterial(privateKeyPem = "") {
+  const trimmedPem = String(privateKeyPem ?? "").trim();
   let privateKey;
   let publicKey;
-  if (privateKeyPem?.includes("PRIVATE KEY")) {
-    privateKey = crypto.createPrivateKey(privateKeyPem);
+  if (trimmedPem) {
+    privateKey = crypto.createPrivateKey(trimmedPem);
+    if (privateKey.asymmetricKeyType !== "ed25519") {
+      throw new Error(
+        `SSRA_OIDC_SIGNING_PRIVATE_KEY_PEM must be an Ed25519 key (got ${privateKey.asymmetricKeyType})`,
+      );
+    }
     publicKey = crypto.createPublicKey(privateKey);
   } else {
     const generated = crypto.generateKeyPairSync("ed25519");
@@ -249,6 +313,9 @@ export function createEd25519OidcKeyMaterial(privateKeyPem = "") {
     publicKey = generated.publicKey;
   }
   const pubJwkRaw = publicKey.export({ format: "jwk" });
+  if (pubJwkRaw.kty !== "OKP" || pubJwkRaw.crv !== "Ed25519" || typeof pubJwkRaw.x !== "string") {
+    throw new Error("Failed to export Ed25519 public JWK");
+  }
   // RFC 7638 canonical JWK thumbprint for OKP keys (sorted members: crv, kty, x)
   const thumbprintInput = JSON.stringify({
     crv: pubJwkRaw.crv,
@@ -332,8 +399,8 @@ export function renderSessionHandoffHtml({ nonce, account, targetPath }) {
   <p id="kc-exchange-status" role="status">Completing authenticated session handoff…</p>
   <script nonce="${nonce}">
     (() => {
-      const sessionObj = ${JSON.stringify(sessionObj)};
-      const targetPath = ${JSON.stringify(targetPath || account.landingPath || "/en")};
+      const sessionObj = ${serializeForHtmlScript(sessionObj)};
+      const targetPath = ${serializeForHtmlScript(targetPath || account.landingPath || "/en")};
       try {
         localStorage.setItem("ssra-authenticated-session-v1", JSON.stringify(sessionObj));
         if (sessionObj.role !== "verified_taxpayer") {

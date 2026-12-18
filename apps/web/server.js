@@ -6886,7 +6886,7 @@ function mintKeycloakTokens(account, clientId, oidcNonce) {
     jti,
     acr: "urn:ssra:acr:pwd-reference",
     email: account.email,
-    email_verified: true,
+    email_verified: Boolean(account.emailVerified),
     preferred_username: account.username,
     name: account.displayName,
     office_code: account.officeCode,
@@ -6929,7 +6929,7 @@ function renderKeycloakRealmAuthHtml({
     code_challenge_method: "S256",
     state,
     ...(oidcNonce ? { nonce: oidcNonce } : {}),
-    acr_values: "urn:ssra:acr:passkey",
+    acr_values: "urn:ssra:acr:pwd-reference",
     ...(isRegister ? {} : { prompt: "create", screen_hint: "signup" }),
   }).toString();
   const switchHref = `/realms/ssra/protocol/openid-connect/auth?${switchQuery}`;
@@ -7322,12 +7322,7 @@ const server = http.createServer(async (req, res) => {
               code_challenge_methods_supported: ["S256"],
               authorization_response_iss_parameter_supported: true,
               dpop_signing_alg_values_supported: ["ES256", "EdDSA"],
-              acr_values_supported: [
-                "urn:ssra:acr:pwd-reference",
-                "urn:ssra:acr:otp-t1",
-                "urn:ssra:acr:t3-step-up",
-                "urn:ssra:acr:passkey",
-              ],
+              acr_values_supported: ["urn:ssra:acr:pwd-reference"],
             }),
       );
       return;
@@ -7686,7 +7681,7 @@ const server = http.createServer(async (req, res) => {
         JSON.stringify({
           sub: verified.account.staffId,
           email: verified.account.email,
-          email_verified: true,
+          email_verified: Boolean(verified.account.emailVerified),
           preferred_username: verified.account.username,
           name: verified.account.displayName,
           office_code: verified.account.officeCode,
@@ -7903,6 +7898,7 @@ const server = http.createServer(async (req, res) => {
         return;
       }
 
+      const requestedNext = sanitizeKcReturnTo(form.get("next"));
       const account = KEYCLOAK_USERS_STORE.verifyCredentials(
         form.get("username") || form.get("email") || "",
         form.get("password") || "",
@@ -7915,6 +7911,7 @@ const server = http.createServer(async (req, res) => {
           { "Content-Type": "text/html; charset=utf-8", ...noStoreHeaders },
           renderOpsDashboardHtml("/signin", nonce, "/en", {
             keycloakSsoEnabled: true,
+            nextPath: requestedNext,
             authError:
               "Invalid email/username or password. Please verify your SSRA account credentials.",
           }),
@@ -7922,7 +7919,6 @@ const server = http.createServer(async (req, res) => {
         return;
       }
       const tokens = mintKeycloakTokens(account, "ssra-staff-console", "");
-      const requestedNext = sanitizeKcReturnTo(form.get("next"));
       const targetPath = resolveKcTargetPathForRole(
         account.role,
         requestedNext,

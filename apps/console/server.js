@@ -17,6 +17,57 @@ import {
   renderSessionHandoffHtml,
 } from "../../packages/ui/server-auth.js";
 
+const CONSOLE_STAFF_ALLOWED_ROUTES = new Set([
+  "/agent",
+  "/admin/tickets",
+  "/calls",
+  "/admin/discrepancies",
+  "/admin/connectors",
+]);
+const CONSOLE_ALL_ROUTES = new Set([
+  "/admin",
+  "/agent",
+  "/admin/tickets",
+  "/calls",
+  "/admin/quality",
+  "/admin/audit",
+  "/admin/replay",
+  "/admin/flags",
+  "/admin/discrepancies",
+  "/admin/overrides",
+  "/admin/outbox",
+  "/admin/connectors",
+  "/analytics",
+  "/analytics/evaluation",
+]);
+const CONSOLE_ROUTE_ALIASES = Object.freeze({
+  "/auditor": "/admin/audit",
+  "/queue": "/agent",
+  "/ops": "/admin",
+});
+
+function sanitizeConsoleNext(raw) {
+  const trimmed = String(raw ?? "").trim();
+  if (!trimmed.startsWith("/") || trimmed.startsWith("//") || !/^[A-Za-z0-9/_-]*$/.test(trimmed)) {
+    return "";
+  }
+  const seg = trimmed.split("/")[1] || "";
+  if (["signin", "signup", "api", "v1", "realms"].includes(seg)) return "";
+  return CONSOLE_ROUTE_ALIASES[trimmed] || trimmed;
+}
+
+function resolveConsoleTargetForRole(role, requestedNext, fallbackLanding) {
+  const defaultLanding = fallbackLanding || "/admin";
+  if (!requestedNext) return defaultLanding;
+  if (role === "ssra_admin" || role === "ssra_auditor") {
+    return CONSOLE_ALL_ROUTES.has(requestedNext) ? requestedNext : defaultLanding;
+  }
+  if (role === "ssra_staff") {
+    return CONSOLE_STAFF_ALLOWED_ROUTES.has(requestedNext) ? requestedNext : "/agent";
+  }
+  return defaultLanding;
+}
+
 const CONSOLE_USERS_STORE = createRegisteredUsersStore(process.env.SSRA_CONSOLE_USERS_FILE || "");
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -397,37 +448,22 @@ const server = http.createServer(async (req, res) => {
       const rawBody = await readConsoleBody(req);
       const form = new URLSearchParams(rawBody);
       if (pathname === "/signup") {
-        const regResult = CONSOLE_USERS_STORE.registerTaxpayer({
-          name: form.get("name") || "",
-          email: form.get("email") || "",
-          password: form.get("password") || form.get("new-password") || "",
-        });
-        if (!regResult.ok) {
-          sendBodyWithCompression(
-            req,
-            res,
-            regResult.status,
-            { "Content-Type": "text/html; charset=utf-8", ...secHeaders },
-            renderOpsDashboardHtml("/signup", nonce, undefined, { authError: regResult.error }),
-          );
-          return;
-        }
+        // Standalone console only serves staff preview; taxpayer registration must establish its
+        // session on the public web origin (WHATWG storage origin isolation).
         sendBodyWithCompression(
           req,
           res,
-          200,
+          403,
           { "Content-Type": "text/html; charset=utf-8", ...secHeaders },
-          renderSessionHandoffHtml({
-            nonce,
-            account: regResult.account,
-            targetPath: process.env.PUBLIC_WEB_URL
-              ? `${process.env.PUBLIC_WEB_URL.replace(/\/$/, "")}/en`
-              : "http://127.0.0.1:3000/en",
+          renderOpsDashboardHtml("/signup", nonce, undefined, {
+            authError:
+              "Taxpayer account registration is served on the public SSRA Assist web portal, not the staff console origin.",
           }),
         );
         return;
       }
 
+      const requestedNext = sanitizeConsoleNext(form.get("next"));
       const account = CONSOLE_USERS_STORE.verifyCredentials(
         form.get("username") || form.get("email") || "",
         form.get("password") || "",
@@ -439,18 +475,31 @@ const server = http.createServer(async (req, res) => {
           401,
           { "Content-Type": "text/html; charset=utf-8", ...secHeaders },
           renderOpsDashboardHtml("/signin", nonce, undefined, {
+            nextPath: requestedNext,
             authError:
               "Invalid email/username or password. Please verify your SSRA account credentials.",
           }),
         );
         return;
       }
-      const targetPath =
-        account.role === "verified_taxpayer"
-          ? process.env.PUBLIC_WEB_URL
-            ? `${process.env.PUBLIC_WEB_URL.replace(/\/$/, "")}/en`
-            : "http://127.0.0.1:3000/en"
-          : account.landingPath || "/admin";
+      if (account.role === "verified_taxpayer") {
+        sendBodyWithCompression(
+          req,
+          res,
+          403,
+          { "Content-Type": "text/html; charset=utf-8", ...secHeaders },
+          renderOpsDashboardHtml("/signin", nonce, undefined, {
+            authError:
+              "Taxpayer accounts must sign in on the public SSRA Assist web portal (staff console is restricted to SSRA personnel).",
+          }),
+        );
+        return;
+      }
+      const targetPath = resolveConsoleTargetForRole(
+        account.role,
+        requestedNext,
+        account.landingPath || "/admin",
+      );
       sendBodyWithCompression(
         req,
         res,

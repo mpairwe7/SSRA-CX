@@ -616,6 +616,10 @@ def test_durable_worm_audit_ledger_survives_restart_and_detects_tampering(
     assert reloaded.verify_integrity() is True
     assert reloaded.compute_merkle_root() == bundle["merkle_root"]
 
+    # File-backed WORM ledger rejects in-place restore_events mutation
+    with pytest.raises(AuditChainIntegrityError):
+        reloaded.restore_events([])
+
     # Tampering with persisted WORM file must fail closed on startup reload
     tampered = ledger_file.read_text(encoding="utf-8").replace(
         "tax_facts_paye_lookup", "tax_facts_tampered"
