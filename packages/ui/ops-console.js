@@ -587,25 +587,21 @@ export function normalizeOpsRoute(pathname) {
   return pathname;
 }
 
-function compactOpsHtmlAssetBlocks(html) {
-  return html
-    .replace(/<style([^>]*)>([\s\S]*?)<\/style>/g, (_, attrs, css) => {
-      const minCss = css
-        .replace(/\/\*[\s\S]*?\*\//g, "")
-        .replace(/\s+/g, " ")
-        .replace(/\s*([{}:;,>~])\s*/g, "$1")
-        .replace(/;}/g, "}")
-        .trim();
-      return `<style${attrs}>${minCss}</style>`;
-    })
-    .replace(/<script([^>]*)>([\s\S]*?)<\/script>/g, (_, attrs, js) => {
-      const minJs = js
-        .split("\n")
-        .map((line) => line.trim())
-        .filter((line) => line.length > 0 && !line.startsWith("//"))
-        .join("\n");
-      return `<script${attrs}>${minJs}</script>`;
-    });
+function compactOpsCss(css) {
+  return css
+    .replace(/\/\*[\s\S]*?\*\//g, "")
+    .replace(/\s+/g, " ")
+    .replace(/\s*([{}:;,>~])\s*/g, "$1")
+    .replace(/;}/g, "}")
+    .trim();
+}
+
+function compactOpsJs(js) {
+  return js
+    .split("\n")
+    .map((line) => line.trim())
+    .filter((line) => line.length > 0 && !line.startsWith("//"))
+    .join("\n");
 }
 
 export function renderOpsDashboardHtml(rawPathname, nonce, publicWebOrigin, options = {}) {
@@ -622,13 +618,13 @@ export function renderOpsDashboardHtml(rawPathname, nonce, publicWebOrigin, opti
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content" />
   <meta name="theme-color" id="ops-theme-color" content="${SSRA_THEME_COLORS.light}" />
-  <script nonce="${nonce}">${renderThemeBootstrapScript()}</script>
+  <script nonce="${nonce}">${compactOpsJs(renderThemeBootstrapScript())}</script>
   <meta name="description" content="Non-operational preview of SSRA Assist staff navigation. No live taxpayer data, service telemetry, or staff actions." />
   <link rel="preload" href="/fonts/IBMPlexSans-Regular.woff2" as="font" type="font/woff2" crossorigin />
   <link rel="preload" href="/fonts/IBMPlexSans-Medium.woff2" as="font" type="font/woff2" crossorigin />
   <link rel="preload" href="/fonts/IBMPlexSans-SemiBold.woff2" as="font" type="font/woff2" crossorigin />
   <title>${isAuthRoute(currentPath) ? `${escapeHtml(currentTitle)} — SSRA Assist` : `SSRA Operations Console Preview — ${escapeHtml(currentTitle)}`}</title>
-  <style nonce="${nonce}">
+  <style nonce="${nonce}">${compactOpsCss(`
     @font-face {
       font-family: "IBM Plex Sans";
       src: url("/fonts/IBMPlexSans-Regular.woff2") format("woff2");
@@ -1738,7 +1734,7 @@ export function renderOpsDashboardHtml(rawPathname, nonce, publicWebOrigin, opti
       .staff-rail, .staff-shell-content, .staff-rail-label, .staff-rail-group-label, .staff-brand-text { transition: none !important; }
       *, *::before, *::after { scroll-behavior: auto !important; animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; }
     }
-  </style>
+  `)}</style>
 </head>
 <body>
   <a class="staff-skip" href="#staff-main">Skip to content</a>
@@ -1916,7 +1912,7 @@ export function renderOpsDashboardHtml(rawPathname, nonce, publicWebOrigin, opti
     </div>
   </div>
 
-  <script nonce="${nonce}">
+  <script nonce="${nonce}">${compactOpsJs(`
     (() => {
       const ICONS = ${JSON.stringify(ICONS)};
       const DESTINATIONS = ${JSON.stringify(DESTINATIONS)};
@@ -4640,10 +4636,10 @@ export function renderOpsDashboardHtml(rawPathname, nonce, publicWebOrigin, opti
           if (notifBackdrop?.classList.contains("open")) renderNotificationDrawer();
           return;
         }
-        if (e.key === AUTH_SESSION_STORAGE_KEY) {
+        if (e.key === null || e.key === AUTH_SESSION_STORAGE_KEY) {
           if (!e.newValue && state.session) {
             clearAuthenticatedSession({ reason: "other_tab", broadcast: false });
-          } else if (e.newValue && !state.session) {
+          } else if (e.key === AUTH_SESSION_STORAGE_KEY && e.newValue && !state.session) {
             const nextSess = readStoredSession();
             if (nextSess) {
               state.session = nextSess;
@@ -4676,8 +4672,8 @@ export function renderOpsDashboardHtml(rawPathname, nonce, publicWebOrigin, opti
 
       renderCurrentRoute();
     })();
-  </script>
+  `)}</script>
 </body>
 </html>`;
-  return compactOpsHtmlAssetBlocks(rawHtml);
+  return rawHtml;
 }

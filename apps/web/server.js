@@ -2136,6 +2136,7 @@ function renderPwaShellHtml(locale, nonce) {
         }
       } catch {}
       let signOutInFlight = false;
+      let hadRenderedAuthSession = false;
 
       function clearOidcClientStorage() {
         try {
@@ -2201,10 +2202,11 @@ function renderPwaShellHtml(locale, nonce) {
       }
 
       function handleRemoteSessionChange(reason) {
+        const wasSignedIn = hadRenderedAuthSession;
         clearOidcClientStorage();
         dispatchSwLogoutPurge();
         syncRailAuthButtons();
-        if (reason === "logout") {
+        if (reason === "logout" && wasSignedIn) {
           const msg = "Your session ended in another browser tab.";
           const announcer = document.getElementById("chat-announcer");
           if (announcer) announcer.textContent = msg;
@@ -2220,8 +2222,8 @@ function renderPwaShellHtml(locale, nonce) {
         });
       }
       window.addEventListener("storage", (e) => {
-        if (e.key === AUTH_SESSION_STORAGE_KEY) {
-          handleRemoteSessionChange(e.newValue ? "login" : "logout");
+        if (e.key === null || e.key === AUTH_SESSION_STORAGE_KEY) {
+          handleRemoteSessionChange(readActiveAuthSession() ? "login" : "logout");
         }
       });
 
@@ -2231,6 +2233,7 @@ function renderPwaShellHtml(locale, nonce) {
         const uiLocale = LOCALE_UI_STRINGS[state.locale] ? state.locale : "en";
         const dict = LOCALE_UI_STRINGS[uiLocale];
         const authSess = readActiveAuthSession();
+        hadRenderedAuthSession = Boolean(authSess);
         if (authSess) {
           if (signInBtnEl) {
             signInBtnEl.textContent =
