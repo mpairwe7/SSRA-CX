@@ -163,7 +163,7 @@ def build_commissioner_audit_pack() -> dict[str, Any]:
             else "READY_FOR_GATE_REVIEW"
         ),
     }
-    canonical = json.dumps(body, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    canonical = json.dumps(body, sort_keys=True, separators=(",", ":")).encode()
     body["evidence_manifest_sha256"] = hashlib.sha256(canonical).hexdigest()
     return body
 

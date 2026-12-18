@@ -31,7 +31,7 @@ def compute_merkle_root(hashes: list[str]) -> str:
         for idx in range(0, len(level), 2):
             left = level[idx]
             right = level[idx + 1] if idx + 1 < len(level) else left
-            combined = f"{left}:{right}".encode("utf-8")
+            combined = f"{left}:{right}".encode()
             next_level.append(hashlib.sha256(combined).hexdigest())
         level = next_level
     return level[0]
