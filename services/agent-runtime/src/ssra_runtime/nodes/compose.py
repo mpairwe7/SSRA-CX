@@ -944,15 +944,39 @@ def compose_node(state: ConversationGraphState) -> dict[str, Any]:
     kn_art = next((a for a in artifacts if a.tool == "search_knowledge"), None)
     if kn_art is not None and kn_art.structured_content.get("results"):
         results: list[dict[str, Any]] = list(kn_art.structured_content["results"])
+        snapshot_ver = str(kn_art.structured_content.get("snapshot_version", "2026.10.1"))
+        decomposed_subqueries = kn_art.structured_content.get("decomposed_subqueries") or []
         top = results[0]
-        cit = Citation(
-            id=str(top["id"]),
-            snapshot_version=str(kn_art.structured_content.get("snapshot_version", "2026.10.1")),
-            doc_title=str(top["doc_title"]),
-            section_anchor=str(top["section_anchor"]),
-            effective_from=str(top["effective_from"]),
-            url=str(top.get("url", "https://etax.nra.gov.ss/")),
-        )
+        selected_chunks: list[dict[str, Any]] = [top]
+        if (
+            len(decomposed_subqueries) > 1
+            and len(results) > 1
+            and capabilities.max_len >= 600
+            and intent_name == IntentName.KNOWLEDGE_QA
+        ):
+            max_compound = min(len(decomposed_subqueries), 3)
+            seen_anchors = {str(top.get("section_anchor", ""))}
+            for extra in results[1:]:
+                extra_anchor = str(extra.get("section_anchor", ""))
+                if extra_anchor and extra_anchor in seen_anchors:
+                    continue
+                if extra_anchor:
+                    seen_anchors.add(extra_anchor)
+                selected_chunks.append(extra)
+                if len(selected_chunks) >= max_compound:
+                    break
+
+        citations_out: list[Citation] = [
+            Citation(
+                id=str(chk["id"]),
+                snapshot_version=snapshot_ver,
+                doc_title=str(chk["doc_title"]),
+                section_anchor=str(chk["section_anchor"]),
+                effective_from=str(chk["effective_from"]),
+                url=str(chk.get("url", "https://etax.nra.gov.ss/")),
+            )
+            for chk in selected_chunks
+        ]
         content_text = str(top["content"])
         numbers: list[NumericClaim] = []
         for tf_art in artifacts:
@@ -966,8 +990,9 @@ def compose_node(state: ConversationGraphState) -> dict[str, Any]:
                             source_ref=str(fact_obj["key"]),
                         )
                     )
-        ui_props: dict[str, Any] = {"citations": [cit.model_dump(mode="json")]}
+        ui_props: dict[str, Any] = {"citations": [c.model_dump(mode="json") for c in citations_out]}
         generation_trace: dict[str, Any] | None = None
+        llm_phrased = False
         if intent_name in (
             IntentName.GUIDED_TIN_REGISTRATION,
             IntentName.GUIDED_TCC,
@@ -996,11 +1021,13 @@ def compose_node(state: ConversationGraphState) -> dict[str, Any]:
                     f"Step {chosen_step.step_number} ({chosen_step.title}) — {content_text}"
                 )
         else:
-            # ADR-0032: let the Sunflower text model phrase the cited chunk for the user's question and
-            # language; any unverifiable reply falls back to the extractive text above.
+            # ADR-0032 / ADR-036: let the Sunflower text model phrase the cited chunk(s) (U-ordered
+            # when a compound legal query retrieved multiple distinct statutory sections); any
+            # unverifiable reply falls back to the extractive cited segments below.
             llm_outcome = compose_with_llm(
                 question=state.get("redacted_user_text", ""),
                 chunk=top,
+                extra_chunks=selected_chunks[1:] or None,
                 locale=locale,
                 capabilities=capabilities,
                 tier=state.get("tier", RiskTier.T0),
@@ -1011,6 +1038,7 @@ def compose_node(state: ConversationGraphState) -> dict[str, Any]:
             generation_trace = llm_outcome.trace
             if llm_outcome.text is not None:
                 content_text = llm_outcome.text
+                llm_phrased = True
         wf_stack = state.get("workflow_stack") or []
         if wf_stack:
             ui_props["resumable_workflow"] = wf_stack[-1]
@@ -1025,20 +1053,35 @@ def compose_node(state: ConversationGraphState) -> dict[str, Any]:
             if raw_kn_preamble and len(raw_kn_preamble) + len(content_text) <= capabilities.max_len
             else ""
         )
+        if llm_phrased or len(selected_chunks) == 1:
+            segments_out = [
+                AnswerSegment(
+                    text=fit_and_structure_answer_text(
+                        f"{kn_preamble}{content_text}",
+                        capabilities.max_len,
+                    ),
+                    citation_ids=[c.id for c in citations_out],
+                )
+            ]
+        else:
+            per_seg_cap = max(240, capabilities.max_len // len(selected_chunks))
+            segments_out = []
+            for idx, (chk, c_item) in enumerate(zip(selected_chunks, citations_out, strict=True)):
+                seg_body = str(chk["content"])
+                if idx == 0 and kn_preamble:
+                    seg_body = f"{kn_preamble}{seg_body}"
+                segments_out.append(
+                    AnswerSegment(
+                        text=fit_and_structure_answer_text(seg_body, per_seg_cap),
+                        citation_ids=[c_item.id],
+                    )
+                )
         return {
-            "citations": [cit],
+            "citations": citations_out,
             "generation_trace": generation_trace,
             "answer": Answer(
-                segments=[
-                    AnswerSegment(
-                        text=fit_and_structure_answer_text(
-                            f"{kn_preamble}{content_text}",
-                            capabilities.max_len,
-                        ),
-                        citation_ids=[cit.id],
-                    )
-                ],
-                citations=[cit],
+                segments=segments_out,
+                citations=citations_out,
                 numbers=numbers,
                 ui_component=GenerativeUIComponent(
                     name=GenerativeUIComponentName.CITATION_LIST,
