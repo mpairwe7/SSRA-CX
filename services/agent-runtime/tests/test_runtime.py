@@ -1956,3 +1956,39 @@ def test_dec2026_commissioner_t4_adversarial_customs_and_ar_calc() -> None:
     assert ar_paye.answer.is_estimate is True
     assert "تقدير فقط" in ar_paye.answer.segments[0].text
     assert "62500" in ar_paye.answer.segments[0].text
+
+
+def test_voice_receptionist_idle_ttl_eviction_and_bad_env(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Abandoned voice sessions expire via idle TTL instead of causing 429 capacity DoS."""
+    monkeypatch.setenv("SSRA_RUNTIME_MODE", "reference")
+    monkeypatch.setenv("SSRA_VOICE_SESSION_IDLE_TTL_SECONDS", "invalid")
+    bad_env_app = create_runtime_app(max_voice_call_sessions=1)
+    assert AsgiTestClient(bad_env_app).get("/healthz").status_code == 200
+
+    monkeypatch.setenv("SSRA_VOICE_SESSION_IDLE_TTL_SECONDS", "1")
+    now = [1000.0]
+    import ssra_runtime.main as rt_main
+
+    monkeypatch.setattr(rt_main.time, "monotonic", lambda: now[0])
+    client = AsgiTestClient(create_runtime_app(max_voice_call_sessions=1))
+    r1 = client.post(
+        "/v1/voice/receptionist/turn",
+        json={"session_id": "call_idle_01", "transcript": "Hello", "synthesize_tts": False},
+    )
+    assert r1.status_code == 200
+    assert "turn_latency_ms" in r1.json()
+    # Second session while first is active hits 429
+    r2 = client.post(
+        "/v1/voice/receptionist/turn",
+        json={"session_id": "call_idle_02", "transcript": "Hello", "synthesize_tts": False},
+    )
+    assert r2.status_code == 429
+    # Advance clock past idle TTL -> first session is evicted automatically
+    now[0] = 1005.0
+    r3 = client.post(
+        "/v1/voice/receptionist/turn",
+        json={"session_id": "call_idle_02", "transcript": "Hello", "synthesize_tts": False},
+    )
+    assert r3.status_code == 200

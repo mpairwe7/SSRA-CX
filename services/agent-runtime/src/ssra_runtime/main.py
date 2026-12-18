@@ -252,6 +252,13 @@ def create_runtime_app(
     voice_call_sessions: dict[str, VoiceCallSession] = {}
     voice_call_session_tokens: dict[str, str] = {}
     voice_call_opening_prompts: dict[str, list[str]] = {}
+    voice_call_last_activity_ts: dict[str, float] = {}
+    try:
+        voice_session_idle_ttl = max(
+            1.0, float(os.environ.get("SSRA_VOICE_SESSION_IDLE_TTL_SECONDS", "1800") or "1800")
+        )
+    except ValueError:
+        voice_session_idle_ttl = 1800.0
 
     @app.middleware("http")
     async def runtime_security_middleware(
@@ -697,6 +704,8 @@ def create_runtime_app(
         x_voice_session_token: str | None = Header(default=None, alias="X-Voice-Session-Token"),
     ) -> dict[str, Any]:
         """Execute a Call Receptionist turn (`VoiceCallSession` + 11-node runtime + Cloudflare TTS fallback)."""
+        turn_started = time.monotonic()
+        now_ts = turn_started
         sess = voice_call_sessions.get(body.session_id)
         if sess is not None:
             expected_tok = voice_call_session_tokens.get(body.session_id, "")
@@ -709,17 +718,20 @@ def create_runtime_app(
                 )
             session_token = expected_tok
             opening_prompts = voice_call_opening_prompts.get(body.session_id, [])
+            voice_call_last_activity_ts[body.session_id] = now_ts
         else:
-            if len(voice_call_sessions) >= max_voice_call_sessions:
-                ended_ids = [
-                    sid
-                    for sid, existing in voice_call_sessions.items()
-                    if existing.phase == "ended"
-                ]
-                for sid in ended_ids:
-                    voice_call_sessions.pop(sid, None)
-                    voice_call_session_tokens.pop(sid, None)
-                    voice_call_opening_prompts.pop(sid, None)
+            # Evict ended or idle-expired caller sessions before checking capacity (prevents abandoned-call DoS).
+            stale_ids = [
+                sid
+                for sid, existing in voice_call_sessions.items()
+                if existing.phase == "ended"
+                or (now_ts - voice_call_last_activity_ts.get(sid, now_ts)) > voice_session_idle_ttl
+            ]
+            for sid in stale_ids:
+                voice_call_sessions.pop(sid, None)
+                voice_call_session_tokens.pop(sid, None)
+                voice_call_opening_prompts.pop(sid, None)
+                voice_call_last_activity_ts.pop(sid, None)
             if len(voice_call_sessions) >= max_voice_call_sessions:
                 raise SSRAError(
                     McpErrorCode.RATE_LIMITED,
@@ -744,6 +756,7 @@ def create_runtime_app(
             voice_call_sessions[body.session_id] = sess
             voice_call_session_tokens[body.session_id] = session_token
             voice_call_opening_prompts[body.session_id] = opening_prompts
+            voice_call_last_activity_ts[body.session_id] = now_ts
 
         if body.disclosure_finished and sess.disclosure_playing:
             sess.mark_disclosure_finished()
@@ -849,6 +862,7 @@ def create_runtime_app(
             "tts": tts_payload,
             "tts_available": tts_available,
             "speech_disclosures": speech_disclosures,
+            "turn_latency_ms": round((time.monotonic() - turn_started) * 1000.0, 1),
         }
 
     return app

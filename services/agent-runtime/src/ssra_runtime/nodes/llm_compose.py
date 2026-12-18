@@ -114,6 +114,24 @@ _MIN_MODEL_SECONDS = 1.0
 PROMPT_ID = "compose_knowledge_v1"
 MODEL_ROUTE_LLM = "agentgateway:llm_primary"
 MODEL_ROUTE_RETRIEVAL_ONLY = "none:retrieval-only-cards"
+# Adaptive half-open CPU backpressure state: when a CPU LLM call times out/fails, fast-return
+# grounded extractive answers during the configured cooldown instead of queuing 9s timeouts.
+_CPU_COOLDOWN_STATE: dict[str, float] = {"until": 0.0}
+
+
+def _cpu_timeout_cooldown_seconds() -> float:
+    raw = os.environ.get("SSRA_LLM_TIMEOUT_COOLDOWN_SECONDS", "").strip()
+    if not raw:
+        return 0.0
+    try:
+        return max(0.0, min(float(raw), 120.0))
+    except ValueError:
+        return 0.0
+
+
+def reset_llm_cpu_cooldown() -> None:
+    """Clear the adaptive CPU LLM cooldown window (used in tests and recovery drills)."""
+    _CPU_COOLDOWN_STATE["until"] = 0.0
 
 
 @dataclass(frozen=True)
@@ -284,6 +302,12 @@ def compose_with_llm(
         skip_reason = "EMPTY_QUESTION"
     elif remaining is not None and remaining < _MIN_MODEL_SECONDS:
         skip_reason = "TURN_DEADLINE"
+    elif (
+        client is None
+        and _cpu_timeout_cooldown_seconds() > 0.0
+        and time.monotonic() < _CPU_COOLDOWN_STATE["until"]
+    ):
+        skip_reason = "CPU_BACKPRESSURE_COOLDOWN"
     if skip_reason is not None:
         return LlmComposeOutcome(text=None, trace={**base, "outcome": skip_reason})
     try:
@@ -328,8 +352,16 @@ def compose_with_llm(
             timeout_seconds=remaining,
         )
     except SSRAError as exc:
-        logger.warning("llm_compose_unavailable code=%s", exc.code.value)
+        cooldown_s = _cpu_timeout_cooldown_seconds()
+        if client is None and cooldown_s > 0.0:
+            _CPU_COOLDOWN_STATE["until"] = time.monotonic() + cooldown_s
+        logger.warning(
+            "llm_compose_unavailable code=%s cooldown_s=%.1f", exc.code.value, cooldown_s
+        )
         return LlmComposeOutcome(text=None, trace={**trace, "outcome": "UPSTREAM_UNAVAILABLE"})
+
+    if client is None:
+        _CPU_COOLDOWN_STATE["until"] = 0.0
 
     trace["latency_ms"] = completion.latency_ms
     rejection = check_model_reply(completion.text, evidence=evidence_text, locale=locale)
