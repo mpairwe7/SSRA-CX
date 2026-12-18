@@ -171,9 +171,7 @@ def build_commissioner_audit_pack(generated_at_utc: str | None = None) -> dict[s
         },
         "open_questions_disclosure": oq_summary,
         "production_readiness_verdict": (
-            "BLOCKED_BY_OPEN_QUESTIONS"
-            if oq_summary["open_count"] > 0
-            else "READY_FOR_GATE_REVIEW"
+            "BLOCKED_BY_OPEN_QUESTIONS" if oq_summary["open_count"] > 0 else "READY_FOR_GATE_REVIEW"
         ),
     }
     canonical = json.dumps(body, sort_keys=True, separators=(",", ":")).encode()

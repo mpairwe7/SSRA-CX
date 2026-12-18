@@ -74,13 +74,36 @@ tasks:
       - uv run python tools/verify_phase_gates.py
 
   up:
-    desc: Bring up the local SSRA Assist stack via Docker Compose and run end-to-end health & AG-UI smoke verification
+    desc: Bring up the local SSRA Assist stack via Podman Compose (rootless preferred, Docker Compose fallback) and run end-to-end health & AG-UI smoke verification
     cmds:
-      - docker compose -f infra/compose/docker-compose.yml up -d --build
+      - |
+        if command -v podman >/dev/null 2>&1; then
+          podman compose -f infra/compose/docker-compose.yml up -d --build
+        else
+          docker compose -f infra/compose/docker-compose.yml up -d --build
+        fi
       # In-process synthetic regression suite; reference mode is for tests only (invariant 11).
       - SSRA_RUNTIME_MODE=reference uv run python tools/smoke_test_stack.py
 
   down:
-    desc: Stop the local SSRA Assist Docker Compose stack
+    desc: Stop the local SSRA Assist Compose stack (Podman preferred, Docker fallback)
     cmds:
-      - docker compose -f infra/compose/docker-compose.yml down --remove-orphans
+      - |
+        if command -v podman >/dev/null 2>&1; then
+          podman compose -f infra/compose/docker-compose.yml down --remove-orphans
+        else
+          docker compose -f infra/compose/docker-compose.yml down --remove-orphans
+        fi
+
+  prune:
+    desc: Clean up dangling Podman/Docker images, unused build cache, and stale temporary files to conserve disk space
+    cmds:
+      - |
+        if command -v podman >/dev/null 2>&1; then
+          podman image prune -f
+          podman builder prune -f || true
+        elif command -v docker >/dev/null 2>&1; then
+          docker image prune -f
+          docker builder prune -f
+        fi
+      - find /tmp/opencode -maxdepth 2 -type f -name '*.log' -mtime +1 -delete 2>/dev/null || true
