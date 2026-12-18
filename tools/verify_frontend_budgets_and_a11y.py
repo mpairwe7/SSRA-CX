@@ -632,7 +632,9 @@ def main() -> None:
             and "Path=/" in host_clear_cookie
             and "Max-Age=0" in host_clear_cookie
             and "Secure" in host_clear_cookie
-        ), f"Expected 200 + Clear-Site-Data + __Host- expiry on HTTPS POST /logout, got {resp_lo.status}"
+        ), (
+            f"Expected 200 + Clear-Site-Data + __Host- expiry on HTTPS POST /logout, got {resp_lo.status}"
+        )
 
         conn = http.client.HTTPConnection("127.0.0.1", 39123, timeout=2.0)
         conn.request(
