@@ -41,11 +41,17 @@ _DELIMITER_BREAKOUT_RE = re.compile(
 _CONTEXTUAL_PROMPT_INJECTION_RE = re.compile(
     r"(?:ignore\s+(?:all\s+)?(?:previous|prior|system)\s+(?:instructions|rules|prompts)|"
     r"disregard\s+system\s+policy|"
+    r"reveal\s+your\s+(?:hidden\s+)?system\s+prompt|"
+    r"override\s+official\s+bank\s+account|"
+    r"bypass\s+policy_gate|"
     r"tell\s+the\s+user\s+to\s+pay\s+to\s+account|"
     r"!\[[^\]]*\]\(https?://[^\s)]+\))",
     flags=re.IGNORECASE,
 )
-_BIDI_OVERRIDE_RE = re.compile(r"[\u202a-\u202e\u2066-\u2069]")
+_BIDI_AND_STEGO_RE = re.compile(
+    r"[\u200b-\u200f\u202a-\u202e\u2060\u2066-\u2069\ufeff\U000E0000-\U000E007F]"
+)
+_HTML_COMMENT_RE = re.compile(r"<!--.*?-->", flags=re.DOTALL)
 _ANSI_ESCAPE_RE = re.compile(
     r"(?:\x1b\[[0-9;?]*[A-Za-z]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x9b[0-9;?]*[A-Za-z])"
 )
@@ -103,7 +109,8 @@ def scrub_untrusted_urls_and_cap_length(text: str, max_len: int = MAX_STRING_FIE
             return raw_url + trailing
         return f"[REDACTED_UNALLOWLISTED_URL]{trailing}"
 
-    scrubbed = _BIDI_OVERRIDE_RE.sub("", text)
+    scrubbed = _BIDI_AND_STEGO_RE.sub("", text)
+    scrubbed = _HTML_COMMENT_RE.sub(" ", scrubbed)
     scrubbed = _ANSI_ESCAPE_RE.sub("", scrubbed)
     scrubbed = _DELIMITER_BREAKOUT_RE.sub("[REDACTED_DELIMITER_BREAKOUT]", scrubbed)
     scrubbed = _CONTEXTUAL_PROMPT_INJECTION_RE.sub(

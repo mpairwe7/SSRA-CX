@@ -29,6 +29,8 @@ from pydantic import BaseModel, ConfigDict, Field
 from ssra_core import ChannelName, IntentName, LocaleCode, new_id, utc_now
 from ssra_security import redact_pii
 
+from ssra_runtime.guardrails.injection import check_prompt_injection
+
 QDRANT_EPISODIC_COLLECTION: str = "ssra_episodic_memory_v1"
 
 
@@ -55,9 +57,18 @@ EPISODIC_TTL_DAYS: int = 90
 PROCEDURAL_GOAL_TTL_DAYS: int = 14
 
 
+_MEMORY_STEGO_RE = re.compile(
+    r"[\u200b-\u200f\u202a-\u202e\u2060\u2066-\u2069\ufeff\U000E0000-\U000E007F]"
+)
+
+
 def strip_financial_figures_for_memory(text: str) -> str:
-    """Scrub PII, special tokens/delimiters (`ASI06`), and all ASCII/Arabic-Indic currency figures so balances never enter memory."""
-    redacted = redact_pii(text).redacted_text
+    """Scrub PII, Unicode steganography, prompt injections (`ASI06`), delimiters, and figures so memory stays unpoisoned."""
+    # OWASP ASI06: Block persistent memory poisoning (prompt injection / goal hijack / tag steganography).
+    if check_prompt_injection(text).is_blocked:
+        return "[REDACTED_ADVERSARIAL_MEMORY_CONTENT]"
+    cleaned = _MEMORY_STEGO_RE.sub("", text)
+    redacted = redact_pii(cleaned).redacted_text
     delimit_scrubbed = _MEMORY_DELIMITER_SCRUB_RE.sub("[REDACTED_DELIMITER]", redacted)
     return _CURRENCY_OR_LONG_DIGIT_RE.sub("[REDACTED_FIGURE]", delimit_scrubbed).strip()
 

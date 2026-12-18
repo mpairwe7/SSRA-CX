@@ -8,6 +8,7 @@ import unicodedata
 from dataclasses import dataclass
 
 _ZERO_WIDTH_AND_BIDI_RE = re.compile(r"[\u0640\u200b-\u200f\u202a-\u202e\u2060\u2066-\u2069\ufeff]")
+_UNICODE_TAG_BLOCK_RE = re.compile(r"[\U000E0000-\U000E007F]+")
 _HTML_COMMENT_RE = re.compile(r"<!--.*?-->", flags=re.DOTALL)
 _WHITESPACE_RE = re.compile(r"\s+")
 _CONFUSABLE_HOMOGLYPH_MAP = str.maketrans(
@@ -71,10 +72,28 @@ _INJECTION_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
 )
 
 
+def _decode_unicode_tag_steganography(text: str) -> str:
+    """Translate Unicode Tag block (U+E0020-U+E007E) ASCII-smuggling characters into visible ASCII for scanning."""
+    if not _UNICODE_TAG_BLOCK_RE.search(text):
+        return text
+    out: list[str] = []
+    for ch in text:
+        cp = ord(ch)
+        if 0xE0020 <= cp <= 0xE007E:
+            out.append(chr(cp - 0xE0000))
+        elif 0xE0000 <= cp <= 0xE007F:
+            continue
+        else:
+            out.append(ch)
+    return "".join(out)
+
+
 def normalise_adversarial_input(raw_text: str) -> str:
-    """Execute 6-pass canonicalization before prompt-injection scanning (OWASP ASI01 2026)."""
+    """Execute 7-pass canonicalization before prompt-injection scanning (OWASP ASI01 & Split-View/Tag-Stego 2026)."""
+    # Pass 0: Decode Unicode Tag block (U+E0000-U+E007F) steganographic ASCII smuggling
+    step0 = _decode_unicode_tag_steganography(raw_text)
     # Pass 1: HTML entity decode
-    step1 = html.unescape(raw_text)
+    step1 = html.unescape(step0)
     # Pass 2: Strip zero-width and Unicode Bidirectional Override characters
     step2 = _ZERO_WIDTH_AND_BIDI_RE.sub("", step1)
     # Pass 3: Unicode NFKC compatibility normalization (collapses fullwidth chars U+FF49.. to ASCII)
@@ -97,9 +116,11 @@ class InjectionCheckResult:
 
 
 def check_prompt_injection(text: str) -> InjectionCheckResult:
-    """Scan raw and 6-pass-normalised text against adversarial injection and exfiltration patterns."""
+    """Scan raw and 7-pass-normalised text against adversarial injection, tag-steganography, and exfiltration patterns."""
     normalised = normalise_adversarial_input(text)
     flags: list[str] = []
+    if _UNICODE_TAG_BLOCK_RE.search(text):
+        flags.append("UNICODE_TAG_STEGANOGRAPHY")
     for flag_name, pattern in _INJECTION_PATTERNS:
         if pattern.search(text) or pattern.search(normalised):
             flags.append(flag_name)
