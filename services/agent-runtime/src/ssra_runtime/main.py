@@ -26,11 +26,17 @@ from ssra_core import (
     LocaleCode,
     McpErrorCode,
     SSRAError,
+    bind_w3c_trace_context,
     ensure_w3c_traceparent,
     get_default_feature_flag_engine,
+    install_logging,
     metrics,
     record_chat_turn,
     record_http_security_event,
+    record_qdrant_lifecycle_observation,
+    record_voice_asr,
+    record_voice_tts,
+    route_label_from_scope,
 )
 from ssra_core.deployment import is_reference_mode
 from ssra_security import (
@@ -197,6 +203,11 @@ def _collect_runtime_stack_status(active_runtime: SSRAConversationRuntime) -> di
         if (qdrant_url and qdrant_points is not None)
         else ("unreachable" if qdrant_url else "in_memory_fallback")
     )
+    record_qdrant_lifecycle_observation(
+        index_fresh=(qdrant_status != "unreachable"),
+        index_drift=(qdrant_status == "unreachable"),
+        observed_at_epoch_seconds=time.time(),
+    )
     return {
         "service": "ssra-agent-runtime",
         "hf_offline_mode": os.environ.get("HF_HUB_OFFLINE") == "1",
@@ -248,6 +259,7 @@ def create_runtime_app(
         version="0.1.0",
         openapi_version="3.1.0",
     )
+    install_logging("ssra-agent-runtime")
     active_runtime = runtime or SSRAConversationRuntime()
     voice_call_sessions: dict[str, VoiceCallSession] = {}
     voice_call_session_tokens: dict[str, str] = {}
@@ -265,59 +277,99 @@ def create_runtime_app(
         request: Request,
         call_next: Callable[[Request], Awaitable[Response]],
     ) -> Response:
-        """Enforce RFC 9112 Host validation, streaming payload bounds, traceparent, and security headers."""
+        """Enforce RFC 9112 Host validation, streaming payload bounds, traceparent, metrics, and security headers."""
+        started_req = time.perf_counter()
         raw_path = str(request.scope.get("path", "/"))
-        tp = ensure_w3c_traceparent(request.headers.get("traceparent"))
-        if not is_reference_mode():
-            err = SSRAError(
-                McpErrorCode.UPSTREAM_UNAVAILABLE,
-                "Agent runtime is unavailable until durable checkpoints and approved integrations are configured; set SSRA_RUNTIME_MODE=reference only for local fixtures.",
-                status_code=503,
+        with bind_w3c_trace_context(
+            request.headers.get("traceparent"),
+            request_id=request.headers.get("x-request-id"),
+        ) as (tp, _trace_id, _span_id):
+            if not is_reference_mode():
+                err = SSRAError(
+                    McpErrorCode.UPSTREAM_UNAVAILABLE,
+                    "Agent runtime is unavailable until durable checkpoints and approved integrations are configured; set SSRA_RUNTIME_MODE=reference only for local fixtures.",
+                    status_code=503,
+                )
+                return JSONResponse(
+                    status_code=503,
+                    content=err.to_problem_details(instance=raw_path, trace_id=tp).model_dump(
+                        mode="json"
+                    ),
+                    media_type="application/problem+json",
+                    headers={"traceparent": tp, **_RUNTIME_SECURITY_HEADERS},
+                )
+            host_header = request.headers.get("host", "localhost")
+            if not host_header or not _VALID_HOST_RE.match(host_header):
+                metrics.inc(
+                    "http_requests_total",
+                    labels={"method": request.method, "path": "__unmatched__", "status": "400"},
+                )
+                err = SSRAError(
+                    McpErrorCode.VALIDATION_FAILED,
+                    "Malformed HTTP Host header rejected per RFC 9112 §3.2 (CVE-2026-48710)",
+                    status_code=400,
+                )
+                return JSONResponse(
+                    status_code=400,
+                    content=err.to_problem_details(instance=raw_path, trace_id=tp).model_dump(
+                        mode="json"
+                    ),
+                    media_type="application/problem+json",
+                    headers={"traceparent": tp, **_RUNTIME_SECURITY_HEADERS},
+                )
+            max_body_bytes = 3_145_728 if raw_path == "/v1/voice/asr" else _MAX_RUNTIME_BODY_BYTES
+            if await _read_bounded_runtime_body(request, max_body_bytes) is None:
+                metrics.inc(
+                    "http_requests_total",
+                    labels={"method": request.method, "path": "__unmatched__", "status": "413"},
+                )
+                record_http_security_event(
+                    method=request.method,
+                    status_code=413,
+                    route="__unmatched__",
+                    reason="PAYLOAD_TOO_LARGE",
+                )
+                err = SSRAError(
+                    McpErrorCode.VALIDATION_FAILED,
+                    f"Request body exceeds maximum allowed size of {max_body_bytes} bytes",
+                    status_code=413,
+                )
+                return JSONResponse(
+                    status_code=413,
+                    content=err.to_problem_details(instance=raw_path, trace_id=tp).model_dump(
+                        mode="json"
+                    ),
+                    media_type="application/problem+json",
+                    headers={"traceparent": tp, **_RUNTIME_SECURITY_HEADERS},
+                )
+            response = await call_next(request)
+            elapsed_ms = (time.perf_counter() - started_req) * 1000.0
+            route_tmpl = route_label_from_scope(request.scope)
+            status_str = str(response.status_code)
+            metrics.inc(
+                "http_requests_total",
+                labels={"method": request.method, "path": route_tmpl, "status": status_str},
             )
-            return JSONResponse(
-                status_code=503,
-                content=err.to_problem_details(instance=raw_path, trace_id=tp).model_dump(
-                    mode="json"
-                ),
-                media_type="application/problem+json",
-                headers={"traceparent": tp, **_RUNTIME_SECURITY_HEADERS},
+            metrics.observe(
+                "http_request_duration_ms",
+                elapsed_ms,
+                labels={"method": request.method, "path": route_tmpl},
             )
-        host_header = request.headers.get("host", "localhost")
-        if not host_header or not _VALID_HOST_RE.match(host_header):
-            err = SSRAError(
-                McpErrorCode.VALIDATION_FAILED,
-                "Malformed HTTP Host header rejected per RFC 9112 §3.2 (CVE-2026-48710)",
-                status_code=400,
-            )
-            return JSONResponse(
-                status_code=400,
-                content=err.to_problem_details(instance=raw_path, trace_id=tp).model_dump(
-                    mode="json"
-                ),
-                media_type="application/problem+json",
-                headers={"traceparent": tp, **_RUNTIME_SECURITY_HEADERS},
-            )
-        max_body_bytes = 3_145_728 if raw_path == "/v1/voice/asr" else _MAX_RUNTIME_BODY_BYTES
-        if await _read_bounded_runtime_body(request, max_body_bytes) is None:
-            err = SSRAError(
-                McpErrorCode.VALIDATION_FAILED,
-                f"Request body exceeds maximum allowed size of {max_body_bytes} bytes",
-                status_code=413,
-            )
-            return JSONResponse(
-                status_code=413,
-                content=err.to_problem_details(instance=raw_path, trace_id=tp).model_dump(
-                    mode="json"
-                ),
-                media_type="application/problem+json",
-                headers={"traceparent": tp, **_RUNTIME_SECURITY_HEADERS},
-            )
-        response = await call_next(request)
-        response.headers["X-SSRA-Runtime-Mode"] = "reference"
-        response.headers["traceparent"] = tp
-        for hk, hv in _RUNTIME_SECURITY_HEADERS.items():
-            response.headers.setdefault(hk, hv)
-        return response
+            if response.status_code >= 400:
+                metrics.inc(
+                    "http_errors_total",
+                    labels={"method": request.method, "path": route_tmpl, "status": status_str},
+                )
+                record_http_security_event(
+                    method=request.method,
+                    status_code=response.status_code,
+                    route=route_tmpl if route_tmpl != "__unmatched__" else raw_path,
+                )
+            response.headers["X-SSRA-Runtime-Mode"] = "reference"
+            response.headers["traceparent"] = tp
+            for hk, hv in _RUNTIME_SECURITY_HEADERS.items():
+                response.headers.setdefault(hk, hv)
+            return response
 
     @app.exception_handler(SSRAError)
     async def ssra_error_handler(request: Request, exc: SSRAError) -> JSONResponse:
@@ -402,25 +454,46 @@ def create_runtime_app(
         )
 
     def _record_runtime_turn_metrics(
-        turn_resp: RuntimeTurnResponse, *, elapsed_ms: float, channel: str
+        turn_resp: RuntimeTurnResponse,
+        *,
+        elapsed_ms: float,
+        channel: str,
+        requested_locale: LocaleCode | None = None,
     ) -> None:
-        retrieval_mode = (
-            "abstained"
-            if turn_resp.answer.abstained
-            else (
-                "escalated"
-                if turn_resp.handoff_ticket
-                else ("calculator" if turn_resp.artifacts else "grounded_qa")
+        has_qdrant_url = bool(os.environ.get("SSRA_QDRANT_URL", "").strip())
+        is_calc = any(a.tool.startswith(("calculate_", "estimate_")) for a in turn_resp.artifacts)
+        if turn_resp.answer.abstained:
+            retrieval_mode = "abstained"
+        elif turn_resp.handoff_ticket is not None:
+            retrieval_mode = "escalated"
+        elif is_calc:
+            retrieval_mode = "calculator"
+        else:
+            retrieval_mode = "hybrid" if has_qdrant_url else "keyword"
+
+        has_grounding_fail = any(
+            f.startswith(("GROUNDING_FAILED", "NUMERIC_PROVENANCE_FAILED"))
+            for f in turn_resp.safety_flags
+        )
+        faithfulness: float | None = None
+        if not turn_resp.answer.abstained:
+            faithfulness = (
+                0.0 if has_grounding_fail else (1.0 if turn_resp.answer.citations else 0.5)
             )
+
+        locale_source = (
+            "client_explicit"
+            if requested_locale is None or turn_resp.locale == requested_locale
+            else "detected"
         )
         record_chat_turn(
             {
                 "retrieval_mode": retrieval_mode,
                 "escalation_required": turn_resp.handoff_ticket is not None,
                 "handoff": turn_resp.handoff_ticket,
-                "faithfulness_score": None,
+                "faithfulness_score": faithfulness,
                 "locale": turn_resp.locale.value,
-                "locale_source": "",
+                "locale_source": locale_source,
             },
             elapsed_ms=elapsed_ms,
             channel=channel,
@@ -665,8 +738,10 @@ def create_runtime_app(
             voice=body.voice,
             local_synthesizer=local_tts_synthesizer,
         )
+        tts_status = "ok" if not res.error and res.audio else "degraded"
+        record_voice_tts(backend=res.backend, status=tts_status, elapsed_ms=res.latency_ms)
         return {
-            "status": "ok" if not res.error and res.audio else "degraded",
+            "status": tts_status,
             "backend": res.backend,
             "voice": res.voice,
             "locale": body.locale.value,
@@ -689,11 +764,21 @@ def create_runtime_app(
                 "Invalid base64 audio payload",
                 status_code=400,
             ) from exc
+        asr_started = time.perf_counter()
         result = transcribe_with_cloudflare_fallback(
             raw_audio,
             locale=body.locale,
             duration_seconds=body.duration_seconds,
             local_transcriber=local_asr_transcriber,
+        )
+        asr_elapsed_ms = (time.perf_counter() - asr_started) * 1000.0
+        asr_outcome = (
+            "silence" if result.get("silence_detected") else str(result.get("status") or "error")
+        )
+        record_voice_asr(
+            backend=str(result.get("backend") or "unknown"),
+            outcome=asr_outcome,
+            elapsed_ms=asr_elapsed_ms,
         )
         result["engine"] = describe_speech_engine(str(result.get("backend") or ""), "stt")
         return result
@@ -783,6 +868,12 @@ def create_runtime_app(
                 rich_ui=False,
             )
             rt_turn = active_runtime.run_turn(ev)
+            _record_runtime_turn_metrics(
+                rt_turn,
+                elapsed_ms=(time.monotonic() - turn_started) * 1000.0,
+                channel="voice",
+                requested_locale=body.locale,
+            )
             intent_name = rt_turn.intent.intent.value if rt_turn.intent else None
             raw_answer = " ".join(s.text for s in rt_turn.answer.segments).strip()
             spoken_reply = sess.prepare_spoken_answer(

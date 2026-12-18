@@ -630,6 +630,52 @@ MCP_SECURITY_EVENT_KINDS: frozenset[str] = frozenset(
 )
 
 
+GUARDRAIL_KINDS: frozenset[str] = frozenset(
+    {
+        "prompt_injection",
+        "numeric_provenance",
+        "grounding",
+        "cross_subject_pii",
+        "neutrality",
+        "policy_deny",
+    }
+)
+
+
+def record_guardrail_trigger(guard: str, *, reason: str = "") -> None:
+    """Increment `ssra_guardrail_triggers_total{guard=...}` and emit an OWASP security log event."""
+    safe_guard = guard if guard in GUARDRAIL_KINDS else "policy_deny"
+    metrics.inc("guardrail_triggers_total", labels={"guard": safe_guard})
+    record_security_event(f"guardrail_{safe_guard}", reason=reason)
+
+
+def record_voice_asr(*, backend: str, outcome: str, elapsed_ms: float) -> None:
+    """Record ASR transcription outcome, backend tier (local vs cloud fallback), and latency."""
+    safe_backend = backend.strip() or "unknown"
+    safe_outcome = outcome.strip() or "error"
+    metrics.inc("voice_asr_total", labels={"backend": safe_backend, "outcome": safe_outcome})
+    if elapsed_ms > 0:
+        metrics.observe("voice_asr_duration_ms", elapsed_ms, labels={"backend": safe_backend})
+
+
+def record_voice_tts(*, backend: str, status: str, elapsed_ms: float) -> None:
+    """Record TTS synthesis status, backend tier, and latency."""
+    safe_backend = backend.strip() or "unknown"
+    safe_status = status.strip() or "degraded"
+    metrics.inc("voice_tts_total", labels={"backend": safe_backend, "status": safe_status})
+    if elapsed_ms > 0:
+        metrics.observe("voice_tts_duration_ms", elapsed_ms, labels={"backend": safe_backend})
+
+
+def record_gateway_spend(*, daily_spend_usd: float, daily_usd_cap: float) -> None:
+    """Export agentgateway daily USD spend gauges for `ASI08` denial-of-wallet alerting."""
+    safe_spend = max(0.0, float(daily_spend_usd)) if math.isfinite(daily_spend_usd) else 0.0
+    safe_cap = max(0.01, float(daily_usd_cap)) if math.isfinite(daily_usd_cap) else 150.0
+    metrics.set_gauge("gateway_daily_spend_usd", round(safe_spend, 6))
+    metrics.set_gauge("gateway_daily_cap_usd", round(safe_cap, 6))
+    metrics.set_gauge("gateway_spend_ratio", round(safe_spend / safe_cap, 6))
+
+
 def record_security_event(event: str, *, reason: str = "", **fields: Any) -> None:
     """Log a structured OWASP security event at WARNING and increment `ssra_security_events_total`."""
     metrics.inc("security_events_total", labels={"event": event})

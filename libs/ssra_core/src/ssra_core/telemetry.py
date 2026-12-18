@@ -1,17 +1,33 @@
-"""OpenTelemetry GenAI & MCP semantic conventions (v1.42 2026) & FinOps cost discipline (Sections 8.1, 13 & 14.3)."""
+"""OpenTelemetry GenAI & MCP semantic conventions (`v0.1.0`, Nov 2026 / semconv v1.45.0), OTLP/HTTP exporter & FinOps cost discipline (Sections 8.1, 13 & 14.3)."""
 
 from __future__ import annotations
 
+import http.client
+import json
 import math
+import os
 import re
 import secrets
+import time
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Any, Literal
+from urllib.parse import urlparse
 
 from ssra_core.contracts import ChannelName, IntentName, LocaleCode, RiskTier
 from ssra_core.ids import new_id
 
 _W3C_TRACEPARENT_RE = re.compile(r"^00-([0-9a-f]{32})-([0-9a-f]{16})-([0-9a-f]{2})$")
+_ALLOWED_CAPTURE_CONTENT_MODES = frozenset(
+    {"NO_CONTENT", "SPAN_ONLY", "EVENT_ONLY", "SPAN_AND_EVENT"}
+)
+
+
+def get_genai_capture_content_mode(env: Mapping[str, str] | None = None) -> str:
+    """Enforce OTel GenAI `v0.1.0` `OTEL_INSTRUMENTATION_GENAI_CAPTURE_CONTENT` (defaults fail-closed to `NO_CONTENT`)."""
+    source = env if env is not None else os.environ
+    raw = str(source.get("OTEL_INSTRUMENTATION_GENAI_CAPTURE_CONTENT", "") or "").strip().upper()
+    return raw if raw in _ALLOWED_CAPTURE_CONTENT_MODES else "NO_CONTENT"
 
 
 def ensure_w3c_traceparent(traceparent: str | None = None) -> str:
@@ -28,7 +44,7 @@ def ensure_w3c_traceparent(traceparent: str | None = None) -> str:
 
 @dataclass(frozen=True)
 class McpSpanAttributes:
-    """OpenTelemetry GenAI & MCP Semantic Conventions (v1.39-v1.42 `semantic-conventions-genai`)."""
+    """OpenTelemetry GenAI & MCP Semantic Conventions (`semantic-conventions-genai v0.1.0`)."""
 
     span_name: str
     mcp_method_name: str
@@ -40,24 +56,30 @@ class McpSpanAttributes:
     gen_ai_tool_type: str
     ssra_risk_tier: str
     ssra_data_classification: str
-    rpc_response_status_code: str
+    rpc_status_code: str
     traceparent: str
+    gen_ai_agent_name: str = "ssra-assist"
+    gen_ai_conversation_id: str = ""
 
     def to_otel_dict(self) -> dict[str, str]:
-        """Serialize MCP span attributes to an OpenTelemetry attribute dictionary."""
-        return {
+        """Serialize MCP span attributes per OTel GenAI `v0.1.0` (using `rpc.status_code`)."""
+        attrs = {
             "mcp.method.name": self.mcp_method_name,
             "mcp.protocol.version": self.mcp_protocol_version,
             "mcp.server.name": self.mcp_server_name,
             "gen_ai.operation.name": self.gen_ai_operation_name,
+            "gen_ai.agent.name": self.gen_ai_agent_name,
             "gen_ai.tool.name": self.gen_ai_tool_name,
             "gen_ai.tool.call.id": self.gen_ai_tool_call_id,
             "gen_ai.tool.type": self.gen_ai_tool_type,
             "ssra.risk_tier": self.ssra_risk_tier,
             "ssra.data_classification": self.ssra_data_classification,
-            "rpc.response.status_code": self.rpc_response_status_code,
+            "rpc.status_code": self.rpc_status_code,
             "traceparent": self.traceparent,
         }
+        if self.gen_ai_conversation_id:
+            attrs["gen_ai.conversation.id"] = self.gen_ai_conversation_id
+        return attrs
 
 
 def build_mcp_span_attributes(
@@ -71,6 +93,7 @@ def build_mcp_span_attributes(
     tool_call_id: str | None = None,
     status_code: str = "OK",
     traceparent: str | None = None,
+    conversation_id: str = "",
 ) -> McpSpanAttributes:
     """Construct standardized OpenTelemetry MCP span attributes per `{mcp.method.name} {target}` convention."""
     resolved_tp = ensure_w3c_traceparent(traceparent)
@@ -87,14 +110,17 @@ def build_mcp_span_attributes(
         gen_ai_tool_type="extension",
         ssra_risk_tier=tier.value,
         ssra_data_classification=data_classification,
-        rpc_response_status_code=status_code,
+        rpc_status_code=status_code,
         traceparent=resolved_tp,
+        gen_ai_conversation_id=conversation_id,
     )
 
 
 @dataclass(frozen=True)
 class GenAISpanAttributes:
-    gen_ai_system: str
+    """OpenTelemetry GenAI `v0.1.0` span attributes (`gen_ai.provider.name`, `gen_ai.operation.name`, cache usage)."""
+
+    gen_ai_provider_name: str
     gen_ai_request_model: str
     gen_ai_usage_input_tokens: int
     gen_ai_usage_output_tokens: int
@@ -106,15 +132,20 @@ class GenAISpanAttributes:
     ssra_estimated_cost_usd: float
     gen_ai_usage_cache_read_input_tokens: int = 0
     gen_ai_response_ttft_ms: float = 0.0
+    gen_ai_operation_name: str = "invoke_agent"
+    gen_ai_agent_name: str = "ssra-assist"
+    gen_ai_conversation_id: str = ""
 
     def to_otel_dict(self) -> dict[str, Any]:
-        """Serialize GenAI span attributes to an OpenTelemetry attribute dictionary."""
-        return {
-            "gen_ai.system": self.gen_ai_system,
+        """Serialize GenAI span attributes per OTel `semantic-conventions-genai v0.1.0`."""
+        attrs: dict[str, Any] = {
+            "gen_ai.provider.name": self.gen_ai_provider_name,
+            "gen_ai.operation.name": self.gen_ai_operation_name,
+            "gen_ai.agent.name": self.gen_ai_agent_name,
             "gen_ai.request.model": self.gen_ai_request_model,
             "gen_ai.usage.input_tokens": self.gen_ai_usage_input_tokens,
             "gen_ai.usage.output_tokens": self.gen_ai_usage_output_tokens,
-            "gen_ai.usage.cache_read_input_tokens": self.gen_ai_usage_cache_read_input_tokens,
+            "gen_ai.usage.cache_read.input_tokens": self.gen_ai_usage_cache_read_input_tokens,
             "gen_ai.response.ttft_ms": self.gen_ai_response_ttft_ms,
             "ssra.channel": self.ssra_channel,
             "ssra.locale": self.ssra_locale,
@@ -123,6 +154,9 @@ class GenAISpanAttributes:
             "ssra.knowledge_snapshot": self.ssra_knowledge_snapshot,
             "ssra.cost.estimated_usd": self.ssra_estimated_cost_usd,
         }
+        if self.gen_ai_conversation_id:
+            attrs["gen_ai.conversation.id"] = self.gen_ai_conversation_id
+        return attrs
 
 
 def build_genai_span_attributes(
@@ -138,12 +172,14 @@ def build_genai_span_attributes(
     cached_input_tokens: int = 0,
     ttft_ms: float = 0.0,
     sms_segments: int = 0,
+    provider_name: str = "ssra.sovereign.vllm",
+    operation_name: str = "invoke_agent",
+    conversation_id: str = "",
 ) -> GenAISpanAttributes:
-    """Build OpenTelemetry GenAI span attributes with sovereign GPU prefix-cache cost attribution."""
+    """Build OpenTelemetry GenAI `v0.1.0` span attributes with sovereign prefix-cache cost attribution."""
     intent_val = intent.value if isinstance(intent, IntentName) else str(intent)
     bounded_cached = max(0, min(input_tokens, cached_input_tokens))
     uncached_input = max(0, input_tokens - bounded_cached)
-    # Sovereign GPU baseline cost attribution (90% discount on vLLM prefix-cached input tokens)
     token_cost = (
         (uncached_input * 0.0001) + (bounded_cached * 0.00001) + (max(0, output_tokens) * 0.0003)
     ) / 1000.0
@@ -154,12 +190,14 @@ def build_genai_span_attributes(
     else:
         channel_cost = 0.0
     return GenAISpanAttributes(
-        gen_ai_system="ssra.sovereign.vllm",
+        gen_ai_provider_name=provider_name,
         gen_ai_request_model=model,
         gen_ai_usage_input_tokens=input_tokens,
         gen_ai_usage_output_tokens=output_tokens,
         gen_ai_usage_cache_read_input_tokens=bounded_cached,
         gen_ai_response_ttft_ms=round(max(0.0, ttft_ms), 2) if math.isfinite(ttft_ms) else 0.0,
+        gen_ai_operation_name=operation_name,
+        gen_ai_conversation_id=conversation_id,
         ssra_channel=channel.value,
         ssra_locale=locale.value,
         ssra_intent=intent_val,
@@ -167,6 +205,188 @@ def build_genai_span_attributes(
         ssra_knowledge_snapshot=knowledge_snapshot,
         ssra_estimated_cost_usd=round(token_cost + channel_cost, 8),
     )
+
+
+def build_genai_evaluation_event(
+    *,
+    evaluation_name: str,
+    score_value: float,
+    score_label: str,
+    explanation: str = "",
+    conversation_id: str = "",
+    traceparent: str | None = None,
+) -> dict[str, Any]:
+    """Build an OpenTelemetry GenAI `v0.1.0` `gen_ai.evaluation.result` event payload."""
+    attrs: dict[str, Any] = {
+        "gen_ai.evaluation.name": evaluation_name,
+        "gen_ai.evaluation.score.value": round(float(score_value), 4),
+        "gen_ai.evaluation.score.label": score_label,
+    }
+    if explanation:
+        attrs["gen_ai.evaluation.explanation"] = explanation[:240]
+    if conversation_id:
+        attrs["gen_ai.conversation.id"] = conversation_id
+    return {
+        "event_name": "gen_ai.evaluation.result",
+        "traceparent": ensure_w3c_traceparent(traceparent),
+        "attributes": attrs,
+    }
+
+
+def _otel_kv(key: str, val: Any) -> dict[str, Any]:
+    if isinstance(val, bool):
+        return {"key": key, "value": {"boolValue": val}}
+    if isinstance(val, int):
+        return {"key": key, "value": {"intValue": str(val)}}
+    if isinstance(val, float):
+        return {"key": key, "value": {"doubleValue": val}}
+    return {"key": key, "value": {"stringValue": str(val)}}
+
+
+class OtlpHttpTelemetryExporter:
+    """Zero-dependency OTLP/HTTP JSON exporter for GenAI/MCP spans and `gen_ai.evaluation.result` events."""
+
+    def __init__(
+        self,
+        *,
+        endpoint: str | None = None,
+        service_name: str = "ssra-agent-runtime",
+        transport: Callable[[str, bytes], None] | None = None,
+    ) -> None:
+        self._explicit_endpoint = endpoint
+        self.service_name = service_name
+        self._transport = transport
+
+    def _resolve_endpoint(self) -> str:
+        raw = (
+            self._explicit_endpoint
+            if self._explicit_endpoint is not None
+            else os.getenv("OTEL_EXPORTER_OTLP_ENDPOINT", "")
+        )
+        return raw.strip().rstrip("/")
+
+    def _post_json(self, url: str, payload: dict[str, Any]) -> bool:
+        parsed = urlparse(url)
+        if parsed.scheme not in ("http", "https") or not parsed.hostname:
+            return False
+        body = json.dumps(payload, separators=(",", ":")).encode("utf-8")
+        try:
+            if self._transport is not None:
+                self._transport(url, body)
+                return True
+            conn_cls = (
+                http.client.HTTPSConnection
+                if parsed.scheme == "https"
+                else http.client.HTTPConnection
+            )
+            conn = conn_cls(parsed.hostname, parsed.port, timeout=1.5)
+            try:
+                conn.request(
+                    "POST",
+                    parsed.path or "/",
+                    body=body,
+                    headers={"Content-Type": "application/json"},
+                )
+                resp = conn.getresponse()
+                resp.read()
+                return 200 <= resp.status < 300
+            finally:
+                conn.close()
+        except Exception:
+            return False
+
+    def emit_span(
+        self,
+        *,
+        name: str,
+        attributes: Mapping[str, Any],
+        traceparent: str | None = None,
+        start_time_unix_nano: int | None = None,
+        end_time_unix_nano: int | None = None,
+        status_ok: bool = True,
+    ) -> bool:
+        """Export one OTLP/HTTP JSON span to `{endpoint}/v1/traces`; no-op when endpoint is unset."""
+        endpoint = self._resolve_endpoint()
+        if not endpoint:
+            return False
+        tp = ensure_w3c_traceparent(traceparent)
+        parts = tp.split("-")
+        now_ns = time.time_ns()
+        start_ns = start_time_unix_nano or now_ns
+        end_ns = max(start_ns, end_time_unix_nano or now_ns)
+        payload = {
+            "resourceSpans": [
+                {
+                    "resource": {
+                        "attributes": [
+                            _otel_kv("service.name", self.service_name),
+                            _otel_kv("gen_ai.capture_content", get_genai_capture_content_mode()),
+                        ]
+                    },
+                    "scopeSpans": [
+                        {
+                            "scope": {"name": "ssra.genai.otel", "version": "0.1.0"},
+                            "spans": [
+                                {
+                                    "traceId": parts[1],
+                                    "spanId": secrets.token_hex(8),
+                                    "parentSpanId": parts[2],
+                                    "name": name,
+                                    "kind": 1,
+                                    "startTimeUnixNano": str(start_ns),
+                                    "endTimeUnixNano": str(end_ns),
+                                    "attributes": [_otel_kv(k, v) for k, v in attributes.items()],
+                                    "status": {"code": 1 if status_ok else 2},
+                                }
+                            ],
+                        }
+                    ],
+                }
+            ]
+        }
+        return self._post_json(f"{endpoint}/v1/traces", payload)
+
+    def emit_log_event(
+        self,
+        *,
+        event_name: str,
+        attributes: Mapping[str, Any],
+        traceparent: str | None = None,
+    ) -> bool:
+        """Export one OTLP/HTTP JSON log event (e.g. `gen_ai.evaluation.result`) to `{endpoint}/v1/logs`."""
+        endpoint = self._resolve_endpoint()
+        if not endpoint:
+            return False
+        tp = ensure_w3c_traceparent(traceparent)
+        parts = tp.split("-")
+        now_ns = time.time_ns()
+        payload = {
+            "resourceLogs": [
+                {
+                    "resource": {"attributes": [_otel_kv("service.name", self.service_name)]},
+                    "scopeLogs": [
+                        {
+                            "scope": {"name": "ssra.genai.otel", "version": "0.1.0"},
+                            "logRecords": [
+                                {
+                                    "timeUnixNano": str(now_ns),
+                                    "severityNumber": 9,
+                                    "severityText": "INFO",
+                                    "eventName": event_name,
+                                    "traceId": parts[1],
+                                    "spanId": parts[2],
+                                    "attributes": [_otel_kv(k, v) for k, v in attributes.items()],
+                                }
+                            ],
+                        }
+                    ],
+                }
+            ]
+        }
+        return self._post_json(f"{endpoint}/v1/logs", payload)
+
+
+otlp_exporter = OtlpHttpTelemetryExporter()
 
 
 FinOpsAction = Literal[

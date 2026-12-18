@@ -30,6 +30,7 @@ from ssra_core import (
     SSRAError,
     UpstreamCircuitBreaker,
     ensure_w3c_traceparent,
+    get_active_traceparent,
 )
 from ssra_llm import (
     RISK_TIER_HEADER,
@@ -148,7 +149,7 @@ class GovernedLlmClient:
         )
         headers = {
             RISK_TIER_HEADER: tier.value,
-            "traceparent": ensure_w3c_traceparent(traceparent),
+            "traceparent": ensure_w3c_traceparent(traceparent or get_active_traceparent()),
         }
         started = time.monotonic()
         try:

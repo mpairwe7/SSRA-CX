@@ -6,6 +6,7 @@ for SSRA Assist (October 2026 OpenTelemetry Log Data Model & OWASP ASVS 5.0 V16)
 
 from __future__ import annotations
 
+import contextlib
 import contextvars
 import datetime
 import json
@@ -13,6 +14,8 @@ import logging
 import os
 import re
 import traceback
+import unicodedata
+from collections.abc import Generator
 from typing import Any
 
 from ssra_core.telemetry import ensure_w3c_traceparent
@@ -45,6 +48,8 @@ _STANDARD_ATTRS = frozenset(
 _NOISY_LOGGERS = ("httpx", "httpcore", "urllib3", "hpack", "multipart")
 
 _ARABIC_INDIC_TRANS = str.maketrans("٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹", "01234567890123456789")
+_VARIATION_SELECTOR_RE = re.compile(r"[\uFE00-\uFE0F\U000E0100-\U000E01EF]")
+_VALID_REQ_ID_CTX_RE = re.compile(r"^[A-Za-z0-9._:-]{1,64}$")
 _MAX_LOG_SCRUB_DEPTH = 8
 _LOG_BEARER_TOKEN_RE = re.compile(r"\b(Bearer)\s+[A-Za-z0-9._~+/=-]{1,}\b", re.IGNORECASE)
 _LOG_PHONE_RE = re.compile(
@@ -91,7 +96,7 @@ def _is_sensitive_key_value(key: str, value: Any) -> bool:
 
 
 def redact_log_pii_text(text: str) -> str:
-    """Scrub taxpayer TINs, phone numbers, emails (preserving official SSRA/NRA domains), OTPs, and Bearer tokens from log text."""
+    """Scrub invisible Cf/Variation-Selector obfuscation, TINs, phones, emails, OTPs, and Bearer tokens."""
     if not text:
         return text
 
@@ -101,7 +106,9 @@ def redact_log_pii_text(text: str) -> str:
             return match.group(0)
         return "[REDACTED_EMAIL]"
 
-    normalized = text.translate(_ARABIC_INDIC_TRANS)
+    no_vs = _VARIATION_SELECTOR_RE.sub("", text)
+    no_cf = "".join(ch for ch in no_vs if unicodedata.category(ch) != "Cf")
+    normalized = no_cf.translate(_ARABIC_INDIC_TRANS)
     scrubbed = _LOG_BEARER_TOKEN_RE.sub(r"\1 [REDACTED_TOKEN]", normalized)
     scrubbed = _LOG_EMAIL_RE.sub(_email_repl, scrubbed)
     scrubbed = _LOG_OTP_RE.sub(r"\1=[REDACTED_OTP]", scrubbed)
@@ -154,6 +161,39 @@ def get_current_span_id() -> str:
 def get_current_request_id() -> str:
     """Return the active `X-Request-ID` for the current execution context."""
     return REQUEST_ID.get()
+
+
+def get_active_traceparent() -> str | None:
+    """Return the active W3C `traceparent` from contextvars when bound, else None."""
+    trace_id = ACTIVE_TRACE_ID.get()
+    span_id = ACTIVE_SPAN_ID.get()
+    if trace_id and span_id:
+        return f"00-{trace_id}-{span_id}-01"
+    return None
+
+
+@contextlib.contextmanager
+def bind_w3c_trace_context(
+    traceparent: str | None = None,
+    *,
+    request_id: str | None = None,
+) -> Generator[tuple[str, str, str]]:
+    """Bind W3C traceparent and request_id to contextvars and guarantee clean token reset on exit."""
+    resolved = ensure_w3c_traceparent(traceparent)
+    parts = resolved.split("-")
+    trace_id = parts[1]
+    span_id = parts[2]
+    raw_req = (request_id or "").strip()
+    resolved_req_id = raw_req if _VALID_REQ_ID_CTX_RE.match(raw_req) else f"req-{trace_id[:16]}"
+    trace_tok = ACTIVE_TRACE_ID.set(trace_id)
+    span_tok = ACTIVE_SPAN_ID.set(span_id)
+    req_tok = REQUEST_ID.set(resolved_req_id)
+    try:
+        yield resolved, trace_id, span_id
+    finally:
+        REQUEST_ID.reset(req_tok)
+        ACTIVE_SPAN_ID.reset(span_tok)
+        ACTIVE_TRACE_ID.reset(trace_tok)
 
 
 class RequestContextFilter(logging.Filter):

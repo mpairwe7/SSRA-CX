@@ -203,6 +203,8 @@ services:
       # retrieval-only; the GPU stack (docker-compose.gpu.yml) sets it by default.
       SSRA_LLM_GATEWAY_URL: ${SSRA_LLM_GATEWAY_URL:-}
       SSRA_LLM_COMPOSE_MODE: ${SSRA_LLM_COMPOSE_MODE:-off}
+      OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
+      OTEL_INSTRUMENTATION_GENAI_CAPTURE_CONTENT: ${OTEL_INSTRUMENTATION_GENAI_CAPTURE_CONTENT:-NO_CONTENT}
     expose:
       - "8001"
     # Principle 8: Attached only to internal network; zero direct host port exposure or outbound internet access
@@ -378,6 +380,86 @@ services:
       options:
         max-size: "10m"
         max-file: "3"
+
+  # Sovereign Observability Stack (`--profile observability`): OTel Collector, Prometheus, Alertmanager, Loki, Blackbox
+  otel-collector:
+    <<: *hardened-defaults
+    profiles: ["observability"]
+    image: otel/opentelemetry-collector-contrib:0.140.1@sha256:5901567d6f684547bafee53f02403869b5655e13a4e0af65aa6ae9f6301075d9
+    user: "10001:10001"
+    read_only: true
+    command: ["--config=/etc/otelcol/config.yaml"]
+    volumes:
+      - ../observability/otel-collector-config.yaml:/etc/otelcol/config.yaml:ro
+    expose:
+      - "4317"
+      - "4318"
+      - "8888"
+      - "8889"
+      - "13133"
+    networks:
+      - sovereign_internal_net
+
+  prometheus:
+    <<: *hardened-defaults
+    profiles: ["observability"]
+    image: prom/prometheus:v3.7.3@sha256:49214755b6153f90a597adcbff0252cc61069f8ab69ce8411285cd4a560e8038
+    user: "65534:65534"
+    read_only: true
+    tmpfs:
+      - /prometheus:rw,noexec,nosuid,size=512m
+    volumes:
+      - ../observability/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ../observability/recording-rules.yml:/etc/prometheus/recording-rules.yml:ro
+      - ../observability/alerting-rules.yml:/etc/prometheus/alerting-rules.yml:ro
+    ports:
+      - "127.0.0.1:9090:9090"
+    networks:
+      - sovereign_internal_net
+
+  alertmanager:
+    <<: *hardened-defaults
+    profiles: ["observability"]
+    image: prom/alertmanager:v0.29.0@sha256:88743b63b3e09ea6e31e140ced5bf45f4a8e82c617c2a963f78841f4995ad1d7
+    user: "65534:65534"
+    read_only: true
+    tmpfs:
+      - /alertmanager:rw,noexec,nosuid,size=64m
+    volumes:
+      - ../observability/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
+    expose:
+      - "9093"
+    networks:
+      - sovereign_internal_net
+
+  loki:
+    <<: *hardened-defaults
+    profiles: ["observability"]
+    image: grafana/loki:3.5.7@sha256:0eaee7bf39cc83aaef46914fb58f287d4f4c4be6ec96b86c2ed55719a75e49c8
+    user: "10001:10001"
+    read_only: true
+    command: ["-config.file=/etc/loki/local-config.yaml"]
+    tmpfs:
+      - /loki:rw,noexec,nosuid,size=512m
+    volumes:
+      - ../observability/loki.yaml:/etc/loki/local-config.yaml:ro
+    expose:
+      - "3100"
+    networks:
+      - sovereign_internal_net
+
+  blackbox-exporter:
+    <<: *hardened-defaults
+    profiles: ["observability"]
+    image: prom/blackbox-exporter:v0.27.0@sha256:a50c4c0eda297baa1678cd4dc4712a67fdea713b832d43ce7fcc5f9bea05094d
+    user: "65534:65534"
+    read_only: true
+    volumes:
+      - ../observability/blackbox.yml:/etc/blackbox_exporter/config.yml:ro
+    expose:
+      - "9115"
+    networks:
+      - sovereign_internal_net
 
 networks:
   edge_net:

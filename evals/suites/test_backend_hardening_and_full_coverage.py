@@ -1592,7 +1592,7 @@ def test_runtime_nodes_subgraphs_gateway_and_channels_remaining_branches() -> No
         tier=RiskTier.T0,
     )
     otel_map = span_attrs.to_otel_dict()
-    assert otel_map["gen_ai.usage.cache_read_input_tokens"] == 800
+    assert otel_map["gen_ai.usage.cache_read.input_tokens"] == 800
     assert otel_map["gen_ai.response.ttft_ms"] == 420.5
 
     fin_normal = evaluate_finops_turn_budget(tier=RiskTier.T0, daily_budget_utilization=0.40)

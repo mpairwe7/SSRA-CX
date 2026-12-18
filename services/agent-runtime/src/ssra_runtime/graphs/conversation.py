@@ -7,9 +7,11 @@ Executes the 11-node deterministic shell in strict order:
 
 from __future__ import annotations
 
+import os
 import re
 import threading
 import time
+from pathlib import Path
 from typing import Any
 
 from langgraph.checkpoint.memory import InMemorySaver
@@ -31,7 +33,12 @@ from ssra_core import (
     McpErrorCode,
     RiskTier,
     SSRAError,
+    build_agentic_cx_span_attributes,
+    build_genai_evaluation_event,
+    build_genai_span_attributes,
+    get_active_traceparent,
     juba_today,
+    otlp_exporter,
 )
 from ssra_llm import AnonymousT0SemanticCache, PromptRegistry, SovereignModelRouter
 from ssra_security import HashChainedAuditLedger, redact_pii
@@ -129,7 +136,10 @@ class SSRAConversationRuntime:
         replay_store: ConversationReplayStore | None = None,
     ) -> None:
         self.gateway = gateway or GovernedMcpGatewayClient()
-        self.audit_ledger = audit_ledger or HashChainedAuditLedger()
+        audit_path = os.getenv("SSRA_AUDIT_LOG_PATH", "").strip()
+        self.audit_ledger = audit_ledger or HashChainedAuditLedger(
+            Path(audit_path) if audit_path else None
+        )
         self.replay_store = replay_store or ConversationReplayStore()
         self.preference_store = SubjectPreferenceMemoryStore()
         self.model_router = SovereignModelRouter()
@@ -880,5 +890,48 @@ class SSRAConversationRuntime:
             abstained=resp.answer.abstained,
             safety_flags=resp.safety_flags,
             audit_event_hash=resp.audit_event_hash,
+        )
+        # Emit OTel GenAI v0.1.0 invoke_agent span + grounding evaluation event when OTLP endpoint is configured
+        active_tp = get_active_traceparent()
+        gen_span = build_genai_span_attributes(
+            model=str(
+                (final_state.get("generation_trace") or {}).get("model_route")
+                or route_decision.selected_model
+            ),
+            input_tokens=max(1, len(user_text) // 4),
+            output_tokens=max(1, sum(len(s.text) for s in resp.answer.segments) // 4),
+            channel=resp.channel,
+            locale=resp.locale,
+            intent=resp.intent.intent if resp.intent else "deterministic",
+            tier=resp.tier,
+            knowledge_snapshot=active_snapshot,
+            conversation_id=resp.thread_id,
+        )
+        cx_span = build_agentic_cx_span_attributes(
+            goal_id=f"goal_{resp.thread_id}",
+            goal_step_count=max(1, len(resp.artifacts)),
+            goal_outcome=(
+                "abstained"
+                if resp.answer.abstained
+                else ("t4_mandatory_handoff" if resp.tier == RiskTier.T4 else "autonomous_resolved")
+            ),
+            locale=resp.locale,
+        )
+        otlp_exporter.emit_span(
+            name="invoke_agent ssra-assist",
+            attributes={**gen_span.to_otel_dict(), **cx_span.to_otel_dict()},
+            traceparent=active_tp,
+        )
+        eval_ev = build_genai_evaluation_event(
+            evaluation_name="ssra.grounding_faithfulness",
+            score_value=0.0 if resp.answer.abstained else (1.0 if resp.citations else 0.5),
+            score_label="abstained" if resp.answer.abstained else "grounded",
+            conversation_id=resp.thread_id,
+            traceparent=active_tp,
+        )
+        otlp_exporter.emit_log_event(
+            event_name=eval_ev["event_name"],
+            attributes=eval_ev["attributes"],
+            traceparent=eval_ev["traceparent"],
         )
         return resp

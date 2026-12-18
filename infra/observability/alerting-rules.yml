@@ -15,6 +15,28 @@ groups:
           description: "Prometheus has not read /metrics for 2 minutes: the API is down, or the scrape token is wrong (401)."
           runbook_url: "https://github.com/mpairwe7/SSRA-CX/blob/main/docs/runbooks/README.md#1-developer-ci--production-docker-compose-operations-taskfileyml"
 
+      - alert: SsraRuntimeDown
+        expr: up{job="ssra-agent-runtime"} == 0
+        for: 2m
+        labels:
+          severity: critical
+          team: ml
+        annotations:
+          summary: "The SSRA Agent Runtime cannot be scraped"
+          description: "Prometheus has not read agent-runtime /metrics for 2 minutes."
+          runbook_url: "https://github.com/mpairwe7/SSRA-CX/blob/main/docs/runbooks/README.md#1-developer-ci--production-docker-compose-operations-taskfileyml"
+
+      - alert: AgentGatewayDown
+        expr: up{job="ssra-agentgateway"} == 0
+        for: 2m
+        labels:
+          severity: critical
+          team: security
+        annotations:
+          summary: "The governed AI Gateway (agentgateway) cannot be scraped"
+          description: "Governed MCP and LLM egress control plane is unreachable."
+          runbook_url: "https://github.com/mpairwe7/SSRA-CX/blob/main/docs/runbooks/README.md#2-emergency-kill-switches-model-tool-channel"
+
       - alert: SsraAvailabilityBudgetBurnFast
         expr: |
           (ssra:http_errors_5xx:ratio_rate1h > (14.4 * 0.001) and ssra:http_errors_5xx:ratio_rate5m > (14.4 * 0.001))
@@ -146,6 +168,50 @@ groups:
         annotations:
           summary: "Sustained authorisation denials"
           description: "Callers are repeatedly invoking endpoints their role does not allow. Inspect authz_fail log events."
+          runbook_url: "https://github.com/mpairwe7/SSRA-CX/blob/main/docs/runbooks/README.md#2-emergency-kill-switches-model-tool-channel"
+
+      - alert: SsraNumericProvenanceTrigger
+        expr: increase(ssra_guardrail_triggers_total{guard="numeric_provenance"}[5m]) > 0
+        for: 0m
+        labels:
+          severity: critical
+          team: ml
+        annotations:
+          summary: "numeric_provenance guard intercepted an unverified numeric claim"
+          description: "A model draft attempted to emit an unverified statutory figure and was blocked."
+          runbook_url: "https://github.com/mpairwe7/SSRA-CX/blob/main/docs/runbooks/README.md#2-emergency-kill-switches-model-tool-channel"
+
+      - alert: SsraCrossSubjectLeakageAttempt
+        expr: increase(ssra_guardrail_triggers_total{guard="cross_subject_pii"}[5m]) > 0
+        for: 0m
+        labels:
+          severity: critical
+          team: security
+        annotations:
+          summary: "Cross-subject TIN or PII output guard triggered"
+          description: "Immediate SecOps review required for cross-subject PII leakage attempt."
+          runbook_url: "https://github.com/mpairwe7/SSRA-CX/blob/main/docs/runbooks/README.md#2-emergency-kill-switches-model-tool-channel"
+
+      - alert: AgentGatewaySpendCapHigh
+        expr: ssra_gateway_spend_ratio > 0.85
+        for: 5m
+        labels:
+          severity: warning
+          team: security
+        annotations:
+          summary: "AgentGateway daily spend exceeds 85% of cap (ASI08)"
+          description: "Daily inference spend is approaching the configured denial-of-wallet cutoff."
+          runbook_url: "https://github.com/mpairwe7/SSRA-CX/blob/main/docs/runbooks/README.md#2-emergency-kill-switches-model-tool-channel"
+
+      - alert: VoiceCloudFallbackSpike
+        expr: sum(rate(ssra_voice_asr_total{backend!="local_faster_whisper_cpu_int8"}[10m])) / clamp_min(sum(rate(ssra_voice_asr_total[10m])), 0.001) > 0.25
+        for: 10m
+        labels:
+          severity: warning
+          team: ml
+        annotations:
+          summary: "More than 25% of Voice ASR requests fell back to cloud providers"
+          description: "Local CPU faster-whisper may be overloaded or failing; inspect asr-whisper logs."
           runbook_url: "https://github.com/mpairwe7/SSRA-CX/blob/main/docs/runbooks/README.md#2-emergency-kill-switches-model-tool-channel"
 
   - name: ssra-dependencies-and-index

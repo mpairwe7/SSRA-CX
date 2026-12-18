@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import threading
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -114,6 +115,7 @@ class HashChainedAuditLedger:
 
     def __init__(self, storage_path: Path | None = None) -> None:
         """Initialise an append-only hash-chained audit ledger, reloading and verifying persisted WORM lines."""
+        self._lock = threading.RLock()
         self._storage_path = storage_path
         self._events: list[AuditEvent] = []
         self._write_poisoned = False
@@ -192,20 +194,23 @@ class HashChainedAuditLedger:
     @property
     def events(self) -> tuple[AuditEvent, ...]:
         """Return an immutable tuple of recorded audit events."""
-        return tuple(self._events)
+        with self._lock:
+            return tuple(self._events)
 
     def replace_event_for_testing(self, index: int, event: AuditEvent) -> None:
         """Replace an event at index strictly for tamper-detection unit tests."""
-        self._events[index] = event
+        with self._lock:
+            self._events[index] = event
 
     def restore_events(self, events: list[AuditEvent]) -> None:
         """Restore a list of audit events during DR restore drills."""
-        if self._storage_path is not None:
-            raise AuditChainIntegrityError(
-                "Cannot mutate an active file-backed WORM audit ledger via restore_events; "
-                "restore into a fresh ledger file and reload for chain verification"
-            )
-        self._events = list(events)
+        with self._lock:
+            if self._storage_path is not None:
+                raise AuditChainIntegrityError(
+                    "Cannot mutate an active file-backed WORM audit ledger via restore_events; "
+                    "restore into a fresh ledger file and reload for chain verification"
+                )
+            self._events = list(events)
 
     def append(
         self,
@@ -217,74 +222,78 @@ class HashChainedAuditLedger:
         on_behalf_of: str | None = None,
         at: datetime | None = None,
     ) -> AuditEvent:
-        """Append a new cryptographically hash-chained AuditEvent to the ledger."""
-        prev_hash = self._events[-1].hash if self._events else GENESIS_HASH
-        event_id = new_id("aud")
-        timestamp = at or utc_now()
-        digest = compute_canonical_digest(payload)
-        safe_actor = _sanitise_audit_field(actor)
-        safe_obo = _sanitise_audit_field(on_behalf_of) if on_behalf_of is not None else None
-        safe_action = _sanitise_audit_field(action)
-        safe_resource = _sanitise_audit_field(resource)
-        event_hash = compute_audit_event_hash(
-            prev_hash=prev_hash,
-            event_id=event_id,
-            actor=safe_actor,
-            on_behalf_of=safe_obo,
-            action=safe_action,
-            resource=safe_resource,
-            digest=digest,
-            at_iso=timestamp.isoformat(),
-        )
-        event = AuditEvent(
-            id=event_id,
-            actor=safe_actor,
-            on_behalf_of=safe_obo,
-            action=safe_action,
-            resource=safe_resource,
-            digest=digest,
-            prev_hash=prev_hash,
-            hash=event_hash,
-            at=timestamp,
-        )
-        self._persist_event(event)
-        self._events.append(event)
-        return event
+        """Append a new cryptographically hash-chained AuditEvent to the ledger (thread-safe)."""
+        with self._lock:
+            prev_hash = self._events[-1].hash if self._events else GENESIS_HASH
+            event_id = new_id("aud")
+            timestamp = at or utc_now()
+            digest = compute_canonical_digest(payload)
+            safe_actor = _sanitise_audit_field(actor)
+            safe_obo = _sanitise_audit_field(on_behalf_of) if on_behalf_of is not None else None
+            safe_action = _sanitise_audit_field(action)
+            safe_resource = _sanitise_audit_field(resource)
+            event_hash = compute_audit_event_hash(
+                prev_hash=prev_hash,
+                event_id=event_id,
+                actor=safe_actor,
+                on_behalf_of=safe_obo,
+                action=safe_action,
+                resource=safe_resource,
+                digest=digest,
+                at_iso=timestamp.isoformat(),
+            )
+            event = AuditEvent(
+                id=event_id,
+                actor=safe_actor,
+                on_behalf_of=safe_obo,
+                action=safe_action,
+                resource=safe_resource,
+                digest=digest,
+                prev_hash=prev_hash,
+                hash=event_hash,
+                at=timestamp,
+            )
+            self._persist_event(event)
+            self._events.append(event)
+            return event
 
     def compute_merkle_root(self) -> str:
         """Return the deterministic SHA-256 Merkle root over all recorded audit event hashes."""
-        return compute_merkle_root([ev.hash for ev in self._events])
+        with self._lock:
+            return compute_merkle_root([ev.hash for ev in self._events])
 
     def export_forensic_bundle(self) -> dict[str, Any]:
         """Export a self-contained cryptographic audit bundle for regulatory cross-examination."""
-        chain_valid = self.verify_integrity()
-        return {
-            "genesis_hash": GENESIS_HASH,
-            "latest_hash": self._events[-1].hash if self._events else GENESIS_HASH,
-            "merkle_root": self.compute_merkle_root(),
-            "event_count": len(self._events),
-            "chain_valid": chain_valid,
-            "durable_storage": self._storage_path is not None,
-            "events": [ev.model_dump(mode="json") for ev in self._events],
-        }
+        with self._lock:
+            chain_valid = self.verify_integrity()
+            return {
+                "genesis_hash": GENESIS_HASH,
+                "latest_hash": self._events[-1].hash if self._events else GENESIS_HASH,
+                "merkle_root": self.compute_merkle_root(),
+                "event_count": len(self._events),
+                "chain_valid": chain_valid,
+                "durable_storage": self._storage_path is not None,
+                "events": [ev.model_dump(mode="json") for ev in self._events],
+            }
 
     def verify_integrity(self) -> bool:
         """Verify the unbroken SHA-256 hash chain from GENESIS_HASH through the latest event."""
-        expected_prev = GENESIS_HASH
-        for ev in self._events:
-            if ev.prev_hash != expected_prev:
-                return False
-            recomputed = compute_audit_event_hash(
-                prev_hash=ev.prev_hash,
-                event_id=ev.id,
-                actor=ev.actor,
-                on_behalf_of=ev.on_behalf_of,
-                action=ev.action,
-                resource=ev.resource,
-                digest=ev.digest,
-                at_iso=ev.at.isoformat(),
-            )
-            if ev.hash != recomputed:
-                return False
-            expected_prev = ev.hash
-        return True
+        with self._lock:
+            expected_prev = GENESIS_HASH
+            for ev in self._events:
+                if ev.prev_hash != expected_prev:
+                    return False
+                recomputed = compute_audit_event_hash(
+                    prev_hash=ev.prev_hash,
+                    event_id=ev.id,
+                    actor=ev.actor,
+                    on_behalf_of=ev.on_behalf_of,
+                    action=ev.action,
+                    resource=ev.resource,
+                    digest=ev.digest,
+                    at_iso=ev.at.isoformat(),
+                )
+                if ev.hash != recomputed:
+                    return False
+                expected_prev = ev.hash
+            return True

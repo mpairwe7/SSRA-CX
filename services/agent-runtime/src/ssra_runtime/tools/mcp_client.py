@@ -24,6 +24,7 @@ from ssra_core import (
     UpstreamCircuitBreaker,
     ensure_w3c_traceparent,
     execute_with_idempotent_retry,
+    get_active_traceparent,
     new_id,
 )
 from ssra_mcp import StatelessMcpServer
@@ -303,7 +304,7 @@ class GovernedMcpGatewayClient:
             )
             bearer = f"Bearer {exchanged}"
 
-        resolved_tp = ensure_w3c_traceparent(traceparent)
+        resolved_tp = ensure_w3c_traceparent(traceparent or get_active_traceparent())
         cb = self._circuit_breakers[server_name]
         is_retryable_read = bool(tool.annotations.readOnlyHint and tool.annotations.idempotentHint)
 

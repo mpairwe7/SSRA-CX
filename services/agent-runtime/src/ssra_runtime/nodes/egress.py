@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from ssra_core import get_current_trace_id
 from ssra_llm import PromptRegistry
 from ssra_security import HashChainedAuditLedger
 
@@ -35,6 +36,7 @@ def egress_node(
             "abstained": answer.abstained if answer else True,
             "knowledge_snapshot": str(state.get("knowledge_snapshot_version") or "2026.10.1"),
             "prompt_version": PromptRegistry.load_default().version,
+            "trace_id": get_current_trace_id(),
             "generation": state.get("generation_trace"),
             "retrieval": state.get("retrieval_diagnostics"),
         },

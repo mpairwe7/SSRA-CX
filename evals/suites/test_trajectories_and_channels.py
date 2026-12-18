@@ -129,7 +129,7 @@ def test_openbao_transit_encryption_and_otel_genai_attributes() -> None:
         intent=IntentName.CALCULATE_PAYE,
         tier=RiskTier.T0,
     ).to_otel_dict()
-    assert span_attrs["gen_ai.system"] == "ssra.sovereign.vllm"
+    assert span_attrs["gen_ai.provider.name"] == "ssra.sovereign.vllm"
     assert span_attrs["ssra.channel"] == "whatsapp"
     assert span_attrs["ssra.cost.estimated_usd"] > 0.005
 

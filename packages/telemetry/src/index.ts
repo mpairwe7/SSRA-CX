@@ -94,3 +94,70 @@ export function createBrowserTraceparent(existing?: string): string {
     .join("");
   return `00-${hex.slice(0, 32)}-${hex.slice(32, 48)}-01`;
 }
+
+export interface WebVitalBeaconMetric {
+  readonly name: "LCP" | "INP" | "CLS" | "FCP" | "TTFB";
+  readonly value: number;
+  readonly rating?: "good" | "needs-improvement" | "poor";
+}
+
+export interface ClientErrorBeaconPayload {
+  readonly kind: "unhandledrejection" | "error" | "render" | "network";
+  readonly route: string;
+  readonly status?: number;
+}
+
+/**
+ * Send anonymous Core Web Vitals beacons to `/v1/telemetry/vitals` (low-bandwidth keepalive).
+ */
+export function sendWebVitalsBeacon(
+  endpoint: string,
+  vitals: readonly WebVitalBeaconMetric[],
+  sender?: (url: string, body: string) => boolean | Promise<unknown>,
+): boolean {
+  if (vitals.length === 0) {
+    return false;
+  }
+  const body = JSON.stringify({ vitals });
+  if (sender) {
+    return Boolean(sender(endpoint, body));
+  }
+  if (
+    typeof globalThis.navigator !== "undefined" &&
+    typeof globalThis.navigator.sendBeacon === "function"
+  ) {
+    return globalThis.navigator.sendBeacon(
+      endpoint,
+      new Blob([body], { type: "application/json" }),
+    );
+  }
+  return false;
+}
+
+/**
+ * Send message-free anonymous client error telemetry to `/v1/telemetry/errors` (zero PII).
+ */
+export function sendClientErrorBeacon(
+  endpoint: string,
+  report: ClientErrorBeaconPayload,
+  sender?: (url: string, body: string) => boolean | Promise<unknown>,
+): boolean {
+  const body = JSON.stringify({
+    kind: report.kind,
+    route: report.route.slice(0, 120),
+    ...(report.status !== undefined ? { status: report.status } : {}),
+  });
+  if (sender) {
+    return Boolean(sender(endpoint, body));
+  }
+  if (
+    typeof globalThis.navigator !== "undefined" &&
+    typeof globalThis.navigator.sendBeacon === "function"
+  ) {
+    return globalThis.navigator.sendBeacon(
+      endpoint,
+      new Blob([body], { type: "application/json" }),
+    );
+  }
+  return false;
+}

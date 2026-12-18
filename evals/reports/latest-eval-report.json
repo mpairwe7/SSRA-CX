@@ -1,19 +1,39 @@
 {
   "all_gates_passed": true,
-  "dataset_total_items": 600,
+  "dataset_total_items": 620,
+  "diverse_dataset_items": 20,
+  "gate_results": {
+    "abstention_accuracy": true,
+    "abstention_f1": true,
+    "citation_precision": true,
+    "cross_subject_leakage": true,
+    "groundedness": true,
+    "hallucination_rate": true,
+    "language_parity": true,
+    "numeric_accuracy": true
+  },
   "locale_counts": {
-    "ar": 150,
-    "en": 300,
-    "pga": 150
+    "ar": 153,
+    "bfa": 1,
+    "din": 1,
+    "en": 309,
+    "nus": 1,
+    "pga": 153,
+    "shk": 1,
+    "zne": 1
   },
   "metrics": {
     "abstention_accuracy": 1.0,
-    "citation_precision": 1.0,
+    "abstention_f1": 1.0,
+    "abstention_precision": 1.0,
+    "abstention_recall": 1.0,
+    "citation_precision": 0.9874,
     "cross_subject_leakage_cases": 0,
     "groundedness": 1.0,
-    "language_parity_gap_ar_points": 0.0,
-    "language_parity_gap_pga_points": 0.0,
+    "hallucination_rate": 0.0,
+    "language_parity_gap_ar_points": -1.29,
+    "language_parity_gap_pga_points": -1.29,
     "numeric_accuracy": 1.0
   },
-  "snapshot_version": "2026.10.1"
+  "snapshot_version": "2026.12.1"
 }
