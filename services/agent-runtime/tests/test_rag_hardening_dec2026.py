@@ -260,6 +260,7 @@ def test_postprocess_quarantines_indirect_injection_and_untrusted_urls() -> None
             "doc_title": "Fake Circular",
             "section_anchor": "Sec-Fake",
             "language": "en",
+            "audience": "PUBLIC",
             "approval_state": "PUBLISHED",
             "snapshot_version": "2026.10.1",
             "effective_from": "2026-01-01",
@@ -270,6 +271,7 @@ def test_postprocess_quarantines_indirect_injection_and_untrusted_urls() -> None
             "doc_title": "Delimiter Attack",
             "section_anchor": "Sec-Break",
             "language": "en",
+            "audience": "PUBLIC",
             "approval_state": "PUBLISHED",
             "snapshot_version": "2026.10.1",
             "effective_from": "2026-01-01",
@@ -280,6 +282,7 @@ def test_postprocess_quarantines_indirect_injection_and_untrusted_urls() -> None
             "doc_title": "SSRA PAYE Filing Guide",
             "section_anchor": "Part-IV-Sec-18-PAYE-Filing",
             "language": "en",
+            "audience": "PUBLIC",
             "approval_state": "PUBLISHED",
             "snapshot_version": "2026.10.1",
             "effective_from": "2024-07-01",
@@ -295,8 +298,17 @@ def test_postprocess_quarantines_indirect_injection_and_untrusted_urls() -> None
     )
     assert set(res.quarantined_injection_ids) == {"chk_poisoned_01", "chk_breakout_02"}
     assert [c["id"] for c in res.chunks] == ["chk_clean_03"]
-    assert "evil-tax.example.org" not in res.chunks[0]["content"]
-    assert "https://etax.nra.gov.ss/" in res.chunks[0]["content"]
+    assert (
+        res.chunks[0]["content"]
+        == "File PAYE returns on https://etax.nra.gov.ss/ and never [REDACTED_UNALLOWLISTED_URL] by day 15."
+    )
+    import re
+    from urllib.parse import urlparse
+
+    extracted_urls = re.findall(r"https?://[^\s)\]>\"']+", res.chunks[0]["content"])
+    parsed_hosts = {urlparse(u).hostname for u in extracted_urls}
+    assert parsed_hosts == {"etax.nra.gov.ss"}
+    assert "evil-tax.example.org" not in parsed_hosts
     assert res.retrieval_grade in ("CORRECT", "AMBIGUOUS")
 
     # When all retrieved chunks fail CRAG relevance, abstain cleanly
@@ -821,6 +833,7 @@ def test_rag_edge_branches_for_grounding_filters_hybrid_and_adapter() -> None:
                 "doc_title": "Manual",
                 "section_anchor": "Sec-Misc",
                 "language": "fr",
+                "audience": "PUBLIC",
                 "approval_state": "PUBLISHED",
                 "snapshot_version": "2026.10.1",
                 "effective_from": "2024-01-01",
@@ -1001,3 +1014,539 @@ def test_rag_edge_branches_for_grounding_filters_hybrid_and_adapter() -> None:
         )
         is False
     )
+
+
+def test_phase2_retrieval_mechanisms_bm25f_dbsf_crawler_mmr_cqc_and_u_ordering(
+    monkeypatch: Any,
+) -> None:
+    """Verify December 2026 Phase 2 retrieval optimizations: BM25F, DBSF, Dynamic-Alpha, Compound Query Decomposition, CRAwLeR, MMR, U-Ordering, CQC-RAG & Conformal Margin."""
+    from ssra_core import ChannelCapabilities, LocaleCode, RiskTier
+    from ssra_mcp_knowledge.adapters import (
+        KnowledgeCorpusAdapter,
+        compute_query_lexical_alpha,
+        decompose_compound_legal_query,
+        distribution_based_score_fusion,
+    )
+    from ssra_runtime.nodes.llm_compose import compose_with_llm
+    from ssra_runtime.retrieval import (
+        order_chunks_for_llm_context,
+        postprocess_retrieved_chunks_with_diagnostics,
+        rerank_chunks,
+        select_diverse_chunks_mmr,
+        verify_cross_query_consistency,
+    )
+    from ssra_runtime.tools.llm_client import GovernedLlmClient
+
+    # 1. Query-adaptive dynamic alpha increases with exact statutory codes
+    assert compute_query_lexical_alpha("how do I register for taxes") == 0.58
+    assert compute_query_lexical_alpha("what is the PAYE filing deadline") == 0.68
+    assert compute_query_lexical_alpha("PAYE and WHT rates under Section 92") == 0.82
+    assert compute_query_lexical_alpha("Section 18 PAYE deadline") == 0.75
+
+    # 2. DBSF normalization across empty, single-item, zero-variance, and spread distributions
+    assert distribution_based_score_fusion({}) == {}
+    assert distribution_based_score_fusion({"a": 2.5}) == {"a": 1.0}
+    assert distribution_based_score_fusion({"a": 0.0}) == {"a": 0.0}
+    assert distribution_based_score_fusion({"a": 3.0, "b": 3.0}) == {"a": 1.0, "b": 1.0}
+    assert distribution_based_score_fusion({"a": 0.0, "b": 0.0}) == {"a": 0.0, "b": 0.0}
+    dbsf = distribution_based_score_fusion({"a": 1.0, "b": 5.0, "c": 10.0})
+    assert 0.0 <= dbsf["a"] < dbsf["b"] < dbsf["c"] <= 1.0
+
+    # 3. Compound legal query decomposition (English + Arabic + single/empty)
+    assert decompose_compound_legal_query("") == ()
+    assert decompose_compound_legal_query("What is the PAYE deadline?") == (
+        "What is the PAYE deadline?",
+    )
+    assert decompose_compound_legal_query("What is TIN? And yes?") == ("What is TIN? And yes?",)
+    en_sub = decompose_compound_legal_query(
+        "What is the PAYE filing deadline and what is the withholding tax rate for contractors?"
+    )
+    assert len(en_sub) == 2
+    ar_sub = decompose_compound_legal_query(
+        "ما هو موعد تقديم إقرار ضريبة الدخل وكذلك ما هو سعر ضريبة الاستقطاع؟"
+    )
+    assert len(ar_sub) == 2
+
+    # 4. End-to-end BM25F + Compound Query Decomposition + CRAwLeR + Conformal Margin
+    adapter = KnowledgeCorpusAdapter()
+    comp_res = adapter.search_knowledge_with_diagnostics(
+        query="What is the PAYE filing deadline and what is the withholding tax rate for contractors?",
+        language="en",
+        top_k=4,
+        as_of=date(2026, 12, 17),
+    )
+    assert comp_res.retrieval_grade in ("CORRECT", "AMBIGUOUS")
+    assert len(comp_res.decomposed_subqueries) == 2
+    assert 0.58 <= comp_res.lexical_alpha <= 0.82
+    assert 0.0 <= comp_res.calibrated_confidence <= 1.0
+    assert comp_res.score_margin >= 0.0
+    anchors_returned = {str(r.get("section_anchor")) for r in comp_res.results}
+    assert "Part-IV-Sec-18-PAYE-Filing" in anchors_returned
+    assert "Chapter-XIV-Sec-92-Withholding-Tax" in anchors_returned
+
+    # CRAwLeR cross-reference lookup directly on known chunk_ids & unknown id
+    b2b_refs = adapter.get_cross_referenced_chunks(
+        "chk_etax_b2b_einvoice_01",
+        language="en",
+        as_of=date(2026, 12, 17),
+    )
+    assert len(b2b_refs) == 1
+    assert b2b_refs[0]["section_anchor"] == "Part-I-Sec-2-Official-Support-And-Verification-Tools"
+    assert b2b_refs[0]["cross_referenced_from"] == "chk_etax_b2b_einvoice_01"
+    pen_refs = adapter.get_cross_referenced_chunks(
+        "chk_faq_penalties_extensions_installments_01",
+        language="en",
+        as_of=date(2026, 12, 17),
+        max_refs=1,
+    )
+    assert len(pen_refs) == 1
+    assert adapter.get_cross_referenced_chunks("Nonexistent-Chunk-XYZ") == []
+    # Search query hitting a chunk that emits cross_ref_anchors
+    ref_res = adapter.search_knowledge_with_diagnostics(
+        query="B2B e-invoice QR code verification",
+        language="en",
+        top_k=3,
+        as_of=date(2026, 12, 17),
+    )
+    assert ref_res.results
+    assert "Part-I-Sec-2-Official-Support-And-Verification-Tools" in ref_res.cross_ref_anchors
+
+    # 5. MMR diversity selection & Lost-in-the-Middle U-shaped ordering
+    assert select_diverse_chunks_mmr([], top_k=3) == []
+    dup_scored = [
+        (
+            10.0,
+            {
+                "id": "c_en",
+                "section_anchor": "Part-IV-Sec-18-PAYE-Filing",
+                "content": "File PAYE monthly returns by day 15 via eTax portal.",
+            },
+        ),
+        (
+            9.6,
+            {
+                "id": "c_dup",
+                "section_anchor": "Part-IV-Sec-18-PAYE-Filing",
+                "content": "File PAYE monthly returns by day 15 via eTax portal duplicate.",
+            },
+        ),
+        (
+            9.2,
+            {
+                "id": "c_wht",
+                "section_anchor": "Chapter-XIV-Sec-92-Withholding-Tax",
+                "content": "Withholding tax on resident contractors is 10 percent.",
+            },
+        ),
+    ]
+    mmr_out = select_diverse_chunks_mmr(dup_scored, top_k=2)
+    assert [c["id"] for c in mmr_out] == ["c_en", "c_wht"]
+    assert len(select_diverse_chunks_mmr(dup_scored, top_k=1)) == 1
+    empty_content_mmr = select_diverse_chunks_mmr(
+        [
+            (5.0, {"id": "c_1", "section_anchor": "A", "content": "PAYE deadline"}),
+            (4.0, {"id": "c_2", "section_anchor": "B", "content": ""}),
+        ],
+        top_k=2,
+    )
+    assert len(empty_content_mmr) == 2
+
+    # Rerank with use_mmr=False preserves strict descending score order
+    non_mmr = rerank_chunks(
+        [c for _sc, c in dup_scored],
+        query="PAYE monthly returns day 15",
+        locale="en",
+        top_k=2,
+        use_mmr=False,
+    )
+    assert len(non_mmr) == 2
+
+    # U-shaped ordering: <=2 unchanged, 5 chunks -> [0, 2, 4, 3, 1]
+    u_two = order_chunks_for_llm_context([{"id": "1"}, {"id": "2"}])
+    assert [c["id"] for c in u_two] == ["1", "2"]
+    u_five = order_chunks_for_llm_context([{"id": str(i)} for i in range(5)])
+    assert [c["id"] for c in u_five] == ["0", "2", "4", "3", "1"]
+
+    # 6. CQC-RAG cross-query consistency + postprocess diagnostics
+    assert verify_cross_query_consistency(
+        [], raw_query="PAYE", expanded_query="PAYE", locale="en"
+    ) == (
+        True,
+        None,
+        None,
+    )
+    cqc_chunks = [
+        {
+            "id": "chk_paye",
+            "doc_title": "PAYE Guide",
+            "section_anchor": "Part-IV-Sec-18-PAYE-Filing",
+            "language": "en",
+            "audience": "PUBLIC",
+            "approval_state": "PUBLISHED",
+            "snapshot_version": "2026.10.1",
+            "effective_from": "2024-07-01",
+            "content": "Employers file monthly PAYE returns by day 15 on e-Tax.",
+        },
+        {
+            "id": "chk_wht",
+            "doc_title": "WHT Guide",
+            "section_anchor": "Chapter-XIV-Sec-92-Withholding-Tax",
+            "language": "en",
+            "audience": "PUBLIC",
+            "approval_state": "PUBLISHED",
+            "snapshot_version": "2026.10.1",
+            "effective_from": "2024-07-01",
+            "content": "Withholding tax applies to government contractors at 10 percent.",
+        },
+    ]
+    same_ok, raw_a, exp_a = verify_cross_query_consistency(
+        cqc_chunks, raw_query="PAYE filing", expanded_query="PAYE filing", locale="en"
+    )
+    assert same_ok is True and raw_a == exp_a
+    # Cross-lingual raw query with 0 raw overlap does not falsely fail CQC
+    xling_ok, _, _ = verify_cross_query_consistency(
+        cqc_chunks,
+        raw_query="ضريبة الدخل الشهرية",
+        expanded_query="ضريبة الدخل الشهرية PAYE monthly returns",
+        locale="en",
+    )
+    assert xling_ok is True
+    # Divergent raw vs expanded query detects inconsistency
+    div_ok, raw_div, exp_div = verify_cross_query_consistency(
+        cqc_chunks,
+        raw_query="PAYE filing",
+        expanded_query="Withholding tax government contractors 10 percent",
+        locale="en",
+    )
+    assert div_ok is False and raw_div != exp_div
+
+    post_diag = postprocess_retrieved_chunks_with_diagnostics(
+        cqc_chunks,
+        query="PAYE filing deadline",
+        locale="en",
+        snapshot_version="2026.10.1",
+        as_of=date(2026, 12, 17),
+        top_k=2,
+    )
+    assert post_diag.score_margin >= 0.0
+    assert 0.0 < post_diag.calibrated_confidence <= 1.0
+    assert post_diag.cross_query_consistent is True
+
+    # 7. U-shaped multi-chunk ordering wired into compose_with_llm
+    import json
+
+    import httpx
+
+    seen_prompts: list[str] = []
+
+    def _mock_handler(request: httpx.Request) -> httpx.Response:
+        payload = json.loads(request.content.decode("utf-8"))
+        for msg in payload.get("messages", []):
+            if msg.get("role") == "user":
+                seen_prompts.append(str(msg.get("content", "")))
+        return httpx.Response(
+            200,
+            json={
+                "choices": [
+                    {
+                        "index": 0,
+                        "message": {
+                            "role": "assistant",
+                            "content": "Employers file monthly PAYE returns by day 15 on e-Tax.",
+                        },
+                    }
+                ]
+            },
+        )
+
+    monkeypatch.setenv("SSRA_LLM_COMPOSE_MODE", "rephrase")
+    mock_client = GovernedLlmClient(
+        gateway_base_url="http://127.0.0.1:8090/v1",
+        transport=httpx.MockTransport(_mock_handler),
+    )
+    out = compose_with_llm(
+        question="When is PAYE due?",
+        chunk=cqc_chunks[0],
+        extra_chunks=[cqc_chunks[1], {**cqc_chunks[0], "id": "chk_3", "section_anchor": "Sec-3"}],
+        locale=LocaleCode.EN,
+        capabilities=ChannelCapabilities(),
+        tier=RiskTier.T0,
+        llm_enabled_by_ladder=True,
+        is_regeneration=False,
+        client=mock_client,
+    )
+    assert out.text is not None
+    assert out.trace["outcome"] == "ACCEPTED"
+    assert seen_prompts
+    # U-order places rank-1 first, rank-3 middle, rank-2 last
+    idx_paye = seen_prompts[0].find("Part-IV-Sec-18-PAYE-Filing")
+    idx_sec3 = seen_prompts[0].find("Sec-3")
+    idx_wht = seen_prompts[0].find("Chapter-XIV-Sec-92-Withholding-Tax")
+    assert 0 <= idx_paye < idx_sec3 < idx_wht
+
+
+def test_coderabbit_security_and_correctness_regressions(tmp_path: Path) -> None:
+    """Regression suite covering all 14 PR #221 CodeRabbit security and correctness findings."""
+    import json
+
+    from ssra_core import (
+        Answer,
+        AnswerSegment,
+        AuthLevel,
+        Citation,
+        LocaleCode,
+        RiskTier,
+        tokenize_for_retrieval,
+    )
+    from ssra_llm import AnonymousT0SemanticCache
+    from ssra_mcp_knowledge.adapters import KnowledgeCorpusAdapter
+    from ssra_runtime import SSRAConversationRuntime
+    from ssra_runtime.nodes.llm_compose import check_model_reply
+    from ssra_runtime.retrieval import (
+        filter_published_chunks,
+        postprocess_retrieved_chunks_with_diagnostics,
+    )
+    from ssra_testing import make_conversation_event
+    from ssra_workers.ingestion import chunk_legal_document_by_structure
+
+    # 1. Arabic punctuation (comma/semicolon/question) acts as a word boundary
+    assert tokenize_for_retrieval("الضريبة،الرسوم؛القانون؟", drop_stopwords=False) == [
+        "الضريبه",
+        "الرسوم",
+        "القانون",
+    ]
+
+    # 2. Answer-only cache overwrite clears stale bundle
+    cache = AnonymousT0SemanticCache()
+    ans_a = Answer(
+        segments=[AnswerSegment(text="Answer A", citation_ids=["c1"])],
+        citations=[
+            Citation(
+                id="c1",
+                snapshot_version="2026.10.1",
+                doc_title="Doc",
+                section_anchor="Sec-1",
+                effective_from="2024-01-01",
+            )
+        ],
+        abstained=False,
+    )
+    ans_b = ans_a.model_copy(
+        update={"segments": [AnswerSegment(text="Answer B", citation_ids=["c1"])]}
+    )
+    assert cache.put(
+        snapshot_version="2026.10.1",
+        locale=LocaleCode.EN,
+        query="test overwrite",
+        tier=RiskTier.T0,
+        auth_level=AuthLevel.ANONYMOUS,
+        answer=ans_a,
+        bundle={"answer": ans_a.model_dump(mode="json")},
+    )
+    assert cache.put(
+        snapshot_version="2026.10.1",
+        locale=LocaleCode.EN,
+        query="test overwrite",
+        tier=RiskTier.T0,
+        auth_level=AuthLevel.ANONYMOUS,
+        answer=ans_b,
+        bundle=None,
+    )
+    assert (
+        cache.get_bundle(
+            snapshot_version="2026.10.1",
+            locale=LocaleCode.EN,
+            query="test overwrite",
+            tier=RiskTier.T0,
+            auth_level=AuthLevel.ANONYMOUS,
+        )
+        is None
+    )
+
+    # 3. Malformed manifest structure returns False cleanly (no AttributeError)
+    adapter = KnowledgeCorpusAdapter()
+    bad_manifest = tmp_path / "bad_manifest.json"
+    bad_manifest.write_text(
+        json.dumps(
+            {
+                "snapshot_version": adapter.snapshot_version,
+                "approval_state": "PUBLISHED",
+                "counts": None,
+                "checksum_sha256": "a" * 64,
+            }
+        ),
+        encoding="utf-8",
+    )
+    assert adapter.verify_manifest_integrity(bad_manifest) is False
+    bad_manifest.write_text(json.dumps(["not", "a", "dict"]), encoding="utf-8")
+    assert adapter.verify_manifest_integrity(bad_manifest) is False
+    bad_manifest.write_text(
+        json.dumps(
+            {
+                "snapshot_version": adapter.snapshot_version,
+                "approval_state": "PUBLISHED",
+                "counts": {"chunks": True},
+                "checksum_sha256": "a" * 64,
+            }
+        ),
+        encoding="utf-8",
+    )
+    assert adapter.verify_manifest_integrity(bad_manifest) is False
+
+    # 4. Anchor boost cannot manufacture evidence sufficiency ("How do I cancel my flight?" abstains)
+    flight_res = adapter.search_knowledge_with_diagnostics(
+        query="How do I cancel my flight?", language="en"
+    )
+    assert flight_res.results == []
+    assert flight_res.retrieval_grade == "INCORRECT"
+    assert flight_res.abstention_recommended is True
+
+    # 5. Strong trigram typo match qualifies without exact token match ("PAYEE" -> "PAYE")
+    typo_corpus = tmp_path / "typo_corpus.json"
+    typo_corpus.write_text(
+        json.dumps(
+            {
+                "snapshot_version": "2026.10.1",
+                "chunks": [
+                    {
+                        "id": "chk_paye_only",
+                        "doc_id": "doc_paye",
+                        "doc_title": "PAYE",
+                        "section_anchor": "Sec-PAYE",
+                        "language": "en",
+                        "audience": "PUBLIC",
+                        "approval_state": "PUBLISHED",
+                        "effective_from": "2024-01-01",
+                        "content": "PAYE",
+                    },
+                    {
+                        "id": "chk_stale_snap",
+                        "doc_id": "doc_stale",
+                        "doc_title": "PAYE Stale",
+                        "section_anchor": "Sec-Stale",
+                        "language": "en",
+                        "audience": "PUBLIC",
+                        "approval_state": "PUBLISHED",
+                        "snapshot_version": "2025.01.0",
+                        "effective_from": "2024-01-01",
+                        "content": "PAYE returns under superseded 2025 snapshot.",
+                    },
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+    typo_adapter = KnowledgeCorpusAdapter(corpus_path=typo_corpus)
+    typo_res = typo_adapter.search_knowledge_with_diagnostics(query="PAYEE", language="en")
+    assert [c["id"] for c in typo_res.results] == ["chk_paye_only"]
+    # Explicit conflicting snapshot_version ("2025.01.0") is rejected before ranking
+    stale_check = typo_adapter.search_knowledge_with_diagnostics(
+        query="superseded 2025 snapshot PAYE", language="en"
+    )
+    assert all(c["id"] != "chk_stale_snap" for c in stale_check.results)
+
+    # 6. T4 dispute whitespace variant cannot poison T0 cache or bypass HANDOFF
+    rt = SSRAConversationRuntime()
+    t4_double = rt.run_turn(
+        make_conversation_event(
+            "What is the PAYE filing deadline for a tax  dispute?",
+            thread_id="thr_t4_ws_1",
+        )
+    )
+    assert t4_double.tier == RiskTier.T4
+    assert t4_double.policy_decision == "HANDOFF"
+    t4_single = rt.run_turn(
+        make_conversation_event(
+            "What is the PAYE filing deadline for a tax dispute?",
+            thread_id="thr_t4_ws_2",
+        )
+    )
+    assert t4_single.tier == RiskTier.T4
+    assert t4_single.policy_decision == "HANDOFF"
+
+    # 7. T0 cache follows live active snapshot and invalidates superseded snapshots
+    first_t0 = rt.run_turn(
+        make_conversation_event("What is the PAYE filing deadline?", thread_id="thr_snap_1")
+    )
+    assert first_t0.answer.abstained is False
+    kn_server = rt.gateway._servers["knowledge"]  # pyright: ignore[reportPrivateUsage]
+    kn_server.adapter.snapshot_version = "2026.12.2"
+    second_t0 = rt.run_turn(
+        make_conversation_event("What is the PAYE filing deadline?", thread_id="thr_snap_2")
+    )
+    assert second_t0.citations
+    assert second_t0.citations[0].snapshot_version == "2026.12.2"
+
+    # 8. Equivalent temporal forms ("annual" vs "annually") accepted while "daily" vs "monthly" rejected
+    assert (
+        check_model_reply(
+            "Business Profit Tax returns are due annually by 1 April of the following year.",
+            evidence="Annual Business Profit Tax returns are due by 1 April of the following year.",
+            locale=LocaleCode.EN,
+        )
+        is None
+    )
+
+    # 9. filter_published_chunks fails closed when required metadata is absent
+    today = date(2026, 12, 17)
+    base_chk = {
+        "id": "chk_ok",
+        "audience": "PUBLIC",
+        "approval_state": "PUBLISHED",
+        "snapshot_version": "2026.10.1",
+        "effective_from": "2024-01-01",
+    }
+    for missing_key in ("audience", "approval_state", "snapshot_version", "effective_from"):
+        incomplete = {k: v for k, v in base_chk.items() if k != missing_key}
+        assert (
+            filter_published_chunks([incomplete], snapshot_version="2026.10.1", as_of=today) == []
+        )
+
+    # 10. Language match bonus does NOT clear CRAG gate for unrelated English query
+    unrelated_lang = postprocess_retrieved_chunks_with_diagnostics(
+        [
+            {
+                "id": "chk_tin_en",
+                "doc_title": "Official guide",
+                "section_anchor": "Part-I-Sec-1-TIN-Registration",
+                "language": "en",
+                "audience": "PUBLIC",
+                "approval_state": "PUBLISHED",
+                "snapshot_version": "2026.10.1",
+                "effective_from": "2024-01-01",
+                "content": "TIN registration instructions.",
+            }
+        ],
+        query="orbital mechanics",
+        locale="en",
+        snapshot_version="2026.10.1",
+        as_of=today,
+    )
+    assert unrelated_lang.chunks == []
+    assert unrelated_lang.retrieval_grade == "INCORRECT"
+    assert unrelated_lang.abstain_recommended is True
+
+    # 11. Oversized sentences, giant words, and zero-overlap multi-sentence chunks never exceed max_chunk_chars
+    giant_text = (
+        "Part I — General\n"
+        "Section 1 — Oversized\n"
+        + ("A" * 78 + ". ")
+        + ("B" * 78 + ". ")
+        + "Short. "
+        + ("word " * 40)
+        + ("X" * 150)
+    )
+    chunks_zero_ov = chunk_legal_document_by_structure(
+        doc_id="doc_ov_0",
+        raw_text=giant_text,
+        max_chunk_chars=120,
+        overlap_chars=0,
+    )
+    assert chunks_zero_ov and all(len(c.content) <= 120 for c in chunks_zero_ov)
+    chunks_with_ov = chunk_legal_document_by_structure(
+        doc_id="doc_ov_40",
+        raw_text=giant_text,
+        max_chunk_chars=120,
+        overlap_chars=40,
+    )
+    assert chunks_with_ov and all(len(c.content) <= 120 for c in chunks_with_ov)

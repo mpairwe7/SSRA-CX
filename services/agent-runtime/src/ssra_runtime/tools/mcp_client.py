@@ -139,6 +139,15 @@ class GovernedMcpGatewayClient:
                         )
                 self._pinned_description_hashes[tool_key] = tool.description_sha256
 
+    def get_active_knowledge_snapshot_version(self) -> str:
+        """Return the authoritative active snapshot_version from the mounted knowledge MCP server."""
+        kn_server = self._servers.get("knowledge")
+        adapter = kn_server.adapter if kn_server is not None else None
+        snap = getattr(adapter, "snapshot_version", None) if adapter is not None else None
+        if isinstance(snap, str) and snap.strip():
+            return snap.strip()
+        return ""
+
     def verify_no_cross_server_tool_shadowing(self) -> None:
         """Prevent duplicate tool names or cross-server tool shadowing across the 11 MCP servers (CVE-2026-30856 / MCP03)."""
         seen_tools: dict[str, str] = {}

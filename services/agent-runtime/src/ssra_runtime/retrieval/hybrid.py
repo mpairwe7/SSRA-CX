@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 from datetime import date
 from typing import Any, Literal
@@ -35,6 +36,66 @@ class RetrievalPostprocessResult:
     filtered_out_count: int
     quarantined_injection_ids: tuple[str, ...]
     quarantined_conflict_anchors: tuple[str, ...]
+    score_margin: float = 0.0
+    calibrated_confidence: float = 0.0
+    cross_query_consistent: bool = True
+
+
+def verify_cross_query_consistency(
+    chunks: list[dict[str, Any]],
+    *,
+    raw_query: str,
+    expanded_query: str,
+    locale: str,
+) -> tuple[bool, str | None, str | None]:
+    """CQC-RAG (arXiv:2606.03902): check rank-1 statutory anchor stability between raw and expanded queries.
+
+    For cross-lingual queries where raw tokens score <= 0.0 before termbase translation,
+    consistency defaults to True so multilingual termbase expansion is never penalized.
+    """
+    if not chunks:
+        return True, None, None
+    raw_tokens = list(dict.fromkeys(tokenize_for_retrieval(raw_query, drop_stopwords=True)))
+    exp_tokens = list(dict.fromkeys(tokenize_for_retrieval(expanded_query, drop_stopwords=True)))
+    if not raw_tokens or raw_tokens == exp_tokens:
+        anchor = str(chunks[0].get("section_anchor") or chunks[0].get("id") or "") or None
+        return True, anchor, anchor
+
+    raw_trigrams = char_trigrams(raw_query)
+    exp_trigrams = char_trigrams(expanded_query)
+    raw_scored = sorted(
+        (
+            (
+                score_chunk_relevance(
+                    chk, query_tokens=raw_tokens, query_trigrams=raw_trigrams, locale=locale
+                ),
+                str(chk.get("section_anchor") or chk.get("id") or ""),
+            )
+            for chk in chunks
+        ),
+        key=lambda pair: (-pair[0], pair[1]),
+    )
+    exp_scored = sorted(
+        (
+            (
+                score_chunk_relevance(
+                    chk, query_tokens=exp_tokens, query_trigrams=exp_trigrams, locale=locale
+                ),
+                str(chk.get("section_anchor") or chk.get("id") or ""),
+            )
+            for chk in chunks
+        ),
+        key=lambda pair: (-pair[0], pair[1]),
+    )
+    top_raw_score, top_raw_anchor = raw_scored[0]
+    _top_exp_score, top_exp_anchor = exp_scored[0]
+    if top_raw_score <= 0.0:
+        return True, top_raw_anchor or None, top_exp_anchor or None
+    return (
+        top_raw_anchor == top_exp_anchor,
+        top_raw_anchor or None,
+        top_exp_anchor or None,
+    )
 
 
 def _sanitize_and_quarantine_chunks(
@@ -124,19 +185,46 @@ def postprocess_retrieved_chunks_with_diagnostics(
             quarantined_conflict_anchors=tuple(quarantined_anchors),
         )
 
-    # Stage 4: Cross-lingual termbase-enriched hybrid rerank
-    ranked = rerank_chunks(safe_chunks, query=query, locale=locale, top_k=top_k)
+    # Stage 4: Cross-lingual termbase-enriched hybrid rerank with MMR diversity selection
+    ranked = rerank_chunks(safe_chunks, query=query, locale=locale, top_k=top_k, use_mmr=True)
 
-    # Stage 5: Corrective RAG (CRAG) sufficiency grading
+    # Stage 5: Corrective RAG (CRAG) sufficiency grading, conformal margin & CQC-RAG consistency
+    # Exclude the language-preference bonus from CRAG sufficiency so locale match alone never clears the gate.
     expanded = expand_query_with_multilingual_termbase(query)
     q_tokens = list(dict.fromkeys(tokenize_for_retrieval(expanded, drop_stopwords=True)))
     q_trigrams = char_trigrams(expanded)
-    top_score = score_chunk_relevance(
-        ranked[0],
-        query_tokens=q_tokens,
-        query_trigrams=q_trigrams,
+    scored_ranked = [
+        (
+            score_chunk_relevance(
+                chk,
+                query_tokens=q_tokens,
+                query_trigrams=q_trigrams,
+                locale=locale,
+                include_locale_bonus=False,
+            ),
+            chk,
+        )
+        for chk in ranked
+    ]
+    top_score = scored_ranked[0][0]
+    top_anchor = str(ranked[0].get("section_anchor") or ranked[0].get("id") or "")
+    runner_up_score = 0.0
+    for sc, chk in scored_ranked[1:]:
+        cand_anchor = str(chk.get("section_anchor") or chk.get("id") or "")
+        if cand_anchor != top_anchor:
+            runner_up_score = sc
+            break
+    score_margin = round(max(0.0, top_score - runner_up_score), 4)
+    cqc_ok, _raw_anc, _exp_anc = verify_cross_query_consistency(
+        safe_chunks,
+        raw_query=query,
+        expanded_query=expanded,
         locale=locale,
     )
+    raw_conf = 1.0 / (1.0 + math.exp(-((top_score - _CRAG_MIN_SCORE) + (0.35 * score_margin))))
+    if not cqc_ok:
+        raw_conf *= 0.85
+    calibrated_confidence = round(min(1.0, max(0.0, raw_conf)), 4)
 
     if top_score >= _CRAG_STRONG_SCORE:
         grade: RetrievalGrade = "CORRECT"
@@ -154,6 +242,9 @@ def postprocess_retrieved_chunks_with_diagnostics(
             filtered_out_count=filtered_out,
             quarantined_injection_ids=tuple(quarantined_inj),
             quarantined_conflict_anchors=tuple(quarantined_anchors),
+            score_margin=score_margin,
+            calibrated_confidence=calibrated_confidence,
+            cross_query_consistent=cqc_ok,
         )
 
     return RetrievalPostprocessResult(
@@ -164,6 +255,9 @@ def postprocess_retrieved_chunks_with_diagnostics(
         filtered_out_count=filtered_out,
         quarantined_injection_ids=tuple(quarantined_inj),
         quarantined_conflict_anchors=tuple(quarantined_anchors),
+        score_margin=score_margin,
+        calibrated_confidence=calibrated_confidence,
+        cross_query_consistent=cqc_ok,
     )
 
 

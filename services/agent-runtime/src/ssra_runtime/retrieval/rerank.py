@@ -65,6 +65,7 @@ def score_chunk_relevance(
     query_tokens: list[str],
     query_trigrams: set[str],
     locale: str,
+    include_locale_bonus: bool = True,
 ) -> float:
     """Compute a normalized cross-lingual lexical + trigram + upstream-RRF relevance score."""
     title_anchor = f"{chk.get('doc_title', '')} {chk.get('section_anchor', '')}"
@@ -93,9 +94,68 @@ def score_chunk_relevance(
         upstream_rel = min(float(raw_up), 20.0) * 0.4
 
     base_score = lexical_hits + (6.0 * tri_sim) + upstream_rel
-    if base_score > 0.0 and chk.get("language") == locale:
+    if include_locale_bonus and base_score > 0.0 and chk.get("language") == locale:
         base_score += 2.5
     return round(base_score, 6)
+
+
+def _chunk_similarity(a: dict[str, Any], b: dict[str, Any]) -> float:
+    """Compute bounded content/anchor similarity in [0.0, 1.0] for MMR diversity selection."""
+    anc_a = str(a.get("section_anchor", "")).strip()
+    anc_b = str(b.get("section_anchor", "")).strip()
+    if anc_a and anc_a == anc_b:
+        return 0.92
+    toks_a = set(tokenize_for_retrieval(str(a.get("content", "")), drop_stopwords=True))
+    toks_b = set(tokenize_for_retrieval(str(b.get("content", "")), drop_stopwords=True))
+    if not toks_a or not toks_b:
+        return 0.0
+    union_len = len(toks_a | toks_b)
+    return len(toks_a & toks_b) / max(1, union_len)
+
+
+def select_diverse_chunks_mmr(
+    scored_chunks: list[tuple[float, dict[str, Any]]],
+    *,
+    top_k: int = 3,
+    lambda_param: float = 0.72,
+) -> list[dict[str, Any]]:
+    """Select top-k chunks via Maximal Marginal Relevance (MMR) to eliminate redundant duplicates."""
+    bounded_k = max(1, min(int(top_k), 10))
+    if not scored_chunks:
+        return []
+    ordered = sorted(scored_chunks, key=lambda pair: (-pair[0], str(pair[1].get("id", ""))))
+    if len(ordered) <= 1 or bounded_k == 1:
+        return [ordered[0][1]]
+
+    max_rel = max(ordered[0][0], 1e-9)
+    remaining = [(sc / max_rel, chk) for sc, chk in ordered]
+    selected: list[dict[str, Any]] = [remaining.pop(0)[1]]
+
+    while remaining and len(selected) < bounded_k:
+        best_idx = 0
+        best_mmr = -1e9
+        for idx, (norm_rel, cand) in enumerate(remaining):
+            max_sim = max(_chunk_similarity(cand, sel) for sel in selected)
+            mmr_score = (lambda_param * norm_rel) - ((1.0 - lambda_param) * max_sim)
+            if mmr_score > best_mmr:
+                best_mmr = mmr_score
+                best_idx = idx
+        selected.append(remaining.pop(best_idx)[1])
+    return selected
+
+
+def order_chunks_for_llm_context(chunks: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Reorder ranked chunks in a U-shape ([1st, 3rd, ..., 4th, 2nd]) to mitigate Lost-in-the-Middle attention decay."""
+    if len(chunks) <= 2:
+        return list(chunks)
+    front: list[dict[str, Any]] = []
+    back: list[dict[str, Any]] = []
+    for idx, chk in enumerate(chunks):
+        if idx % 2 == 0:
+            front.append(chk)
+        else:
+            back.append(chk)
+    return [*front, *reversed(back)]
 
 
 def rerank_chunks(
@@ -104,21 +164,27 @@ def rerank_chunks(
     query: str,
     locale: str,
     top_k: int = 3,
+    use_mmr: bool = True,
 ) -> list[dict[str, Any]]:
-    """Rerank filtered chunks with multilingual termbase expansion, Arabic/SS normalization, and trigram similarity."""
+    """Rerank filtered chunks with multilingual termbase expansion, normalization, trigram similarity, and MMR."""
     expanded = expand_query_with_multilingual_termbase(query)
     terms = list(dict.fromkeys(tokenize_for_retrieval(expanded, drop_stopwords=True)))
     q_trigrams = char_trigrams(expanded)
     bounded_top_k = max(1, min(int(top_k), 10))
 
-    def _score_key(chk: dict[str, Any]) -> tuple[float, str]:
-        sc = score_chunk_relevance(
+    scored = [
+        (
+            score_chunk_relevance(
+                chk,
+                query_tokens=terms,
+                query_trigrams=q_trigrams,
+                locale=locale,
+            ),
             chk,
-            query_tokens=terms,
-            query_trigrams=q_trigrams,
-            locale=locale,
         )
-        return (-sc, str(chk.get("id", "")))
-
-    ranked = sorted(chunks, key=_score_key)
-    return ranked[:bounded_top_k]
+        for chk in chunks
+    ]
+    if use_mmr:
+        return select_diverse_chunks_mmr(scored, top_k=bounded_top_k)
+    ranked = sorted(scored, key=lambda pair: (-pair[0], str(pair[1].get("id", ""))))
+    return [chk for _sc, chk in ranked[:bounded_top_k]]

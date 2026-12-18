@@ -142,6 +142,7 @@ class SSRAConversationRuntime:
         self._pending_by_thread: dict[str, tuple[PendingConfirmation, Intent | None, RiskTier]] = {}
         self._workflow_stack_by_thread: dict[str, list[dict[str, Any]]] = {}
         self._checkpoint_state_by_thread: dict[str, dict[str, Any]] = {}
+        self._last_cached_snapshot: str | None = None
 
     def _evict_overflow_threads(self) -> None:
         """Enforce `MAX_TRACKED_RUNTIME_THREADS` FIFO eviction across per-thread dictionaries (`ASI08`)."""
@@ -461,6 +462,15 @@ class SSRAConversationRuntime:
                 f"{int(capabilities.rich_ui)}:{compose_mode()}:{self.model_router.degradation_level}"
             )
         )
+        active_knowledge_snapshot = self.gateway.get_active_knowledge_snapshot_version()
+        if (
+            self._last_cached_snapshot
+            and active_knowledge_snapshot
+            and self._last_cached_snapshot != active_knowledge_snapshot
+        ):
+            self.semantic_cache.invalidate_snapshot(self._last_cached_snapshot)
+            self._last_cached_snapshot = active_knowledge_snapshot
+
         can_use_t0_cache = (
             auth_level == AuthLevel.ANONYMOUS
             and subject_ref is None
@@ -470,19 +480,64 @@ class SSRAConversationRuntime:
             and not self.gateway.disabled_tools
             and event.data.channel != ChannelName.USSD
             and bool(user_text)
+            and bool(active_knowledge_snapshot)
             and user_text.upper()
             not in ("STOP", "UNSUBSCRIBE", "HELP", "MENU", "AGENT", "HUMAN", "OFFICER")
             and not check_prompt_injection(user_text).is_blocked
         )
         if can_use_t0_cache:
-            cached_bundle = self.semantic_cache.get_bundle(
-                snapshot_version="2026.10.1",
-                locale=event.data.locale,
-                query=user_text,
-                tier=RiskTier.T0,
-                auth_level=AuthLevel.ANONYMOUS,
-                as_of_date=today_juba,
-                channel_profile=cache_profile,
+            # Always classify intent and enforce OPA policy BEFORE serving any T0 cache hit
+            # so T4 disputes/waivers or whitespace variants can never bypass HANDOFF.
+            redacted_for_precheck = redact_pii(user_text).redacted_text
+            pre_state: ConversationGraphState = {
+                "thread_id": safe_thread_id,
+                "channel": event.data.channel,
+                "locale": event.data.locale,
+                "auth_level": AuthLevel.ANONYMOUS,
+                "subject_ref": None,
+                "raw_user_text": user_text,
+                "redacted_user_text": redacted_for_precheck,
+                "slots": {},
+                "workflow_stack": [],
+            }
+            pre_understood = understand_node(pre_state)
+            pre_intent = pre_understood.get("intent")
+            pre_tier = pre_understood.get("tier", RiskTier.T0)
+            pre_slots = pre_understood.get("slots", {})
+            pre_policy_state: ConversationGraphState = {
+                "thread_id": safe_thread_id,
+                "channel": event.data.channel,
+                "locale": event.data.locale,
+                "auth_level": AuthLevel.ANONYMOUS,
+                "subject_ref": None,
+                "raw_user_text": user_text,
+                "redacted_user_text": redacted_for_precheck,
+                "intent": pre_intent if isinstance(pre_intent, Intent) else None,
+                "tier": pre_tier if isinstance(pre_tier, RiskTier) else RiskTier.T0,
+                "slots": pre_slots if isinstance(pre_slots, dict) else {},
+                "workflow_stack": [],
+            }
+            pre_policy = policy_gate_node(pre_policy_state)
+            t0_cache_authorized = (
+                pre_policy.get("policy_decision") == "ALLOW"
+                and pre_policy.get("selected_subgraph") == "knowledge_qa"
+                and pre_tier == RiskTier.T0
+                and isinstance(pre_intent, Intent)
+                and pre_intent.intent == IntentName.KNOWLEDGE_QA
+                and not pre_slots.get("hs_code")
+            )
+            cached_bundle = (
+                self.semantic_cache.get_bundle(
+                    snapshot_version=active_knowledge_snapshot,
+                    locale=event.data.locale,
+                    query=user_text,
+                    tier=RiskTier.T0,
+                    auth_level=AuthLevel.ANONYMOUS,
+                    as_of_date=today_juba,
+                    channel_profile=cache_profile,
+                )
+                if t0_cache_authorized
+                else None
             )
             if cached_bundle is not None:
                 cached_answer = Answer.model_validate(cached_bundle["answer"])
@@ -495,7 +550,9 @@ class SSRAConversationRuntime:
                     if cached_bundle.get("intent")
                     else None
                 )
-                cached_snap = str(cached_bundle.get("snapshot_version", "2026.10.1"))
+                cached_snap = str(
+                    cached_bundle.get("snapshot_version") or active_knowledge_snapshot
+                )
                 cached_locale = LocaleCode(
                     str(cached_bundle.get("locale", event.data.locale.value))
                 )
@@ -742,7 +799,11 @@ class SSRAConversationRuntime:
                             status="COMPLETED",
                         )
         route_decision = self.model_router.select_route(node_name="compose", tier=resp.tier)
-        active_snapshot = str(final_state.get("knowledge_snapshot_version") or "2026.10.1")
+        active_snapshot = str(
+            final_state.get("knowledge_snapshot_version")
+            or active_knowledge_snapshot
+            or "2026.10.1"
+        )
         is_cacheable_knowledge = (
             can_use_t0_cache
             and resp.intent is not None
@@ -772,7 +833,7 @@ class SSRAConversationRuntime:
                 if resp.intent is not None and resp.intent.intent == IntentName.KNOWLEDGE_QA
                 else None
             )
-            self.semantic_cache.put(
+            if self.semantic_cache.put(
                 snapshot_version=active_snapshot,
                 locale=event.data.locale,
                 query=user_text,
@@ -783,7 +844,8 @@ class SSRAConversationRuntime:
                 channel_profile=cache_profile,
                 safety_flags=resp.safety_flags,
                 bundle=bundle_payload,
-            )
+            ):
+                self._last_cached_snapshot = active_snapshot
         self.replay_store.record_turn(
             thread_id=resp.thread_id,
             channel=resp.channel,

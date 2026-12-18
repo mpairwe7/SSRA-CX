@@ -54,56 +54,66 @@ class LegalChunk:
     parent_section_anchor: str = ""
 
 
+def _split_oversized_unit(unit: str, *, max_len: int) -> list[str]:
+    """Break any sentence or single token exceeding *max_len* into bounded pieces."""
+    if len(unit) <= max_len:
+        return [unit]
+    pieces: list[str] = []
+    current: list[str] = []
+    cur_len = 0
+    for word in unit.split():
+        if len(word) > max_len:
+            if current:
+                pieces.append(" ".join(current))
+                current = []
+                cur_len = 0
+            for start in range(0, len(word), max_len):
+                pieces.append(word[start : start + max_len])
+            continue
+        add_len = len(word) + (1 if current else 0)
+        if current and cur_len + add_len > max_len:
+            pieces.append(" ".join(current))
+            current = [word]
+            cur_len = len(word)
+        else:
+            current.append(word)
+            cur_len += add_len
+    if current:
+        pieces.append(" ".join(current))
+    return pieces
+
+
 def _split_long_section(body: str, *, max_chunk_chars: int, overlap_chars: int) -> list[str]:
-    """Split oversized statutory sections on sentence boundaries with bounded overlap."""
+    """Split oversized statutory sections on sentence/word boundaries with strictly bounded overlap."""
     if len(body) <= max_chunk_chars:
         return [body]
 
-    sentences = [s.strip() for s in _SENTENCE_SPLIT_RE.split(body) if s.strip()]
-    if len(sentences) <= 1:
-        # Fallback to word-boundary slicing when a single sentence exceeds the budget
-        words = body.split()
-        parts: list[str] = []
-        current: list[str] = []
-        cur_len = 0
-        for w in words:
-            add_len = len(w) + (1 if current else 0)
-            if current and cur_len + add_len > max_chunk_chars:
-                parts.append(" ".join(current))
-                overlap_words: list[str] = []
-                ov_len = 0
-                for prev_w in reversed(current):
-                    if ov_len + len(prev_w) + 1 > overlap_chars:
-                        break
-                    overlap_words.insert(0, prev_w)
-                    ov_len += len(prev_w) + 1
-                current = [*overlap_words, w]
-                cur_len = sum(len(x) for x in current) + max(0, len(current) - 1)
-            else:
-                current.append(w)
-                cur_len += add_len
-        if current:
-            parts.append(" ".join(current))
-        return parts
+    raw_sentences = [s.strip() for s in _SENTENCE_SPLIT_RE.split(body) if s.strip()]
+    units: list[str] = []
+    for sent in raw_sentences or [body]:
+        units.extend(_split_oversized_unit(sent, max_len=max_chunk_chars))
 
     segments: list[str] = []
     buf: list[str] = []
     buf_len = 0
-    for sent in sentences:
-        add_len = len(sent) + (1 if buf else 0)
+    for unit in units:
+        add_len = len(unit) + (1 if buf else 0)
         if buf and buf_len + add_len > max_chunk_chars:
             segments.append(" ".join(buf))
+            max_ov_budget = min(overlap_chars, max_chunk_chars - len(unit) - 1)
             ov_buf: list[str] = []
             ov_len = 0
-            for prev_s in reversed(buf):
-                if ov_len + len(prev_s) + 1 > overlap_chars and ov_buf:
-                    break
-                ov_buf.insert(0, prev_s)
-                ov_len += len(prev_s) + 1
-            buf = [*ov_buf, sent]
+            if max_ov_budget > 0:
+                for prev in reversed(buf):
+                    needed = len(prev) + (1 if ov_buf else 0)
+                    if ov_len + needed > max_ov_budget:
+                        break
+                    ov_buf.insert(0, prev)
+                    ov_len += needed
+            buf = [*ov_buf, unit]
             buf_len = sum(len(x) for x in buf) + max(0, len(buf) - 1)
         else:
-            buf.append(sent)
+            buf.append(unit)
             buf_len += add_len
     if buf:
         segments.append(" ".join(buf))

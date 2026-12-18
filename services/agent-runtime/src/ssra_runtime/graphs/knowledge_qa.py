@@ -276,6 +276,9 @@ def execute_knowledge_qa_subgraph(
     sanitized_sc["retrieval_grade"] = post_res.retrieval_grade
     sanitized_sc["abstention_recommended"] = post_res.abstain_recommended
     sanitized_sc["top_relevance_score"] = post_res.top_relevance_score
+    sanitized_sc["score_margin"] = post_res.score_margin
+    sanitized_sc["calibrated_confidence"] = post_res.calibrated_confidence
+    sanitized_sc["cross_query_consistent"] = post_res.cross_query_consistent
     sanitized_kn_art = kn_art.model_copy(update={"structured_content": sanitized_sc})
     artifacts.append(sanitized_kn_art)
 
@@ -290,6 +293,12 @@ def execute_knowledge_qa_subgraph(
         "as_of": as_of_today.isoformat(),
         "retrieval_grade": post_res.retrieval_grade,
         "top_relevance_score": post_res.top_relevance_score,
+        "score_margin": post_res.score_margin,
+        "calibrated_confidence": post_res.calibrated_confidence,
+        "cross_query_consistent": post_res.cross_query_consistent,
+        "lexical_alpha": kn_art.structured_content.get("lexical_alpha"),
+        "decomposed_subqueries": list(kn_art.structured_content.get("decomposed_subqueries", [])),
+        "cross_ref_anchors": list(kn_art.structured_content.get("cross_ref_anchors", [])),
         "abstain_recommended": post_res.abstain_recommended,
         "filtered_out_count": post_res.filtered_out_count,
         "quarantined_injection_count": len(post_res.quarantined_injection_ids),

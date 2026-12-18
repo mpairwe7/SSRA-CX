@@ -30,21 +30,23 @@ def filter_published_chunks(
     out: list[dict[str, Any]] = []
     expected_snapshot = snapshot_version.strip()
     for chk in chunks:
-        # 1. Audience ACL check (OWASP LLM08 query-time access control)
-        if str(chk.get("audience", "PUBLIC")).strip().upper() != audience.strip().upper():
-            continue
-
-        # 2. Approval state check: reject DRAFT, PENDING_REVIEW, ARCHIVED, or non-PUBLISHED chunks
-        approval_state = chk.get("approval_state")
-        if approval_state is not None and str(approval_state).strip().upper() != "PUBLISHED":
-            continue
-
-        # 3. Snapshot version isolation: reject chunks explicitly tagged with another snapshot
-        chk_snapshot = chk.get("snapshot_version")
+        # 1. Audience ACL check (fail closed when audience metadata is absent or non-matching)
+        raw_audience = chk.get("audience")
         if (
-            expected_snapshot
-            and chk_snapshot is not None
-            and str(chk_snapshot).strip() != expected_snapshot
+            not isinstance(raw_audience, str)
+            or raw_audience.strip().upper() != audience.strip().upper()
+        ):
+            continue
+
+        # 2. Approval state check (fail closed unless explicitly PUBLISHED)
+        approval_state = chk.get("approval_state")
+        if not isinstance(approval_state, str) or approval_state.strip().upper() != "PUBLISHED":
+            continue
+
+        # 3. Snapshot version isolation (fail closed when snapshot_version is missing or mismatched)
+        chk_snapshot = chk.get("snapshot_version")
+        if expected_snapshot and (
+            not isinstance(chk_snapshot, str) or chk_snapshot.strip() != expected_snapshot
         ):
             continue
 
@@ -52,9 +54,8 @@ def filter_published_chunks(
         if chk.get("superseded_by"):
             continue
 
-        # 5. Bi-temporal valid-time window check (fail closed on malformed dates)
-        eff_from_raw = chk.get("effective_from", "1970-01-01")
-        eff_from = _parse_iso_date_fail_closed(eff_from_raw)
+        # 5. Bi-temporal valid-time window check (fail closed on missing or malformed effective_from)
+        eff_from = _parse_iso_date_fail_closed(chk.get("effective_from"))
         if eff_from is None or eff_from > as_of:
             continue
 

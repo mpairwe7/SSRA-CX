@@ -276,6 +276,8 @@ class AnonymousT0SemanticCache:
         self._store[key] = answer
         if bundle is not None:
             self._bundles[key] = copy.deepcopy(bundle)
+        else:
+            self._bundles.pop(key, None)
         return True
 
     def invalidate_snapshot(self, snapshot_version: str) -> int:

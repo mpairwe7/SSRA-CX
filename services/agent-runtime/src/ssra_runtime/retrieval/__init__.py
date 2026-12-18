@@ -6,6 +6,7 @@ from ssra_runtime.retrieval.hybrid import (
     RetrievalPostprocessResult,
     postprocess_retrieved_chunks,
     postprocess_retrieved_chunks_with_diagnostics,
+    verify_cross_query_consistency,
 )
 from ssra_runtime.retrieval.pgvector_hybrid import (
     PGVECTOR_ITERATIVE_SCAN_SQL,
@@ -17,8 +18,10 @@ from ssra_runtime.retrieval.pgvector_hybrid import (
 )
 from ssra_runtime.retrieval.rerank import (
     expand_query_with_multilingual_termbase,
+    order_chunks_for_llm_context,
     rerank_chunks,
     score_chunk_relevance,
+    select_diverse_chunks_mmr,
 )
 
 __all__ = [
@@ -30,10 +33,13 @@ __all__ = [
     "evaluate_embedding_reranker_bakeoff",
     "expand_query_with_multilingual_termbase",
     "filter_published_chunks",
+    "order_chunks_for_llm_context",
     "postprocess_retrieved_chunks",
     "postprocess_retrieved_chunks_with_diagnostics",
     "reciprocal_rank_fusion",
     "rerank_chunks",
     "sanitize_fts_query_for_pg18",
     "score_chunk_relevance",
+    "select_diverse_chunks_mmr",
+    "verify_cross_query_consistency",
 ]

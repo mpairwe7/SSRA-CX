@@ -38,6 +38,11 @@ def build_knowledge_tools(adapter: KnowledgeCorpusAdapter) -> list[RegisteredToo
             "retrieval_grade": search_res.retrieval_grade,
             "abstention_recommended": search_res.abstention_recommended,
             "top_relevance_score": search_res.top_relevance_score,
+            "score_margin": search_res.score_margin,
+            "calibrated_confidence": search_res.calibrated_confidence,
+            "lexical_alpha": search_res.lexical_alpha,
+            "decomposed_subqueries": list(search_res.decomposed_subqueries),
+            "cross_ref_anchors": list(search_res.cross_ref_anchors),
         }
 
     def _get_section(args: dict[str, Any], _ctx: ToolContext) -> dict[str, Any]:
@@ -103,6 +108,11 @@ def build_knowledge_tools(adapter: KnowledgeCorpusAdapter) -> list[RegisteredToo
                     },
                     "abstention_recommended": {"type": "boolean"},
                     "top_relevance_score": {"type": "number"},
+                    "score_margin": {"type": "number"},
+                    "calibrated_confidence": {"type": "number"},
+                    "lexical_alpha": {"type": "number"},
+                    "decomposed_subqueries": {"type": "array", "items": {"type": "string"}},
+                    "cross_ref_anchors": {"type": "array", "items": {"type": "string"}},
                 },
             },
             data_classification="PUBLIC",

@@ -71,8 +71,10 @@ _SOUTH_SUDAN_FOLD_TRANS = str.maketrans(
     }
 )
 
+# Match ASCII alphanumerics plus Arabic letters/digits (excluding Arabic punctuation such as ، ؛ ؟)
 _RETRIEVAL_TOKEN_RE = re.compile(
-    r"[a-z0-9\u0600-\u06ff]+(?:[.\-/][a-z0-9\u0600-\u06ff]+)*",
+    r"[a-z0-9\u0621-\u064a\u0660-\u0669\u066e-\u06d3\u06fa-\u06fc]+"
+    r"(?:[.\-/][a-z0-9\u0621-\u064a\u0660-\u0669\u066e-\u06d3\u06fa-\u06fc]+)*",
     flags=re.IGNORECASE,
 )
 

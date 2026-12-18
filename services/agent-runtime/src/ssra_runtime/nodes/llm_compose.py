@@ -47,6 +47,7 @@ from ssra_llm import PromptRegistry, load_routing_config
 from ssra_runtime.guardrails.neutrality import validate_neutrality_and_promises
 from ssra_runtime.guardrails.numeric_provenance import numbers_absent_from_evidence
 from ssra_runtime.guardrails.pii import verify_no_cross_subject_or_unmasked_pii
+from ssra_runtime.retrieval.rerank import order_chunks_for_llm_context
 from ssra_runtime.tools.llm_client import GovernedLlmClient, get_default_llm_client
 
 logger = logging.getLogger("ssra_runtime.llm_compose")
@@ -82,24 +83,25 @@ _STOPWORDS = frozenset(
         "would", "your", "yours", "you", "please", "first", "next", "after", "before",
     }
 )  # fmt: skip
-_TEMPORAL_UNITS = frozenset(
-    {
-        "daily",
-        "weekly",
-        "monthly",
-        "quarterly",
-        "annually",
-        "yearly",
-        "day",
-        "days",
-        "week",
-        "weeks",
-        "month",
-        "months",
-        "year",
-        "years",
-    }
-)
+_TEMPORAL_UNIT_CANONICAL: dict[str, str] = {
+    "daily": "freq_day",
+    "weekly": "freq_week",
+    "monthly": "freq_month",
+    "quarterly": "freq_quarter",
+    "annual": "freq_year",
+    "annually": "freq_year",
+    "yearly": "freq_year",
+    "day": "unit_day",
+    "days": "unit_day",
+    "week": "unit_week",
+    "weeks": "unit_week",
+    "month": "unit_month",
+    "months": "unit_month",
+    "quarter": "unit_quarter",
+    "quarters": "unit_quarter",
+    "year": "unit_year",
+    "years": "unit_year",
+}
 _ARABIC_NEGATIONS = frozenset(
     {"لا", "ليس", "ليست", "غير", "بدون", "لن", "لم", "ممنوع", "يمنع", "محظور"}
 )
@@ -174,7 +176,13 @@ def claim_support_issue(reply: str, *, evidence: str) -> str | None:
     )
     if supported / len(content) < _MIN_CONTENT_COVERAGE:
         return "UNSUPPORTED_CLAIM"
-    if any(w in _TEMPORAL_UNITS and w not in evidence_words for w in reply_words):
+    reply_units = {
+        _TEMPORAL_UNIT_CANONICAL[w] for w in reply_words if w in _TEMPORAL_UNIT_CANONICAL
+    }
+    evidence_units = {
+        _TEMPORAL_UNIT_CANONICAL[w] for w in evidence_words if w in _TEMPORAL_UNIT_CANONICAL
+    }
+    if reply_units - evidence_units:
         return "UNSUPPORTED_TEMPORAL_UNIT"
     return None
 
@@ -247,6 +255,7 @@ def compose_with_llm(
     *,
     question: str,
     chunk: dict[str, Any],
+    extra_chunks: list[dict[str, Any]] | None = None,
     locale: LocaleCode,
     capabilities: ChannelCapabilities,
     tier: RiskTier,
@@ -255,7 +264,7 @@ def compose_with_llm(
     deadline_monotonic: float | None = None,
     client: GovernedLlmClient | None = None,
 ) -> LlmComposeOutcome:
-    """Try to phrase a grounded answer from *chunk* with the text model; never raises."""
+    """Try to phrase a grounded answer from *chunk* (and optional U-ordered *extra_chunks*) with the text model; never raises."""
     base: dict[str, Any] = {"prompt_id": PROMPT_ID, "model_route": MODEL_ROUTE_RETRIEVAL_ONLY}
     skip_reason: str | None = None
     remaining: float | None = None
@@ -286,7 +295,8 @@ def compose_with_llm(
     if active is None:
         return LlmComposeOutcome(text=None, trace={**base, "outcome": "LLM_ROUTE_NOT_CONFIGURED"})
 
-    evidence_text = str(chunk.get("content", ""))
+    ordered_chunks = order_chunks_for_llm_context([chunk, *(extra_chunks or [])])
+    evidence_text = "\n\n".join(str(c.get("content", "")) for c in ordered_chunks)
     registry = PromptRegistry.load_default()
     envelope = registry.build_layered_prompt(
         prompt_id=PROMPT_ID,
@@ -295,11 +305,12 @@ def compose_with_llm(
         user_input_redacted=question,
         retrieved_evidence=[
             {
-                "doc_title": chunk.get("doc_title"),
-                "section_anchor": chunk.get("section_anchor"),
-                "effective_from": chunk.get("effective_from"),
-                "content": evidence_text,
+                "doc_title": c.get("doc_title"),
+                "section_anchor": c.get("section_anchor"),
+                "effective_from": c.get("effective_from"),
+                "content": str(c.get("content", "")),
             }
+            for c in ordered_chunks
         ],
         tool_artifacts=[],
     )
