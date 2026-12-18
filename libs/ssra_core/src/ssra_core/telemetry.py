@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import concurrent.futures
 import http.client
 import json
 import math
 import os
 import re
 import secrets
+import threading
 import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
@@ -244,7 +246,9 @@ def _otel_kv(key: str, val: Any) -> dict[str, Any]:
 
 
 class OtlpHttpTelemetryExporter:
-    """Zero-dependency OTLP/HTTP JSON exporter for GenAI/MCP spans and `gen_ai.evaluation.result` events."""
+    """Zero-dependency non-blocking OTLP/HTTP JSON exporter for GenAI/MCP spans and `gen_ai.evaluation.result` events."""
+
+    _MAX_PENDING = 64
 
     def __init__(
         self,
@@ -252,10 +256,20 @@ class OtlpHttpTelemetryExporter:
         endpoint: str | None = None,
         service_name: str = "ssra-agent-runtime",
         transport: Callable[[str, bytes], None] | None = None,
+        synchronous: bool = False,
     ) -> None:
         self._explicit_endpoint = endpoint
         self.service_name = service_name
         self._transport = transport
+        self._synchronous = synchronous
+        self._pending = threading.BoundedSemaphore(self._MAX_PENDING)
+        self._pool = concurrent.futures.ThreadPoolExecutor(
+            max_workers=1, thread_name_prefix="ssra-otlp"
+        )
+
+    def close(self) -> None:
+        """Wait for queued background OTLP exports to drain and shut down the worker thread."""
+        self._pool.shutdown(wait=True)
 
     def _resolve_endpoint(self) -> str:
         raw = (
@@ -265,25 +279,18 @@ class OtlpHttpTelemetryExporter:
         )
         return raw.strip().rstrip("/")
 
-    def _post_json(self, url: str, payload: dict[str, Any]) -> bool:
-        parsed = urlparse(url)
-        if parsed.scheme not in ("http", "https") or not parsed.hostname:
-            return False
-        body = json.dumps(payload, separators=(",", ":")).encode("utf-8")
+    def _send_http(
+        self, scheme: str, hostname: str, port: int | None, path: str, body: bytes
+    ) -> bool:
         try:
-            if self._transport is not None:
-                self._transport(url, body)
-                return True
             conn_cls = (
-                http.client.HTTPSConnection
-                if parsed.scheme == "https"
-                else http.client.HTTPConnection
+                http.client.HTTPSConnection if scheme == "https" else http.client.HTTPConnection
             )
-            conn = conn_cls(parsed.hostname, parsed.port, timeout=1.5)
+            conn = conn_cls(hostname, port, timeout=1.5)
             try:
                 conn.request(
                     "POST",
-                    parsed.path or "/",
+                    path or "/",
                     body=body,
                     headers={"Content-Type": "application/json"},
                 )
@@ -292,6 +299,39 @@ class OtlpHttpTelemetryExporter:
                 return 200 <= resp.status < 300
             finally:
                 conn.close()
+        except Exception:
+            return False
+
+    def _post_json(self, url: str, payload: dict[str, Any]) -> bool:
+        try:
+            parsed = urlparse(url)
+            if parsed.scheme not in ("http", "https") or not parsed.hostname:
+                return False
+            body = json.dumps(payload, separators=(",", ":")).encode("utf-8")
+            if self._transport is not None:
+                self._transport(url, body)
+                return True
+            if self._synchronous:
+                return self._send_http(
+                    parsed.scheme, parsed.hostname, parsed.port, parsed.path, body
+                )
+            if not self._pending.acquire(blocking=False):
+                return False
+
+            def _bg_task(
+                scheme: str = parsed.scheme,
+                host: str = parsed.hostname,
+                port: int | None = parsed.port,
+                path: str = parsed.path,
+                data: bytes = body,
+            ) -> None:
+                try:
+                    self._send_http(scheme, host, port, path, data)
+                finally:
+                    self._pending.release()
+
+            self._pool.submit(_bg_task)
+            return True
         except Exception:
             return False
 
@@ -304,6 +344,7 @@ class OtlpHttpTelemetryExporter:
         start_time_unix_nano: int | None = None,
         end_time_unix_nano: int | None = None,
         status_ok: bool = True,
+        service_name: str | None = None,
     ) -> bool:
         """Export one OTLP/HTTP JSON span to `{endpoint}/v1/traces`; no-op when endpoint is unset."""
         endpoint = self._resolve_endpoint()
@@ -314,12 +355,13 @@ class OtlpHttpTelemetryExporter:
         now_ns = time.time_ns()
         start_ns = start_time_unix_nano or now_ns
         end_ns = max(start_ns, end_time_unix_nano or now_ns)
+        svc = service_name or self.service_name
         payload = {
             "resourceSpans": [
                 {
                     "resource": {
                         "attributes": [
-                            _otel_kv("service.name", self.service_name),
+                            _otel_kv("service.name", svc),
                             _otel_kv("gen_ai.capture_content", get_genai_capture_content_mode()),
                         ]
                     },
@@ -352,6 +394,7 @@ class OtlpHttpTelemetryExporter:
         event_name: str,
         attributes: Mapping[str, Any],
         traceparent: str | None = None,
+        service_name: str | None = None,
     ) -> bool:
         """Export one OTLP/HTTP JSON log event (e.g. `gen_ai.evaluation.result`) to `{endpoint}/v1/logs`."""
         endpoint = self._resolve_endpoint()
@@ -360,10 +403,11 @@ class OtlpHttpTelemetryExporter:
         tp = ensure_w3c_traceparent(traceparent)
         parts = tp.split("-")
         now_ns = time.time_ns()
+        svc = service_name or self.service_name
         payload = {
             "resourceLogs": [
                 {
-                    "resource": {"attributes": [_otel_kv("service.name", self.service_name)]},
+                    "resource": {"attributes": [_otel_kv("service.name", svc)]},
                     "scopeLogs": [
                         {
                             "scope": {"name": "ssra.genai.otel", "version": "0.1.0"},

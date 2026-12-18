@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from typing import Any
 
 from ssra_core import get_current_trace_id
@@ -9,6 +10,8 @@ from ssra_llm import PromptRegistry
 from ssra_security import HashChainedAuditLedger
 
 from ssra_runtime.state import ConversationGraphState
+
+_audit_logger = logging.getLogger("ssra.audit")
 
 
 def egress_node(
@@ -19,6 +22,7 @@ def egress_node(
     thread_id = state.get("thread_id", "thr_default")
     tier = state.get("tier")
     intent = state.get("intent")
+    trace_id = get_current_trace_id()
 
     event = audit_ledger.append(
         actor="ssra-agent-runtime",
@@ -36,9 +40,18 @@ def egress_node(
             "abstained": answer.abstained if answer else True,
             "knowledge_snapshot": str(state.get("knowledge_snapshot_version") or "2026.10.1"),
             "prompt_version": PromptRegistry.load_default().version,
-            "trace_id": get_current_trace_id(),
+            "trace_id": trace_id,
             "generation": state.get("generation_trace"),
             "retrieval": state.get("retrieval_diagnostics"),
+        },
+    )
+    _audit_logger.info(
+        "audit_event_recorded",
+        extra={
+            "audit_event_id": event.id,
+            "audit_event_hash": event.hash,
+            "thread_id": thread_id,
+            "trace_id": trace_id,
         },
     )
 

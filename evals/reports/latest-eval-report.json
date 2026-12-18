@@ -10,7 +10,11 @@
     "groundedness": true,
     "hallucination_rate": true,
     "language_parity": true,
-    "numeric_accuracy": true
+    "numeric_accuracy": true,
+    "pass_at_k_consistency": true,
+    "tier_c_national_language_coverage": true,
+    "trajectory_completion": true,
+    "voice_silence_shortcircuit_pass": true
   },
   "locale_counts": {
     "ar": 153,
@@ -33,7 +37,11 @@
     "hallucination_rate": 0.0,
     "language_parity_gap_ar_points": -1.29,
     "language_parity_gap_pga_points": -1.29,
-    "numeric_accuracy": 1.0
+    "numeric_accuracy": 1.0,
+    "pass_at_k_consistency": 1.0,
+    "tier_c_national_language_coverage": 5,
+    "trajectory_completion": 1.0,
+    "voice_silence_shortcircuit_pass": 1.0
   },
   "snapshot_version": "2026.12.1"
 }

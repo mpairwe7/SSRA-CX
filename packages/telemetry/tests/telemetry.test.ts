@@ -60,7 +60,7 @@ describe("@ssra/telemetry performance budget gates", () => {
     expect(
       sendClientErrorBeacon(
         "/v1/telemetry/errors",
-        { kind: "network", route: "/en/chat", status: 503 },
+        { kind: "error", route: "/en/chat", name: "TypeError" },
         (url, body) => {
           sent.push({ url, body });
           return true;
@@ -69,6 +69,8 @@ describe("@ssra/telemetry performance budget gates", () => {
     ).toBe(true);
     expect(sent).toHaveLength(2);
     expect(sent[0]?.url).toBe("/v1/telemetry/vitals");
-    expect(sent[1]?.body).toContain('"kind":"network"');
+    expect(sent[0]?.body).toContain('"metrics":[');
+    expect(sent[1]?.body).toContain('"kind":"error"');
+    expect(sent[1]?.body).not.toContain('"status"');
   });
 });

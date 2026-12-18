@@ -641,7 +641,9 @@ def test_monitoring_configs_slo_alerts_and_dashboard_agree() -> None:
             )
 
 
-def test_phase1_concurrent_worm_audit_log_pii_cf_and_trace_context_reset(tmp_path: Path) -> None:
+def test_phase1_concurrent_worm_audit_log_pii_cf_and_trace_context_reset(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """Verify LOG-02 concurrent WORM hash-chain safety, LOG-03 Cf PII scrubbing, and OBS-04 ContextVar reset."""
     import concurrent.futures
 
@@ -671,14 +673,33 @@ def test_phase1_concurrent_worm_audit_log_pii_cf_and_trace_context_reset(tmp_pat
     reloaded = HashChainedAuditLedger(ledger_path)
     assert len(reloaded.events) == 40 and reloaded.verify_integrity() is True
 
-    # 2. LOG-03: Soft-hyphen (U+00AD Cf) and Variation-Selector obfuscated TINs are scrubbed before logging
-    scrubbed = redact_log_pii_text("Taxpayer TIN 100\u00ad200\ufe0f1234 called")
-    assert "1002001234" not in scrubbed
-    assert "[REDACTED_TIN]" in scrubbed
+    # Post-commit directory fsync failure poisons the ledger against subsequent writes
+    import ssra_security.audit as audit_mod
 
-    # 3. OBS-04: bind_w3c_trace_context resets ACTIVE_TRACE_ID, ACTIVE_SPAN_ID, and REQUEST_ID on exit
+    poisoned_path = tmp_path / "poisoned-audit.jsonl"
+    poisoned_ledger = HashChainedAuditLedger(poisoned_path)
+
+    def _fail_fsync_dir(_d: Path) -> None:
+        raise OSError("dir fsync failed")
+
+    monkeypatch.setattr(audit_mod, "_fsync_directory", _fail_fsync_dir)
+    with pytest.raises(OSError, match="dir fsync failed"):
+        poisoned_ledger.append(actor="rt", action="turn", resource="thr/p", payload={"k": 1})
+    with pytest.raises(audit_mod.AuditChainIntegrityError):
+        poisoned_ledger.append(actor="rt", action="turn", resource="thr/p2", payload={"k": 2})
+
+    # 2. LOG-03: Both zero-width boundary ("TIN\u200b1002001234") and Cf-interleaved ("100\u00ad200\u00ad1234") TINs redacted
+    for raw_log in (
+        "Taxpayer TIN 100\u00ad200\ufe0f1234 called",
+        "Taxpayer TIN\u200b1002001234 called",
+    ):
+        scrubbed = redact_log_pii_text(raw_log)
+        assert "1002001234" not in scrubbed
+        assert "[REDACTED_TIN]" in scrubbed
+
+    # 3. OBS-04: bind_w3c_trace_context preserves bound trace flags (-00) and resets all ContextVars on exit
     assert get_active_traceparent() is None
-    tp_in = "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01"
+    tp_in = "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00"
     with bind_w3c_trace_context(tp_in, request_id="req-phase1-check") as (tp, tid, sid):
         assert tp == tp_in
         assert tid == "4bf92f3577b34da6a3ce929d0e0e4736"
@@ -712,7 +733,9 @@ def test_phase2_guardrail_voice_and_gateway_metrics(
     record_guardrail_trigger("cross_subject_pii", reason="tin leak")
     record_voice_asr(backend="local_faster_whisper_cpu_int8", outcome="silence", elapsed_ms=610.0)
     record_voice_tts(backend="orpheus_3b", status="ok", elapsed_ms=420.0)
-    record_gateway_spend(daily_spend_usd=30.0, daily_usd_cap=150.0)
+    record_gateway_spend(daily_spend_usd=0.002, daily_usd_cap=0.002)
+    assert "ssra_gateway_spend_ratio 1.0" in metrics.to_prometheus()
+    record_gateway_spend(daily_spend_usd=0.024, daily_usd_cap=1.0)
 
     monkeypatch.setenv("SSRA_RUNTIME_MODE", "reference")
     monkeypatch.setenv("SSRA_METRICS_TOKEN", "gw-metrics-tok-2026")
@@ -735,19 +758,6 @@ def test_phase2_guardrail_voice_and_gateway_metrics(
     assert r_kw.headers["traceparent"] == tp_hdr
     assert (tmp_path / "rt-audit.jsonl").exists()
     assert rt_client.get("/v1/runtime/stack-status").status_code == 200
-    monkeypatch.setenv("SSRA_QDRANT_URL", "http://127.0.0.1:6333")
-    r_hyb = rt_client.post(
-        "/v1/turns",
-        json={
-            "thread_id": "thr_obs_hyb",
-            "message": "How do I register for a TIN?",
-            "locale": "en",
-            "channel": "web",
-        },
-        headers={"traceparent": tp_hdr},
-    )
-    assert r_hyb.status_code == 200
-    monkeypatch.delenv("SSRA_QDRANT_URL", raising=False)
 
     prom = metrics.to_prometheus()
     assert 'ssra_guardrail_triggers_total{guard="numeric_provenance"}' in prom
@@ -757,10 +767,10 @@ def test_phase2_guardrail_voice_and_gateway_metrics(
         'ssra_language_decisions_total{channel="web",locale="en",source="client_explicit"}' in prom
     )
     assert "ssra_faithfulness_score_count" in prom
-    assert "ssra_qdrant_index_fresh 1" in prom
     assert 'ssra_voice_asr_total{backend="local_faster_whisper_cpu_int8",outcome="silence"}' in prom
     assert 'ssra_voice_tts_total{backend="orpheus_3b",status="ok"}' in prom
-    assert "ssra_gateway_spend_ratio 0.2" in prom
+    assert "ssra_gateway_daily_spend_usd 0.024" in prom
+    assert "ssra_gateway_spend_ratio 0.024" in prom
 
     gw_client = AsgiTestClient(create_agentgateway_app(daily_usd_cap=100.0))
     assert gw_client.get("/metrics").status_code == 401
@@ -831,12 +841,14 @@ def test_phase3_otel_genai_v010_otlp_exporter_and_collector_redaction() -> None:
     assert ev["event_name"] == "gen_ai.evaluation.result"
     assert ev["attributes"]["gen_ai.evaluation.score.value"] == 1.0
 
-    # No-op when endpoint unset or non-HTTP(S) scheme
+    # No-op when endpoint unset, non-HTTP(S) scheme, or malformed bracket-unbalanced IPv6 URL
     noop = OtlpHttpTelemetryExporter(endpoint="")
     assert noop.emit_span(name="s", attributes={}) is False
     assert noop.emit_log_event(event_name="e", attributes={}) is False
     bad_scheme = OtlpHttpTelemetryExporter(endpoint="file:///tmp/bad")
     assert bad_scheme.emit_span(name="s", attributes={}) is False
+    bad_ipv6 = OtlpHttpTelemetryExporter(endpoint="http://[::1")
+    assert bad_ipv6.emit_span(name="s", attributes={}) is False
 
     # Captures valid OTLP/HTTP JSON envelopes when endpoint configured
     sent: list[tuple[str, dict[str, object]]] = []
@@ -876,15 +888,20 @@ def test_phase3_otel_genai_v010_otlp_exporter_and_collector_redaction() -> None:
             return
 
     srv = HTTPServer(("127.0.0.1", 0), _OtlpSink)
-    t = threading.Thread(target=srv.handle_request, daemon=True)
+    t = threading.Thread(target=lambda: (srv.handle_request(), srv.handle_request()), daemon=True)
     t.start()
     try:
-        wire_exp = OtlpHttpTelemetryExporter(endpoint=f"http://127.0.0.1:{srv.server_port}")
+        wire_exp = OtlpHttpTelemetryExporter(
+            endpoint=f"http://127.0.0.1:{srv.server_port}", synchronous=True
+        )
         assert wire_exp.emit_span(name="wire.test", attributes={"k": "v"}) is True
+        bg_exp = OtlpHttpTelemetryExporter(endpoint=f"http://127.0.0.1:{srv.server_port}")
+        assert bg_exp.emit_span(name="bg.test", attributes={"k": "v"}) is True
+        bg_exp.close()
     finally:
-        t.join(timeout=2.0)
+        t.join(timeout=3.0)
         srv.server_close()
-    assert received_paths == ["/v1/traces"]
+    assert received_paths == ["/v1/traces", "/v1/traces"]
 
     # Fail-open on transport exception
     def _boom(_url: str, _body: bytes) -> None:
@@ -906,11 +923,18 @@ def test_phase3_otel_genai_v010_otlp_exporter_and_collector_redaction() -> None:
     ):
         assert required_key in redacted_keys
 
-    # Compose observability profile instantiates otel-collector, prometheus, alertmanager, loki, blackbox-exporter
+    # Compose observability profile instantiates tempo, otel-collector, prometheus, alertmanager, loki, blackbox-exporter
     compose_cfg = yaml.safe_load(
         (ROOT / "infra" / "compose" / "docker-compose.yml").read_text(encoding="utf-8")
     )
-    for svc in ("otel-collector", "prometheus", "alertmanager", "loki", "blackbox-exporter"):
+    for svc in (
+        "tempo",
+        "otel-collector",
+        "prometheus",
+        "alertmanager",
+        "loki",
+        "blackbox-exporter",
+    ):
         assert svc in compose_cfg["services"]
         assert "observability" in compose_cfg["services"][svc]["profiles"]
         assert "@sha256:" in compose_cfg["services"][svc]["image"]

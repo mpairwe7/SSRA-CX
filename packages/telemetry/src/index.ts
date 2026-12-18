@@ -98,29 +98,33 @@ export function createBrowserTraceparent(existing?: string): string {
 export interface WebVitalBeaconMetric {
   readonly name: "LCP" | "INP" | "CLS" | "FCP" | "TTFB";
   readonly value: number;
-  readonly rating?: "good" | "needs-improvement" | "poor";
+  readonly rating: "good" | "needs-improvement" | "poor";
+  readonly route?: string;
+  readonly navigation_type?: string;
 }
 
 export interface ClientErrorBeaconPayload {
-  readonly kind: "unhandledrejection" | "error" | "render" | "network";
+  readonly kind: "error" | "unhandledrejection" | "boundary" | "global-boundary";
   readonly route: string;
-  readonly status?: number;
+  readonly name?: string;
+  readonly digest?: string;
+  readonly source?: string;
 }
 
 /**
- * Send anonymous Core Web Vitals beacons to `/v1/telemetry/vitals` (low-bandwidth keepalive).
+ * Send anonymous Core Web Vitals beacons to `/v1/telemetry/vitals` matching `WebVitalsBatch`.
  */
 export function sendWebVitalsBeacon(
   endpoint: string,
-  vitals: readonly WebVitalBeaconMetric[],
-  sender?: (url: string, body: string) => boolean | Promise<unknown>,
+  metrics: readonly WebVitalBeaconMetric[],
+  sender?: (url: string, body: string) => boolean,
 ): boolean {
-  if (vitals.length === 0) {
+  if (metrics.length === 0) {
     return false;
   }
-  const body = JSON.stringify({ vitals });
+  const body = JSON.stringify({ metrics });
   if (sender) {
-    return Boolean(sender(endpoint, body));
+    return sender(endpoint, body);
   }
   if (
     typeof globalThis.navigator !== "undefined" &&
@@ -135,20 +139,22 @@ export function sendWebVitalsBeacon(
 }
 
 /**
- * Send message-free anonymous client error telemetry to `/v1/telemetry/errors` (zero PII).
+ * Send message-free anonymous client error telemetry to `/v1/telemetry/errors` matching `ClientError`.
  */
 export function sendClientErrorBeacon(
   endpoint: string,
   report: ClientErrorBeaconPayload,
-  sender?: (url: string, body: string) => boolean | Promise<unknown>,
+  sender?: (url: string, body: string) => boolean,
 ): boolean {
   const body = JSON.stringify({
     kind: report.kind,
-    route: report.route.slice(0, 120),
-    ...(report.status !== undefined ? { status: report.status } : {}),
+    route: report.route.slice(0, 200),
+    ...(report.name !== undefined ? { name: report.name.slice(0, 80) } : {}),
+    ...(report.digest !== undefined ? { digest: report.digest.slice(0, 64) } : {}),
+    ...(report.source !== undefined ? { source: report.source.slice(0, 200) } : {}),
   });
   if (sender) {
-    return Boolean(sender(endpoint, body));
+    return sender(endpoint, body);
   }
   if (
     typeof globalThis.navigator !== "undefined" &&

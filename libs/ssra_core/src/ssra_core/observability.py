@@ -384,7 +384,12 @@ class MetricsStore:
                             f'{k}="{v}"' for k, v in zip(fam.label_names, label_vals, strict=False)
                         ]
                         suffix = f"{{{','.join(pairs)}}}" if pairs else ""
-                        lines.append(f"{fam.full_name}{suffix} {val:.1f}")
+                        formatted = (
+                            f"{val:.1f}"
+                            if float(val).is_integer()
+                            else f"{val:.6f}".rstrip("0").rstrip(".")
+                        )
+                        lines.append(f"{fam.full_name}{suffix} {formatted}")
         lines.extend(_index_lifecycle_prometheus_metrics())
         return "\n".join(lines) + "\n"
 
@@ -641,6 +646,10 @@ GUARDRAIL_KINDS: frozenset[str] = frozenset(
     }
 )
 
+# Pre-initialize every guardrail counter at 0 so Prometheus `increase(...[5m]) > 0` fires on the first trigger.
+for _guard_kind in sorted(GUARDRAIL_KINDS):
+    metrics.inc("guardrail_triggers_total", value=0.0, labels={"guard": _guard_kind})
+
 
 def record_guardrail_trigger(guard: str, *, reason: str = "") -> None:
     """Increment `ssra_guardrail_triggers_total{guard=...}` and emit an OWASP security log event."""
@@ -668,9 +677,9 @@ def record_voice_tts(*, backend: str, status: str, elapsed_ms: float) -> None:
 
 
 def record_gateway_spend(*, daily_spend_usd: float, daily_usd_cap: float) -> None:
-    """Export agentgateway daily USD spend gauges for `ASI08` denial-of-wallet alerting."""
+    """Export agentgateway daily USD spend gauges with full precision for `ASI08` alerting."""
     safe_spend = max(0.0, float(daily_spend_usd)) if math.isfinite(daily_spend_usd) else 0.0
-    safe_cap = max(0.01, float(daily_usd_cap)) if math.isfinite(daily_usd_cap) else 150.0
+    safe_cap = max(1e-9, float(daily_usd_cap)) if math.isfinite(daily_usd_cap) else 150.0
     metrics.set_gauge("gateway_daily_spend_usd", round(safe_spend, 6))
     metrics.set_gauge("gateway_daily_cap_usd", round(safe_cap, 6))
     metrics.set_gauge("gateway_spend_ratio", round(safe_spend / safe_cap, 6))

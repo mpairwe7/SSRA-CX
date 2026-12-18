@@ -23,6 +23,9 @@ from ssra_core.telemetry import ensure_w3c_traceparent
 REQUEST_ID: contextvars.ContextVar[str] = contextvars.ContextVar("request_id", default="")
 ACTIVE_TRACE_ID: contextvars.ContextVar[str] = contextvars.ContextVar("trace_id", default="")
 ACTIVE_SPAN_ID: contextvars.ContextVar[str] = contextvars.ContextVar("span_id", default="")
+ACTIVE_TRACE_FLAGS: contextvars.ContextVar[str] = contextvars.ContextVar(
+    "trace_flags", default="01"
+)
 
 _HANDLER_MARK = "_ssra_log_handler"
 _SEVERITY_NUMBER: dict[int, int] = {
@@ -96,7 +99,7 @@ def _is_sensitive_key_value(key: str, value: Any) -> bool:
 
 
 def redact_log_pii_text(text: str) -> str:
-    """Scrub invisible Cf/Variation-Selector obfuscation, TINs, phones, emails, OTPs, and Bearer tokens."""
+    """Scrub TINs, phones, emails, OTPs, and Bearer tokens both before and after stripping Cf/VS chars."""
     if not text:
         return text
 
@@ -106,14 +109,20 @@ def redact_log_pii_text(text: str) -> str:
             return match.group(0)
         return "[REDACTED_EMAIL]"
 
-    no_vs = _VARIATION_SELECTOR_RE.sub("", text)
+    def _scrub_pass(src: str) -> str:
+        norm = src.translate(_ARABIC_INDIC_TRANS)
+        out = _LOG_BEARER_TOKEN_RE.sub(r"\1 [REDACTED_TOKEN]", norm)
+        out = _LOG_EMAIL_RE.sub(_email_repl, out)
+        out = _LOG_OTP_RE.sub(r"\1=[REDACTED_OTP]", out)
+        out = _LOG_PHONE_RE.sub("[REDACTED_PHONE]", out)
+        return _LOG_TIN_RE.sub("[REDACTED_TIN]", out)
+
+    # Pass 1 preserves word boundaries formed by zero-width chars (e.g. "TIN\u200b1002001234").
+    pass1 = _scrub_pass(text)
+    # Pass 2 strips invisible Cf/Variation Selectors (e.g. "100\u00ad200\u00ad1234") and scrubs again.
+    no_vs = _VARIATION_SELECTOR_RE.sub("", pass1)
     no_cf = "".join(ch for ch in no_vs if unicodedata.category(ch) != "Cf")
-    normalized = no_cf.translate(_ARABIC_INDIC_TRANS)
-    scrubbed = _LOG_BEARER_TOKEN_RE.sub(r"\1 [REDACTED_TOKEN]", normalized)
-    scrubbed = _LOG_EMAIL_RE.sub(_email_repl, scrubbed)
-    scrubbed = _LOG_OTP_RE.sub(r"\1=[REDACTED_OTP]", scrubbed)
-    scrubbed = _LOG_PHONE_RE.sub("[REDACTED_PHONE]", scrubbed)
-    return _LOG_TIN_RE.sub("[REDACTED_TIN]", scrubbed)
+    return _scrub_pass(no_cf)
 
 
 def _scrub_value(value: Any, *, _depth: int = 0) -> Any:
@@ -164,11 +173,12 @@ def get_current_request_id() -> str:
 
 
 def get_active_traceparent() -> str | None:
-    """Return the active W3C `traceparent` from contextvars when bound, else None."""
+    """Return the active W3C `traceparent` from contextvars preserving bound trace flags, else None."""
     trace_id = ACTIVE_TRACE_ID.get()
     span_id = ACTIVE_SPAN_ID.get()
     if trace_id and span_id:
-        return f"00-{trace_id}-{span_id}-01"
+        flags = ACTIVE_TRACE_FLAGS.get() or "01"
+        return f"00-{trace_id}-{span_id}-{flags}"
     return None
 
 
@@ -178,20 +188,23 @@ def bind_w3c_trace_context(
     *,
     request_id: str | None = None,
 ) -> Generator[tuple[str, str, str]]:
-    """Bind W3C traceparent and request_id to contextvars and guarantee clean token reset on exit."""
+    """Bind W3C traceparent (preserving flags) and request_id to contextvars and reset on exit."""
     resolved = ensure_w3c_traceparent(traceparent)
     parts = resolved.split("-")
     trace_id = parts[1]
     span_id = parts[2]
+    trace_flags = parts[3] if len(parts) >= 4 else "01"
     raw_req = (request_id or "").strip()
     resolved_req_id = raw_req if _VALID_REQ_ID_CTX_RE.match(raw_req) else f"req-{trace_id[:16]}"
     trace_tok = ACTIVE_TRACE_ID.set(trace_id)
     span_tok = ACTIVE_SPAN_ID.set(span_id)
+    flags_tok = ACTIVE_TRACE_FLAGS.set(trace_flags)
     req_tok = REQUEST_ID.set(resolved_req_id)
     try:
         yield resolved, trace_id, span_id
     finally:
         REQUEST_ID.reset(req_tok)
+        ACTIVE_TRACE_FLAGS.reset(flags_tok)
         ACTIVE_SPAN_ID.reset(span_tok)
         ACTIVE_TRACE_ID.reset(trace_tok)
 

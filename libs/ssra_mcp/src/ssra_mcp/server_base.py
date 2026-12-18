@@ -742,6 +742,7 @@ class StatelessMcpServer:
             name=otel_span.span_name,
             attributes=otel_span.to_otel_dict(),
             traceparent=resolved_tp,
+            service_name=f"ssra-mcp-{self.server_name}",
         )
         response_envelope = {
             "resultType": "complete",

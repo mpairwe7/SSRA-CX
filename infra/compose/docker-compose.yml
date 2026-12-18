@@ -137,11 +137,14 @@ services:
       - /tmp:rw,noexec,nosuid,size=64m
     environment:
       SSRA_RUNTIME_MODE: reference
+      SSRA_METRICS_TOKEN: ${SSRA_METRICS_TOKEN:-}
     ports:
       - "127.0.0.1:8000:8000"
     networks:
-      - edge_net
-      - sovereign_internal_net
+      edge_net: {}
+      sovereign_internal_net:
+        aliases:
+          - ssra-api
     depends_on:
       postgres:
         condition: service_healthy
@@ -176,6 +179,7 @@ services:
       SSRA_GATEWAY_ROUTES_FILE: /etc/agentgateway/routes.yaml
       SSRA_LLM_UPSTREAM_URL: ${SSRA_LLM_UPSTREAM_URL:-http://sunflower-llm:8001/v1}
       SSRA_LLM_MODEL: ${SSRA_LLM_MODEL:-ssra-sovereign/sunflower-qwen3.5-9b}
+      SSRA_METRICS_TOKEN: ${SSRA_METRICS_TOKEN:-}
     expose:
       - "8090"
     volumes:
@@ -203,13 +207,16 @@ services:
       # retrieval-only; the GPU stack (docker-compose.gpu.yml) sets it by default.
       SSRA_LLM_GATEWAY_URL: ${SSRA_LLM_GATEWAY_URL:-}
       SSRA_LLM_COMPOSE_MODE: ${SSRA_LLM_COMPOSE_MODE:-off}
+      SSRA_METRICS_TOKEN: ${SSRA_METRICS_TOKEN:-}
       OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
       OTEL_INSTRUMENTATION_GENAI_CAPTURE_CONTENT: ${OTEL_INSTRUMENTATION_GENAI_CAPTURE_CONTENT:-NO_CONTENT}
     expose:
       - "8001"
     # Principle 8: Attached only to internal network; zero direct host port exposure or outbound internet access
     networks:
-      - sovereign_internal_net
+      sovereign_internal_net:
+        aliases:
+          - ssra-agent-runtime
     depends_on:
       api:
         condition: service_healthy
@@ -266,8 +273,10 @@ services:
     ports:
       - "127.0.0.1:3033:3000"
     networks:
-      - edge_net
-      - sovereign_internal_net
+      edge_net: {}
+      sovereign_internal_net:
+        aliases:
+          - ssra-frontend
     depends_on:
       api:
         condition: service_healthy
@@ -381,7 +390,22 @@ services:
         max-size: "10m"
         max-file: "3"
 
-  # Sovereign Observability Stack (`--profile observability`): OTel Collector, Prometheus, Alertmanager, Loki, Blackbox
+  # Sovereign Observability Stack (`--profile observability`): OTel Collector, Tempo, Prometheus, Alertmanager, Loki, Blackbox
+  tempo:
+    <<: *hardened-defaults
+    profiles: ["observability"]
+    image: grafana/tempo:2.9.0@sha256:65a5789759435f1ef696f1953258b9bbdb18eb571d5ce711ff812d2e128288a4
+    user: "10001:10001"
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=256m
+      - /var/tempo:rw,noexec,nosuid,size=512m
+    expose:
+      - "3200"
+      - "4317"
+    networks:
+      - sovereign_internal_net
+
   otel-collector:
     <<: *hardened-defaults
     profiles: ["observability"]
@@ -399,6 +423,9 @@ services:
       - "13133"
     networks:
       - sovereign_internal_net
+    depends_on:
+      - tempo
+      - loki
 
   prometheus:
     <<: *hardened-defaults
@@ -412,6 +439,7 @@ services:
       - ../observability/prometheus.yml:/etc/prometheus/prometheus.yml:ro
       - ../observability/recording-rules.yml:/etc/prometheus/recording-rules.yml:ro
       - ../observability/alerting-rules.yml:/etc/prometheus/alerting-rules.yml:ro
+      - ${SSRA_METRICS_TOKEN_FILE:-/dev/null}:/run/secrets/ssra_metrics_token:ro
     ports:
       - "127.0.0.1:9090:9090"
     networks:
@@ -427,6 +455,7 @@ services:
       - /alertmanager:rw,noexec,nosuid,size=64m
     volumes:
       - ../observability/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
+      - ${SSRA_ALERTMANAGER_WEBHOOK_FILE:-/dev/null}:/run/secrets/alertmanager_webhook_url:ro
     expose:
       - "9093"
     networks:

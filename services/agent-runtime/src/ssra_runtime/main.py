@@ -203,11 +203,12 @@ def _collect_runtime_stack_status(active_runtime: SSRAConversationRuntime) -> di
         if (qdrant_url and qdrant_points is not None)
         else ("unreachable" if qdrant_url else "in_memory_fallback")
     )
-    record_qdrant_lifecycle_observation(
-        index_fresh=(qdrant_status != "unreachable"),
-        index_drift=(qdrant_status == "unreachable"),
-        observed_at_epoch_seconds=time.time(),
-    )
+    if qdrant_url:
+        record_qdrant_lifecycle_observation(
+            index_fresh=(qdrant_status == "healthy"),
+            index_drift=(qdrant_status == "unreachable"),
+            observed_at_epoch_seconds=time.time(),
+        )
     return {
         "service": "ssra-agent-runtime",
         "hf_offline_mode": os.environ.get("HF_HUB_OFFLINE") == "1",
@@ -460,25 +461,35 @@ def create_runtime_app(
         channel: str,
         requested_locale: LocaleCode | None = None,
     ) -> None:
-        has_qdrant_url = bool(os.environ.get("SSRA_QDRANT_URL", "").strip())
         is_calc = any(a.tool.startswith(("calculate_", "estimate_")) for a in turn_resp.artifacts)
+        reported_search_mode = ""
+        for art in turn_resp.artifacts:
+            if art.server == "knowledge":
+                diag = art.structured_content.get("diagnostics")
+                if isinstance(diag, dict):
+                    reported_search_mode = str(diag.get("retrieval_mode") or "").lower()
+                if not reported_search_mode:
+                    reported_search_mode = str(
+                        art.structured_content.get("retrieval_mode") or "keyword"
+                    ).lower()
+                break
+
         if turn_resp.answer.abstained:
             retrieval_mode = "abstained"
         elif turn_resp.handoff_ticket is not None:
             retrieval_mode = "escalated"
         elif is_calc:
             retrieval_mode = "calculator"
+        elif "hybrid" in reported_search_mode:
+            retrieval_mode = "hybrid"
         else:
-            retrieval_mode = "hybrid" if has_qdrant_url else "keyword"
+            retrieval_mode = "keyword"
 
-        has_grounding_fail = any(
-            f.startswith(("GROUNDING_FAILED", "NUMERIC_PROVENANCE_FAILED"))
-            for f in turn_resp.safety_flags
-        )
+        # Score the final accepted answer, not historical draft-failure flags retained across regeneration.
         faithfulness: float | None = None
         if not turn_resp.answer.abstained:
             faithfulness = (
-                0.0 if has_grounding_fail else (1.0 if turn_resp.answer.citations else 0.5)
+                1.0 if (turn_resp.answer.citations and turn_resp.outcome_verified) else 0.5
             )
 
         locale_source = (
@@ -617,7 +628,10 @@ def create_runtime_app(
         )
         elapsed_ms = (time.perf_counter() - started) * 1000.0
         _record_runtime_turn_metrics(
-            turn_resp, elapsed_ms=elapsed_ms, channel=body.channel.value.lower()
+            turn_resp,
+            elapsed_ms=elapsed_ms,
+            channel=body.channel.value.lower(),
+            requested_locale=body.locale,
         )
         return turn_resp
 
@@ -651,6 +665,7 @@ def create_runtime_app(
                 item_resp,
                 elapsed_ms=(time.perf_counter() - started_item) * 1000.0,
                 channel=item.channel.value.lower(),
+                requested_locale=item.locale,
             )
             out.append(item_resp)
         return out
@@ -700,6 +715,7 @@ def create_runtime_app(
             turn,
             elapsed_ms=(time.perf_counter() - started_sse) * 1000.0,
             channel=body.channel.value.lower(),
+            requested_locale=body.locale,
         )
         return StreamingResponse(
             stream_agui_events(turn, last_event_id=last_event_id),

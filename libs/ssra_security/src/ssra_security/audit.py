@@ -189,7 +189,11 @@ class HashChainedAuditLedger:
         finally:
             os.close(fd)
         if not existed_before:
-            _fsync_directory(parent)
+            try:
+                _fsync_directory(parent)
+            except Exception:
+                self._write_poisoned = True
+                raise
 
     @property
     def events(self) -> tuple[AuditEvent, ...]:

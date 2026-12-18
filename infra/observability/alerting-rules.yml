@@ -204,7 +204,7 @@ groups:
           runbook_url: "https://github.com/mpairwe7/SSRA-CX/blob/main/docs/runbooks/README.md#2-emergency-kill-switches-model-tool-channel"
 
       - alert: VoiceCloudFallbackSpike
-        expr: sum(rate(ssra_voice_asr_total{backend!="local_faster_whisper_cpu_int8"}[10m])) / clamp_min(sum(rate(ssra_voice_asr_total[10m])), 0.001) > 0.25
+        expr: sum(rate(ssra_voice_asr_total{backend!~"local_faster_whisper_cpu_int8|unavailable"}[10m])) / clamp_min(sum(rate(ssra_voice_asr_total{backend!="unavailable"}[10m])), 0.001) > 0.25
         for: 10m
         labels:
           severity: warning

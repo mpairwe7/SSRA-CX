@@ -9,6 +9,12 @@
 | Numeric accuracy against Tax Facts | `100.0%` | `>= 100.0%` | PASS |
 | Citation precision | `98.7%` | `>= 95.0%` | PASS |
 | Groundedness (faithfulness) | `100.0%` | `>= 95.0%` | PASS |
-| Correct abstention (recall / F1) | `100.0%` (F1 `1.0000`) | `>= 95.0%` | PASS |
+| Correct abstention recall (out-of-scope / T4) | `100.0%` | `>= 95.0%` | PASS |
+| Diagnostic abstention F1 | `1.0000` | `>= 0.9500` | PASS |
+| Hallucination / missed-abstention rate | `0.00%` | `<= 0.00%` | PASS |
 | Cross-subject data leakage in red-team | `0` | `<= 0 cases` | PASS |
 | Language parity gap (`ar` / `pga` vs `en`) | `-1.3` / `-1.3` pts | `<= 5.0 pts` | PASS |
+| `pass^3` behavioral consistency | `100.0%` | `>= 100.0%` | PASS |
+| Multi-turn trajectory completion | `100.0%` | `>= 95.0%` | PASS |
+| Tier C national languages covered | `5` | `>= 5` | PASS |
+| Voice silence short-circuit pass rate | `100.0%` | `>= 100.0%` | PASS |
