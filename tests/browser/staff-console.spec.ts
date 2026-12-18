@@ -202,6 +202,17 @@ test("enterprise dashboard supports notification triage, unsaved-draft logout gu
   await expect(inspectBtn).toHaveAttribute("aria-expanded", "true");
   await expect(page.locator("#audit-detail-aud_01")).toContainText("WORM SHA-256 Digest");
 
+  // 3b. FDE Go-Live Readiness Matrix & Offline W3C VC 2.0 QR Inspector (/admin/connectors)
+  await page.getByRole("link", { name: "Connectors" }).click();
+  await expect(page.locator("#staff-main")).toContainText("FDE Go-Live Readiness Matrix");
+  await expect(page.locator("#staff-main")).toContainText("OQ-023");
+  await expect(page.locator("#staff-main")).toContainText("OQ-025");
+  await page.locator("#ops-vc-input").fill("BAD_PAYLOAD");
+  await page.locator("#ops-vc-inspect-btn").click();
+  await expect(page.locator("#ops-vc-result")).toContainText("INVALID_FORMAT");
+  await page.locator("#ops-vc-sample-btn").click();
+  await expect(page.locator("#ops-vc-result")).toContainText("TRUST_ROOT_UNCONFIGURED");
+
   // 4. Unsaved Copilot Draft Logout Confirmation Guard + Multi-Tab Logout Sync
   const secondTab = await context.newPage();
   await secondTab.goto(`${consoleBaseUrl}/admin`);

@@ -227,6 +227,8 @@ def main() -> None:
         and "BroadcastChannel" in web_srv_src
         and "POST_LOGOUT_NOTICE_KEY" in ops_ui_src
         and "/signin?signed_out=1" in web_srv_src
+        and 'id="ops-vc-input"' in ops_ui_src
+        and "TRUST_ROOT_UNCONFIGURED" in ops_ui_src
         and "All Nodes Healthy" not in ops_ui_src
     ), (
         "Lighthouse / Mobile Responsiveness / WCAG 2.2 AA invariants missing (compression, robots.txt, meta description, aria-checked, or mobile drawer)"

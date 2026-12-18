@@ -26,9 +26,12 @@ def _redact_outbox_value(val: Any) -> Any:
     return val
 
 
-def _redact_outbox_data(data: dict[str, Any]) -> dict[str, Any]:
+def redact_outbox_data(data: dict[str, Any]) -> dict[str, Any]:
     """Sanitize a domain event payload dictionary by recursively redacting PII."""
     return {str(k): _redact_outbox_value(v) for k, v in data.items()}
+
+
+_redact_outbox_data = redact_outbox_data
 
 
 class OutboxCloudEvent(BaseModel):

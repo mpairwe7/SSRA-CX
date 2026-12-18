@@ -1,6 +1,6 @@
 # SSRA Assist — Open Questions Register (`docs/open-questions.md`)
 
-**Last Updated:** 2026-12-15
+**Last Updated:** 2026-12-18
 **Governance Rule:** Never invent South Sudan tax law, rates, deadlines, penalties, fees, exchange rates, endpoints, or data formats. Whenever an upstream capability, legal rule, or operational parameter is unconfirmed by SSRA, log it here as `OQ-###`, define a clean port interface, build a synthetic mock adapter, and enforce the safest runtime fallback (abstain and offer human handoff).
 
 ---
@@ -31,6 +31,9 @@
 | **OQ-020** | **Default text model licence and redistribution:** establish the source, license, and redistribution rights of the supplied `Sunflower-Qwen3.5-9B-Q4_K_M.gguf` artifact (ADR-034) | R4 | SSRA Procurement, Legal & AI Governance | ✅ Closed (2026-12-15; owner attestation) | Closed for this artifact based on owner attestation and the upstream Apache-2.0 model card. OQ-018 remains open for production trust and independent provenance. |
 | **OQ-021** | **Production agentgateway engine selection:** `docker-compose.yml`, `docker-compose.prod.yml`, `docker-compose.gpu.yml`, and `infra/space/start.sh` are now unified on the tested `ssra_runtime.gateway_server` on port `8090` (aligned with `infra/gateway/routes.yaml`). Will NCA production retain this hardened Python/FastAPI gateway or adopt standalone Rust `agentgateway` 1.x with a native configuration schema? | Gate 2 (prod LLM/MCP egress) | SSRA ICT & SecOps | 🔴 Open | All Compose profiles and the Space now run the unified `ssra_runtime.gateway_server` (`:8090`) enforcing MCP `2026-07-28`, RFC 9728/8707/8693, spend caps, and governed LLM routes; `SSRA_LLM_GATEWAY_URL` stays empty in prod Compose while `OQ-018` is open. |
 | **OQ-022** | **Speech-to-text coverage for SSRA locales:** `Sunbird/faster-whisper-51-african-languages` (ADR-033) lists 51 languages including English, but not Dinka, Bari, Nuer, Zande, Shilluk or Juba Arabic. Which ASR models are approved for those locales, and what WER do they reach on SSRA audio? | Voice go-live | SSRA Communications, AI Governance & ICT | 🔴 Open | Use the model only for locales present in its `language_map.json` (English confirmed); other locales fall back to the existing chain. Keep the WER gate (`VoiceWerEvidence`) blocking unapproved voice languages. Latency on the Space is also unmeasured: `SSRA_ASR_CPU_THREADS` (default `auto` = `min(4, vCPUs)`) and `SSRA_ASR_BEAM_SIZE` (default 5) are the tuning knobs once WER and latency are measured together. |
+| **OQ-023** | **Border E-Permit & MoFP Exemption / Letter of No Objection Inter-Agency APIs:** live endpoints, mutual auth, certificate schemas, and real-time sync between `eservices.gov.ss` (MoFP) and SSRA Customs for Nimule/border E-Permits and 3-month Letters of No Objection (ADR-037) | Phase 2 / Border Go-Live | SSRA Customs, MoFP & ICT | 🔴 Open | Define `EBorderAndExemptionPort` in `libs/ssra_adapters/fde_ports.py` with `UpstreamCircuitBreaker` and synthetic reference fixtures (`MockEBorderAndExemptionAdapter`); return HTTP `503` in production mode and guide taxpayers via USSD option `6` and `https://eservices.gov.ss/`. |
+| **OQ-024** | **BoSS / Commercial Bank TSA Block-Account Receipt Reconciliation API:** live bank settlement webhook/API schema, receipt identifier format, and automated escalation routing for prohibited manual-cash receipts under Presidential Order No. 35/2025 (ADR-037) | Phase 2 / Finance Go-Live | SSRA Finance, BoSS & SecOps | 🔴 Open | Define `BankPaymentReconciliationPort` in `libs/ssra_adapters/fde_ports.py` with synthetic reference fixtures (`MockBankPaymentReconciliationAdapter`) rejecting manual cash receipts; return HTTP `503` in production mode and route roadblock/cash demands via USSD option `7` and `report_scam`. |
+| **OQ-025** | **Tax Administration 3.0 B2B e-Invoice CTC & Electronic Tax-Audit Module APIs:** live structured invoice clearance schema, Peppol/regional interoperability profile, and authenticated e-Audit case API (ADR-037) | Phase 3 / Tax Admin 3.0 | SSRA Domestic Tax, Audit & ICT | 🔴 Open | Define `TaxAdmin30InteroperabilityPort` in `libs/ssra_adapters/fde_ports.py` providing deterministic `Decimal` syntax/arithmetic/exemption pre-validation locally; keep `get_eaudit_case_status` fail-closed (`503`) in production mode until live e-Audit APIs are approved. |
 
 ---
 
@@ -192,3 +195,24 @@
 - **Specific Questions for SSRA Procurement & Legal:**
   1. Confirm SSRA's open-source software policy (e.g., acceptance of Apache-2.0, MIT, BSD-3-Clause, MPL-2.0, and whether AGPLv3/SSPL components are permitted or prohibited for self-hosted internal tooling).
   2. Confirm vendor screening and export-control compliance requirements for NCA-hosted software and container base images.
+
+### OQ-023 — Border E-Permit & MoFP Exemption / Letter of No Objection Inter-Agency APIs
+- **Blocks:** Phase 2 / Border Customs Go-Live
+- **Context:** Mandatory E-Permits at Nimule and the Ministry of Finance and Planning (`eservices.gov.ss`) exemption -> SSRA 3-month Letter of No Objection verification flow are top 2025–2026 border bottlenecks (ADR-037). `EBorderAndExemptionPort` and `MockEBorderAndExemptionAdapter` model the boundary while failing closed (`503`) in production.
+- **Specific Questions for SSRA Customs, MoFP & ICT:**
+  1. Provide the authoritative REST/mTLS endpoint, authentication model, and response schema for real-time E-Permit status lookup and MoFP exemption certificate cross-verification.
+  2. Confirm the exact revocation and 3-month expiry grace rules (if any) for humanitarian and diplomatic shipments delayed in transit.
+
+### OQ-024 — BoSS / Commercial Bank TSA Block-Account Receipt Reconciliation API
+- **Blocks:** Phase 2 / Finance & Anti-Leakage Go-Live
+- **Context:** Presidential Order No. 35/2025 and the March 2026 cash-free directive prohibit manual cash collections, while clearing agents report reconciliation delays between bank remittances and customs/domestic tax release (ADR-037). `BankPaymentReconciliationPort` models deterministic reconciliation and manual-cash rejection while failing closed (`503`) in production.
+- **Specific Questions for SSRA Finance, BoSS & SecOps:**
+  1. Which Bank of South Sudan (BoSS) or commercial-bank TSA settlement API/webhook provides authoritative payment receipt reconciliation status and timestamps?
+  2. What evidence fields and escalation SLA apply when an officer or taxpayer reports a manual cash demand or unauthorized roadblock via `RECONCILE_BANK_RECEIPT` or USSD option `7`?
+
+### OQ-025 — Tax Administration 3.0 B2B e-Invoice CTC & Electronic Tax-Audit Module APIs
+- **Blocks:** Phase 3 / Tax Administration 3.0 Interoperability
+- **Context:** OECD *Tax Administration 2026* highlights structured e-invoicing and upstream verification as the foundation of Tax Administration 3.0, and SSRA operates B2B e-Invoicing alongside a late-2026 electronic tax-audit module (ADR-037). `TaxAdmin30InteroperabilityPort` provides deterministic arithmetic/syntax/exemption pre-validation locally and fails closed (`503`) on live e-Audit lookups in production.
+- **Specific Questions for SSRA Domestic Tax, Audit & ICT:**
+  1. Confirm the canonical B2B e-Invoice XML/JSON schema (e.g., UBL/Peppol PINT alignment vs. e-Tax proprietary schema) and whether continuous transaction control (CTC) clearance occurs pre-issuance or asynchronously.
+  2. Confirm the `subject_ref`-bound API contract and legal notice disclosure rules for SSRA's electronic tax-audit module.

@@ -220,33 +220,33 @@ def test_rls_transaction_scope_blocks_auditor_writes_and_validates_migration_000
     agent_ctx = PostgresRlsSessionContext(
         staff_id="staff_juba_01", office_code="JUBA_HQ", staff_role="agent"
     )
-    res_agent = execute_in_rls_transaction(
-        engine,
-        agent_ctx,
-        lambda sess: sess.info["ssra_rls_context"].office_code,
-    )
+
+    def _read_office(sess: Session) -> str:
+        ctx_val = sess.info["ssra_rls_context"]
+        assert isinstance(ctx_val, PostgresRlsSessionContext)
+        return ctx_val.office_code
+
+    def _read_role(sess: Session) -> str:
+        ctx_val = sess.info["ssra_rls_context"]
+        assert isinstance(ctx_val, PostgresRlsSessionContext)
+        return ctx_val.staff_role
+
+    def _never(_sess: Session) -> str:
+        return "never"
+
+    res_agent = execute_in_rls_transaction(engine, agent_ctx, _read_office)
     assert res_agent == "JUBA_HQ"
 
     # Auditor read-only succeeds when allow_writes=False
     auditor_ctx = PostgresRlsSessionContext(
         staff_id="auditor_01", office_code="JUBA_HQ", staff_role="auditor"
     )
-    res_aud = execute_in_rls_transaction(
-        engine,
-        auditor_ctx,
-        lambda sess: sess.info["ssra_rls_context"].staff_role,
-        allow_writes=False,
-    )
+    res_aud = execute_in_rls_transaction(engine, auditor_ctx, _read_role, allow_writes=False)
     assert res_aud == "auditor"
 
     # Auditor attempting write transaction is blocked (403 NOT_AUTHORIZED)
     with pytest.raises(SSRAError) as exc_aud:
-        execute_in_rls_transaction(
-            engine,
-            auditor_ctx,
-            lambda _sess: "never",
-            allow_writes=True,
-        )
+        execute_in_rls_transaction(engine, auditor_ctx, _never, allow_writes=True)
     assert exc_aud.value.status_code == 403
 
     # Auditor attempting ORM mutation inside read-only session is blocked by before_flush guard

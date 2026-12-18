@@ -15,7 +15,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from ssra_core import McpErrorCode, SSRAError, new_id, utc_now
 
 from ssra_api.database import OutboxEventORM, RuntimeCheckpointORM, VcRevocationORM
-from ssra_api.outbox import OutboxCloudEvent, _redact_outbox_data
+from ssra_api.outbox import OutboxCloudEvent, redact_outbox_data
 from ssra_api.repositories import PostgresRlsSessionContext
 
 
@@ -64,7 +64,7 @@ class SqlAlchemyDurableOutboxStore:
         idempotency_key: str | None = None,
     ) -> OutboxCloudEvent:
         """Persist a PII-redacted CloudEvents 1.0 outbox row transactionally, deduplicating on idempotency_key."""
-        redacted = _redact_outbox_data(data)
+        redacted = redact_outbox_data(data)
         with self._session_factory() as session, session.begin():
             if idempotency_key is not None:
                 existing = session.scalar(
