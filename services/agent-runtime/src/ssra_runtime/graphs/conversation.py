@@ -262,9 +262,14 @@ class SSRAConversationRuntime:
         return self.replay_store.reconstruct_thread(safe_id)
 
     def get_thread_bound_subjects(self, thread_id: str) -> set[str]:
-        """Return subject identifiers bound to a thread independently of turn history trimming."""
+        """Return subject identifiers bound to a thread independently of turn history trimming or eviction."""
         safe_id = validate_safe_thread_id(thread_id)
-        return self.replay_store.get_bound_subjects(safe_id)
+        subjects = self.replay_store.get_bound_subjects(safe_id)
+        with self._state_lock:
+            runtime_subject = self._thread_subject_binding.get(safe_id)
+        if runtime_subject is not None:
+            subjects.add(runtime_subject)
+        return subjects
 
     def _execute_graph_fast(
         self,

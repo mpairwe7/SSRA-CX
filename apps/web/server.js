@@ -5192,7 +5192,10 @@ function renderPwaShellHtml(locale, nonce) {
         }
       }
 
+      let voiceStatusSeq = 0;
+
       function setVoiceStatus(message) {
+        voiceStatusSeq += 1;
         if (callVoiceStatusEl) callVoiceStatusEl.textContent = message;
         if (hintEl) hintEl.textContent = message;
         syncComposerRecordingUi();
@@ -5891,10 +5894,11 @@ function renderPwaShellHtml(locale, nonce) {
         openModal(callBackdrop, document.getElementById("call-modal-title"), e.currentTarget);
         syncVoiceModalButtons();
         if (navigator.onLine !== false) {
+          const statusSeqAtOpen = voiceStatusSeq;
           fetch("/api/voice/status", { headers: { Accept: "application/json" }, signal: AbortSignal.timeout(4000) })
             .then((r) => (r.ok ? r.json() : null))
             .then((vs) => {
-              if (!vs || !callBackdrop?.classList.contains("open")) return;
+              if (!vs || !callBackdrop?.classList.contains("open") || voiceStatusSeq !== statusSeqAtOpen) return;
               const speech = vs.speech_engines;
               if (speech?.stt?.available === false && speech?.tts?.available === false) {
                 setVoiceStatus("Server speech services are offline; browser speech or typed questions are available.");

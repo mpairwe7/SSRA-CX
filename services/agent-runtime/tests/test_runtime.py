@@ -1962,6 +1962,44 @@ def test_replay_enforces_subject_binding_and_voice_sessions_expire_by_ttl() -> N
         == 200
     )
 
+    # Subject binding persists even if replay store evicts the thread entry completely
+    rt = SSRAConversationRuntime()
+    rt_client = AsgiTestClient(create_runtime_app(runtime=rt, max_voice_call_sessions=1))
+    evict_bound = rt_client.post(
+        "/v1/turns",
+        headers={"X-SSRA-Subject-Ref": "sub_taxpayer_deng_02"},
+        json={
+            "message": "Check my tax filing status",
+            "thread_id": "thr_bound_evict_01",
+            "locale": "en",
+            "channel": "web",
+            "auth_level": "T1_TIN_BOUND",
+            "subject_ref": "sub_taxpayer_deng_02",
+        },
+    )
+    assert evict_bound.status_code == 200
+    from ssra_runtime.replay import ConversationReplayStore
+
+    rt.replay_store = ConversationReplayStore()
+    post_evict_anon = rt_client.post(
+        "/v1/turns",
+        json={
+            "message": "How do I register for a TIN?",
+            "thread_id": "thr_bound_evict_01",
+            "locale": "en",
+            "channel": "web",
+        },
+    )
+    assert post_evict_anon.status_code == 200
+    assert rt_client.get("/v1/turns/thr_bound_evict_01/replay").status_code == 403
+    assert (
+        rt_client.get(
+            "/v1/turns/thr_bound_evict_01/replay",
+            headers={"X-SSRA-Subject-Ref": "sub_taxpayer_deng_02"},
+        ).status_code
+        == 200
+    )
+
     # Voice session expires after idle TTL even before explicit hangup
     s1 = client.post(
         "/v1/voice/receptionist/turn",
