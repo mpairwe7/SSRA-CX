@@ -587,25 +587,21 @@ export function normalizeOpsRoute(pathname) {
   return pathname;
 }
 
-function compactOpsHtmlAssetBlocks(html) {
-  return html
-    .replace(/<style([^>]*)>([\s\S]*?)<\/style>/g, (_, attrs, css) => {
-      const minCss = css
-        .replace(/\/\*[\s\S]*?\*\//g, "")
-        .replace(/\s+/g, " ")
-        .replace(/\s*([{}:;,>~])\s*/g, "$1")
-        .replace(/;}/g, "}")
-        .trim();
-      return `<style${attrs}>${minCss}</style>`;
-    })
-    .replace(/<script([^>]*)>([\s\S]*?)<\/script>/g, (_, attrs, js) => {
-      const minJs = js
-        .split("\n")
-        .map((line) => line.trim())
-        .filter((line) => line.length > 0 && !line.startsWith("//"))
-        .join("\n");
-      return `<script${attrs}>${minJs}</script>`;
-    });
+function compactOpsCss(css) {
+  return css
+    .replace(/\/\*[\s\S]*?\*\//g, "")
+    .replace(/\s+/g, " ")
+    .replace(/\s*([{}:;,>~])\s*/g, "$1")
+    .replace(/;}/g, "}")
+    .trim();
+}
+
+function compactOpsJs(js) {
+  return js
+    .split("\n")
+    .map((line) => line.trim())
+    .filter((line) => line.length > 0 && !line.startsWith("//"))
+    .join("\n");
 }
 
 export function renderOpsDashboardHtml(rawPathname, nonce, publicWebOrigin, options = {}) {
@@ -622,13 +618,13 @@ export function renderOpsDashboardHtml(rawPathname, nonce, publicWebOrigin, opti
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content" />
   <meta name="theme-color" id="ops-theme-color" content="${SSRA_THEME_COLORS.light}" />
-  <script nonce="${nonce}">${renderThemeBootstrapScript()}</script>
+  <script nonce="${nonce}">${compactOpsJs(renderThemeBootstrapScript())}</script>
   <meta name="description" content="Non-operational preview of SSRA Assist staff navigation. No live taxpayer data, service telemetry, or staff actions." />
   <link rel="preload" href="/fonts/IBMPlexSans-Regular.woff2" as="font" type="font/woff2" crossorigin />
   <link rel="preload" href="/fonts/IBMPlexSans-Medium.woff2" as="font" type="font/woff2" crossorigin />
   <link rel="preload" href="/fonts/IBMPlexSans-SemiBold.woff2" as="font" type="font/woff2" crossorigin />
   <title>${isAuthRoute(currentPath) ? `${escapeHtml(currentTitle)} — SSRA Assist` : `SSRA Operations Console Preview — ${escapeHtml(currentTitle)}`}</title>
-  <style nonce="${nonce}">
+  <style nonce="${nonce}">${compactOpsCss(`
     @font-face {
       font-family: "IBM Plex Sans";
       src: url("/fonts/IBMPlexSans-Regular.woff2") format("woff2");
@@ -674,6 +670,10 @@ export function renderOpsDashboardHtml(rawPathname, nonce, publicWebOrigin, opti
       --ops-font-mono: "IBM Plex Mono", "Cascadia Code", "SFMono-Regular", "Fira Code", monospace;
       --ops-text-xl: 28px;
       --ops-band: 24px;
+      --ops-cell-py: 12px;
+      --ops-cell-px: 16px;
+      --ops-card-pad: 18px 20px;
+      --ops-row-pad: 12px 14px;
       --ops-max-w: 1440px;
       --ops-dur-fast: 160ms;
       --ops-dur-base: 200ms;
@@ -846,6 +846,14 @@ export function renderOpsDashboardHtml(rawPathname, nonce, publicWebOrigin, opti
 
     *, *::before, *::after { box-sizing: border-box; }
     :root { --keyboard-inset: 0px; }
+    :root[data-density="compact"] {
+      --ops-band: 16px;
+      --ops-cell-py: 8px;
+      --ops-cell-px: 12px;
+      --ops-card-pad: 14px 16px;
+      --ops-row-pad: 8px 12px;
+    }
+    html { scroll-padding-top: 76px; }
     html, body {
       margin: 0; padding: 0; min-height: 100dvh;
       font-family: var(--ops-font-sans); font-feature-settings: "cv11", "ss01";
@@ -853,6 +861,8 @@ export function renderOpsDashboardHtml(rawPathname, nonce, publicWebOrigin, opti
       -webkit-text-size-adjust: 100%; text-size-adjust: 100%;
       background: var(--bg-0); color: var(--text-1);
     }
+    ::selection { background: var(--accent-soft); color: var(--text-0); }
+    input, textarea { caret-color: var(--accent); }
     code, kbd { font-family: var(--ops-font-mono); font-size: 0.92em; font-weight: 400; }
 
     .ops-sr-only {
@@ -868,6 +878,7 @@ export function renderOpsDashboardHtml(rawPathname, nonce, publicWebOrigin, opti
     :is(a, button, input, select, textarea, [tabindex]):focus-visible {
       outline: 3px solid var(--ops-focus);
       outline-offset: 2px;
+      scroll-margin-top: 84px;
     }
     .staff-rail *:focus-visible { outline-color: var(--ops-focus-rail); outline-offset: 1px; }
     .staff-rail .staff-acct-menu *:focus-visible { outline-color: var(--ops-focus); }
@@ -1142,7 +1153,7 @@ export function renderOpsDashboardHtml(rawPathname, nonce, publicWebOrigin, opti
     @media (max-width: 640px) { .ops-stat-grid { grid-template-columns: minmax(0, 1fr); } }
     .ops-stat {
       position: relative; display: flex; flex-direction: column; gap: 6px; min-width: 0;
-      padding: 18px 20px; border-radius: 16px;
+      padding: var(--ops-card-pad); border-radius: 16px;
       background: var(--ops-panel); border: 1px solid var(--border-0); box-shadow: var(--shadow-sm);
       text-decoration: none; color: inherit;
       transition: border-color var(--ops-dur-fast) var(--ops-ease), box-shadow var(--ops-dur-base) var(--ops-ease), transform 140ms var(--ops-spring);
@@ -1213,9 +1224,9 @@ export function renderOpsDashboardHtml(rawPathname, nonce, publicWebOrigin, opti
     .ops-meta-xs { font-size: 0.75rem; color: var(--text-3); }
 
     /* Tables */
-    .ops-table { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 0.8125rem; color: var(--text-1); }
+    .ops-table { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 0.8125rem; color: var(--text-1); font-variant-numeric: tabular-nums; }
     .ops-table th, .ops-table td {
-      padding: 12px 16px; text-align: start; vertical-align: middle; border-bottom: 1px solid var(--ops-hairline);
+      padding: var(--ops-cell-py) var(--ops-cell-px); text-align: start; vertical-align: middle; border-bottom: 1px solid var(--ops-hairline);
     }
     .ops-table th {
       padding-block: 10px; background: var(--ops-inset); border-bottom-color: var(--border-0);
@@ -1244,7 +1255,7 @@ export function renderOpsDashboardHtml(rawPathname, nonce, publicWebOrigin, opti
     /* Review queue rows: selection is carried by the row's own border colour and a surface tint. */
     .ov-review-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
     .ov-review-item {
-      display: grid; gap: 4px; padding: 12px 14px; border: 1px solid transparent; border-radius: 12px; background: transparent;
+      display: grid; gap: 4px; padding: var(--ops-row-pad); border: 1px solid transparent; border-radius: 12px; background: transparent;
       transition: background-color var(--ops-dur-fast) var(--ops-ease), border-color var(--ops-dur-fast) var(--ops-ease);
     }
     .ov-review-item.is-clickable { cursor: pointer; }
@@ -1430,14 +1441,219 @@ export function renderOpsDashboardHtml(rawPathname, nonce, publicWebOrigin, opti
     @keyframes opsFade { from { opacity: 0; } }
     @keyframes opsRise { from { opacity: 0; transform: translateY(8px) scale(0.985); } }
     @keyframes opsMenuIn { from { opacity: 0; transform: translateY(4px); } }
+    @keyframes opsDrawerIn { from { opacity: 0; transform: translateX(24px); } }
+    :root[dir="rtl"] .ops-notif-backdrop.open .ops-notif-drawer { animation-name: opsDrawerInRtl; }
+    @keyframes opsDrawerInRtl { from { opacity: 0; transform: translateX(-24px); } }
+
+    /* Enterprise top-bar breadcrumb, utility icon buttons, danger controls & density indicator */
+    .ops-breadcrumb {
+      display: inline-flex; align-items: center; gap: 6px; min-width: 0;
+      margin-inline-end: 14px; font-size: 0.78rem; color: var(--text-3); white-space: nowrap;
+    }
+    .ops-breadcrumb ol { list-style: none; margin: 0; padding: 0; display: inline-flex; align-items: center; gap: 4px; min-width: 0; }
+    .ops-breadcrumb li { display: inline-flex; align-items: center; gap: 4px; min-width: 0; }
+    .ops-breadcrumb a { color: var(--text-2); text-decoration: none; border-radius: 6px; padding: 2px 4px; }
+    .ops-breadcrumb a:hover { color: var(--accent); text-decoration: underline; text-underline-offset: 3px; }
+    .ops-breadcrumb-cur { color: var(--text-0); font-weight: 500; overflow: hidden; text-overflow: ellipsis; max-width: 24ch; }
+    .ops-breadcrumb-sep { display: inline-flex; color: var(--text-3); opacity: 0.7; }
+    @media (max-width: 1120px) { .ops-breadcrumb { display: none; } }
+
+    .ops-icon-btn {
+      position: relative; min-width: 40px; min-height: 40px; padding: 0 10px; border-radius: 999px;
+      background: transparent; border: 1px solid var(--border-1); color: var(--text-0);
+      font: inherit; font-size: 0.78rem; font-weight: 500; cursor: pointer;
+      display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+      transition: background-color var(--ops-dur-fast) var(--ops-ease), border-color var(--ops-dur-fast) var(--ops-ease), transform 140ms var(--ops-spring);
+    }
+    .ops-icon-btn:hover { background: var(--ghost-hover); border-color: var(--border-2); }
+    .ops-icon-btn:active { background: var(--ghost-active); transform: scale(0.97); }
+    .ops-icon-btn[aria-pressed="true"],
+    .ops-icon-btn[aria-expanded="true"] { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
+    .ops-notif-badge {
+      display: inline-flex; align-items: center; justify-content: center;
+      min-width: 18px; height: 18px; padding: 0 5px; border-radius: 999px;
+      background: var(--btn-primary-bg); color: var(--btn-primary-ink);
+      font-size: 0.6875rem; font-weight: 600; line-height: 1; font-variant-numeric: tabular-nums;
+    }
+    .ops-notif-badge.is-zero { display: none; }
+    .ops-btn.danger {
+      background: var(--ops-bad-ink); border-color: transparent; color: #FFFFFF;
+    }
+    .ops-btn.danger:hover { filter: brightness(0.92); box-shadow: var(--shadow-sm); }
+    .ops-btn[disabled], .ops-icon-btn[disabled] { opacity: 0.55; cursor: not-allowed; transform: none; }
+    .staff-acct-item.is-danger { color: var(--ops-bad-ink); }
+
+    /* Enterprise Notification Center Slide-Over Drawer */
+    .ops-notif-backdrop {
+      position: fixed; inset: 0; z-index: 88; display: none; justify-content: flex-end; align-items: stretch;
+      background: var(--scrim); -webkit-backdrop-filter: blur(4px); backdrop-filter: blur(4px);
+    }
+    .ops-notif-backdrop.open { display: flex; animation: opsFade 160ms var(--ops-ease) both; }
+    .ops-notif-drawer {
+      width: min(440px, 100vw); height: 100dvh; display: flex; flex-direction: column;
+      background: var(--ops-panel); color: var(--text-1);
+      border-inline-start: 1px solid var(--border-0); box-shadow: var(--shadow-modal);
+      padding-bottom: max(0px, calc(var(--keyboard-inset, 0px) + env(safe-area-inset-bottom)));
+    }
+    .ops-notif-backdrop.open .ops-notif-drawer { animation: opsDrawerIn 220ms var(--ops-ease-out) both; }
+    .ops-notif-head {
+      display: flex; align-items: flex-start; justify-content: space-between; gap: 12px;
+      padding: max(16px, env(safe-area-inset-top)) 20px 12px; border-bottom: 1px solid var(--ops-hairline);
+    }
+    .ops-notif-head h2 { margin: 0; font-size: 1rem; font-weight: 600; color: var(--text-0); }
+    .ops-notif-sub { margin: 4px 0 0; font-size: 0.75rem; line-height: 1.45; color: var(--text-3); }
+    .ops-notif-tabs {
+      display: flex; align-items: center; gap: 4px; overflow-x: auto; padding: 10px 16px;
+      border-bottom: 1px solid var(--ops-hairline); scrollbar-width: none;
+    }
+    .ops-notif-tabs::-webkit-scrollbar { display: none; }
+    .ops-notif-tab {
+      flex: none; min-height: 34px; padding: 0 11px; border-radius: 999px; border: 1px solid transparent;
+      background: transparent; color: var(--text-2); font: inherit; font-size: 0.78rem; font-weight: 500;
+      cursor: pointer; display: inline-flex; align-items: center; gap: 6px; white-space: nowrap;
+      transition: background-color var(--ops-dur-fast) var(--ops-ease), color var(--ops-dur-fast) var(--ops-ease);
+    }
+    .ops-notif-tab:hover { background: var(--ghost-hover); color: var(--text-0); }
+    .ops-notif-tab[aria-selected="true"] {
+      background: var(--accent-soft); border-color: var(--accent); color: var(--accent);
+    }
+    .ops-tab-count { font-size: 0.72rem; font-weight: 600; font-variant-numeric: tabular-nums; opacity: 0.85; }
+    .ops-notif-bulk {
+      display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px;
+      padding: 8px 16px; background: var(--ops-inset); border-bottom: 1px solid var(--ops-hairline);
+    }
+    .ops-notif-bulk-btn {
+      min-height: 32px; padding: 0 10px; border-radius: 8px; border: 1px solid var(--border-1);
+      background: var(--ops-panel); color: var(--text-1); font: inherit; font-size: 0.75rem; font-weight: 500;
+      cursor: pointer; display: inline-flex; align-items: center; gap: 6px;
+      transition: background-color var(--ops-dur-fast) var(--ops-ease);
+    }
+    .ops-notif-bulk-btn:hover:not([disabled]) { background: var(--ghost-hover); color: var(--text-0); }
+    .ops-notif-bulk-btn[disabled] { opacity: 0.45; cursor: not-allowed; }
+    .ops-notif-body { flex: 1; overflow-y: auto; padding: 12px 16px 20px; }
+    .ops-notif-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+    .ops-notif-row {
+      border: 1px solid var(--border-0); border-radius: 12px; background: var(--ops-panel);
+      transition: border-color var(--ops-dur-fast) var(--ops-ease), background-color var(--ops-dur-fast) var(--ops-ease);
+    }
+    .ops-notif-row.is-unread {
+      border-color: var(--border-1);
+      background: color-mix(in srgb, var(--accent-soft) 55%, var(--ops-panel));
+    }
+    .ops-notif-row.is-expanded { border-color: var(--accent); }
+    .ops-notif-trigger {
+      width: 100%; padding: 12px 14px; border: 0; background: transparent; color: inherit;
+      font: inherit; text-align: start; cursor: pointer; display: grid; gap: 4px; border-radius: 11px;
+    }
+    .ops-notif-trigger:hover { background: var(--ops-row-hover); }
+    .ops-notif-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 0.75rem; }
+    .ops-notif-actor { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; color: var(--text-0); min-width: 0; }
+    .ops-unread-dot {
+      width: 8px; height: 8px; border-radius: 50%; background: var(--accent); flex: none;
+    }
+    .ops-notif-time { color: var(--text-3); font-variant-numeric: tabular-nums; white-space: nowrap; }
+    .ops-notif-title { font-size: 0.84rem; font-weight: 500; line-height: 1.4; color: var(--text-0); }
+    .ops-notif-row:not(.is-unread) .ops-notif-title { font-weight: 400; color: var(--text-1); }
+    .ops-notif-preview { font-size: 0.78rem; line-height: 1.45; color: var(--text-2); }
+    .ops-notif-detail {
+      padding: 10px 14px 12px; border-top: 1px solid var(--ops-hairline);
+      display: grid; gap: 10px; font-size: 0.8rem; line-height: 1.5; color: var(--text-1);
+    }
+    .ops-notif-detail p { margin: 0; }
+    .ops-notif-meta-row { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 6px; font-size: 0.74rem; color: var(--text-3); }
+    .ops-notif-row-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+    .ops-notif-foot {
+      padding: 10px 16px; border-top: 1px solid var(--ops-hairline); background: var(--ops-inset);
+      font-size: 0.74rem; color: var(--text-3); display: flex; justify-content: space-between; align-items: center; gap: 8px;
+    }
+
+    /* Accessible Confirmation & Shortcuts Modals */
+    .ops-dialog-backdrop {
+      position: fixed; inset: 0; z-index: 92; display: none; place-items: center; padding: 16px;
+      background: var(--scrim); -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px);
+    }
+    .ops-dialog-backdrop.open { display: grid; animation: opsFade 160ms var(--ops-ease) both; }
+    .ops-dialog-card {
+      width: min(480px, 100%); max-height: min(86dvh, 640px); overflow-y: auto;
+      background: var(--ops-panel); color: var(--text-1); border: 1px solid var(--border-0);
+      border-radius: 20px; box-shadow: var(--shadow-modal); padding: 22px 24px; display: grid; gap: 14px;
+    }
+    .ops-dialog-backdrop.open .ops-dialog-card { animation: opsRise 200ms var(--ops-ease-out) both; }
+    .ops-dialog-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+    .ops-dialog-head h2 { margin: 0; font-size: 1.05rem; font-weight: 600; color: var(--text-0); display: inline-flex; align-items: center; gap: 8px; }
+    .ops-dialog-body { margin: 0; font-size: 0.875rem; line-height: 1.55; color: var(--text-2); }
+    .ops-dialog-actions { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 8px; margin-top: 4px; }
+    .ops-kbd-grid { margin: 0; display: grid; gap: 8px; }
+    .ops-kbd-grid > div {
+      display: flex; align-items: center; justify-content: space-between; gap: 12px;
+      padding: 8px 0; border-bottom: 1px solid var(--ops-hairline); font-size: 0.82rem;
+    }
+    .ops-kbd-grid > div:last-child { border-bottom: 0; padding-bottom: 0; }
+    .ops-kbd-grid dt { color: var(--text-1); }
+    .ops-kbd-grid dd { margin: 0; }
+    .ops-kbd-pill {
+      display: inline-flex; align-items: center; padding: 2px 8px; border-radius: 6px;
+      background: var(--ops-inset); border: 1px solid var(--border-1); color: var(--text-0);
+      font-size: 0.75rem; font-weight: 500;
+    }
+
+    /* Filter Toolbars, Dirty-Draft Bar, Expandable Forensic Details & Polite Toast */
+    .ops-toolbar {
+      display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px 12px;
+      padding: 12px 16px; border-bottom: 1px solid var(--ops-hairline); background: var(--ops-inset);
+    }
+    .ops-search-input {
+      flex: 1 1 200px; min-height: 36px; padding: 6px 12px; border-radius: 999px;
+      border: 1px solid var(--border-1); background: var(--ops-panel); color: var(--text-0);
+      font: inherit; font-size: 0.82rem;
+    }
+    .ops-search-input::placeholder { color: var(--text-3); }
+    .ops-draft-head-row {
+      display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; margin-bottom: 8px;
+    }
+    .ops-draft-head-row .ops-draft-label { margin-bottom: 0; }
+    .ops-draft-dirty-bar { display: inline-flex; align-items: center; gap: 8px; font-size: 0.76rem; color: var(--ops-warn-ink); font-weight: 500; }
+    .ops-link-btn {
+      padding: 4px 8px; min-height: 28px; border-radius: 6px; border: 1px solid var(--border-1);
+      background: transparent; color: var(--text-1); font: inherit; font-size: 0.75rem; font-weight: 500;
+      cursor: pointer; display: inline-flex; align-items: center; gap: 4px;
+    }
+    .ops-link-btn:hover { background: var(--ghost-hover); color: var(--text-0); }
+    .ops-expand-btn {
+      min-width: 28px; min-height: 28px; padding: 0 8px; border-radius: 8px; border: 1px solid var(--border-1);
+      background: transparent; color: var(--text-1); font: inherit; font-size: 0.74rem; font-weight: 500;
+      cursor: pointer; display: inline-flex; align-items: center; gap: 4px; white-space: nowrap;
+    }
+    .ops-expand-btn:hover { background: var(--ghost-hover); color: var(--text-0); }
+    .ops-expand-btn[aria-expanded="true"] { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
+    .ops-detail-row td { background: var(--ops-inset); padding: 12px 20px; border-bottom: 1px solid var(--border-0); }
+    .ops-detail-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 8px 16px; font-size: 0.76rem; }
+    .ops-detail-grid dt { color: var(--text-3); font-weight: 500; margin-bottom: 2px; }
+    .ops-detail-grid dd { margin: 0; color: var(--text-0); overflow-wrap: anywhere; }
+    .ops-review-select-btn {
+      width: 100%; border: 0; background: transparent; color: inherit; font: inherit; text-align: start;
+      cursor: pointer; display: grid; gap: 4px; padding: 0;
+    }
+
+    .ops-toast-region {
+      position: fixed; inset-block-end: max(16px, calc(16px + env(safe-area-inset-bottom)));
+      inset-inline-end: max(16px, env(safe-area-inset-right)); z-index: 96;
+      pointer-events: none; max-width: min(380px, calc(100vw - 32px));
+    }
+    .ops-toast {
+      pointer-events: auto; padding: 10px 14px; border-radius: 12px;
+      background: var(--ops-panel); color: var(--text-0); border: 1px solid var(--border-1);
+      box-shadow: var(--shadow-lg); font-size: 0.8125rem; line-height: 1.45;
+      display: flex; align-items: center; gap: 8px; animation: opsRise 180ms var(--ops-ease-out) both;
+    }
 
     /* Phone drawer */
     .mobile-nav-btn { display: none; }
     .ops-mobile-backdrop { display: none; position: fixed; inset: 0; background: var(--scrim); z-index: 25; }
     @media (pointer: coarse), (max-width: 820px) {
-      .staff-rail-pin, .ops-cmdk-trigger, .ops-btn, .staff-acct-item, .staff-rail a.nav-item, .ops-seg-btn, .ops-cmdk-item { min-height: 44px; }
-      .staff-rail-pin { min-width: 44px; }
-      .signin-input, .ops-draft-textarea { font-size: 1rem; }
+      .staff-rail-pin, .ops-cmdk-trigger, .ops-btn, .ops-icon-btn, .ops-notif-tab, .ops-notif-bulk-btn, .ops-expand-btn, .staff-acct-item, .staff-rail a.nav-item, .ops-seg-btn, .ops-cmdk-item { min-height: 44px; }
+      .staff-rail-pin, .ops-icon-btn { min-width: 44px; }
+      .signin-input, .ops-draft-textarea, .ops-search-input { font-size: 1rem; }
     }
     @media (max-width: 820px) {
       .staff-shell { --rail-w: 0px !important; }
@@ -1487,21 +1703,21 @@ export function renderOpsDashboardHtml(rawPathname, nonce, publicWebOrigin, opti
     }
 
     @media (prefers-reduced-transparency: reduce) {
-      .call-console-bar, .ops-cmdk-backdrop { -webkit-backdrop-filter: none; backdrop-filter: none; }
+      .call-console-bar, .ops-cmdk-backdrop, .ops-notif-backdrop, .ops-dialog-backdrop { -webkit-backdrop-filter: none; backdrop-filter: none; }
       .call-console-bar { background: var(--bg-0); }
     }
     @media (forced-colors: active) {
-      .staff-rail, .ops-stat, .ops-panel, .ops-btn, .ops-cmdk-dialog, .signin-card, .signin-secondary, .staff-acct-menu {
+      .staff-rail, .ops-stat, .ops-panel, .ops-btn, .ops-icon-btn, .ops-cmdk-dialog, .ops-notif-drawer, .ops-dialog-card, .ops-toast, .signin-card, .signin-secondary, .staff-acct-menu {
         border: 1px solid CanvasText;
       }
-      .staff-rail a.nav-item.active, .ops-seg-btn.active, .ov-review-item.is-selected {
+      .staff-rail a.nav-item.active, .ops-seg-btn.active, .ov-review-item.is-selected, .ops-notif-tab[aria-selected="true"] {
         outline: 2px solid Highlight;
         outline-offset: -2px;
       }
       :is(a, button, input, select, textarea, [tabindex]):focus-visible { outline-color: Highlight; }
     }
     @media print {
-      .staff-rail, .call-console-bar, .ops-cmdk-backdrop, .ops-mobile-backdrop {
+      .staff-rail, .call-console-bar, .ops-cmdk-backdrop, .ops-notif-backdrop, .ops-dialog-backdrop, .ops-toast-region, .ops-mobile-backdrop {
         display: none !important;
       }
       .staff-shell-content {
@@ -1518,7 +1734,7 @@ export function renderOpsDashboardHtml(rawPathname, nonce, publicWebOrigin, opti
       .staff-rail, .staff-shell-content, .staff-rail-label, .staff-rail-group-label, .staff-brand-text { transition: none !important; }
       *, *::before, *::after { scroll-behavior: auto !important; animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; }
     }
-  </style>
+  `)}</style>
 </head>
 <body>
   <a class="staff-skip" href="#staff-main">Skip to content</a>
@@ -1564,8 +1780,15 @@ export function renderOpsDashboardHtml(rawPathname, nonce, publicWebOrigin, opti
             <button type="button" class="staff-acct-item" data-set-theme="high-contrast" role="menuitemradio" aria-checked="false" tabindex="-1"><span>${ICONS.contrast} High contrast</span></button>
           </div>
           <hr class="staff-acct-hr" role="separator" />
-          <a href="/signin" data-nav="/signin" class="staff-acct-item" role="menuitem" tabindex="-1"><span>${ICONS.logIn} Sign in with Keycloak SSO</span></a>
-          <a href="/signup" data-nav="/signup" class="staff-acct-item" role="menuitem" tabindex="-1"><span>${ICONS.userPlus} Create an account</span></a>
+          <div role="group" aria-label="Layout density">
+            <div class="staff-acct-heading" aria-hidden="true">Table &amp; card density</div>
+            <button type="button" class="staff-acct-item" data-set-density="comfortable" role="menuitemradio" aria-checked="true" tabindex="-1"><span>${ICONS.layoutDensity} Comfortable</span><span>${ICONS.check}</span></button>
+            <button type="button" class="staff-acct-item" data-set-density="compact" role="menuitemradio" aria-checked="false" tabindex="-1"><span>${ICONS.layoutDensity} Compact</span><span></span></button>
+          </div>
+          <hr class="staff-acct-hr" role="separator" />
+          <a id="acct-signin-link" href="/signin" data-nav="/signin" class="staff-acct-item" role="menuitem" tabindex="-1"><span>${ICONS.logIn} Sign in with Keycloak SSO</span></a>
+          <a id="acct-signup-link" href="/signup" data-nav="/signup" class="staff-acct-item" role="menuitem" tabindex="-1"><span>${ICONS.userPlus} Create an account</span></a>
+          <button type="button" id="acct-signout-btn" class="staff-acct-item is-danger is-hidden" data-action="signout" role="menuitem" tabindex="-1"><span>${ICONS.logOut} Sign out</span></button>
           <a href="${escapeHtml(publicAssistantUrl)}" class="staff-acct-item" role="menuitem" tabindex="-1"><span>${ICONS.messageSquare} Return to the public assistant</span><span>${ICONS.arrowUpRight}</span></a>
         </div>
         <button type="button" id="staff-acct-trigger" class="staff-acct-trigger" aria-label="Preview persona menu; not signed in" aria-expanded="false" aria-haspopup="menu">
@@ -1585,13 +1808,26 @@ export function renderOpsDashboardHtml(rawPathname, nonce, publicWebOrigin, opti
       <div class="call-console-bar" id="call-console-bar" role="note" aria-label="Staff console preview status">
         <div class="call-bar-left">
           <button type="button" id="mobile-ops-nav-btn" class="ops-btn mobile-nav-btn" aria-expanded="false" aria-controls="staff-rail">${ICONS.panelLeft} Menu</button>
+          <nav id="ops-breadcrumb" class="ops-breadcrumb" aria-label="Breadcrumb">
+            <ol>
+              <li><a href="/admin" data-nav="/admin">SSRA Console</a><span class="ops-breadcrumb-sep" aria-hidden="true">${ICONS.chevronRight}</span></li>
+              <li id="ops-bc-group">${escapeHtml(currentMeta.group)}<span class="ops-breadcrumb-sep" aria-hidden="true">${ICONS.chevronRight}</span></li>
+              <li id="ops-bc-page" class="ops-breadcrumb-cur" aria-current="page">${escapeHtml(currentTitle)}</li>
+            </ol>
+          </nav>
           <span id="ops-presence-pill" class="presence-pill"><span id="ops-presence-icon" class="presence-icon" aria-hidden="true">${ICONS.eye}</span><span id="ops-presence-text">Preview only · no authenticated staff session</span></span>
           <span id="ops-presence-note">No live calls, taxpayer records, or service telemetry are shown.</span>
         </div>
         <div class="call-bar-right">
+          <button type="button" id="ops-density-btn" class="ops-icon-btn" data-testid="ops-density-btn" data-action="toggle-density" aria-pressed="false" aria-label="Switch to compact density" title="Toggle table density (d)">${ICONS.layoutDensity}</button>
+          <button type="button" id="ops-notif-btn" class="ops-icon-btn" data-testid="ops-notif-btn" aria-haspopup="dialog" aria-expanded="false" aria-controls="ops-notif-drawer" aria-label="Notifications" title="Notifications (n)">
+            ${ICONS.bell}
+            <span id="ops-notif-badge" class="ops-notif-badge is-zero" aria-hidden="true">0</span>
+          </button>
+          <button type="button" id="ops-shortcuts-btn" class="ops-icon-btn" data-testid="ops-shortcuts-btn" aria-haspopup="dialog" aria-expanded="false" aria-controls="ops-shortcuts-dialog" aria-label="Keyboard shortcuts and help" title="Keyboard shortcuts (?)">${ICONS.keyboard}</button>
           <a id="call-bar-signin-link" href="/signin" data-nav="/signin" class="ops-btn">Sign in</a>
           <a id="call-bar-signup-link" href="/signup" data-nav="/signup" class="ops-btn">Sign up</a>
-          <button type="button" id="ops-signout-btn" class="ops-btn is-hidden" data-testid="ops-signout-btn" data-action="signout">Sign out</button>
+          <button type="button" id="ops-signout-btn" class="ops-btn is-hidden" data-testid="ops-signout-btn" data-action="signout">${ICONS.logOut}<span>Sign out</span></button>
           <a href="${escapeHtml(publicAssistantUrl)}" class="ops-btn primary">${ICONS.messageSquare}<span class="ops-btn-label">Taxpayer MainChat</span></a>
         </div>
       </div>
@@ -1601,6 +1837,67 @@ export function renderOpsDashboardHtml(rawPathname, nonce, publicWebOrigin, opti
       </main>
     </div>
   </div>
+
+  <!-- Enterprise Notification Center Slide-Over Drawer -->
+  <div id="ops-notif-backdrop" class="ops-notif-backdrop" role="dialog" aria-modal="true" aria-labelledby="ops-notif-heading">
+    <section id="ops-notif-drawer" class="ops-notif-drawer">
+      <header class="ops-notif-head">
+        <div>
+          <h2 id="ops-notif-heading">Notifications</h2>
+          <p id="ops-notif-sub" class="ops-notif-sub">Preview only · live operational alerts require a verified staff session.</p>
+        </div>
+        <button type="button" id="ops-notif-close-btn" class="ops-icon-btn" aria-label="Close notifications">${ICONS.close}</button>
+      </header>
+      <div id="ops-notif-tabs" class="ops-notif-tabs" role="tablist" aria-label="Notification filters"></div>
+      <div id="ops-notif-bulk" class="ops-notif-bulk"></div>
+      <div id="ops-notif-body" class="ops-notif-body"></div>
+      <footer class="ops-notif-foot">
+        <span>Up/Down navigate · Enter read · Esc close</span>
+        <span id="ops-notif-foot-provenance">Preview mode</span>
+      </footer>
+    </section>
+  </div>
+
+  <!-- Unsaved-Work Sign-Out Confirmation Modal -->
+  <div id="ops-signout-backdrop" class="ops-dialog-backdrop" role="dialog" aria-modal="true" aria-labelledby="ops-signout-heading">
+    <div id="ops-signout-dialog" class="ops-dialog-card">
+      <div class="ops-dialog-head">
+        <h2 id="ops-signout-heading">${ICONS.alertTriangle} Unsaved Copilot edits</h2>
+        <button type="button" id="ops-signout-close-btn" class="ops-icon-btn" aria-label="Cancel sign out">${ICONS.close}</button>
+      </div>
+      <p id="ops-signout-desc" class="ops-dialog-body">You have unsaved edits in the current Copilot reply draft. Signing out will discard unsaved text and terminate your session across all open browser tabs.</p>
+      <div class="ops-dialog-actions">
+        <button type="button" id="ops-signout-cancel-btn" class="ops-btn">Keep editing</button>
+        <button type="button" id="ops-signout-confirm-btn" class="ops-btn danger" data-testid="ops-signout-confirm-btn">${ICONS.logOut} Discard &amp; sign out</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Keyboard Shortcuts & Governance Help Dialog (WCAG 2.2 SC 3.2.6 Consistent Help) -->
+  <div id="ops-shortcuts-backdrop" class="ops-dialog-backdrop" role="dialog" aria-modal="true" aria-labelledby="ops-shortcuts-heading">
+    <div id="ops-shortcuts-dialog" class="ops-dialog-card">
+      <div class="ops-dialog-head">
+        <h2 id="ops-shortcuts-heading">${ICONS.keyboard} Keyboard shortcuts &amp; help</h2>
+        <button type="button" id="ops-shortcuts-close-btn" class="ops-icon-btn" aria-label="Close shortcuts help">${ICONS.close}</button>
+      </div>
+      <p class="ops-dialog-body">Navigate the SSRA Operations Console rapidly without a mouse. Shortcuts pause automatically while typing in inputs.</p>
+      <dl class="ops-kbd-grid">
+        <div><dt>Open Command Palette</dt><dd><kbd class="ops-kbd-pill">Ctrl+K</kbd></dd></div>
+        <div><dt>Toggle Notification Center</dt><dd><kbd class="ops-kbd-pill">n</kbd></dd></div>
+        <div><dt>Next / previous case in queue</dt><dd><kbd class="ops-kbd-pill">j</kbd> / <kbd class="ops-kbd-pill">k</kbd></dd></div>
+        <div><dt>Focus Copilot reply draft</dt><dd><kbd class="ops-kbd-pill">r</kbd></dd></div>
+        <div><dt>Toggle Compact / Comfortable density</dt><dd><kbd class="ops-kbd-pill">d</kbd></dd></div>
+        <div><dt>Show this keyboard help dialog</dt><dd><kbd class="ops-kbd-pill">?</kbd></dd></div>
+        <div><dt>Close active drawer, menu, or dialog</dt><dd><kbd class="ops-kbd-pill">Esc</kbd></dd></div>
+      </dl>
+      <div class="ops-dialog-actions">
+        <button type="button" id="ops-shortcuts-done-btn" class="ops-btn primary">Done</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="ops-toast-region" class="ops-toast-region" role="status" aria-live="polite" aria-atomic="true"></div>
+  <p id="ops-live-announcer" class="ops-sr-only" role="status" aria-live="polite" aria-atomic="true"></p>
 
   <!-- Command Palette Dialog (⌘K / Ctrl+K) -->
   <div id="cmdk-backdrop" class="ops-cmdk-backdrop" role="dialog" aria-modal="true" aria-label="Command palette">
@@ -1615,7 +1912,7 @@ export function renderOpsDashboardHtml(rawPathname, nonce, publicWebOrigin, opti
     </div>
   </div>
 
-  <script nonce="${nonce}">
+  <script nonce="${nonce}">${compactOpsJs(`
     (() => {
       const ICONS = ${JSON.stringify(ICONS)};
       const DESTINATIONS = ${JSON.stringify(DESTINATIONS)};
@@ -1692,16 +1989,294 @@ export function renderOpsDashboardHtml(rawPathname, nonce, publicWebOrigin, opti
 
       const initialSession = readStoredSession();
 
+      const DENSITY_STORAGE_KEY = "ssra-ops-density";
+      const NOTIF_STORAGE_KEY = "ssra-ops-notif-state-v1";
+      const POST_LOGOUT_NOTICE_KEY = "ssra-ops-post-logout-notice";
+      const AUTH_BROADCAST_CHANNEL_NAME = "ssra-auth-session-v1";
+
+      let authSyncChannel = null;
+      try {
+        if (typeof BroadcastChannel === "function") {
+          authSyncChannel = new BroadcastChannel(AUTH_BROADCAST_CHANNEL_NAME);
+        }
+      } catch {}
+
+      const TICKET_FIXTURES = [
+        {
+          id: "TIC-8F3A19C0",
+          priority: "URGENT",
+          priCls: "bad",
+          wait: "12m · ok",
+          locale: "din · Voice/Chat",
+          subject: "Deng Trading Co. (TIN ••••5678)",
+          title: "Goods held at Nimule border & overdue BPT balance reconciliation",
+          eq: "anxious_distressed -> calm_reassuring",
+          userMsg: "My truck is stuck at Nimule customs and e-Tax says my TIN has an overdue Q3 balance. How do I clear this today?",
+          draftReply: "I understand your shipment at Nimule is time-sensitive. Under the South Sudan Taxation Act and Customs Harmonized Procedure (ssra-customs-2026:sec-9), you can generate a PRN on https://etax.nra.gov.ss/ for the outstanding 420,000 SSP Q3 assessment and present the commercial bank receipt to the Nimule ASYCUDA desk for immediate provisional release.",
+          citations: ["ssra-customs-2026:sec-9", "ssra-fin-act-2025-2026:sec-22"],
+        },
+        {
+          id: "TIC-4C91B20E",
+          priority: "HIGH",
+          priCls: "warn",
+          wait: "28m · warn",
+          locale: "pga · WhatsApp",
+          subject: "Amina M. (TIN ••••1234)",
+          title: "T4 Penalty Waiver Escalation — Statutory Officer Review",
+          eq: "frustrated -> empathetic_deescalation",
+          userMsg: "Kif ana agdar asheel al gharama ta takhir? System kan gaflan.",
+          draftReply: "Under Risk Tier T4 (ai/policies/risk-tiers.yaml), penalty waivers require formal review by an SSRA Domestic Taxes Officer. I have attached your e-Tax outage timestamp to case TIC-4C91B20E under Section 48 of the Taxation Act.",
+          citations: ["ssra-taxation-act-rev:sec-48-waivers"],
+        },
+        {
+          id: "TIC-7E22D91A",
+          priority: "NORMAL",
+          priCls: "info",
+          wait: "41m · ok",
+          locale: "en · Web",
+          subject: "Juba Logistics Ltd (TIN ••••9012)",
+          title: "T3 Maker-Checker Approval: TCC Status Revival after Bank Settlement",
+          eq: "standard_clear",
+          userMsg: "We paid our WHT arrears at Ivory Bank yesterday. Please update our TCC status.",
+          draftReply: "Your commercial bank settlement (Receipt #IVB-2026-99412) has been verified by Maker Officer Deng M. and countersigned under T3 Maker-Checker control. Your Tax Compliance Certificate is now ACTIVE on https://etax.nra.gov.ss/.",
+          citations: ["ssra-tcc-guide-2026:sec-4"],
+        },
+      ];
+
+      const AUDIT_FIXTURES = [
+        {
+          id: "aud_01",
+          ts: "2026-10-28 08:40:12",
+          actor: "thr_web_paye_01",
+          stage: "1. Ingress & Presidio Redaction",
+          category: "GUARDRAIL",
+          verdictCls: "good",
+          verdict: "PII Masked · Locale: en",
+          digest: "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          snapshot: "2026.10.1",
+          policyTier: "T0 · ALLOW",
+          traceparent: "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01",
+        },
+        {
+          id: "aud_02",
+          ts: "2026-10-28 08:40:12",
+          actor: "deterministic_router",
+          stage: "2. Statutory PAYE Calculator (250,000 SSP)",
+          category: "TOOL",
+          verdictCls: "good",
+          verdict: "Tier T0 · Tool: calculate_paye",
+          digest: "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
+          snapshot: "2026.10.1",
+          policyTier: "T0 · DETERMINISTIC_TOOL",
+          traceparent: "00-4bf92f3577b34da6a3ce929d0e0e4736-53e5d64d26a826a9-01",
+        },
+        {
+          id: "aud_03",
+          ts: "2026-10-28 08:40:12",
+          actor: "numeric_provenance",
+          stage: "3. Output Guardrail & Citation Check",
+          category: "GUARDRAIL",
+          verdictCls: "good",
+          verdict: "PASS · ssra-fin-act-2025-2026:sec-14-paye",
+          digest: "2c26b46b68ffc68ff99b453c1d30413413422d706483bfa0f98a5e886266e7ae",
+          snapshot: "2026.10.1",
+          policyTier: "T0 · CITATION_VERIFIED",
+          traceparent: "00-4bf92f3577b34da6a3ce929d0e0e4736-9c142b0d773ed073-01",
+        },
+        {
+          id: "aud_04",
+          ts: "2026-10-28 08:38:04",
+          actor: "sub_taxpayer_amina_01",
+          stage: "4. Compound T1-to-T2 Confirmation Token",
+          category: "AUTH",
+          verdictCls: "info",
+          verdict: "HMAC Bound · create_support_ticket",
+          digest: "fcde2b2edba56bf408601fb721fe9b5c338d10ee429ea04fae5511b68fbf8fb9",
+          snapshot: "2026.10.1",
+          policyTier: "T2 · STEP_UP_CONFIRMED",
+          traceparent: "00-81ca26139d837751248bd2003ff5c837-52ff8ffd2952a2d9-01",
+        },
+      ];
+
+      const OUTBOX_FIXTURES = [
+        {
+          id: "out_901",
+          ts: "2026-10-28 08:44 CAT",
+          channel: "SMS",
+          recipient: "+211 •••• 4412 (din)",
+          template: "PRN Payment Reference Reminder",
+          encoding: "GSM-7 · 1 segment (134 chars)",
+          statusCls: "good",
+          status: "Queued (Sample)",
+        },
+        {
+          id: "out_902",
+          ts: "2026-10-28 08:39 CAT",
+          channel: "WHATSAPP",
+          recipient: "+211 •••• 1234 (pga)",
+          template: "T4 Officer Review Acknowledgement",
+          encoding: "Inside 24h session window",
+          statusCls: "info",
+          status: "Template Checked (Sample)",
+        },
+        {
+          id: "out_903",
+          ts: "2026-10-28 08:21 CAT",
+          channel: "SMS",
+          recipient: "+211 •••• 7734 (ar)",
+          template: "TCC Portal Reset Confirmation",
+          encoding: "UCS-2 · 2 segments (118 chars)",
+          statusCls: "warn",
+          status: "Held · Preview Gate (OQ-014)",
+        },
+        {
+          id: "out_904",
+          ts: "2026-10-28 08:05 CAT",
+          channel: "EMAIL",
+          recipient: "finance@jubalogistics.ss (en)",
+          template: "T3 Maker-Checker TCC Active Notice",
+          encoding: "Signed PDF Receipt Link",
+          statusCls: "warn",
+          status: "Held · Preview Gate (OQ-014)",
+        },
+      ];
+
+      const SAMPLE_NOTIFICATIONS = [
+        {
+          id: "ntf_nimule_customs",
+          category: "escalations",
+          severity: "bad",
+          severityLabel: "Urgent",
+          actor: "Nimule Border Desk",
+          action: "escalated customs release",
+          title: "TIC-8F3A19C0: Goods held at Nimule border (Dinka voice handover)",
+          preview: "Caller +211 •••• 4412 waiting 0m 42s with G122 chat carryover brief.",
+          detail: "Taxpayer Deng Trading Co. (TIN ••••5678) requested provisional border release verification after an overdue Q3 BPT assessment appeared in e-Tax. Review G122 carryover context before claiming Desk 4.",
+          standard: "ADR-024 · G122 Carryover",
+          timeCat: "12m ago · CAT",
+          route: "/calls",
+          routeLabel: "Open Phone Calls Desk",
+          roles: ["ssra_staff", "ssra_admin", "ssra_auditor"],
+          defaultRead: false,
+        },
+        {
+          id: "ntf_t4_waiver",
+          category: "escalations",
+          severity: "warn",
+          severityLabel: "High",
+          actor: "Risk Policy Gate (T4)",
+          action: "routed penalty waiver",
+          title: "TIC-4C91B20E: Q3 BPT late-filing waiver requires human officer review",
+          preview: "Juba Arabic WhatsApp thread flagged under T4 human-only policy.",
+          detail: "Automated tools are disabled for Tier T4 statutory waivers per ai/policies/risk-tiers.yaml. Review the cited Section 48 draft reply and confirm e-Tax outage window evidence.",
+          standard: "OWASP ASI03 · Risk Tier T4",
+          timeCat: "28m ago · CAT",
+          route: "/agent",
+          routeLabel: "Open Agent Queue",
+          roles: ["ssra_staff", "ssra_admin", "ssra_auditor"],
+          defaultRead: false,
+        },
+        {
+          id: "ntf_t3_maker_checker",
+          category: "escalations",
+          severity: "info",
+          severityLabel: "Action needed",
+          actor: "Officer Deng M.",
+          action: "requested T3 countersignature",
+          title: "TIC-7E22D91A: TCC revival awaiting second-officer maker-checker sign-off",
+          preview: "Commercial bank settlement #IVB-2026-99412 attached for dual control.",
+          detail: "Maker Officer Deng M. verified bank settlement for Juba Logistics Ltd (TIN ••••9012). Separation of Duties requires a distinct Checker officer before live TCC revival (gated by OQ-015).",
+          standard: "ISO/IEC 42001 · T3 Dual Control",
+          timeCat: "41m ago · CAT",
+          route: "/admin/tickets",
+          routeLabel: "Inspect All Tickets",
+          roles: ["ssra_staff", "ssra_admin", "ssra_auditor"],
+          defaultRead: false,
+        },
+        {
+          id: "ntf_worm_batch",
+          category: "governance",
+          severity: "warn",
+          severityLabel: "Governance",
+          actor: "WORM Audit Ledger",
+          action: "flagged sample seal fixture",
+          title: "Audit hash-chain fixture ready for forensic inspection (OQ-015 open)",
+          preview: "Sample SHA-256 chain entries available; production WORM storage pending OQ-015.",
+          detail: "Inspect turn-by-turn Presidio redaction, deterministic tool provenance, and HMAC confirmation binding in the Forensic Replay table. Production sealing remains fail-closed until PostgreSQL 18 WORM partitions are provisioned.",
+          standard: "EU AI Act Art. 12 · OQ-015",
+          timeCat: "1h ago · CAT",
+          route: "/admin/audit",
+          routeLabel: "Open WORM Audit Trail",
+          roles: ["ssra_admin", "ssra_auditor"],
+          defaultRead: false,
+        },
+        {
+          id: "ntf_snapshot_fresh",
+          category: "governance",
+          severity: "good",
+          severityLabel: "Verified",
+          actor: "Knowledge Authority",
+          action: "verified snapshot 2026.10.1",
+          title: "16 statutory sources verified; 8-language parity benchmark passed",
+          preview: "Zero stale anchors across en, pga, ar, din, nus, bfa, zne, shk.",
+          detail: "KnowledgeSnapshot 2026.10.1 passed numeric provenance and citation precision checks in CI evaluation gates. Review per-language ASR/TTS routing and scorecards under Answer evaluation.",
+          standard: "NIST AI RMF MEASURE 2.6",
+          timeCat: "2h ago · CAT",
+          route: "/analytics/evaluation",
+          routeLabel: "Open Answer Evaluation",
+          roles: ["ssra_admin", "ssra_auditor"],
+          defaultRead: true,
+        },
+      ];
+
+      function readNotifState() {
+        const defaultRead = SAMPLE_NOTIFICATIONS.filter((n) => n.defaultRead).map((n) => n.id);
+        try {
+          const raw = localStorage.getItem(NOTIF_STORAGE_KEY);
+          if (!raw) return { readIds: defaultRead, archivedIds: [] };
+          const parsed = JSON.parse(raw);
+          return {
+            readIds: Array.isArray(parsed?.readIds) ? parsed.readIds.filter((x) => typeof x === "string") : defaultRead,
+            archivedIds: Array.isArray(parsed?.archivedIds) ? parsed.archivedIds.filter((x) => typeof x === "string") : [],
+          };
+        } catch {
+          return { readIds: defaultRead, archivedIds: [] };
+        }
+      }
+
+      function writeNotifState() {
+        try {
+          localStorage.setItem(
+            NOTIF_STORAGE_KEY,
+            JSON.stringify({ readIds: state.notifReadIds, archivedIds: state.notifArchivedIds }),
+          );
+        } catch {}
+      }
+
+      const initialNotifState = readNotifState();
+
       let state = {
         route: mainEl?.getAttribute("data-route") || "/admin",
         role: initialSession?.role || readUiPreference("ssra-ops-preview-persona", "ssra_admin"),
         session: initialSession,
         themeChoice: readThemeChoice(),
         theme: "light",
+        density: readUiPreference(DENSITY_STORAGE_KEY, "comfortable") === "compact" ? "compact" : "comfortable",
         railMode: readUiPreference("ssra-ops-rail-mode", "always-open"),
         periodDays: 30,
         degradationLevel: 1,
         selectedTicketIdx: 0,
+        ticketFilter: "ALL",
+        ticketQuery: "",
+        draftOverrides: {},
+        auditStageFilter: "ALL",
+        auditQuery: "",
+        expandedAuditId: null,
+        outboxChannelFilter: "ALL",
+        notifTab: "all",
+        notifExpandedId: null,
+        notifReadIds: initialNotifState.readIds,
+        notifArchivedIds: initialNotifState.archivedIds,
         flagOverrides: {
           "kill_switch.disable_tier2_writes": false,
           "degrade.retrieval_only_mode": false,
@@ -1710,25 +2285,110 @@ export function renderOpsDashboardHtml(rawPathname, nonce, publicWebOrigin, opti
         },
       };
 
-      function clearAuthenticatedSession() {
+      let toastTimer = null;
+      function showToast(message) {
+        const toastRegion = document.getElementById("ops-toast-region");
+        const announcer = document.getElementById("ops-live-announcer");
+        if (announcer) announcer.textContent = message;
+        if (!toastRegion) return;
+        setSafeHtml(
+          toastRegion,
+          '<div class="ops-toast">' + ICONS.info + "<span>" + escapeHtml(message) + "</span></div>",
+        );
+        if (toastTimer) window.clearTimeout(toastTimer);
+        toastTimer = window.setTimeout(() => {
+          setSafeHtml(toastRegion, "");
+        }, 4000);
+      }
+
+      function getDirtyDraftTicketIds() {
+        return TICKET_FIXTURES.filter(
+          (t) => typeof state.draftOverrides[t.id] === "string" && state.draftOverrides[t.id] !== t.draftReply,
+        ).map((t) => t.id);
+      }
+
+      function hasUnsavedDraft() {
+        return getDirtyDraftTicketIds().length > 0;
+      }
+
+      function clearOidcSessionStorage() {
+        try {
+          sessionStorage.removeItem("ssra_pkce_verifier");
+          sessionStorage.removeItem("ssra_oidc_state");
+          sessionStorage.removeItem("ssra_oidc_nonce");
+          sessionStorage.removeItem("ssra_oidc_return_to");
+          sessionStorage.removeItem("ssra_oidc_redirect_uri");
+        } catch {}
+      }
+
+      function dispatchSwLogoutPurge() {
+        try {
+          navigator.serviceWorker?.controller?.postMessage({ type: "SSRA_LOGOUT_PURGE" });
+        } catch {}
+      }
+
+      function setSignOutBusy(isBusy) {
+        const barBtn = document.getElementById("ops-signout-btn");
+        if (barBtn) {
+          barBtn.disabled = isBusy;
+          barBtn.setAttribute("aria-busy", String(isBusy));
+          setSafeHtml(barBtn, ICONS.logOut + "<span>" + (isBusy ? "Signing out…" : "Sign out") + "</span>");
+        }
+        const acctBtn = document.getElementById("acct-signout-btn");
+        if (acctBtn) {
+          acctBtn.disabled = isBusy;
+          setSafeHtml(acctBtn, "<span>" + ICONS.logOut + (isBusy ? " Signing out…" : " Sign out") + "</span>");
+        }
+      }
+
+      function clearAuthenticatedSession(opts = {}) {
+        const reason = opts.reason || "self";
+        const shouldBroadcast = opts.broadcast !== false;
+        setSignOutBusy(true);
+        closeAcctMenu(false);
+        closeNotifDrawer(false);
+        closeSignOutDialog(false);
+        closeShortcutsDialog(false);
+        closeCmdk(false);
         state.session = null;
+        state.draftOverrides = {};
         try {
           localStorage.removeItem(AUTH_SESSION_STORAGE_KEY);
         } catch {}
-        if (KEYCLOAK_SSO_ENABLED && document.body) {
+        clearOidcSessionStorage();
+        try {
+          sessionStorage.setItem(POST_LOGOUT_NOTICE_KEY, reason === "other_tab" ? "other_tab" : "self");
+        } catch {}
+        dispatchSwLogoutPurge();
+        if (shouldBroadcast) {
+          try {
+            authSyncChannel?.postMessage({ type: "LOGOUT", reason: "self", ts: Date.now() });
+          } catch {}
+        }
+        if (KEYCLOAK_SSO_ENABLED && document.body && reason !== "other_tab") {
           const logoutForm = document.createElement("form");
           logoutForm.method = "POST";
           logoutForm.action = "/realms/ssra/protocol/openid-connect/logout";
           const redirectInput = document.createElement("input");
           redirectInput.type = "hidden";
           redirectInput.name = "post_logout_redirect_uri";
-          redirectInput.value = "/signin";
+          redirectInput.value = "/signin?signed_out=1";
           logoutForm.appendChild(redirectInput);
           document.body.appendChild(logoutForm);
           logoutForm.submit();
           return;
         }
+        setSignOutBusy(false);
         navigateTo("/signin");
+      }
+
+      function requestSignOut(triggerEl) {
+        closeAcctMenu(false);
+        if (state.session && hasUnsavedDraft()) {
+          openSignOutDialog(triggerEl);
+          return;
+        }
+        clearAuthenticatedSession({ reason: "self", broadcast: true, triggerEl });
       }
 
       function escapeHtml(s) {
@@ -1762,10 +2422,54 @@ export function renderOpsDashboardHtml(rawPathname, nonce, publicWebOrigin, opti
         if (!["always-open", "hover"].includes(state.railMode)) state.railMode = "always-open";
 
         document.documentElement.setAttribute("data-theme", state.theme);
+        document.documentElement.setAttribute("data-density", state.density);
         document.documentElement.setAttribute("data-rail-mode", state.railMode);
         const themeColorMeta = document.getElementById("ops-theme-color");
         if (themeColorMeta) {
           themeColorMeta.setAttribute("content", THEME_COLORS[state.theme]);
+        }
+        const densityBtn = document.getElementById("ops-density-btn");
+        if (densityBtn) {
+          const isCompact = state.density === "compact";
+          densityBtn.setAttribute("aria-pressed", String(isCompact));
+          densityBtn.setAttribute(
+            "aria-label",
+            isCompact ? "Switch to comfortable density" : "Switch to compact density",
+          );
+          densityBtn.setAttribute(
+            "title",
+            isCompact ? "Density: Compact (press d for Comfortable)" : "Density: Comfortable (press d for Compact)",
+          );
+        }
+        document.querySelectorAll("[data-set-density]").forEach((btn) => {
+          const isSelected = btn.getAttribute("data-set-density") === state.density;
+          btn.setAttribute("aria-checked", String(isSelected));
+          btn.classList.toggle("active", isSelected);
+          const checkSpan = btn.querySelector("span:last-child");
+          if (checkSpan && checkSpan !== btn.firstElementChild) {
+            setSafeHtml(checkSpan, isSelected ? ICONS.check : "");
+          }
+        });
+        const curDest = DESTINATIONS.find((d) => d.href === state.route);
+        const bcGroupEl = document.getElementById("ops-bc-group");
+        const bcPageEl = document.getElementById("ops-bc-page");
+        if (bcGroupEl) {
+          setSafeHtml(
+            bcGroupEl,
+            escapeHtml(curDest?.group || "Work") +
+              '<span class="ops-breadcrumb-sep" aria-hidden="true">' +
+              ICONS.chevronRight +
+              "</span>",
+          );
+        }
+        if (bcPageEl) {
+          bcPageEl.textContent = curDest?.label || "Operations overview";
+        }
+        const bcHomeLink = document.querySelector("#ops-breadcrumb a");
+        if (bcHomeLink) {
+          const homeHref = (ROLE_META[state.role] || ROLE_META.ssra_admin).landing || "/admin";
+          bcHomeLink.setAttribute("href", homeHref);
+          bcHomeLink.setAttribute("data-nav", homeHref);
         }
         const shouldExpandRail = state.railMode === "always-open" || Boolean(
           railEl?.matches(":hover") || railEl?.contains(document.activeElement) || acctMenu?.classList.contains("open"),
@@ -1832,6 +2536,9 @@ export function renderOpsDashboardHtml(rawPathname, nonce, publicWebOrigin, opti
           barSignInEl?.classList.add("is-hidden");
           barSignUpEl?.classList.add("is-hidden");
           barSignOutBtn?.classList.remove("is-hidden");
+          document.getElementById("acct-signin-link")?.classList.add("is-hidden");
+          document.getElementById("acct-signup-link")?.classList.add("is-hidden");
+          document.getElementById("acct-signout-btn")?.classList.remove("is-hidden");
           document.getElementById("staff-preview-persona-group")?.classList.add("is-hidden");
           document.getElementById("staff-preview-persona-sep")?.classList.add("is-hidden");
         } else {
@@ -1847,9 +2554,13 @@ export function renderOpsDashboardHtml(rawPathname, nonce, publicWebOrigin, opti
           barSignInEl?.classList.remove("is-hidden");
           barSignUpEl?.classList.remove("is-hidden");
           barSignOutBtn?.classList.add("is-hidden");
+          document.getElementById("acct-signin-link")?.classList.remove("is-hidden");
+          document.getElementById("acct-signup-link")?.classList.remove("is-hidden");
+          document.getElementById("acct-signout-btn")?.classList.add("is-hidden");
           document.getElementById("staff-preview-persona-group")?.classList.remove("is-hidden");
           document.getElementById("staff-preview-persona-sep")?.classList.remove("is-hidden");
         }
+        updateNotificationBadge();
         const brandLink = document.querySelector(".staff-brand");
         if (brandLink) {
           const homeHref = roleMeta.landing || "/admin";
@@ -1962,71 +2673,108 @@ export function renderOpsDashboardHtml(rawPathname, nonce, publicWebOrigin, opti
         "</section>";
       }
 
+      function getFilteredTickets() {
+        const q = (state.ticketQuery || "").trim().toLowerCase();
+        return TICKET_FIXTURES.map((t, idx) => ({ t, idx })).filter(({ t }) => {
+          if (state.ticketFilter !== "ALL" && t.priority !== state.ticketFilter) return false;
+          if (!q) return true;
+          return (
+            t.id.toLowerCase().includes(q) ||
+            t.title.toLowerCase().includes(q) ||
+            t.subject.toLowerCase().includes(q) ||
+            t.locale.toLowerCase().includes(q)
+          );
+        });
+      }
+
+      function renderTicketListItemsHtml() {
+        const filtered = getFilteredTickets();
+        if (!filtered.length) {
+          return '<li class="ov-review-item"><div class="ops-empty"><span class="ops-empty-mark" aria-hidden="true">' + ICONS.inboxEmpty + '</span><p class="ops-empty-title">No matching escalations</p><p class="ops-empty-body">Try clearing the priority filter or search query.</p></div></li>';
+        }
+        return filtered.map(({ t, idx }) => {
+          const isDirty = typeof state.draftOverrides[t.id] === "string" && state.draftOverrides[t.id] !== t.draftReply;
+          return '<li class="ov-review-item is-clickable' + (idx === state.selectedTicketIdx ? " is-selected" : "") + '">' +
+            '<button type="button" class="ops-review-select-btn" data-ticket-idx="' + idx + '" aria-pressed="' + (idx === state.selectedTicketIdx) + '">' +
+              '<span class="ov-review-top">' +
+                '<span class="ops-chip ' + t.priCls + '">' + escapeHtml(t.priority) + " · " + escapeHtml(t.id) + (isDirty ? " · Unsaved draft" : "") + "</span>" +
+                '<span class="ops-chip">' + escapeHtml(t.wait) + "</span>" +
+              "</span>" +
+              '<span class="ops-ticket-title">' + escapeHtml(t.title) + "</span>" +
+              '<span class="ops-meta-xs">' + escapeHtml(t.subject) + " · " + escapeHtml(t.locale) + "</span>" +
+            "</button>" +
+          "</li>";
+        }).join("");
+      }
+
+      function getFilteredAuditRows() {
+        const q = (state.auditQuery || "").trim().toLowerCase();
+        return AUDIT_FIXTURES.filter((row) => {
+          if (state.auditStageFilter !== "ALL" && row.category !== state.auditStageFilter) return false;
+          if (!q) return true;
+          return (
+            row.actor.toLowerCase().includes(q) ||
+            row.stage.toLowerCase().includes(q) ||
+            row.verdict.toLowerCase().includes(q) ||
+            row.digest.toLowerCase().includes(q)
+          );
+        });
+      }
+
+      function renderAuditTableRowsHtml() {
+        const rows = getFilteredAuditRows();
+        if (!rows.length) {
+          return '<tr><td colspan="5"><div class="ops-empty"><span class="ops-empty-mark" aria-hidden="true">' + ICONS.search + '</span><p class="ops-empty-title">No matching audit entries</p><p class="ops-empty-body">Adjust the stage filter or search term to view sample forensic entries.</p></div></td></tr>';
+        }
+        return rows.map((r) => {
+          const isExpanded = state.expandedAuditId === r.id;
+          const mainRow = "<tr>" +
+            "<td><code>" + escapeHtml(r.ts) + "</code></td>" +
+            "<td><code>" + escapeHtml(r.actor) + "</code></td>" +
+            "<td>" + escapeHtml(r.stage) + "</td>" +
+            '<td><span class="ops-chip ' + r.verdictCls + '">' + escapeHtml(r.verdict) + "</span></td>" +
+            '<td><button type="button" class="ops-expand-btn" data-expand-audit="' + escapeHtml(r.id) + '" aria-expanded="' + isExpanded + '" aria-controls="audit-detail-' + escapeHtml(r.id) + '">' + (isExpanded ? "Hide details" : "Inspect") + "</button></td>" +
+          "</tr>";
+          if (!isExpanded) return mainRow;
+          return mainRow +
+            '<tr id="audit-detail-' + escapeHtml(r.id) + '" class="ops-detail-row"><td colspan="5">' +
+              '<dl class="ops-detail-grid">' +
+                "<div><dt>WORM SHA-256 Digest (Sample)</dt><dd><code>" + escapeHtml(r.digest) + "</code></dd></div>" +
+                "<div><dt>Knowledge Snapshot</dt><dd><code>" + escapeHtml(r.snapshot) + "</code></dd></div>" +
+                "<div><dt>Policy Tier Verdict</dt><dd>" + escapeHtml(r.policyTier) + "</dd></div>" +
+                "<div><dt>W3C Traceparent</dt><dd><code>" + escapeHtml(r.traceparent) + "</code></dd></div>" +
+              "</dl>" +
+            "</td></tr>";
+        }).join("");
+      }
+
       function renderAuthenticatedDashboard(routePath, title, group) {
         if (routePath === "/agent" || routePath === "/admin/tickets") {
-          const tickets = [
-            {
-              id: "TIC-8F3A19C0",
-              priority: "URGENT",
-              priCls: "bad",
-              wait: "12m · ok",
-              locale: "din · Voice/Chat",
-              subject: "Deng Trading Co. (TIN ••••5678)",
-              title: "Goods held at Nimule border & overdue BPT balance reconciliation",
-              eq: "anxious_distressed -> calm_reassuring",
-              userMsg: "My truck is stuck at Nimule customs and e-Tax says my TIN has an overdue Q3 balance. How do I clear this today?",
-              draftReply: "I understand your shipment at Nimule is time-sensitive. Under the South Sudan Taxation Act and Customs Harmonized Procedure (ssra-customs-2026:sec-9), you can generate a PRN on https://etax.nra.gov.ss/ for the outstanding 420,000 SSP Q3 assessment and present the commercial bank receipt to the Nimule ASYCUDA desk for immediate provisional release.",
-              citations: ["ssra-customs-2026:sec-9", "ssra-fin-act-2025-2026:sec-22"],
-            },
-            {
-              id: "TIC-4C91B20E",
-              priority: "HIGH",
-              priCls: "warn",
-              wait: "28m · warn",
-              locale: "pga · WhatsApp",
-              subject: "Amina M. (TIN ••••1234)",
-              title: "T4 Penalty Waiver Escalation — Statutory Officer Review",
-              eq: "frustrated -> empathetic_deescalation",
-              userMsg: "Kif ana agdar asheel al gharama ta takhir? System kan gaflan.",
-              draftReply: "Under Risk Tier T4 (ai/policies/risk-tiers.yaml), penalty waivers require formal review by an SSRA Domestic Taxes Officer. I have attached your e-Tax outage timestamp to case TIC-4C91B20E under Section 48 of the Taxation Act.",
-              citations: ["ssra-taxation-act-rev:sec-48-waivers"],
-            },
-            {
-              id: "TIC-7E22D91A",
-              priority: "NORMAL",
-              priCls: "info",
-              wait: "41m · ok",
-              locale: "en · Web",
-              subject: "Juba Logistics Ltd (TIN ••••9012)",
-              title: "T3 Maker-Checker Approval: TCC Status Revival after Bank Settlement",
-              eq: "standard_clear",
-              userMsg: "We paid our WHT arrears at Ivory Bank yesterday. Please update our TCC status.",
-              draftReply: "Your commercial bank settlement (Receipt #IVB-2026-99412) has been verified by Maker Officer Deng M. and countersigned under T3 Maker-Checker control. Your Tax Compliance Certificate is now ACTIVE on https://etax.nra.gov.ss/.",
-              citations: ["ssra-tcc-guide-2026:sec-4"],
-            },
-          ];
+          const tickets = TICKET_FIXTURES;
           const active = tickets[state.selectedTicketIdx] || tickets[0];
           const isAuditor = state.role === "ssra_auditor";
+          const currentDraftVal = typeof state.draftOverrides[active.id] === "string" ? state.draftOverrides[active.id] : active.draftReply;
+          const isDraftDirty = currentDraftVal !== active.draftReply;
+          const filteredCount = getFilteredTickets().length;
           return renderAuthenticatedPageHeader(
             group + " · Omnichannel Agent Queue & Copilot",
             title,
-            "One case at a time: inspect taxpayer context, affective EQ telemetry, and statutory citations before approving or editing the AI-drafted reply.",
+            "One case at a time: filter escalations by priority, inspect taxpayer context and affective EQ telemetry, and review statutory citations before approving or editing the AI-drafted reply.",
           ) +
           '<div class="ov-cols">' +
             '<section class="ops-panel" aria-label="Escalated ticket queue">' +
-              '<div class="ops-panel-head"><h2>Active Escalations (3)</h2><span class="ops-meta-xs">Hotkeys: j/k move · r reply</span></div>' +
-              '<div class="ops-panel-body">' +
-                '<ul class="ov-review-list">' +
-                  tickets.map((t, idx) =>
-                    '<li class="ov-review-item is-clickable' + (idx === state.selectedTicketIdx ? " is-selected" : "") + '" data-ticket-idx="' + idx + '">' +
-                      '<div class="ov-review-top">' +
-                        '<span class="ops-chip ' + t.priCls + '">' + escapeHtml(t.priority) + " · " + escapeHtml(t.id) + "</span>" +
-                        '<span class="ops-chip">' + escapeHtml(t.wait) + "</span>" +
-                      "</div>" +
-                      '<div class="ops-ticket-title">' + escapeHtml(t.title) + "</div>" +
-                      '<div class="ops-meta-xs">' + escapeHtml(t.subject) + " · " + escapeHtml(t.locale) + "</div>" +
-                    "</li>"
+              '<div class="ops-panel-head"><h2>Active Escalations (<span id="ticket-visible-count">' + filteredCount + "</span> / " + tickets.length + ')</h2><span class="ops-meta-xs">Hotkeys: j/k move · r reply · n alerts</span></div>' +
+              '<div class="ops-toolbar">' +
+                '<input id="ticket-search-input" class="ops-search-input" type="search" value="' + escapeHtml(state.ticketQuery) + '" placeholder="Filter by case ID, taxpayer, or topic…" aria-label="Filter escalated tickets" />' +
+                '<div class="ops-segmented" role="group" aria-label="Filter by priority">' +
+                  ["ALL", "URGENT", "HIGH", "NORMAL"].map((pri) =>
+                    '<button type="button" class="ops-seg-btn' + (state.ticketFilter === pri ? " active" : "") + '" aria-pressed="' + (state.ticketFilter === pri) + '" data-ticket-filter="' + pri + '">' + (pri === "ALL" ? "All" : pri.charAt(0) + pri.slice(1).toLowerCase()) + "</button>"
                   ).join("") +
+                "</div>" +
+              "</div>" +
+              '<div class="ops-panel-body">' +
+                '<ul id="ticket-queue-list" class="ov-review-list">' +
+                  renderTicketListItemsHtml() +
                 "</ul>" +
               "</div>" +
             "</section>" +
@@ -2041,8 +2789,14 @@ export function renderOpsDashboardHtml(rawPathname, nonce, publicWebOrigin, opti
                   '<div class="ops-msg-body">' + escapeHtml(active.userMsg) + "</div>" +
                 "</div>" +
                 '<div class="ops-draft-wrap">' +
-                  '<label for="copilot-draft-box" class="ops-draft-label">' + ICONS.sparkles + " AI Copilot cited draft (Principle 1 verified)</label>" +
-                  '<textarea id="copilot-draft-box" rows="5" class="ops-draft-textarea">' + escapeHtml(active.draftReply) + "</textarea>" +
+                  '<div class="ops-draft-head-row">' +
+                    '<label for="copilot-draft-box" class="ops-draft-label">' + ICONS.sparkles + " AI Copilot cited draft (Principle 1 verified)</label>" +
+                    '<span id="copilot-dirty-bar" class="ops-draft-dirty-bar' + (isDraftDirty ? "" : " is-hidden") + '">' +
+                      "<span>Unsaved edits</span>" +
+                      '<button type="button" id="reset-draft-btn" class="ops-link-btn" data-reset-draft="' + escapeHtml(active.id) + '">' + ICONS.rotateCcw + " Reset draft</button>" +
+                    "</span>" +
+                  "</div>" +
+                  '<textarea id="copilot-draft-box" data-ticket-id="' + escapeHtml(active.id) + '" rows="5" class="ops-draft-textarea"' + (isAuditor ? " readonly" : "") + ">" + escapeHtml(currentDraftVal) + "</textarea>" +
                 "</div>" +
                 '<div class="ops-chips-row">' +
                   active.citations.map((c) => '<span class="ops-chip good">' + ICONS.bookOpen + " " + escapeHtml(c) + " (2026.10.1)</span>").join("") +
@@ -2185,11 +2939,45 @@ export function renderOpsDashboardHtml(rawPathname, nonce, publicWebOrigin, opti
           renderRouteSpecSection(routePath);
         }
 
+        if (routePath === "/admin/outbox") {
+          const visibleOutbox = OUTBOX_FIXTURES.filter(
+            (item) => state.outboxChannelFilter === "ALL" || item.channel === state.outboxChannelFilter,
+          );
+          return renderAuthenticatedPageHeader(
+            group + " · Omnichannel Notification Outbox & Delivery Policy",
+            title,
+            "Inspect outbound SMS, WhatsApp template, and email dispatch guardrails (24-hour WhatsApp session windows, GSM-7/UCS-2 segment bounds, and STOP/START opt-out enforcement).",
+          ) +
+          '<div class="ops-stat-grid cols-3">' +
+            renderStatCard({ label: "SMS Segment Guard", figure: "GSM-7", unit: "/ UCS-2", deltaText: "160 / 70 chars", deltaGood: true, hint: "Automatic segment counting for en, pga, ar, din, nus" }) +
+            renderStatCard({ label: "WhatsApp Session Gate", figure: "24h", unit: "window", deltaText: "Template required", deltaGood: true, hint: "Outside 24h requires approved Meta statutory template" }) +
+            renderStatCard({ label: "Outbound Dispatch Gate", figure: "HELD", unit: "", deltaText: "Preview (OQ-014)", deltaGood: false, hint: "ILLUSTRATIVE_FALLBACK · live provider integration gated" }) +
+          "</div>" +
+          '<section class="ops-panel" aria-label="Outbound notification queue fixture">' +
+            '<div class="ops-panel-head"><h2>Outbound Delivery Queue (Sample Fixture)</h2><span class="ops-chip warn">ILLUSTRATIVE_FALLBACK · Sample Outbox</span></div>' +
+            '<div class="ops-toolbar">' +
+              '<span class="ops-meta-xs">Channel filter (' + visibleOutbox.length + " of " + OUTBOX_FIXTURES.length + " shown)</span>" +
+              '<div class="ops-segmented" role="group" aria-label="Filter outbox by channel">' +
+                ["ALL", "SMS", "WHATSAPP", "EMAIL"].map((ch) =>
+                  '<button type="button" class="ops-seg-btn' + (state.outboxChannelFilter === ch ? " active" : "") + '" aria-pressed="' + (state.outboxChannelFilter === ch) + '" data-outbox-channel="' + ch + '">' + (ch === "ALL" ? "All" : ch) + "</button>"
+                ).join("") +
+              "</div>" +
+            "</div>" +
+            '<div class="ops-panel-body">' +
+              '<table class="ops-table"><thead><tr><th>Timestamp</th><th>Channel</th><th>Recipient</th><th>Template &amp; Segment Policy</th><th>State</th></tr></thead><tbody>' +
+                visibleOutbox.map((item) =>
+                  "<tr><td><code>" + escapeHtml(item.ts) + "</code></td><td><strong>" + escapeHtml(item.channel) + "</strong></td><td><code>" + escapeHtml(item.recipient) + "</code></td><td>" + escapeHtml(item.template) + '<br><span class="ops-meta-xs">' + escapeHtml(item.encoding) + '</span></td><td><span class="ops-chip ' + item.statusCls + '">' + escapeHtml(item.status) + "</span></td></tr>"
+                ).join("") +
+              "</tbody></table>" +
+            "</div>" +
+          "</section>" +
+          renderRouteSpecSection(routePath);
+        }
+
         if (
           routePath === "/admin/flags" ||
           routePath === "/admin/overrides" ||
           routePath === "/admin/discrepancies" ||
-          routePath === "/admin/outbox" ||
           routePath === "/admin/connectors"
         ) {
           return renderAuthenticatedPageHeader(
@@ -2256,7 +3044,7 @@ export function renderOpsDashboardHtml(rawPathname, nonce, publicWebOrigin, opti
           return renderAuthenticatedPageHeader(
             group + " · WORM Audit Trail & Forensic Turn Replay",
             title,
-            "Tamper-evident SHA-256 hash chain of every administrative change, tool invocation, and Presidio-redacted conversation turn.",
+            "Tamper-evident SHA-256 hash chain of every administrative change, tool invocation, and Presidio-redacted conversation turn. Expand any row inline to inspect full forensic provenance.",
           ) +
           '<div class="ops-stat-grid cols-3">' +
             renderStatCard({ label: "WORM Hash Chain Seal", figure: "FIXTURE", unit: "", deltaText: "Sample only (OQ-015)", deltaGood: false, hint: "Target: PostgreSQL 18 WORM audit partition + SHA-256 chain (ILLUSTRATIVE_FALLBACK)" }) +
@@ -2265,12 +3053,17 @@ export function renderOpsDashboardHtml(rawPathname, nonce, publicWebOrigin, opti
           "</div>" +
           '<section class="ops-panel is-glass" aria-label="Forensic turn replay and audit entries">' +
             '<div class="ops-panel-head"><h2>Turn-by-Turn Forensic Replay &amp; Audit Ledger (Sample Fixture)</h2><span class="ops-chip warn">ILLUSTRATIVE_FALLBACK · Sample Log</span></div>' +
+            '<div class="ops-toolbar">' +
+              '<input id="audit-search-input" class="ops-search-input" type="search" value="' + escapeHtml(state.auditQuery) + '" placeholder="Search actor, thread, stage, or SHA-256 digest…" aria-label="Search audit entries" />' +
+              '<div class="ops-segmented" role="group" aria-label="Filter audit entries by stage">' +
+                [["ALL", "All"], ["GUARDRAIL", "Guardrails"], ["TOOL", "Tools"], ["AUTH", "Auth / T2"]].map(([code, lbl]) =>
+                  '<button type="button" class="ops-seg-btn' + (state.auditStageFilter === code ? " active" : "") + '" aria-pressed="' + (state.auditStageFilter === code) + '" data-audit-stage="' + code + '">' + escapeHtml(lbl) + "</button>"
+                ).join("") +
+              "</div>" +
+            "</div>" +
             '<div class="ops-panel-body">' +
-              '<table class="ops-table"><thead><tr><th>Timestamp (CAT)</th><th>Actor / Thread</th><th>Stage / Action</th><th>Provenance &amp; Policy Verdict</th></tr></thead><tbody>' +
-                '<tr><td><code>2026-10-28 08:40:12</code></td><td><code>thr_web_paye_01</code></td><td>1. Ingress &amp; Presidio Redaction</td><td><span class="ops-chip good">PII Masked · Locale: en</span></td></tr>' +
-                '<tr><td><code>2026-10-28 08:40:12</code></td><td><code>deterministic_router</code></td><td>2. Statutory PAYE Calculator (250,000 SSP)</td><td><span class="ops-chip good">Tier T0 · Tool: calculate_paye</span></td></tr>' +
-                '<tr><td><code>2026-10-28 08:40:12</code></td><td><code>numeric_provenance</code></td><td>3. Output Guardrail &amp; Citation Check</td><td><span class="ops-chip good">PASS · ssra-fin-act-2025-2026:sec-14-paye</span></td></tr>' +
-                '<tr><td><code>2026-10-28 08:38:04</code></td><td><code>sub_taxpayer_amina_01</code></td><td>4. Compound T1-to-T2 Confirmation Token</td><td><span class="ops-chip info">HMAC Bound · create_support_ticket</span></td></tr>' +
+              '<table class="ops-table"><thead><tr><th>Timestamp (CAT)</th><th>Actor / Thread</th><th>Stage / Action</th><th>Provenance &amp; Policy Verdict</th><th>Details</th></tr></thead><tbody id="audit-table-body">' +
+                renderAuditTableRowsHtml() +
               "</tbody></table>" +
             "</div>" +
           "</section>" +
@@ -2462,6 +3255,36 @@ export function renderOpsDashboardHtml(rawPathname, nonce, publicWebOrigin, opti
           const nextHiddenEl = document.getElementById("signin-next-input");
           const queryNext = readSafeNextPath();
           if (nextHiddenEl && queryNext) nextHiddenEl.value = queryNext;
+          if (state.route === "/signin") {
+            let signedOutReason = "";
+            try {
+              const sp = new URLSearchParams(window.location.search);
+              const qSignedOut = sp.get("signed_out") || "";
+              if (qSignedOut) {
+                signedOutReason = qSignedOut === "other_tab" ? "other_tab" : "self";
+                sp.delete("signed_out");
+                const cleanQs = sp.toString();
+                window.history.replaceState({}, "", "/signin" + (cleanQs ? "?" + cleanQs : ""));
+              }
+            } catch {}
+            try {
+              const storedNotice = sessionStorage.getItem(POST_LOGOUT_NOTICE_KEY) || "";
+              if (storedNotice) {
+                if (!signedOutReason) signedOutReason = storedNotice;
+                sessionStorage.removeItem(POST_LOGOUT_NOTICE_KEY);
+              }
+            } catch {}
+            const signInBannerEl = document.getElementById("signin-status-banner");
+            if (signedOutReason && signInBannerEl && !signInBannerEl.classList.contains("error")) {
+              signInBannerEl.classList.remove("is-hidden", "error", "info");
+              signInBannerEl.classList.add("ok");
+              signInBannerEl.setAttribute("role", "status");
+              signInBannerEl.textContent =
+                signedOutReason === "other_tab"
+                  ? "You were signed out from another browser tab. Sign in again to continue."
+                  : "You have signed out cleanly. If you are on a shared SSRA terminal, close this browser tab.";
+            }
+          }
           try {
             if (window.top !== window.self) {
               const iframeNotice = document.getElementById("iframe-sso-notice");
@@ -2825,16 +3648,66 @@ export function renderOpsDashboardHtml(rawPathname, nonce, publicWebOrigin, opti
         renderCurrentRoute();
       });
 
+      document.body.addEventListener("input", (e) => {
+        if (e.target?.id === "ticket-search-input") {
+          state.ticketQuery = e.target.value || "";
+          const listEl = document.getElementById("ticket-queue-list");
+          if (listEl) setSafeHtml(listEl, renderTicketListItemsHtml());
+          const countEl = document.getElementById("ticket-visible-count");
+          if (countEl) countEl.textContent = String(getFilteredTickets().length);
+          return;
+        }
+        if (e.target?.id === "audit-search-input") {
+          state.auditQuery = e.target.value || "";
+          const tbodyEl = document.getElementById("audit-table-body");
+          if (tbodyEl) setSafeHtml(tbodyEl, renderAuditTableRowsHtml());
+          return;
+        }
+        if (e.target?.id === "copilot-draft-box") {
+          const tid = e.target.getAttribute("data-ticket-id");
+          const ticket = TICKET_FIXTURES.find((t) => t.id === tid);
+          if (ticket) {
+            const val = e.target.value;
+            if (val === ticket.draftReply) delete state.draftOverrides[tid];
+            else state.draftOverrides[tid] = val;
+            const dirtyBar = document.getElementById("copilot-dirty-bar");
+            if (dirtyBar) dirtyBar.classList.toggle("is-hidden", val === ticket.draftReply);
+            const listEl = document.getElementById("ticket-queue-list");
+            if (listEl) setSafeHtml(listEl, renderTicketListItemsHtml());
+          }
+        }
+      });
+
+      function setDensity(nextDensity, announce = true) {
+        state.density = nextDensity === "compact" ? "compact" : "comfortable";
+        writeUiPreference(DENSITY_STORAGE_KEY, state.density);
+        applyChrome();
+        if (announce) {
+          showToast(
+            state.density === "compact"
+              ? "Layout density switched to Compact."
+              : "Layout density switched to Comfortable.",
+          );
+        }
+      }
+
       document.body.addEventListener("click", (e) => {
         const signOutTrigger = e.target.closest('[data-action="signout"]');
         if (signOutTrigger) {
           e.preventDefault();
-          clearAuthenticatedSession();
+          requestSignOut(signOutTrigger);
+          return;
+        }
+        const densityTrigger = e.target.closest('[data-action="toggle-density"]');
+        if (densityTrigger) {
+          e.preventDefault();
+          setDensity(state.density === "compact" ? "comfortable" : "compact", true);
           return;
         }
         const navLink = e.target.closest("[data-nav]");
         if (navLink) {
           e.preventDefault();
+          closeNotifDrawer(false);
           navigateTo(navLink.getAttribute("data-nav"));
           return;
         }
@@ -2844,9 +3717,52 @@ export function renderOpsDashboardHtml(rawPathname, nonce, publicWebOrigin, opti
           renderCurrentRoute();
           return;
         }
+        const ticketFilterBtn = e.target.closest("[data-ticket-filter]");
+        if (ticketFilterBtn) {
+          state.ticketFilter = ticketFilterBtn.getAttribute("data-ticket-filter") || "ALL";
+          const visible = getFilteredTickets();
+          if (visible.length && !visible.some((v) => v.idx === state.selectedTicketIdx)) {
+            state.selectedTicketIdx = visible[0].idx;
+          }
+          renderCurrentRoute();
+          return;
+        }
+        const resetDraftBtn = e.target.closest("[data-reset-draft]");
+        if (resetDraftBtn) {
+          const tid = resetDraftBtn.getAttribute("data-reset-draft");
+          if (tid) {
+            delete state.draftOverrides[tid];
+            renderCurrentRoute();
+            showToast("Copilot draft restored to verified citation baseline.");
+          }
+          return;
+        }
         const ticketRow = e.target.closest("[data-ticket-idx]");
         if (ticketRow) {
           state.selectedTicketIdx = Number(ticketRow.getAttribute("data-ticket-idx")) || 0;
+          renderCurrentRoute();
+          return;
+        }
+        const auditStageBtn = e.target.closest("[data-audit-stage]");
+        if (auditStageBtn) {
+          state.auditStageFilter = auditStageBtn.getAttribute("data-audit-stage") || "ALL";
+          renderCurrentRoute();
+          return;
+        }
+        const expandAuditBtn = e.target.closest("[data-expand-audit]");
+        if (expandAuditBtn) {
+          const aid = expandAuditBtn.getAttribute("data-expand-audit");
+          state.expandedAuditId = state.expandedAuditId === aid ? null : aid;
+          const tbodyEl = document.getElementById("audit-table-body");
+          if (tbodyEl) {
+            setSafeHtml(tbodyEl, renderAuditTableRowsHtml());
+            tbodyEl.querySelector('[data-expand-audit="' + aid + '"]')?.focus();
+          }
+          return;
+        }
+        const outboxChBtn = e.target.closest("[data-outbox-channel]");
+        if (outboxChBtn) {
+          state.outboxChannelFilter = outboxChBtn.getAttribute("data-outbox-channel") || "ALL";
           renderCurrentRoute();
           return;
         }
@@ -3038,7 +3954,435 @@ export function renderOpsDashboardHtml(rawPathname, nonce, publicWebOrigin, opti
           writeThemeChoice(state.themeChoice);
           closeAcctMenu(true);
           applyChrome();
+          return;
         }
+        const densityMenuBtn = e.target.closest("[data-set-density]");
+        if (densityMenuBtn) {
+          closeAcctMenu(true);
+          setDensity(densityMenuBtn.getAttribute("data-set-density") || "comfortable", true);
+        }
+      });
+
+      // Enterprise Notification Center Slide-Over Drawer (role-scoped, accessible, keyboard-navigable)
+      const notifBackdrop = document.getElementById("ops-notif-backdrop");
+      const notifBtn = document.getElementById("ops-notif-btn");
+      const notifTabsEl = document.getElementById("ops-notif-tabs");
+      const notifBulkEl = document.getElementById("ops-notif-bulk");
+      const notifBodyEl = document.getElementById("ops-notif-body");
+      let notifReturnFocusEl = null;
+
+      function getRoleScopedNotifications() {
+        if (!state.session) return [];
+        return SAMPLE_NOTIFICATIONS.filter((n) => n.roles.includes(state.role));
+      }
+
+      function isNotifRead(id) {
+        return state.notifReadIds.includes(id);
+      }
+
+      function isNotifArchived(id) {
+        return state.notifArchivedIds.includes(id);
+      }
+
+      function getUnreadNotificationCount() {
+        return getRoleScopedNotifications().filter(
+          (n) => !isNotifArchived(n.id) && !isNotifRead(n.id),
+        ).length;
+      }
+
+      function updateNotificationBadge() {
+        const badgeEl = document.getElementById("ops-notif-badge");
+        const count = getUnreadNotificationCount();
+        if (badgeEl) {
+          badgeEl.textContent = count > 99 ? "99+" : String(count);
+          badgeEl.classList.toggle("is-zero", count === 0);
+        }
+        if (notifBtn) {
+          notifBtn.setAttribute(
+            "aria-label",
+            !state.session
+              ? "Notifications (preview only, sign in required)"
+              : count > 0
+                ? "Notifications, " + count + " unread"
+                : "Notifications, all caught up",
+          );
+        }
+      }
+
+      function markNotifRead(id, readState) {
+        const nextSet = new Set(state.notifReadIds);
+        if (readState) nextSet.add(id);
+        else nextSet.delete(id);
+        state.notifReadIds = Array.from(nextSet);
+        writeNotifState();
+        updateNotificationBadge();
+      }
+
+      function setNotifArchived(id, archivedState) {
+        const nextSet = new Set(state.notifArchivedIds);
+        if (archivedState) nextSet.add(id);
+        else nextSet.delete(id);
+        state.notifArchivedIds = Array.from(nextSet);
+        writeNotifState();
+        updateNotificationBadge();
+      }
+
+      function renderNotificationDrawer() {
+        const subEl = document.getElementById("ops-notif-sub");
+        const footEl = document.getElementById("ops-notif-foot-provenance");
+        if (!state.session) {
+          if (subEl) subEl.textContent = "Preview only · live operational alerts require a verified staff session.";
+          if (footEl) footEl.textContent = "Preview mode · OQ-013/OQ-014";
+          if (notifTabsEl) setSafeHtml(notifTabsEl, "");
+          if (notifBulkEl) setSafeHtml(notifBulkEl, "");
+          if (notifBodyEl) {
+            setSafeHtml(
+              notifBodyEl,
+              '<div class="ops-empty">' +
+                '<span class="ops-empty-mark" aria-hidden="true">' + ICONS.bellOff + "</span>" +
+                '<p class="ops-empty-title">No live notification feed connected</p>' +
+                '<p class="ops-empty-body">Sign in to inspect role-scoped sample operational alerts. Live taxpayer escalations require server-verified sessions (OQ-014).</p>' +
+                '<a href="/signin" data-nav="/signin" class="ops-btn primary">Sign in</a>' +
+              "</div>",
+            );
+          }
+          return;
+        }
+        const scoped = getRoleScopedNotifications();
+        const activeItems = scoped.filter((n) => !isNotifArchived(n.id));
+        const unreadItems = activeItems.filter((n) => !isNotifRead(n.id));
+        const escItems = activeItems.filter((n) => n.category === "escalations");
+        const govItems = activeItems.filter((n) => n.category === "governance");
+        const archItems = scoped.filter((n) => isNotifArchived(n.id));
+        const readActiveCount = activeItems.length - unreadItems.length;
+
+        if (subEl) {
+          subEl.textContent = "ILLUSTRATIVE_FALLBACK · Sample role-scoped operational notices (not live telemetry).";
+        }
+        if (footEl) footEl.textContent = "ILLUSTRATIVE_FALLBACK · CAT";
+
+        const tabs = [
+          { id: "all", label: "All", count: activeItems.length },
+          { id: "unread", label: "Unread", count: unreadItems.length },
+          { id: "escalations", label: "Escalations", count: escItems.length },
+          ...(govItems.length > 0 || state.role !== "ssra_staff"
+            ? [{ id: "governance", label: "Governance", count: govItems.length }]
+            : []),
+          { id: "archived", label: "Archived", count: archItems.length },
+        ];
+        if (!tabs.some((t) => t.id === state.notifTab)) state.notifTab = "all";
+        if (notifTabsEl) {
+          setSafeHtml(
+            notifTabsEl,
+            tabs.map((t) =>
+              '<button type="button" class="ops-notif-tab" role="tab" aria-selected="' + (state.notifTab === t.id) + '" tabindex="' + (state.notifTab === t.id ? "0" : "-1") + '" data-notif-tab="' + t.id + '">' +
+                escapeHtml(t.label) +
+                ' <span class="ops-tab-count">' + t.count + "</span>" +
+              "</button>"
+            ).join(""),
+          );
+        }
+        if (notifBulkEl) {
+          setSafeHtml(
+            notifBulkEl,
+            '<div class="ops-notif-row-actions">' +
+              '<button type="button" class="ops-notif-bulk-btn" data-notif-bulk="read-all"' + (unreadItems.length === 0 ? " disabled" : "") + ">" + ICONS.checkCheck + " Mark all read</button>" +
+              '<button type="button" class="ops-notif-bulk-btn" data-notif-bulk="archive-read"' + (readActiveCount === 0 ? " disabled" : "") + ">" + ICONS.archive + " Archive read</button>" +
+            "</div>" +
+            (archItems.length > 0
+              ? '<button type="button" class="ops-notif-bulk-btn" data-notif-bulk="restore">' + ICONS.rotateCcw + " Restore all</button>"
+              : '<span class="ops-meta-xs">' + unreadItems.length + " unread</span>"),
+          );
+        }
+
+        const listItems =
+          state.notifTab === "unread" ? unreadItems
+            : state.notifTab === "escalations" ? escItems
+              : state.notifTab === "governance" ? govItems
+                : state.notifTab === "archived" ? archItems
+                  : activeItems;
+
+        if (notifBodyEl) {
+          if (!listItems.length) {
+            const emptyTitle =
+              state.notifTab === "unread"
+                ? "All caught up"
+                : state.notifTab === "archived"
+                  ? "No archived notices"
+                  : "Inbox clear";
+            const emptyBody =
+              state.notifTab === "unread"
+                ? "Every active operational notice for your role has been read."
+                : state.notifTab === "archived"
+                  ? "Archived notices stay here so historical triage context is never lost."
+                  : "No notices match this filter right now.";
+            setSafeHtml(
+              notifBodyEl,
+              '<div class="ops-empty">' +
+                '<span class="ops-empty-mark" aria-hidden="true">' + ICONS.checkCheck + "</span>" +
+                '<p class="ops-empty-title">' + escapeHtml(emptyTitle) + "</p>" +
+                '<p class="ops-empty-body">' + escapeHtml(emptyBody) + "</p>" +
+              "</div>",
+            );
+            return;
+          }
+          setSafeHtml(
+            notifBodyEl,
+            '<ul class="ops-notif-list" aria-label="Operational notifications">' +
+              listItems.map((n) => {
+                const unread = !isNotifRead(n.id);
+                const archived = isNotifArchived(n.id);
+                const expanded = state.notifExpandedId === n.id;
+                return '<li class="ops-notif-row' + (unread ? " is-unread" : "") + (expanded ? " is-expanded" : "") + '" data-notif-id="' + escapeHtml(n.id) + '">' +
+                  '<button type="button" class="ops-notif-trigger" data-notif-open="' + escapeHtml(n.id) + '" aria-expanded="' + expanded + '">' +
+                    '<span class="ops-notif-top">' +
+                      '<span class="ops-notif-actor">' +
+                        (unread ? '<span class="ops-unread-dot" aria-hidden="true"></span><span class="ops-sr-only">Unread: </span>' : "") +
+                        '<span class="ops-chip ' + n.severity + '">' + escapeHtml(n.severityLabel) + "</span>" +
+                        "<span>" + escapeHtml(n.actor) + " " + escapeHtml(n.action) + "</span>" +
+                      "</span>" +
+                      '<span class="ops-notif-time">' + escapeHtml(n.timeCat) + "</span>" +
+                    "</span>" +
+                    '<span class="ops-notif-title">' + escapeHtml(n.title) + "</span>" +
+                    '<span class="ops-notif-preview">' + escapeHtml(n.preview) + "</span>" +
+                  "</button>" +
+                  (expanded
+                    ? '<div class="ops-notif-detail">' +
+                        "<p>" + escapeHtml(n.detail) + "</p>" +
+                        '<div class="ops-notif-meta-row">' +
+                          "<span>Standard: " + escapeHtml(n.standard) + "</span>" +
+                          "<span>Sample fixture</span>" +
+                        "</div>" +
+                        '<div class="ops-notif-row-actions">' +
+                          '<a href="' + escapeHtml(n.route) + '" data-nav="' + escapeHtml(n.route) + '" class="ops-notif-bulk-btn">' + escapeHtml(n.routeLabel) + " " + ICONS.arrowUpRight + "</a>" +
+                          '<button type="button" class="ops-notif-bulk-btn" data-notif-toggle-read="' + escapeHtml(n.id) + '">' + (unread ? "Mark read" : "Mark unread") + "</button>" +
+                          '<button type="button" class="ops-notif-bulk-btn" data-notif-toggle-archive="' + escapeHtml(n.id) + '">' + (archived ? "Move to inbox" : "Archive") + "</button>" +
+                        "</div>" +
+                      "</div>"
+                    : "") +
+                "</li>";
+              }).join("") +
+            "</ul>",
+          );
+        }
+      }
+
+      function openNotifDrawer(triggerEl) {
+        if (document.getElementById("ssra-staff-shell")?.getAttribute("data-layout") === "auth") return;
+        closeAcctMenu(false);
+        closeCmdk(false);
+        closeShortcutsDialog(false);
+        notifReturnFocusEl = triggerEl || document.activeElement;
+        renderNotificationDrawer();
+        notifBackdrop?.classList.add("open");
+        notifBtn?.setAttribute("aria-expanded", "true");
+        document.getElementById("ssra-staff-shell")?.setAttribute("inert", "");
+        const firstFocus =
+          notifTabsEl?.querySelector('[aria-selected="true"]') ||
+          document.getElementById("ops-notif-close-btn");
+        firstFocus?.focus();
+      }
+
+      function closeNotifDrawer(returnFocus = true) {
+        if (!notifBackdrop?.classList.contains("open")) return;
+        notifBackdrop.classList.remove("open");
+        notifBtn?.setAttribute("aria-expanded", "false");
+        document.getElementById("ssra-staff-shell")?.removeAttribute("inert");
+        if (returnFocus) {
+          if (notifReturnFocusEl && notifReturnFocusEl.isConnected && typeof notifReturnFocusEl.focus === "function") {
+            notifReturnFocusEl.focus();
+          } else {
+            notifBtn?.focus();
+          }
+        }
+      }
+
+      notifBtn?.addEventListener("click", () => {
+        if (notifBackdrop?.classList.contains("open")) closeNotifDrawer(true);
+        else openNotifDrawer(notifBtn);
+      });
+      document.getElementById("ops-notif-close-btn")?.addEventListener("click", () => closeNotifDrawer(true));
+      notifBackdrop?.addEventListener("click", (e) => {
+        if (e.target === notifBackdrop) closeNotifDrawer(true);
+      });
+      notifTabsEl?.addEventListener("keydown", (e) => {
+        const tabs = Array.from(notifTabsEl.querySelectorAll('[role="tab"]'));
+        const cur = tabs.indexOf(document.activeElement);
+        if (cur < 0 || !tabs.length) return;
+        const isRtl = document.documentElement.getAttribute("dir") === "rtl";
+        let next = -1;
+        if (e.key === "ArrowRight") next = (cur + (isRtl ? -1 : 1) + tabs.length) % tabs.length;
+        else if (e.key === "ArrowLeft") next = (cur + (isRtl ? 1 : -1) + tabs.length) % tabs.length;
+        else if (e.key === "Home") next = 0;
+        else if (e.key === "End") next = tabs.length - 1;
+        if (next >= 0) {
+          e.preventDefault();
+          state.notifTab = tabs[next].getAttribute("data-notif-tab") || "all";
+          renderNotificationDrawer();
+          notifTabsEl.querySelector('[data-notif-tab="' + state.notifTab + '"]')?.focus();
+        }
+      });
+      notifBackdrop?.addEventListener("click", (e) => {
+        const tabBtn = e.target.closest("[data-notif-tab]");
+        if (tabBtn) {
+          state.notifTab = tabBtn.getAttribute("data-notif-tab") || "all";
+          renderNotificationDrawer();
+          return;
+        }
+        const bulkBtn = e.target.closest("[data-notif-bulk]");
+        if (bulkBtn) {
+          const action = bulkBtn.getAttribute("data-notif-bulk");
+          const scoped = getRoleScopedNotifications();
+          if (action === "read-all") {
+            const activeIds = scoped.filter((n) => !isNotifArchived(n.id)).map((n) => n.id);
+            state.notifReadIds = Array.from(new Set([...state.notifReadIds, ...activeIds]));
+            writeNotifState();
+            updateNotificationBadge();
+            renderNotificationDrawer();
+            showToast("All active notifications marked as read.");
+          } else if (action === "archive-read") {
+            const toArchive = scoped.filter((n) => !isNotifArchived(n.id) && isNotifRead(n.id)).map((n) => n.id);
+            state.notifArchivedIds = Array.from(new Set([...state.notifArchivedIds, ...toArchive]));
+            if (toArchive.includes(state.notifExpandedId)) state.notifExpandedId = null;
+            writeNotifState();
+            updateNotificationBadge();
+            renderNotificationDrawer();
+            showToast("Archived " + toArchive.length + " read " + (toArchive.length === 1 ? "notification." : "notifications."));
+          } else if (action === "restore") {
+            state.notifArchivedIds = [];
+            writeNotifState();
+            updateNotificationBadge();
+            renderNotificationDrawer();
+            showToast("Restored archived sample notifications to inbox.");
+          }
+          return;
+        }
+        const openBtn = e.target.closest("[data-notif-open]");
+        if (openBtn) {
+          const nid = openBtn.getAttribute("data-notif-open");
+          if (nid) {
+            const wasUnread = !isNotifRead(nid);
+            const willExpand = state.notifExpandedId !== nid;
+            state.notifExpandedId = willExpand ? nid : null;
+            if (wasUnread) markNotifRead(nid, true);
+            renderNotificationDrawer();
+            notifBodyEl?.querySelector('[data-notif-open="' + nid + '"]')?.focus();
+            if (wasUnread) {
+              const announcer = document.getElementById("ops-live-announcer");
+              if (announcer) announcer.textContent = "Notification marked as read.";
+            }
+          }
+          return;
+        }
+        const toggleReadBtn = e.target.closest("[data-notif-toggle-read]");
+        if (toggleReadBtn) {
+          const nid = toggleReadBtn.getAttribute("data-notif-toggle-read");
+          if (nid) {
+            const nextRead = !isNotifRead(nid);
+            markNotifRead(nid, nextRead);
+            renderNotificationDrawer();
+            showToast(nextRead ? "Notification marked as read." : "Notification marked as unread.");
+          }
+          return;
+        }
+        const toggleArchBtn = e.target.closest("[data-notif-toggle-archive]");
+        if (toggleArchBtn) {
+          const nid = toggleArchBtn.getAttribute("data-notif-toggle-archive");
+          if (nid) {
+            const nextArch = !isNotifArchived(nid);
+            setNotifArchived(nid, nextArch);
+            if (nextArch && state.notifExpandedId === nid) state.notifExpandedId = null;
+            renderNotificationDrawer();
+            showToast(nextArch ? "Notification archived." : "Notification moved back to inbox.");
+          }
+        }
+      });
+      notifBodyEl?.addEventListener("keydown", (e) => {
+        if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
+        const triggers = Array.from(notifBodyEl.querySelectorAll("[data-notif-open]"));
+        const cur = triggers.indexOf(document.activeElement);
+        if (cur < 0 || !triggers.length) return;
+        e.preventDefault();
+        const next = (cur + (e.key === "ArrowDown" ? 1 : -1) + triggers.length) % triggers.length;
+        triggers[next]?.focus();
+      });
+
+      // Unsaved-Work Sign-Out Confirmation Modal
+      const signOutBackdrop = document.getElementById("ops-signout-backdrop");
+      let signOutReturnFocusEl = null;
+
+      function openSignOutDialog(triggerEl) {
+        signOutReturnFocusEl = triggerEl || document.activeElement;
+        const dirtyIds = getDirtyDraftTicketIds();
+        const descEl = document.getElementById("ops-signout-desc");
+        if (descEl) {
+          descEl.textContent =
+            "You have unsaved edits in " +
+            (dirtyIds.length ? dirtyIds.join(", ") : "the current Copilot draft") +
+            ". Signing out will discard unsaved text and terminate your session across all open browser tabs.";
+        }
+        signOutBackdrop?.classList.add("open");
+        document.getElementById("ssra-staff-shell")?.setAttribute("inert", "");
+        document.getElementById("ops-signout-cancel-btn")?.focus();
+      }
+
+      function closeSignOutDialog(returnFocus = true) {
+        if (!signOutBackdrop?.classList.contains("open")) return;
+        signOutBackdrop.classList.remove("open");
+        document.getElementById("ssra-staff-shell")?.removeAttribute("inert");
+        if (returnFocus && signOutReturnFocusEl && signOutReturnFocusEl.isConnected && typeof signOutReturnFocusEl.focus === "function") {
+          signOutReturnFocusEl.focus();
+        }
+      }
+
+      document.getElementById("ops-signout-close-btn")?.addEventListener("click", () => closeSignOutDialog(true));
+      document.getElementById("ops-signout-cancel-btn")?.addEventListener("click", () => closeSignOutDialog(true));
+      document.getElementById("ops-signout-confirm-btn")?.addEventListener("click", () => {
+        clearAuthenticatedSession({ reason: "self", broadcast: true });
+      });
+      signOutBackdrop?.addEventListener("click", (e) => {
+        if (e.target === signOutBackdrop) closeSignOutDialog(true);
+      });
+
+      // Keyboard Shortcuts & Governance Help Dialog (WCAG 2.2 SC 3.2.6)
+      const shortcutsBackdrop = document.getElementById("ops-shortcuts-backdrop");
+      const shortcutsBtn = document.getElementById("ops-shortcuts-btn");
+      let shortcutsReturnFocusEl = null;
+
+      function openShortcutsDialog(triggerEl) {
+        if (document.getElementById("ssra-staff-shell")?.getAttribute("data-layout") === "auth") return;
+        closeAcctMenu(false);
+        closeNotifDrawer(false);
+        closeCmdk(false);
+        shortcutsReturnFocusEl = triggerEl || document.activeElement;
+        shortcutsBackdrop?.classList.add("open");
+        shortcutsBtn?.setAttribute("aria-expanded", "true");
+        document.getElementById("ssra-staff-shell")?.setAttribute("inert", "");
+        document.getElementById("ops-shortcuts-done-btn")?.focus();
+      }
+
+      function closeShortcutsDialog(returnFocus = true) {
+        if (!shortcutsBackdrop?.classList.contains("open")) return;
+        shortcutsBackdrop.classList.remove("open");
+        shortcutsBtn?.setAttribute("aria-expanded", "false");
+        document.getElementById("ssra-staff-shell")?.removeAttribute("inert");
+        if (returnFocus) {
+          if (shortcutsReturnFocusEl && shortcutsReturnFocusEl.isConnected && typeof shortcutsReturnFocusEl.focus === "function") {
+            shortcutsReturnFocusEl.focus();
+          } else {
+            shortcutsBtn?.focus();
+          }
+        }
+      }
+
+      shortcutsBtn?.addEventListener("click", () => {
+        if (shortcutsBackdrop?.classList.contains("open")) closeShortcutsDialog(true);
+        else openShortcutsDialog(shortcutsBtn);
+      });
+      document.getElementById("ops-shortcuts-close-btn")?.addEventListener("click", () => closeShortcutsDialog(true));
+      document.getElementById("ops-shortcuts-done-btn")?.addEventListener("click", () => closeShortcutsDialog(true));
+      shortcutsBackdrop?.addEventListener("click", (e) => {
+        if (e.target === shortcutsBackdrop) closeShortcutsDialog(true);
       });
 
       // Command Palette (⌘K / Ctrl+K)
@@ -3049,22 +4393,44 @@ export function renderOpsDashboardHtml(rawPathname, nonce, publicWebOrigin, opti
 
       function getFilteredCommands(q) {
         const needle = (q || "").trim().toLowerCase();
+        const unreadCount = getUnreadNotificationCount();
         const base = [
           ...DESTINATIONS.filter((d) => d.roles.includes(state.role)).map((d) => ({
             label: d.navLabel + " — " + d.label,
             hint: d.group,
             run: () => navigateTo(d.href),
           })),
-          { label: "Sign in — Keycloak 26 OIDC + Passkey (/signin)", hint: "Auth", run: () => navigateTo("/signin") },
-          { label: "Create an account — Keycloak Registration (/signup)", hint: "Auth", run: () => navigateTo("/signup") },
-          { label: "Open Taxpayer MainChat (/en)", hint: "Surface", run: () => window.location.assign(PUBLIC_ASSISTANT_URL) },
+          {
+            label: "Open Notification Center" + (unreadCount > 0 ? " (" + unreadCount + " unread)" : ""),
+            hint: "Alerts · n",
+            run: () => openNotifDrawer(notifBtn),
+          },
+          {
+            label: "Toggle Layout Density (" + (state.density === "compact" ? "Compact -> Comfortable" : "Comfortable -> Compact") + ")",
+            hint: "View · d",
+            run: () => setDensity(state.density === "compact" ? "comfortable" : "compact", true),
+          },
+          {
+            label: "Keyboard Shortcuts & Help",
+            hint: "Help · ?",
+            run: () => openShortcutsDialog(shortcutsBtn),
+          },
           ...(state.session
-            ? []
+            ? [
+                {
+                  label: "Sign out — end session across tabs",
+                  hint: "Account",
+                  run: () => requestSignOut(document.getElementById("ops-signout-btn")),
+                },
+              ]
             : [
+                { label: "Sign in — Keycloak 26 OIDC + Passkey (/signin)", hint: "Auth", run: () => navigateTo("/signin") },
+                { label: "Create an account — Keycloak Registration (/signup)", hint: "Auth", run: () => navigateTo("/signup") },
                 { label: "Preview persona: Administrator", hint: "Preview", run: () => setPreviewPersona("ssra_admin") },
                 { label: "Preview persona: Tax Agent", hint: "Preview", run: () => setPreviewPersona("ssra_staff") },
                 { label: "Preview persona: Auditor", hint: "Preview", run: () => setPreviewPersona("ssra_auditor") },
               ]),
+          { label: "Open Taxpayer MainChat (/en)", hint: "Surface", run: () => window.location.assign(PUBLIC_ASSISTANT_URL) },
           { label: "Cycle Theme (Dark / Light / High-Contrast)", hint: "Appearance", run: () => {
             state.themeChoice = state.theme === "dark" ? "light" : state.theme === "light" ? "high-contrast" : "dark";
             writeThemeChoice(state.themeChoice);
@@ -3101,6 +4467,8 @@ export function renderOpsDashboardHtml(rawPathname, nonce, publicWebOrigin, opti
 
       function openCmdk() {
         closeAcctMenu(false);
+        closeNotifDrawer(false);
+        closeShortcutsDialog(false);
         cmdkReturnFocusEl = document.activeElement;
         cmdkBackdrop?.classList.add("open");
         document.getElementById("ssra-staff-shell")?.setAttribute("inert", "");
@@ -3111,9 +4479,11 @@ export function renderOpsDashboardHtml(rawPathname, nonce, publicWebOrigin, opti
           cmdkInput.focus();
         }
       }
-      function closeCmdk() {
-        cmdkBackdrop?.classList.remove("open");
+      function closeCmdk(returnFocus = true) {
+        if (!cmdkBackdrop?.classList.contains("open")) return;
+        cmdkBackdrop.classList.remove("open");
         document.getElementById("ssra-staff-shell")?.removeAttribute("inert");
+        if (!returnFocus) return;
         if (
           cmdkReturnFocusEl &&
           cmdkReturnFocusEl.isConnected &&
@@ -3170,6 +4540,30 @@ export function renderOpsDashboardHtml(rawPathname, nonce, publicWebOrigin, opti
           else openCmdk();
           return;
         }
+        if (signOutBackdrop?.classList.contains("open")) {
+          if (e.key === "Tab") {
+            trapModalTabFocus(e, signOutBackdrop);
+            return;
+          }
+          if (e.key === "Escape") { e.preventDefault(); closeSignOutDialog(true); }
+          return;
+        }
+        if (shortcutsBackdrop?.classList.contains("open")) {
+          if (e.key === "Tab") {
+            trapModalTabFocus(e, shortcutsBackdrop);
+            return;
+          }
+          if (e.key === "Escape") { e.preventDefault(); closeShortcutsDialog(true); }
+          return;
+        }
+        if (notifBackdrop?.classList.contains("open")) {
+          if (e.key === "Tab") {
+            trapModalTabFocus(e, notifBackdrop);
+            return;
+          }
+          if (e.key === "Escape") { e.preventDefault(); closeNotifDrawer(true); }
+          return;
+        }
         if (cmdkBackdrop?.classList.contains("open")) {
           if (e.key === "Tab") {
             trapModalTabFocus(e, cmdkBackdrop);
@@ -3187,23 +4581,78 @@ export function renderOpsDashboardHtml(rawPathname, nonce, publicWebOrigin, opti
         const tag = (e.target && e.target.tagName) ? e.target.tagName.toLowerCase() : "";
         if (tag === "input" || tag === "textarea" || tag === "select") return;
         if (e.ctrlKey || e.metaKey || e.altKey) return;
+        const isAuthLayout = document.getElementById("ssra-staff-shell")?.getAttribute("data-layout") === "auth";
+        if (!isAuthLayout && e.key === "n") {
+          e.preventDefault();
+          openNotifDrawer(notifBtn);
+          return;
+        }
+        if (!isAuthLayout && e.key === "d") {
+          e.preventDefault();
+          setDensity(state.density === "compact" ? "comfortable" : "compact", true);
+          return;
+        }
+        if (!isAuthLayout && e.key === "?") {
+          e.preventDefault();
+          openShortcutsDialog(shortcutsBtn);
+          return;
+        }
         if (state.session && (state.route === "/agent" || state.route === "/admin/tickets")) {
-          if (e.key === "j") { e.preventDefault(); state.selectedTicketIdx = (state.selectedTicketIdx + 1) % 3; renderCurrentRoute(); }
-          else if (e.key === "k") { e.preventDefault(); state.selectedTicketIdx = (state.selectedTicketIdx + 2) % 3; renderCurrentRoute(); }
+          if (e.key === "j") { e.preventDefault(); state.selectedTicketIdx = (state.selectedTicketIdx + 1) % TICKET_FIXTURES.length; renderCurrentRoute(); }
+          else if (e.key === "k") { e.preventDefault(); state.selectedTicketIdx = (state.selectedTicketIdx + TICKET_FIXTURES.length - 1) % TICKET_FIXTURES.length; renderCurrentRoute(); }
           else if (e.key === "r") { e.preventDefault(); document.getElementById("copilot-draft-box")?.focus(); }
         }
       });
 
-      // Follow the device while "System" is chosen, and apply a theme picked on another page or tab.
+      // Follow the device while "System" is chosen, and synchronize theme, density, notifications & logout across browser tabs.
       ["(prefers-color-scheme: light)", "(prefers-contrast: more)"].forEach((query) => {
         window.matchMedia?.(query)?.addEventListener?.("change", () => {
           if (state.themeChoice === "system") applyChrome();
         });
       });
+      if (authSyncChannel) {
+        authSyncChannel.addEventListener("message", (ev) => {
+          if (ev?.data?.type === "LOGOUT" && state.session) {
+            clearAuthenticatedSession({ reason: "other_tab", broadcast: false });
+          }
+        });
+      }
       window.addEventListener("storage", (e) => {
-        if (e.key !== THEME_STORAGE_KEY) return;
-        state.themeChoice = VALID_THEMES.includes(e.newValue) ? e.newValue : "system";
-        applyChrome();
+        if (e.key === THEME_STORAGE_KEY) {
+          state.themeChoice = VALID_THEMES.includes(e.newValue) ? e.newValue : "system";
+          applyChrome();
+          return;
+        }
+        if (e.key === DENSITY_STORAGE_KEY) {
+          state.density = e.newValue === "compact" ? "compact" : "comfortable";
+          applyChrome();
+          return;
+        }
+        if (e.key === NOTIF_STORAGE_KEY) {
+          const syncedNotifs = readNotifState();
+          state.notifReadIds = syncedNotifs.readIds;
+          state.notifArchivedIds = syncedNotifs.archivedIds;
+          updateNotificationBadge();
+          if (notifBackdrop?.classList.contains("open")) renderNotificationDrawer();
+          return;
+        }
+        if (e.key === null || e.key === AUTH_SESSION_STORAGE_KEY) {
+          if (!e.newValue && state.session) {
+            clearAuthenticatedSession({ reason: "other_tab", broadcast: false });
+          } else if (e.key === AUTH_SESSION_STORAGE_KEY && e.newValue && !state.session) {
+            const nextSess = readStoredSession();
+            if (nextSess) {
+              state.session = nextSess;
+              state.role = nextSess.role;
+              const landing = ROLE_META[nextSess.role]?.landing || "/admin";
+              if (state.route === "/signin" || state.route === "/signup") {
+                navigateTo(landing);
+              } else {
+                renderCurrentRoute();
+              }
+            }
+          }
+        }
       });
 
       function syncOpsKeyboardInset() {
@@ -3223,8 +4672,8 @@ export function renderOpsDashboardHtml(rawPathname, nonce, publicWebOrigin, opti
 
       renderCurrentRoute();
     })();
-  </script>
+  `)}</script>
 </body>
 </html>`;
-  return compactOpsHtmlAssetBlocks(rawHtml);
+  return rawHtml;
 }

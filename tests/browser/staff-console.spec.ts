@@ -144,3 +144,87 @@ test("the staff dashboard mobile rail returns focus after Escape", async ({ page
   await expect(mobileNav).toHaveAttribute("aria-expanded", "false");
   await expect(mobileNav).toBeFocused();
 });
+
+test("enterprise dashboard supports notification triage, unsaved-draft logout guard, multi-tab logout sync, density toggle, shortcuts, and expandable audit rows", async ({
+  context,
+  page,
+}) => {
+  await page.goto(`${consoleBaseUrl}/signin`);
+  await page.getByTestId("signin-email-input").fill("admin@nra.gov.ss");
+  await page.getByTestId("signin-password-input").fill(["Admin", "123"].join(""));
+  await page.getByTestId("console-signin-submit-btn").click();
+  await expect(page).toHaveURL(/\/admin$/);
+
+  // 1. Enterprise Notification Center: role-scoped unread badge, reading/expanding, bulk read & archive, Escape focus return
+  const notifBtn = page.getByTestId("ops-notif-btn");
+  await expect(page.locator("#ops-notif-badge")).toHaveText("4");
+  await notifBtn.click();
+  await expect(page.locator("#ops-notif-backdrop")).toHaveClass(/open/);
+  await expect(page.locator("#ops-notif-sub")).toContainText("ILLUSTRATIVE_FALLBACK");
+  const firstNotifTrigger = page.locator("#ops-notif-body [data-notif-open]").first();
+  await firstNotifTrigger.click();
+  await expect(page.locator("#ops-notif-badge")).toHaveText("3");
+  await expect(page.locator(".ops-notif-detail")).toBeVisible();
+  await page.locator('[data-notif-bulk="read-all"]').click();
+  await expect(page.locator("#ops-notif-badge")).toHaveClass(/is-zero/);
+  await page.locator('[data-notif-bulk="archive-read"]').click();
+  await page.locator('[data-notif-tab="archived"]').click();
+  await expect(page.locator("#ops-notif-body [data-notif-open]")).toHaveCount(5);
+  await page.locator('[data-notif-bulk="restore"]').click();
+  await page.keyboard.press("Escape");
+  await expect(page.locator("#ops-notif-backdrop")).not.toHaveClass(/open/);
+  await expect(notifBtn).toBeFocused();
+
+  // 2. Layout Density Toggle & Consistent Help Keyboard Shortcuts Dialog (WCAG 2.2 SC 3.2.6)
+  const densityBtn = page.getByTestId("ops-density-btn");
+  await densityBtn.click();
+  await expect(page.locator("html")).toHaveAttribute("data-density", "compact");
+  await expect(densityBtn).toHaveAttribute("aria-pressed", "true");
+  await densityBtn.click();
+  await expect(page.locator("html")).toHaveAttribute("data-density", "comfortable");
+
+  const shortcutsBtn = page.getByTestId("ops-shortcuts-btn");
+  await shortcutsBtn.click();
+  await expect(page.locator("#ops-shortcuts-backdrop")).toHaveClass(/open/);
+  await page.keyboard.press("Escape");
+  await expect(page.locator("#ops-shortcuts-backdrop")).not.toHaveClass(/open/);
+  await expect(shortcutsBtn).toBeFocused();
+
+  // 3. Dedicated Outbox route & Expandable Forensic Audit Detail Row
+  await page.getByRole("link", { name: "Outbox" }).click();
+  await expect(page.locator("#staff-main")).toContainText("Outbound Delivery Queue");
+  await page.locator('[data-outbox-channel="SMS"]').click();
+  await expect(page.locator("#staff-main table tbody tr")).toHaveCount(2);
+
+  await page.getByRole("link", { name: "Audit trail" }).click();
+  const inspectBtn = page.locator('[data-expand-audit="aud_01"]');
+  await inspectBtn.click();
+  await expect(inspectBtn).toHaveAttribute("aria-expanded", "true");
+  await expect(page.locator("#audit-detail-aud_01")).toContainText("WORM SHA-256 Digest");
+
+  // 4. Unsaved Copilot Draft Logout Confirmation Guard + Multi-Tab Logout Sync
+  const secondTab = await context.newPage();
+  await secondTab.goto(`${consoleBaseUrl}/admin`);
+  await expect(secondTab.getByTestId("authenticated-session-pill")).toContainText("Grace A.");
+
+  await page.getByRole("link", { name: "My queue" }).click();
+  const draftBox = page.locator("#copilot-draft-box");
+  await draftBox.fill("Edited statutory draft text awaiting review.");
+  await expect(page.locator("#copilot-dirty-bar")).not.toHaveClass(/is-hidden/);
+
+  // Clicking Sign out with unsaved edits prompts confirmation instead of silent loss
+  await page.getByTestId("ops-signout-btn").click();
+  await expect(page.locator("#ops-signout-backdrop")).toHaveClass(/open/);
+  await page.locator("#ops-signout-cancel-btn").click();
+  await expect(page.locator("#ops-signout-backdrop")).not.toHaveClass(/open/);
+  await expect(draftBox).toHaveValue("Edited statutory draft text awaiting review.");
+
+  // Confirming discard signs out Tab 1 with post-logout banner AND logs out Tab 2 automatically
+  await page.getByTestId("ops-signout-btn").click();
+  await page.getByTestId("ops-signout-confirm-btn").click();
+  await expect(page).toHaveURL(/\/signin$/);
+  await expect(page.locator("#signin-status-banner")).toContainText("signed out cleanly");
+  await expect(secondTab).toHaveURL(/\/signin$/);
+  await expect(secondTab.locator("#signin-status-banner")).toContainText("another browser tab");
+  await secondTab.close();
+});
