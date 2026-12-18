@@ -572,6 +572,7 @@ function renderPwaShellHtml(locale, nonce) {
       --status-lowdata: ${HC.warn};
     }
     *, *::before, *::after { box-sizing: border-box; }
+    :root { --keyboard-inset: 0px; }
     html, body {
       margin: 0; padding: 0; height: 100%; min-height: 100dvh;
       font-family: var(--font-sans); font-feature-settings: "cv11", "ss01";
@@ -587,7 +588,7 @@ function renderPwaShellHtml(locale, nonce) {
     }
     :root[data-theme="dark"] body::before, :root[data-theme="high-contrast"] body::before { background: var(--bg-0); }
     .skip-link {
-      position: absolute; left: 12px; top: -48px; z-index: 95; padding: 8px 14px;
+      position: absolute; inset-inline-start: 12px; top: -48px; z-index: 95; padding: 8px 14px;
       background: var(--bg-1); color: var(--text-0); border: 2px solid var(--ssra-gold);
       border-radius: 8px; font-weight: 700; font-size: 0.84rem; text-decoration: none;
     }
@@ -636,7 +637,7 @@ function renderPwaShellHtml(locale, nonce) {
       background: var(--rail-bg); color: var(--rail-text); display: flex; flex-direction: column;
       overflow: hidden; height: 100dvh; contain: paint;
     }
-    .rail-top { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; padding: 0.7rem 0.6rem 0.35rem 1.1rem; }
+    .rail-top { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; padding: max(0.7rem, env(safe-area-inset-top)) max(0.6rem, env(safe-area-inset-right)) 0.35rem max(1.1rem, env(safe-area-inset-left)); }
     .rail-brand { display: flex; align-items: center; gap: 0.55rem; min-width: 0; font-weight: 500; font-size: 1.05rem; letter-spacing: -0.01em; color: var(--rail-text); white-space: nowrap; }
     .rail-mark { display: inline-flex; color: #FCD34D; }
     .rail-mark svg { width: 20px; height: 20px; }
@@ -738,12 +739,12 @@ function renderPwaShellHtml(locale, nonce) {
     @media (pointer: coarse) { .rail-auth-btn { min-height: 44px; } }
 
     /* Main Column & In-Canvas ChatHeader: no separate bar; controls float on the main surface (Gemini pattern). */
-    .app-main-col { display: flex; flex-direction: column; height: 100dvh; overflow: hidden; position: relative; isolation: isolate; background: var(--bg-0); }
+    .app-main-col { display: flex; flex-direction: column; height: 100dvh; padding-bottom: var(--keyboard-inset, 0px); overflow: hidden; position: relative; isolation: isolate; background: var(--bg-0); }
     /* gradient-background-4 (21st.dev), light and dark variants, ported to native CSS: apps/web stays framework-free under ADR-020. */
     .ssra-main-gradient { position: absolute; inset: 0; z-index: -1; pointer-events: none; background: var(--canvas-glow); }
     :root[data-theme="high-contrast"] .ssra-main-gradient, :root[data-low-data="true"] .ssra-main-gradient { display: none; }
     .chat-header {
-      display: flex; align-items: center; justify-content: space-between; min-height: 56px; padding: 0.5rem 0.85rem; gap: 0.65rem;
+      display: flex; align-items: center; justify-content: space-between; min-height: 56px; padding: max(0.5rem, env(safe-area-inset-top)) max(0.85rem, env(safe-area-inset-right)) 0.5rem max(0.85rem, env(safe-area-inset-left)); gap: 0.65rem;
       position: relative; z-index: 10; flex-shrink: 0; background: transparent; color: var(--text-0); border: 0; box-shadow: none;
     }
     .header-left { flex: 1; min-width: 0; display: flex; align-items: center; gap: 0.5rem; flex-wrap: nowrap; }
@@ -759,6 +760,7 @@ function renderPwaShellHtml(locale, nonce) {
     .lmv2-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 14px 12px 10px 18px; border-bottom: 1px solid var(--border-1); flex-shrink: 0; }
     .lmv2-head h2 { margin: 0; font-size: 0.95rem; font-weight: 700; color: var(--text-0); }
     .lmv2-x { width: 38px; height: 38px; min-width: 38px; min-height: 38px; padding: 0; border-radius: 8px; border: 1px solid transparent; background: transparent; color: var(--text-1); cursor: pointer; display: inline-flex; align-items: center; justify-content: center; }
+    @media (pointer: coarse) { .lmv2-x { width: 44px; height: 44px; min-width: 44px; min-height: 44px; } }
     .lmv2-x:hover { background: var(--surface-2); color: var(--text-0); }
     .lmv2-list { padding: 8px; overflow-y: auto; flex: 1; min-height: 0; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; display: flex; flex-direction: column; gap: 2px; }
     .lmv2-group-label { padding: 8px 12px 4px; font-size: 0.68rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; color: var(--text-3); }
@@ -812,6 +814,7 @@ function renderPwaShellHtml(locale, nonce) {
     .chat-area { flex: 1; display: flex; flex-direction: column; overflow: hidden; position: relative; }
     .message-list { flex: 1; overflow-y: auto; overscroll-behavior: contain; padding: 1.25rem clamp(1rem, 4vw, 3rem); display: flex; flex-direction: column; gap: 1.15rem; max-width: 880px; width: 100%; margin: 0 auto; container-type: inline-size; mask-image: linear-gradient(to bottom, transparent 0, #000 16px, #000 calc(100% - 16px), transparent 100%); -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 16px, #000 calc(100% - 16px), transparent 100%); }
     .scroll-to-latest { position: absolute; bottom: 0.55rem; inset-inline: 0; margin-inline: auto; width: fit-content; min-height: 36px; padding: 0.3rem 0.85rem; border-radius: 999px; background: var(--bg-1); border: 1px solid var(--border-2); color: var(--text-0); font: inherit; font-size: 0.78rem; font-weight: 600; box-shadow: var(--shadow-lg); cursor: pointer; display: inline-flex; align-items: center; gap: 0.35rem; z-index: 8; }
+    @media (pointer: coarse) { .scroll-to-latest { min-height: 44px; padding: 0.45rem 0.95rem; } }
     .scroll-to-latest:hover { background: var(--surface-2); }
     .message-row { display: flex; flex-direction: column; gap: 0.35rem; animation: fadeIn 0.22s var(--cv2-spring) both; content-visibility: auto; contain-intrinsic-size: auto 160px; }
     @keyframes fadeIn { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: translateY(0); } }
@@ -878,6 +881,7 @@ function renderPwaShellHtml(locale, nonce) {
     .narration-sentence { color: var(--text-1); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .narration-actions { display: inline-flex; align-items: center; gap: 0.35rem; flex-shrink: 0; }
     .narration-btn { min-width: 36px; min-height: 36px; padding: 0 0.5rem; border-radius: 8px; border: 1px solid var(--border-1); background: var(--surface-1); color: var(--text-0); cursor: pointer; display: inline-flex; align-items: center; justify-content: center; }
+    @media (pointer: coarse) { .narration-btn { min-width: 44px; min-height: 44px; } }
     /* Gemini-style pill composer: [+] [input] [mic · primary slot] on one row; attachments, recording and hints span the pill. */
     .composer-box {
       position: relative; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: end; column-gap: 0; row-gap: 0;
@@ -911,6 +915,7 @@ function renderPwaShellHtml(locale, nonce) {
     .composer-rec-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--danger); animation: callDotPulse 1.4s ease-in-out infinite; }
     .composer-rec-controls { display: inline-flex; align-items: center; gap: 0.4rem; }
     .composer-rec-cancel, .composer-rec-confirm { width: 38px; height: 38px; border-radius: 50%; border: 1px solid var(--border-1); display: inline-flex; align-items: center; justify-content: center; cursor: pointer; }
+    @media (pointer: coarse) { .composer-rec-cancel, .composer-rec-confirm { width: 44px; height: 44px; } }
     .composer-rec-cancel { background: var(--surface-1); color: var(--danger); }
     .composer-rec-confirm { background: var(--grad-primary); color: var(--on-primary); border-color: transparent; }
     .composer-textarea { grid-area: input; width: 100%; min-height: 40px; max-height: 140px; padding: 0.5rem 0.3rem; resize: none; border: none; background: transparent; color: var(--text-0); font: inherit; font-size: 1rem; outline: none; line-height: 1.5; }
@@ -930,6 +935,7 @@ function renderPwaShellHtml(locale, nonce) {
     .attachment-name { font-weight: 600; max-width: 150px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .attachment-meta { color: var(--text-2); font-size: 0.72rem; white-space: nowrap; }
     .attachment-act-btn { min-width: 28px; min-height: 28px; padding: 0 0.3rem; border-radius: 6px; border: 1px solid var(--border-1); background: var(--surface-2); color: var(--text-0); cursor: pointer; display: inline-flex; align-items: center; justify-content: center; }
+    @media (pointer: coarse) { .attachment-act-btn { min-width: 44px; min-height: 44px; } }
     .composer-attachment-privacy { margin: 0; font-size: 0.72rem; color: var(--text-2); line-height: 1.35; }
     .addmenu-modal, .doc-modal, .camera-modal { max-width: 520px; width: 100%; max-height: min(86vh, 700px); background: var(--bg-1); border: 1px solid var(--border-2); border-radius: var(--radius-xl); padding: 1.15rem 1.25rem; box-shadow: var(--shadow-lg); display: flex; flex-direction: column; gap: 0.75rem; overflow-y: auto; text-align: start; }
     .addmenu-list { display: flex; flex-direction: column; gap: 0.45rem; }
@@ -950,7 +956,7 @@ function renderPwaShellHtml(locale, nonce) {
     .camera-video { width: 100%; max-height: 280px; border-radius: 10px; background: #000; object-fit: cover; }
     .voicemode-circle-btn, .send-circle-btn { width: 40px; height: 40px; min-width: 40px; min-height: 40px; padding: 0; border-radius: 50%; background: var(--grad-primary); border: 1px solid rgba(46, 204, 113, 0.48); color: var(--on-primary); cursor: pointer; display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; }
     .voicemode-circle-btn:not(.is-active):hover:not(:disabled), .send-circle-btn:hover:not(:disabled) { background: var(--grad-primary); filter: brightness(1.08); }
-    .voicemode-circle-btn.is-active { background: rgba(7, 137, 48, 0.28); border-color: #2ECC71; box-shadow: 0 0 0 3px rgba(46, 204, 113, 0.28); color: #2ECC71; }
+    .voicemode-circle-btn.is-active { background: color-mix(in srgb, var(--success) 16%, transparent); border-color: var(--success); box-shadow: 0 0 0 3px color-mix(in srgb, var(--success) 24%, transparent); color: var(--success); }
     /* Touch and phones keep 44px targets; thinner pill padding keeps the empty composer 64px tall. */
     @media (pointer: coarse), (max-width: 640px) {
       .voicemode-circle-btn, .send-circle-btn { width: 44px; height: 44px; min-width: 44px; min-height: 44px; }
@@ -1000,9 +1006,9 @@ function renderPwaShellHtml(locale, nonce) {
     .composer-waveform span { width: 3px; height: 12px; border-radius: 2px; background: var(--ssra-gold); display: inline-block; }
 
     /* Modals: CallScreen & CallOrb (FinalYearProject call.css pattern), ConversationSearch (⌘K), SettingsDialog */
-    .modal-backdrop { position: fixed; inset: 0; background: var(--scrim); backdrop-filter: blur(8px); z-index: 100; display: none; place-items: center; padding: 1rem; }
+    .modal-backdrop { position: fixed; inset: 0; background: var(--scrim); backdrop-filter: blur(8px); z-index: 100; display: none; place-items: center; padding: max(0.75rem, env(safe-area-inset-top)) max(0.75rem, env(safe-area-inset-right)) max(0.75rem, calc(0.75rem + var(--keyboard-inset, 0px) + env(safe-area-inset-bottom))) max(0.75rem, env(safe-area-inset-left)); overflow-y: auto; }
     .modal-backdrop.open { display: grid; }
-    .call-modal { max-width: 540px; width: 100%; max-height: min(86vh, 720px); background: var(--bg-1); border: 1px solid var(--border-2); border-radius: var(--radius-xl); padding: 1.15rem 1.25rem; text-align: center; box-shadow: var(--shadow-lg); display: flex; flex-direction: column; align-items: stretch; gap: 0.75rem; overflow: hidden; }
+    .call-modal { max-width: 540px; width: 100%; max-height: min(92dvh, 720px); background: var(--bg-1); border: 1px solid var(--border-2); border-radius: var(--radius-xl); padding: 1.15rem 1.25rem; text-align: center; box-shadow: var(--shadow-lg); display: flex; flex-direction: column; align-items: stretch; gap: 0.75rem; overflow-y: auto; overscroll-behavior: contain; }
     .call-header { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; flex-wrap: wrap; padding-bottom: 0.6rem; border-bottom: 1px solid var(--border-1); }
     .call-header-meta { display: inline-flex; align-items: center; gap: 0.45rem; flex-wrap: wrap; }
     .call-status-pill { display: inline-flex; align-items: center; gap: 0.45rem; font-size: 0.78rem; font-weight: 600; color: var(--text-1); }
@@ -1022,10 +1028,10 @@ function renderPwaShellHtml(locale, nonce) {
     .call-turn { display: flex; flex-direction: column; gap: 0.2rem; max-width: 100%; }
     .call-turn--caller { align-self: flex-end; align-items: flex-end; max-width: 85%; }
     .call-turn--agent { align-self: stretch; align-items: flex-start; }
-    .call-bubble { padding: 0.45rem 0.75rem; border-radius: 14px; border-bottom-right-radius: 5px; background: var(--cv2-user-bubble); border: 1px solid var(--cv2-user-bubble-border); color: var(--text-0); font-size: 0.86rem; line-height: 1.4; }
+    .call-bubble { padding: 0.45rem 0.75rem; border-radius: 14px; border-end-end-radius: 5px; background: var(--cv2-user-bubble); border: 1px solid var(--cv2-user-bubble-border); color: var(--text-0); font-size: 0.86rem; line-height: 1.4; }
     .call-say { font-size: 0.9rem; line-height: 1.5; color: var(--text-0); }
     .call-system-note { align-self: center; margin: 0; font-size: 0.75rem; color: var(--text-2); text-align: center; }
-    .call-jump { position: absolute; inset-inline-start: 50%; bottom: 0.45rem; transform: translateX(-50%); display: inline-flex; align-items: center; gap: 0.3rem; padding: 0.3rem 0.65rem; border-radius: 999px; font-size: 0.74rem; font-weight: 600; color: var(--text-0); background: var(--bg-1); border: 1px solid var(--border-2); cursor: pointer; }
+    .call-jump { position: absolute; inset-inline: 0; margin-inline: auto; width: fit-content; bottom: 0.45rem; display: inline-flex; align-items: center; gap: 0.3rem; padding: 0.3rem 0.65rem; border-radius: 999px; font-size: 0.74rem; font-weight: 600; color: var(--text-0); background: var(--bg-1); border: 1px solid var(--border-2); cursor: pointer; }
     .call-dock { display: flex; align-items: center; justify-content: space-between; gap: 0.65rem; padding-top: 0.45rem; border-top: 1px solid var(--border-1); }
     .call-dock-side { display: inline-flex; align-items: center; gap: 0.45rem; }
     .call-ctl { width: 44px; height: 44px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; color: var(--text-0); background: var(--surface-2); border: 1px solid var(--border-1); }
@@ -1050,10 +1056,13 @@ function renderPwaShellHtml(locale, nonce) {
     .call-orb[data-mode="idle"], .call-orb[data-mode="thinking"] { animation: orbPulse 2.8s ease-in-out infinite; }
     .call-controls-strip { display: flex; align-items: center; justify-content: center; gap: 0.4rem; flex-wrap: wrap; }
     .call-chip-btn { display: inline-flex; align-items: center; gap: 0.3rem; min-height: 34px; padding: 0.25rem 0.65rem; border-radius: 999px; font: inherit; font-size: 0.76rem; font-weight: 600; background: var(--surface-2); color: var(--text-0); border: 1px solid var(--border-1); cursor: pointer; }
-    .call-chip-btn.is-active { background: rgba(7, 137, 48, 0.22); border-color: #2ECC71; color: #2ECC71; }
+    .call-chip-btn.is-active { background: color-mix(in srgb, var(--success) 16%, transparent); border-color: var(--success); color: var(--success); }
     .call-text-form { display: flex; align-items: center; gap: 0.45rem; width: 100%; }
-    .call-text-input { flex: 1; min-width: 0; min-height: 38px; padding: 0.35rem 0.65rem; border-radius: 10px; border: 1px solid var(--border-2); background: var(--surface-1); color: var(--text-0); font: inherit; font-size: 0.84rem; }
+    .call-text-input { flex: 1; min-width: 0; min-height: 38px; padding: 0.35rem 0.65rem; border-radius: 10px; border: 1px solid var(--border-2); background: var(--surface-1); color: var(--text-0); font: inherit; font-size: 1rem; }
     .call-text-send { min-height: 38px; padding: 0 0.85rem; border-radius: 10px; border: none; background: var(--grad-primary); color: var(--on-primary); font: inherit; font-size: 0.82rem; font-weight: 700; cursor: pointer; }
+    @media (pointer: coarse), (max-width: 640px) {
+      .call-lang-chip, .call-chip-btn, .call-lang-option, .call-text-send, .call-text-input { min-height: 44px; }
+    }
     @keyframes orbPulse { 0%, 100% { transform: scale(0.97); } 50% { transform: scale(1.03); } }
     @media (max-width: 720px) {
       .composer-dock .voice-dock, .composer-dock .narration-bar { pointer-events: auto; }
@@ -1065,7 +1074,10 @@ function renderPwaShellHtml(locale, nonce) {
     }
 
     .search-modal { max-width: 540px; width: 100%; background: var(--bg-1); border: 1px solid var(--border-2); border-radius: var(--radius-lg); box-shadow: var(--shadow-lg); overflow: hidden; }
-    .search-input { width: 100%; padding: 14px 16px; border: none; border-bottom: 1px solid var(--border-1); background: transparent; color: var(--text-0); font: inherit; font-size: 0.95rem; outline: none; }
+    .search-head { display: flex; align-items: center; border-bottom: 1px solid var(--border-1); padding-inline-end: 6px; }
+    .search-input { flex: 1; min-width: 0; width: 100%; padding: 14px 16px; border: none; background: transparent; color: var(--text-0); font: inherit; font-size: 1rem; outline: none; }
+    .search-close-btn { width: 44px; height: 44px; flex-shrink: 0; border: none; border-radius: 8px; background: transparent; color: var(--text-1); cursor: pointer; display: inline-flex; align-items: center; justify-content: center; }
+    .search-close-btn:hover { background: var(--surface-2); color: var(--text-0); }
     .search-results { max-height: 320px; overflow-y: auto; padding: 8px; display: flex; flex-direction: column; gap: 4px; }
     .acct-pop-item {
       min-height: 44px; padding: 8px; border-radius: 7px; border: none; background: transparent;
@@ -1181,7 +1193,7 @@ function renderPwaShellHtml(locale, nonce) {
     .noscript-note { position: fixed; inset: auto 1rem 1rem 1rem; z-index: 200; margin: 0; padding: 1rem; border: 2px solid var(--focus-ring); border-radius: var(--radius-md); background: var(--bg-1); color: var(--text-0); }
     .confirm-modal { max-width: 440px; width: 100%; background: var(--bg-1); border: 1px solid var(--border-2); border-radius: var(--radius-lg); box-shadow: var(--shadow-lg); padding: 1.25rem 1.4rem; display: flex; flex-direction: column; gap: 0.75rem; }
     .confirm-modal-field { display: flex; flex-direction: column; gap: 0.35rem; font-size: 0.86rem; color: var(--text-1); }
-    .confirm-modal-input { min-height: 44px; padding: 0.5rem 0.7rem; border-radius: var(--radius-sm); border: 1px solid var(--border-2); background: var(--surface-1); color: var(--text-0); font: inherit; }
+    .confirm-modal-input { min-height: 44px; padding: 0.5rem 0.7rem; border-radius: var(--radius-sm); border: 1px solid var(--border-2); background: var(--surface-1); color: var(--text-0); font: inherit; font-size: 1rem; }
     .call-modal-title { margin: 0; color: var(--text-0); font-size: 1.25rem; }
     .call-transcript-live { margin: 0; font-size: 0.9rem; color: var(--text-1); min-height: 2.5rem; }
     .call-prompts-row { display: flex; gap: 0.5rem; flex-wrap: wrap; justify-content: center; }
@@ -1204,7 +1216,7 @@ function renderPwaShellHtml(locale, nonce) {
     .turn-content-text .md-inline-code { padding: 0.12em 0.38em; background: var(--surface-2); border: 1px solid var(--border-1); border-radius: 5px; font-family: var(--font-mono); font-size: 0.86em; color: var(--ssra-blue-bright); unicode-bidi: isolate; }
     .turn-content-text .md-link { color: var(--ssra-blue-bright); font-weight: 600; text-decoration: underline; text-decoration-color: color-mix(in srgb, currentColor 40%, transparent); text-underline-offset: 2px; unicode-bidi: isolate; }
     .turn-content-text .md-link:hover { color: var(--ssra-green); text-decoration-color: currentColor; }
-    .turn-content-text .md-blockquote { margin: 0.2rem 0; padding: 0.5rem 0.85rem; border-inline-start: 3px solid var(--ssra-blue-bright); background: var(--surface-1); border-radius: 0 var(--radius-sm) var(--radius-sm) 0; color: var(--text-1); font-style: italic; }
+    .turn-content-text .md-blockquote { margin: 0.2rem 0; padding: 0.5rem 0.85rem; border-inline-start: 3px solid var(--ssra-blue-bright); background: var(--surface-1); border-start-end-radius: var(--radius-sm); border-end-end-radius: var(--radius-sm); color: var(--text-1); font-style: italic; }
     .turn-content-text .md-callout { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 0.45rem; align-items: baseline; margin: 0.2rem 0 0; padding: 0.65rem 0.85rem; background: color-mix(in srgb, var(--success) 6%, var(--card-bg)); border: 1px solid color-mix(in srgb, var(--success) 35%, transparent); border-radius: var(--radius-sm); font-size: 0.88rem; line-height: 1.55; color: var(--text-1); }
     .turn-content-text .md-callout strong { color: var(--success); font-size: 0.76rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; }
     .turn-content-text .md-callout-warning, .turn-content-text .md-callout-caution, .turn-content-text .md-callout-important { background: color-mix(in srgb, var(--warning) 7%, var(--card-bg)); border-color: color-mix(in srgb, var(--warning) 40%, transparent); }
@@ -1234,7 +1246,7 @@ function renderPwaShellHtml(locale, nonce) {
     @media (max-width: 640px) {
       .chat-header {
         display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto auto; gap: 0 0.25rem;
-        grid-template-areas: "rail title voice locale kebab" "status status status status status"; padding: 0.4rem 0.55rem;
+        grid-template-areas: "rail title voice locale kebab" "status status status status status"; padding: max(0.4rem, env(safe-area-inset-top)) max(0.55rem, env(safe-area-inset-right)) 0.4rem max(0.55rem, env(safe-area-inset-left));
       }
       .header-left, .header-right { display: contents; }
       #header-rail-btn { grid-area: rail; }
@@ -1254,7 +1266,7 @@ function renderPwaShellHtml(locale, nonce) {
       .composer-disclosure { padding: 0.15rem 0.85rem max(0.55rem, env(safe-area-inset-bottom)); }
     }
     /* Short screens (landscape phones): scroll the whole column so the conversation keeps its space. */
-    @media (max-height: 500px) {
+    @media (max-height: 500px) and (orientation: landscape) {
       .app-main-col { overflow-y: auto; }
       .app-content, .app-content[data-view="landing"], .chat-area, .message-list, .landing { flex: none; overflow: visible; }
       .message-list { mask-image: none; -webkit-mask-image: none; }
@@ -1370,6 +1382,7 @@ function renderPwaShellHtml(locale, nonce) {
 
         <!-- Active Conversation Message List -->
         <div id="chat-view" class="chat-area is-hidden" aria-label="Chat conversation">
+          <h1 id="chat-view-heading" class="sr-only">SSRA Assist Conversation</h1>
           <div id="ssra-chat-messages" class="message-list" aria-label="Conversation messages"></div>
           <button type="button" id="scroll-to-latest-btn" class="scroll-to-latest is-hidden" aria-label="Scroll to latest response">${ICONS.chevronDown} <span id="scroll-latest-label">Latest</span></button>
         </div>
@@ -1490,7 +1503,7 @@ function renderPwaShellHtml(locale, nonce) {
         </div>
       </header>
       <div class="eyebrow-pill">${ICONS.mic} Browser voice input</div>
-      <h2 id="call-modal-title" class="call-modal-title">Speak or choose a sample question</h2>
+      <h2 id="call-modal-title" class="call-modal-title" tabindex="-1">Speak or choose a sample question</h2>
       <p id="call-transcript-live" class="call-transcript-live">Voice typing depends on your browser and is currently available only in English and Arabic. Your browser may process audio outside SSRA. Do not speak or type a TIN, balance, or other private account details in this public chat.</p>
       <p id="call-voice-status" class="call-transcript-live" role="status" aria-live="polite">Ready. Tap Start voice conversation for hands-free back-and-forth, or choose a sample question.</p>
       <div class="call-thread-wrap">
@@ -1540,7 +1553,10 @@ function renderPwaShellHtml(locale, nonce) {
   <!-- ConversationSearch Modal (ConversationSearch.tsx pattern, Ctrl+K) -->
   <div id="search-modal-backdrop" class="modal-backdrop" role="dialog" aria-modal="true" aria-label="Search conversations">
     <div class="search-modal">
-  <input id="conv-search-input" class="search-input" type="text" aria-label="Search saved conversations" placeholder="Search saved conversations… (Esc to close)" autocomplete="off" />
+      <div class="search-head">
+        <input id="conv-search-input" class="search-input" type="text" aria-label="Search saved conversations" placeholder="Search saved conversations… (Esc to close)" autocomplete="off" />
+        <button type="button" id="close-search-btn" class="search-close-btn" aria-label="Close search">${ICONS.close}</button>
+      </div>
       <div id="conv-search-results" class="search-results" role="group" aria-label="Search results"></div>
     </div>
   </div>
@@ -1910,8 +1926,8 @@ function renderPwaShellHtml(locale, nonce) {
           ],
           chipPrompts: [
             "كيف أسجل الرقم الضريبي TIN خطوة بخطوة؟",
-            "How much is PAYE salary tax on 250,000 SSP per month?",
-            "Please calculate withholding tax WHT on a contract invoice of 1,000,000 SSP",
+            "كم تبلغ ضريبة الدخل PAYE على راتب شهري 250,000 جنيه؟",
+            "احسب ضريبة الاستقطاع WHT على فاتورة عقد بقيمة 1,000,000 جنيه",
           ],
         },
       };
@@ -1955,6 +1971,21 @@ function renderPwaShellHtml(locale, nonce) {
       const convListEl = document.getElementById("rail-conv-list");
       const activeTitleEl = document.getElementById("active-conv-title");
       const hintEl = document.getElementById("composer-hint");
+
+      function syncKeyboardInset() {
+        const vv = window.visualViewport;
+        if (!vv) {
+          document.documentElement.style.setProperty("--keyboard-inset", "0px");
+          return;
+        }
+        const inset = Math.max(0, Math.round(window.innerHeight - vv.height - vv.offsetTop));
+        document.documentElement.style.setProperty("--keyboard-inset", inset + "px");
+      }
+      if (window.visualViewport) {
+        window.visualViewport.addEventListener("resize", syncKeyboardInset);
+        window.visualViewport.addEventListener("scroll", syncKeyboardInset);
+        syncKeyboardInset();
+      }
 
       // Detect 2G / Save-Data network condition (FE-G4)
       const conn = navigator.connection || navigator.mozConnection || navigator.webkitConnection;
@@ -3037,12 +3068,12 @@ function renderPwaShellHtml(locale, nonce) {
           const spokenHtml = turn.spoken
             ? '<p class="msg-spoken-tag" aria-hidden="true">' + ICONS.mic + " <span>" + escapeHtml(spokenDict.spokenTag || "Spoken") + "</span></p>"
             : "";
-          return '<article class="message-row message-row-user">' + spokenHtml + '<div class="bubble user">' + escapeHtml(turn.content) + "</div></article>";
+          return '<article class="message-row message-row-user" aria-label="Your question">' + spokenHtml + '<div class="bubble user">' + escapeHtml(turn.content) + "</div></article>";
         }
         const meta = turn.meta || {};
         if (meta.kind === "pending") {
           const grid = '<span class="lds-grid" aria-hidden="true">' + '<span class="lds-cell"></span>'.repeat(9) + "</span>";
-          return '<article class="message-row message-row-assistant" aria-busy="true"><div class="avatar assistant" aria-hidden="true">' + ICONS.ssraCrest + '</div><div class="bubble assistant"><div class="lds">' + grid + '<div class="turn-content-text">' + escapeHtml(turn.content) + "</div></div></div></article>";
+          return '<article class="message-row message-row-assistant" aria-label="SSRA Assist is replying" aria-busy="true"><div class="avatar assistant" aria-hidden="true">' + ICONS.ssraCrest + '</div><div class="bubble assistant"><div class="lds">' + grid + '<div class="turn-content-text">' + escapeHtml(turn.content) + "</div></div></div></article>";
         }
         const citationCount = Array.isArray(meta.citations) ? meta.citations.length : 0;
         const cleanCopy = cleanAnswerTextForCopy(turn.content);
@@ -3055,7 +3086,7 @@ function renderPwaShellHtml(locale, nonce) {
                 '<button type="button" class="turn-act-btn" data-csat="1" data-thread-id="' + escapeHtml(meta.thread_id) + '">' + ICONS.thumbDown + " Not helpful</button>"
               : "");
 
-        return '<article class="message-row message-row-assistant">' +
+        return '<article class="message-row message-row-assistant" aria-label="SSRA Assist response">' +
           '<div class="avatar assistant" aria-hidden="true">' + ICONS.ssraCrest + "</div>" +
           '<div class="bubble assistant">' +
             renderTrustPills(meta) +
@@ -3239,16 +3270,20 @@ function renderPwaShellHtml(locale, nonce) {
           if (mainContentEl) mainContentEl.dataset.view = "chat";
           newChatBtnEl?.classList.remove("is-current");
           document.getElementById("scroll-to-latest-btn")?.classList.add("is-hidden");
+          const chatHeadingEl = document.getElementById("chat-view-heading");
           if (activeTitleEl) {
             const trimmedTitle = String(activeConv.title || "").trim();
             const hasCustomTitle = Boolean(trimmedTitle && !DEFAULT_NEW_CHAT_TITLES.has(trimmedTitle));
             activeTitleEl.textContent = hasCustomTitle ? trimmedTitle : "";
+            if (chatHeadingEl) chatHeadingEl.textContent = hasCustomTitle ? trimmedTitle : "SSRA Assist Conversation";
             if (hasCustomTitle) {
               activeTitleEl.setAttribute("title", trimmedTitle);
             } else {
               activeTitleEl.removeAttribute("title");
             }
             activeTitleEl.classList.toggle("is-hidden", !hasCustomTitle);
+          } else if (chatHeadingEl) {
+            chatHeadingEl.textContent = "SSRA Assist Conversation";
           }
           if (msgList) {
             renderTranscript(activeConv);
@@ -3439,12 +3474,15 @@ function renderPwaShellHtml(locale, nonce) {
         }
         activeUtterance = null;
         assistantCurrentlySpeaking = false;
+        const resetSpeakBtns = () => {
+          document.querySelectorAll("[data-speak]").forEach((btn) => {
+            setSafeHtml(btn, ICONS.speaker + " Listen");
+          });
+        };
         if ("speechSynthesis" in window) {
           window.speechSynthesis.cancel();
         }
-        document.querySelectorAll("[data-speak]").forEach((btn) => {
-          setSafeHtml(btn, ICONS.speaker + " Listen");
-        });
+        resetSpeakBtns();
       }
 
       function newThreadId() {
@@ -3687,7 +3725,20 @@ function renderPwaShellHtml(locale, nonce) {
           activeTurnAbortController.abort();
           return;
         }
+        const blockedAtts = pendingAttachments.filter((a) => a.status === "error");
+        if (blockedAtts.length > 0) {
+          if (hintEl) hintEl.textContent = "One or more attached files failed preflight inspection. Remove rejected files before sending.";
+          return;
+        }
         const val = input.value;
+        if (!val.trim() && pendingAttachments.length > 0) {
+          if (hintEl) hintEl.textContent = "Type a question about your attached file, or click Inspect to use suggested prompts.";
+          input?.focus();
+          return;
+        }
+        if (pendingAttachments.length > 0 && hintEl) {
+          hintEl.textContent = "Local preflight only: attached files stay on your device and are not uploaded in public chat.";
+        }
         input.value = "";
         input.rows = 1;
         syncComposerRecordingUi();
@@ -3818,7 +3869,11 @@ function renderPwaShellHtml(locale, nonce) {
           return;
         }
         const speakBtn = e.target.closest("[data-speak]");
-        if (speakBtn && "speechSynthesis" in window) {
+        if (speakBtn) {
+          if (!("speechSynthesis" in window) || typeof SpeechSynthesisUtterance === "undefined") {
+            if (hintEl) hintEl.textContent = "Browser speech output is unavailable on this device.";
+            return;
+          }
           if (assistantCurrentlySpeaking || window.speechSynthesis.speaking) {
             stopAssistantSpeechPlayback();
             syncNarrationBar(false, "");
@@ -4045,9 +4100,11 @@ function renderPwaShellHtml(locale, nonce) {
           const target = e.target;
           if (target instanceof Element && target.closest('textarea, input, [contenteditable="true"]')) return;
           const isMobileOpen = shell?.getAttribute("data-mobile-rail") === "open";
+          const isRtl = document.documentElement.getAttribute("dir") === "rtl";
           const x = e.touches[0].clientX;
           const y = e.touches[0].clientY;
-          if (isMobileOpen || x <= 28) {
+          const atOpenEdge = isRtl ? x >= window.innerWidth - 28 : x <= 28;
+          if (isMobileOpen || atOpenEdge) {
             touchSwipeTracking = true;
             touchSwipeStartX = x;
             touchSwipeStartY = y;
@@ -4066,11 +4123,14 @@ function renderPwaShellHtml(locale, nonce) {
             return;
           }
           const isMobileOpen = shell?.getAttribute("data-mobile-rail") === "open";
-          if (!isMobileOpen && dx > 56) {
+          const isRtl = document.documentElement.getAttribute("dir") === "rtl";
+          const openGesture = isRtl ? dx < -56 : dx > 56;
+          const closeGesture = isRtl ? dx > 56 : dx < -56;
+          if (!isMobileOpen && openGesture) {
             shell?.setAttribute("data-mobile-rail", "open");
             syncMobileRailA11y(true);
             touchSwipeTracking = false;
-          } else if (isMobileOpen && dx < -56) {
+          } else if (isMobileOpen && closeGesture) {
             shell?.setAttribute("data-mobile-rail", "closed");
             syncMobileRailA11y(true);
             touchSwipeTracking = false;
@@ -4375,6 +4435,7 @@ function renderPwaShellHtml(locale, nonce) {
         openModal(searchBackdrop, searchInput);
       }
       document.getElementById("rail-search-btn")?.addEventListener("click", openSearchModal);
+      document.getElementById("close-search-btn")?.addEventListener("click", closeAllModals);
       searchBackdrop?.addEventListener("click", (e) => {
         if (e.target === searchBackdrop) closeAllModals();
       });
@@ -4619,8 +4680,9 @@ function renderPwaShellHtml(locale, nonce) {
         const tabs = Array.from(document.querySelectorAll("[data-settings-tab]"));
         const current = tabs.indexOf(document.activeElement);
         if (current < 0) return;
-        const forward = e.key === "ArrowDown" || e.key === "ArrowRight";
-        const backward = e.key === "ArrowUp" || e.key === "ArrowLeft";
+        const isRtl = document.documentElement.getAttribute("dir") === "rtl";
+        const forward = e.key === "ArrowDown" || e.key === (isRtl ? "ArrowLeft" : "ArrowRight");
+        const backward = e.key === "ArrowUp" || e.key === (isRtl ? "ArrowRight" : "ArrowLeft");
         const next = forward
           ? (current + 1) % tabs.length
           : backward
@@ -4787,7 +4849,12 @@ function renderPwaShellHtml(locale, nonce) {
           newChatBtnEl?.click();
         } else if (e.key === "Escape") {
           document.documentElement.setAttribute("data-tips-hidden", "");
-          if (openModal) {
+          if (callLangMenuEl && !callLangMenuEl.classList.contains("is-hidden")) {
+            e.preventDefault();
+            callLangMenuEl.classList.add("is-hidden");
+            callLangChipBtn?.setAttribute("aria-expanded", "false");
+            callLangChipBtn?.focus();
+          } else if (openModal) {
             closeTopModal();
           } else if (headerOptionsMenu?.classList.contains("open")) {
             setHeaderKebabMenu(false, true);
@@ -5125,7 +5192,10 @@ function renderPwaShellHtml(locale, nonce) {
         }
       }
 
+      let voiceStatusSeq = 0;
+
       function setVoiceStatus(message) {
+        voiceStatusSeq += 1;
         if (callVoiceStatusEl) callVoiceStatusEl.textContent = message;
         if (hintEl) hintEl.textContent = message;
         syncComposerRecordingUi();
@@ -5172,6 +5242,9 @@ function renderPwaShellHtml(locale, nonce) {
         // Pause SpeechRecognition before TTS begins so the mic never records the assistant's own voice.
         stopActiveSpeechRecognition();
         stopAssistantSpeechPlayback();
+        if (window.speechSynthesis.paused) {
+          window.speechSynthesis.resume();
+        }
         const u = speechUtterance(replyText);
         activeUtterance = u;
         lastSpokenAssistantText = cleanTextForSpeech(replyText);
@@ -5212,8 +5285,26 @@ function renderPwaShellHtml(locale, nonce) {
             scheduleNextVoiceTurnListen();
           }
         };
-        u.onend = onSpeechDone;
-        u.onerror = onSpeechDone;
+        let speechStarted = false;
+        const speechStartWatchdog = window.setTimeout(() => {
+          if (activeUtterance === u && !speechStarted && !window.speechSynthesis.speaking) {
+            onSpeechDone();
+          }
+        }, 1500);
+        const origOnStart = u.onstart;
+        u.onstart = () => {
+          speechStarted = true;
+          window.clearTimeout(speechStartWatchdog);
+          if (origOnStart) origOnStart();
+        };
+        u.onend = () => {
+          window.clearTimeout(speechStartWatchdog);
+          onSpeechDone();
+        };
+        u.onerror = () => {
+          window.clearTimeout(speechStartWatchdog);
+          onSpeechDone();
+        };
         window.speechSynthesis.speak(u);
       }
 
@@ -5348,6 +5439,34 @@ function renderPwaShellHtml(locale, nonce) {
         const isOpen = !callLangMenuEl?.classList.contains("is-hidden");
         callLangMenuEl?.classList.toggle("is-hidden", isOpen);
         callLangChipBtn.setAttribute("aria-expanded", String(!isOpen));
+      });
+      document.addEventListener("click", (e) => {
+        if (!callLangMenuEl || callLangMenuEl.classList.contains("is-hidden")) return;
+        const target = e.target;
+        if (target instanceof Element && !target.closest(".call-lang")) {
+          callLangMenuEl.classList.add("is-hidden");
+          callLangChipBtn?.setAttribute("aria-expanded", "false");
+        }
+      });
+      document.querySelector(".call-controls-strip")?.addEventListener("keydown", (e) => {
+        const items = Array.from(e.currentTarget.querySelectorAll("button:not(.is-hidden):not([disabled])"));
+        const current = items.indexOf(document.activeElement);
+        if (current < 0 || !items.length) return;
+        const isRtl = document.documentElement.getAttribute("dir") === "rtl";
+        const fwd = e.key === (isRtl ? "ArrowLeft" : "ArrowRight");
+        const back = e.key === (isRtl ? "ArrowRight" : "ArrowLeft");
+        const next = fwd
+          ? (current + 1) % items.length
+          : back
+            ? (current - 1 + items.length) % items.length
+            : e.key === "Home"
+              ? 0
+              : e.key === "End"
+                ? items.length - 1
+                : -1;
+        if (next < 0) return;
+        e.preventDefault();
+        items[next]?.focus();
       });
       document.querySelectorAll(".call-lang-option[data-call-lang]").forEach((opt) => {
         opt.addEventListener("click", () => {
@@ -5772,8 +5891,21 @@ function renderPwaShellHtml(locale, nonce) {
           stopActiveSpeechRecognition();
           stopAssistantSpeechPlayback();
         }
-        openModal(callBackdrop, document.getElementById("close-call-btn"), e.currentTarget);
+        openModal(callBackdrop, document.getElementById("call-modal-title"), e.currentTarget);
         syncVoiceModalButtons();
+        if (navigator.onLine !== false) {
+          const statusSeqAtOpen = voiceStatusSeq;
+          fetch("/api/voice/status", { headers: { Accept: "application/json" }, signal: AbortSignal.timeout(4000) })
+            .then((r) => (r.ok ? r.json() : null))
+            .then((vs) => {
+              if (!vs || !callBackdrop?.classList.contains("open") || voiceStatusSeq !== statusSeqAtOpen) return;
+              const speech = vs.speech_engines;
+              if (speech?.stt?.available === false && speech?.tts?.available === false) {
+                setVoiceStatus("Server speech services are offline; browser speech or typed questions are available.");
+              }
+            })
+            .catch(() => {});
+        }
       });
       document.getElementById("close-call-btn")?.addEventListener("click", () => {
         voiceTurnEpoch += 1;
@@ -6390,7 +6522,8 @@ function renderPwaShellHtml(locale, nonce) {
       });
       scrollLatestBtn?.addEventListener("click", () => {
         if (!msgList) return;
-        msgList.lastElementChild?.scrollIntoView({ behavior: "smooth", block: "end" });
+        const reduceMotion = Boolean(state.lowDataMode || window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches);
+        msgList.lastElementChild?.scrollIntoView({ behavior: reduceMotion ? "auto" : "smooth", block: "end" });
         scrollLatestBtn.classList.add("is-hidden");
       });
       composerAttachmentsEl?.addEventListener("click", (e) => {
@@ -7029,6 +7162,28 @@ function renderKeycloakRealmAuthHtml({
       --danger-border: #7F1D1D;
       --danger-ink: #FECACA;
     }
+    :root[data-theme="high-contrast"] {
+      --bg-0: #0A0C10;
+      --card-bg: #0A0C10;
+      --text-0: #F0F3F6;
+      --text-1: #F0F3F6;
+      --text-2: #D1D7E0;
+      --border-1: #9EA7B3;
+      --border-2: #F0F3F6;
+      --ssra-blue: #71B7FF;
+      --ssra-green: #26CD4D;
+      --btn-bg: #71B7FF;
+      --btn-hover: #9ACBFF;
+      --btn-ink: #0A0C10;
+      --surface-1: #151B23;
+      --danger-bg: #2D0B0E;
+      --danger-border: #FF9492;
+      --danger-ink: #FF9492;
+    }
+    @media (forced-colors: active) {
+      .kc-card, .kc-input, .kc-btn-primary, .kc-btn-secondary, .kc-error { border: 1px solid CanvasText; }
+      :is(a, button, input):focus-visible { outline: 3px solid Highlight; outline-offset: 2px; }
+    }
     * { box-sizing: border-box; }
     body {
       margin: 0;
@@ -7096,7 +7251,7 @@ function renderKeycloakRealmAuthHtml({
       background: var(--card-bg);
       color: var(--text-0);
       font: inherit;
-      font-size: 0.92rem;
+      font-size: 1rem;
     }
     .kc-input:focus { outline: 2px solid var(--ssra-blue); outline-offset: 1px; border-color: var(--ssra-blue); }
     .kc-btn-primary, .kc-btn-secondary {
@@ -8189,6 +8344,7 @@ const server = http.createServer(async (req, res) => {
   }
 
   async function fetchUpstreamWithReloadRetry(url, init, maxAttempts = 3) {
+    const isPost = String(init?.method || "GET").toUpperCase() === "POST";
     let lastErr;
     for (let attempt = 1; attempt <= maxAttempts; attempt++) {
       try {
@@ -8196,7 +8352,10 @@ const server = http.createServer(async (req, res) => {
       } catch (err) {
         lastErr = err;
         const isTimeout = err instanceof Error && err.name === "TimeoutError";
-        if (isTimeout || attempt >= maxAttempts) {
+        const errCode =
+          err && typeof err === "object" && "cause" in err ? err.cause?.code : undefined;
+        const postSafeToRetry = !isPost || errCode === "ECONNREFUSED";
+        if (isTimeout || !postSafeToRetry || attempt >= maxAttempts) {
           throw err;
         }
         await new Promise((resolve) => setTimeout(resolve, 250 * attempt));

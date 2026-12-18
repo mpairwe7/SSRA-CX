@@ -1896,6 +1896,124 @@ def test_south_sudan_orthography_folding_juba_arabic_script_and_forward_switch()
     assert q_state == "CANDIDATE_SHIFT" and q_cand == LocaleCode.EN
 
 
+def test_replay_enforces_subject_binding_and_voice_sessions_expire_by_ttl() -> None:
+    """Verify subject-bound replay requires matching X-SSRA-Subject-Ref and idle voice sessions expire."""
+    import time
+
+    client = AsgiTestClient(
+        create_runtime_app(max_voice_call_sessions=1, voice_call_session_ttl_seconds=0.05)
+    )
+    bound_res = client.post(
+        "/v1/turns",
+        headers={"X-SSRA-Subject-Ref": "sub_taxpayer_deng_02"},
+        json={
+            "message": "Check my tax filing status",
+            "thread_id": "thr_bound_replay_01",
+            "locale": "en",
+            "channel": "web",
+            "auth_level": "T1_TIN_BOUND",
+            "subject_ref": "sub_taxpayer_deng_02",
+        },
+    )
+    assert bound_res.status_code == 200
+
+    assert client.get("/v1/turns/thr_bound_replay_01/replay").status_code == 403
+    assert (
+        client.get(
+            "/v1/turns/thr_bound_replay_01/replay",
+            headers={"X-SSRA-Subject-Ref": "sub_other_person"},
+        ).status_code
+        == 403
+    )
+    assert (
+        client.get(
+            "/v1/turns/thr_bound_replay_01/replay",
+            headers=[(b"x-ssra-subject-ref", b"sub_\xe9")],
+        ).status_code
+        == 403
+    )
+    ok_replay = client.get(
+        "/v1/turns/thr_bound_replay_01/replay",
+        headers={"X-SSRA-Subject-Ref": "sub_taxpayer_deng_02"},
+    )
+    assert ok_replay.status_code == 200
+    assert ok_replay.json()[0]["subject_ref"] == "sub_taxpayer_deng_02"
+
+    # Subject binding persists even after > MAX_TURNS_PER_THREAD anonymous turns trim the replay window
+    from ssra_runtime.replay import MAX_TURNS_PER_THREAD
+
+    for i in range(MAX_TURNS_PER_THREAD + 2):
+        anon_res = client.post(
+            "/v1/turns",
+            json={
+                "message": f"How do I register for a TIN? #{i}",
+                "thread_id": "thr_bound_replay_01",
+                "locale": "en",
+                "channel": "web",
+            },
+        )
+        assert anon_res.status_code == 200
+    assert client.get("/v1/turns/thr_bound_replay_01/replay").status_code == 403
+    assert (
+        client.get(
+            "/v1/turns/thr_bound_replay_01/replay",
+            headers={"X-SSRA-Subject-Ref": "sub_taxpayer_deng_02"},
+        ).status_code
+        == 200
+    )
+
+    # Subject binding persists even if replay store evicts the thread entry completely
+    rt = SSRAConversationRuntime()
+    rt_client = AsgiTestClient(create_runtime_app(runtime=rt, max_voice_call_sessions=1))
+    evict_bound = rt_client.post(
+        "/v1/turns",
+        headers={"X-SSRA-Subject-Ref": "sub_taxpayer_deng_02"},
+        json={
+            "message": "Check my tax filing status",
+            "thread_id": "thr_bound_evict_01",
+            "locale": "en",
+            "channel": "web",
+            "auth_level": "T1_TIN_BOUND",
+            "subject_ref": "sub_taxpayer_deng_02",
+        },
+    )
+    assert evict_bound.status_code == 200
+    from ssra_runtime.replay import ConversationReplayStore
+
+    rt.replay_store = ConversationReplayStore()
+    post_evict_anon = rt_client.post(
+        "/v1/turns",
+        json={
+            "message": "How do I register for a TIN?",
+            "thread_id": "thr_bound_evict_01",
+            "locale": "en",
+            "channel": "web",
+        },
+    )
+    assert post_evict_anon.status_code == 200
+    assert rt_client.get("/v1/turns/thr_bound_evict_01/replay").status_code == 403
+    assert (
+        rt_client.get(
+            "/v1/turns/thr_bound_evict_01/replay",
+            headers={"X-SSRA-Subject-Ref": "sub_taxpayer_deng_02"},
+        ).status_code
+        == 200
+    )
+
+    # Voice session expires after idle TTL even before explicit hangup
+    s1 = client.post(
+        "/v1/voice/receptionist/turn",
+        json={"session_id": "call_ttl_1", "transcript": "", "locale": "en"},
+    )
+    assert s1.status_code == 200
+    time.sleep(0.08)
+    s2 = client.post(
+        "/v1/voice/receptionist/turn",
+        json={"session_id": "call_ttl_2", "transcript": "", "locale": "en"},
+    )
+    assert s2.status_code == 200
+
+
 def test_dec2026_commissioner_t4_adversarial_customs_and_ar_calc() -> None:
     """Verify 300-scenario regression hardening: T4 coverage, cross-taxpayer DENY, Customs tariffs, ETR, and AR PAYE."""
     rt = SSRAConversationRuntime()

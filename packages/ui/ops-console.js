@@ -845,6 +845,7 @@ export function renderOpsDashboardHtml(rawPathname, nonce, publicWebOrigin, opti
     }
 
     *, *::before, *::after { box-sizing: border-box; }
+    :root { --keyboard-inset: 0px; }
     html, body {
       margin: 0; padding: 0; min-height: 100dvh;
       font-family: var(--ops-font-sans); font-feature-settings: "cv11", "ss01";
@@ -859,7 +860,7 @@ export function renderOpsDashboardHtml(rawPathname, nonce, publicWebOrigin, opti
       overflow: hidden; clip: rect(0, 0, 0, 0); border: 0;
     }
     .staff-skip {
-      position: absolute; left: 12px; top: -48px; z-index: 95; padding: 8px 14px;
+      position: absolute; inset-inline-start: 12px; top: -48px; z-index: 95; padding: 8px 14px;
       background: var(--ops-panel); color: var(--text-0); border: 2px solid var(--ops-focus);
       border-radius: 10px; font-size: 0.84rem; font-weight: 600; text-decoration: none;
     }
@@ -1060,7 +1061,7 @@ export function renderOpsDashboardHtml(rawPathname, nonce, publicWebOrigin, opti
     .call-console-bar {
       position: sticky; top: 0; z-index: 20;
       display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap;
-      gap: 8px 16px; min-height: 56px; padding: 8px 32px;
+      gap: 8px 16px; min-height: 56px; padding: max(8px, env(safe-area-inset-top)) max(32px, env(safe-area-inset-right)) 8px max(32px, env(safe-area-inset-left));
       background: var(--topbar-bg); border-bottom: 1px solid var(--border-0);
       -webkit-backdrop-filter: saturate(180%) blur(12px); backdrop-filter: saturate(180%) blur(12px);
       font-size: 0.8125rem;
@@ -1283,7 +1284,7 @@ export function renderOpsDashboardHtml(rawPathname, nonce, publicWebOrigin, opti
     .ops-chips-row > .ops-chip + .ops-chip { margin-inline-start: 0; }
     .ops-actions-row, .ops-actions-row-mt { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
     .ops-actions-row-mt { margin-top: 16px; }
-    .ops-status-msg { margin-top: 12px; font-size: 0.8125rem; font-weight: 500; color: var(--ops-good-ink); }
+    .ops-status-msg { margin-top: 12px; font-size: 0.8125rem; font-weight: 500; color: var(--ops-warn-ink); }
 
     /* Control-plane pieces */
     .ops-degrade-bar {
@@ -1318,7 +1319,7 @@ export function renderOpsDashboardHtml(rawPathname, nonce, publicWebOrigin, opti
 
     /* Command palette (public assistant Settings modal motion) */
     .ops-cmdk-backdrop {
-      position: fixed; inset: 0; z-index: 90; display: none; place-items: start center; padding: 12vh 16px 16px;
+      position: fixed; inset: 0; z-index: 90; display: none; place-items: start center; padding: 12vh 16px max(16px, calc(16px + var(--keyboard-inset, 0px)));
       background: var(--scrim); -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px);
     }
     .ops-cmdk-backdrop.open { display: grid; animation: opsFade 180ms var(--ops-ease) both; }
@@ -1434,8 +1435,9 @@ export function renderOpsDashboardHtml(rawPathname, nonce, publicWebOrigin, opti
     .mobile-nav-btn { display: none; }
     .ops-mobile-backdrop { display: none; position: fixed; inset: 0; background: var(--scrim); z-index: 25; }
     @media (pointer: coarse), (max-width: 820px) {
-      .staff-rail-pin, .ops-cmdk-trigger, .ops-btn, .staff-acct-item, .staff-rail a.nav-item, .ops-seg-btn { min-height: 44px; }
+      .staff-rail-pin, .ops-cmdk-trigger, .ops-btn, .staff-acct-item, .staff-rail a.nav-item, .ops-seg-btn, .ops-cmdk-item { min-height: 44px; }
       .staff-rail-pin { min-width: 44px; }
+      .signin-input, .ops-draft-textarea { font-size: 1rem; }
     }
     @media (max-width: 820px) {
       .staff-shell { --rail-w: 0px !important; }
@@ -1443,22 +1445,24 @@ export function renderOpsDashboardHtml(rawPathname, nonce, publicWebOrigin, opti
         transform: translateX(-100%); visibility: hidden; width: min(280px, 86vw) !important;
         transition: transform 220ms var(--ops-ease), visibility 0s linear 220ms;
       }
+      :root[dir="rtl"] .staff-rail { transform: translateX(100%); }
       .staff-rail.is-drawer-open {
         transform: translateX(0); visibility: visible; box-shadow: 0 18px 48px rgba(0, 0, 0, 0.32);
         transition: transform 220ms var(--ops-ease), visibility 0s;
       }
+      :root[dir="rtl"] .staff-rail.is-drawer-open { transform: translateX(0); }
       .ops-mobile-backdrop.open { display: block; }
       .mobile-nav-btn { display: inline-flex; }
       .call-console-bar {
         position: static; display: grid; grid-template-columns: auto minmax(0, 1fr);
-        grid-template-areas: "menu actions" "presence presence" "note note"; gap: 8px 12px; padding: 8px 16px 12px;
+        grid-template-areas: "menu actions" "presence presence" "note note"; gap: 8px 12px; padding: max(8px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) 12px max(16px, env(safe-area-inset-left));
       }
       .call-bar-left { display: contents; }
       .call-bar-right { grid-area: actions; justify-content: flex-end; }
       #mobile-ops-nav-btn { grid-area: menu; justify-self: start; }
       .presence-pill { grid-area: presence; }
       #ops-presence-note { grid-area: note; margin-inline-start: 0; }
-      .ops-page { padding: 20px 16px 48px; }
+      .ops-page { padding: 20px max(16px, env(safe-area-inset-right)) max(48px, calc(24px + var(--keyboard-inset, 0px) + env(safe-area-inset-bottom))) max(16px, env(safe-area-inset-left)); }
       /* Always show labels, group headings, search text & account details inside the drawer. */
       .staff-rail .staff-rail-label,
       .staff-rail .staff-rail-group-label,
@@ -1822,8 +1826,8 @@ export function renderOpsDashboardHtml(rawPathname, nonce, publicWebOrigin, opti
           if (presenceNoteEl) {
             presenceNoteEl.textContent =
               state.session.role === "ssra_auditor"
-                ? "Read-only Separation of Duties (ISO/IEC 42001 Clause 9.2) · ILLUSTRATIVE_FALLBACK telemetry"
-                : "Reference console workbench active · ILLUSTRATIVE_FALLBACK telemetry";
+                ? "Read-only Separation of Duties preview (not server-verified) · Synthetic ILLUSTRATIVE_FALLBACK fixtures (OQ-013/OQ-015)"
+                : "Preview demo session (not server-verified) · Synthetic ILLUSTRATIVE_FALLBACK fixtures (OQ-013/OQ-014/OQ-015)";
           }
           barSignInEl?.classList.add("is-hidden");
           barSignUpEl?.classList.add("is-hidden");
@@ -1921,8 +1925,8 @@ export function renderOpsDashboardHtml(rawPathname, nonce, publicWebOrigin, opti
       function renderAuthenticatedPageHeader(eyebrow, title, desc) {
         const sess = state.session;
         const roleBadge = state.role === "ssra_auditor"
-          ? '<span class="ops-chip info">' + ICONS.lock + " Auditor read-only · Separation of Duties</span>"
-          : '<span class="ops-chip good">' + ICONS.shieldCheck + " Verified session · " + escapeHtml(sess?.email || state.role) + "</span>";
+          ? '<span class="ops-chip info">' + ICONS.lock + " Auditor read-only preview (not server-verified) · Separation of Duties</span>"
+          : '<span class="ops-chip warn">' + ICONS.eye + " Preview demo session (not server-verified) · " + escapeHtml(sess?.email || state.role) + "</span>";
         return '<header class="ops-page-head">' +
           "<div>" +
             '<span id="preview-eyebrow" class="ops-eyebrow">' + escapeHtml(eyebrow) + "</span>" +
@@ -2255,12 +2259,12 @@ export function renderOpsDashboardHtml(rawPathname, nonce, publicWebOrigin, opti
             "Tamper-evident SHA-256 hash chain of every administrative change, tool invocation, and Presidio-redacted conversation turn.",
           ) +
           '<div class="ops-stat-grid cols-3">' +
-            renderStatCard({ label: "WORM Hash Chain Seal", figure: "VERIFIED", unit: "", deltaText: "0 tampered", deltaGood: true, hint: "PostgreSQL 18 WORM audit partition + SHA-256 chain" }) +
-            renderStatCard({ label: "PII Redaction Gate", figure: "100", unit: "%", deltaText: "Presidio Active", deltaGood: true, hint: "TINs, phones & national IDs masked before log/index" }) +
-            renderStatCard({ label: "OPA Policy Gate Decisions", figure: "100", unit: "%", deltaText: "Zero bypasses", deltaGood: true, hint: "Dual enforcement in agent-runtime & agentgateway" }) +
+            renderStatCard({ label: "WORM Hash Chain Seal", figure: "FIXTURE", unit: "", deltaText: "Sample only (OQ-015)", deltaGood: false, hint: "Target: PostgreSQL 18 WORM audit partition + SHA-256 chain (ILLUSTRATIVE_FALLBACK)" }) +
+            renderStatCard({ label: "PII Redaction Gate", figure: "100", unit: "%", deltaText: "Sample target", deltaGood: true, hint: "TINs, phones & national IDs masked before log/index" }) +
+            renderStatCard({ label: "OPA Policy Gate Decisions", figure: "100", unit: "%", deltaText: "Target invariant", deltaGood: true, hint: "Dual enforcement in agent-runtime & agentgateway" }) +
           "</div>" +
           '<section class="ops-panel is-glass" aria-label="Forensic turn replay and audit entries">' +
-            '<div class="ops-panel-head"><h2>Turn-by-Turn Forensic Replay &amp; Audit Ledger (Head Digest: <code>8f2b1290a5…</code>)</h2><span class="ops-chip good">SHA-256 Chain Intact</span></div>' +
+            '<div class="ops-panel-head"><h2>Turn-by-Turn Forensic Replay &amp; Audit Ledger (Sample Fixture)</h2><span class="ops-chip warn">ILLUSTRATIVE_FALLBACK · Sample Log</span></div>' +
             '<div class="ops-panel-body">' +
               '<table class="ops-table"><thead><tr><th>Timestamp (CAT)</th><th>Actor / Thread</th><th>Stage / Action</th><th>Provenance &amp; Policy Verdict</th></tr></thead><tbody>' +
                 '<tr><td><code>2026-10-28 08:40:12</code></td><td><code>thr_web_paye_01</code></td><td>1. Ingress &amp; Presidio Redaction</td><td><span class="ops-chip good">PII Masked · Locale: en</span></td></tr>' +
@@ -2356,7 +2360,7 @@ export function renderOpsDashboardHtml(rawPathname, nonce, publicWebOrigin, opti
               "</div>" +
             "</section>" +
             '<section class="ops-panel" aria-label="Sovereign GPU and Local HF Cache Stack">' +
-              '<div class="ops-panel-head"><h2>Sovereign GPU &amp; Local HF Cache Topology</h2><span class="ops-chip good">All Nodes Healthy</span></div>' +
+              '<div class="ops-panel-head"><h2>Sovereign GPU &amp; Local HF Cache Topology</h2><span class="ops-chip warn">ILLUSTRATIVE_FALLBACK · Sample Topology</span></div>' +
               '<div class="ops-panel-body">' +
                 '<table class="ops-table"><thead><tr><th>Component</th><th>Model / Engine</th><th>Status</th></tr></thead><tbody>' +
                   '<tr><td>Primary LLM (:8011)</td><td><code>Sunbird/Sunflower-Qwen3.5-9B</code> (vLLM GPU)</td><td><span class="ops-chip good">Healthy</span></td></tr>' +
@@ -2371,7 +2375,7 @@ export function renderOpsDashboardHtml(rawPathname, nonce, publicWebOrigin, opti
           "</div>" +
           '<div class="ov-side">' +
             '<section class="ops-panel is-bare" aria-label="Officers on duty">' +
-              '<div class="ops-panel-head"><h2>Officers on duty (Juba HQ)</h2><span class="ops-chip good">4 active</span></div>' +
+              '<div class="ops-panel-head"><h2>Officers on duty (Juba HQ)</h2><span class="ops-chip warn">ILLUSTRATIVE_FALLBACK · Sample Roster</span></div>' +
               '<div class="ops-panel-body">' +
                 '<p class="ops-duty-lead"><strong>4 officers</strong> online across Domestic Taxes, Customs (Nimule/Juba), and e-Tax Helpdesk.</p>' +
                 '<dl class="ov-kv">' +
@@ -2863,17 +2867,17 @@ export function renderOpsDashboardHtml(rawPathname, nonce, publicWebOrigin, opti
         }
         if (e.target.closest("#approve-send-btn")) {
           const st = document.getElementById("agent-action-status");
-          if (st) st.textContent = "Cited reply approved and dispatched to taxpayer with KnowledgeSnapshot 2026.10.1 provenance.";
+          if (st) st.textContent = "Preview blocked: live taxpayer reply dispatch requires a server-verified staff OIDC session and backend ticket API (OQ-014).";
           return;
         }
         if (e.target.closest("#maker-checker-btn")) {
           const st = document.getElementById("agent-action-status");
-          if (st) st.textContent = "T3 Maker-Checker cryptographic countersignature recorded in WORM Audit Trail.";
+          if (st) st.textContent = "Preview blocked: T3 Maker-Checker cryptographic WORM countersignature requires a server-verified dual-control API (OQ-015).";
           return;
         }
         if (e.target.closest("#takeover-call-btn")) {
           const st = document.getElementById("call-action-status");
-          if (st) st.textContent = "Audio stream claimed by " + (state.session?.displayName || "Officer") + " — bridged to Desk 4.";
+          if (st) st.textContent = "Preview blocked: claiming a live telephony audio stream requires a server-verified officer session and SIP/WebRTC trunk (OQ-014).";
           return;
         }
       });
@@ -3201,6 +3205,21 @@ export function renderOpsDashboardHtml(rawPathname, nonce, publicWebOrigin, opti
         state.themeChoice = VALID_THEMES.includes(e.newValue) ? e.newValue : "system";
         applyChrome();
       });
+
+      function syncOpsKeyboardInset() {
+        const vv = window.visualViewport;
+        if (!vv) {
+          document.documentElement.style.setProperty("--keyboard-inset", "0px");
+          return;
+        }
+        const inset = Math.max(0, Math.round(window.innerHeight - vv.height - vv.offsetTop));
+        document.documentElement.style.setProperty("--keyboard-inset", inset + "px");
+      }
+      if (window.visualViewport) {
+        window.visualViewport.addEventListener("resize", syncOpsKeyboardInset);
+        window.visualViewport.addEventListener("scroll", syncOpsKeyboardInset);
+        syncOpsKeyboardInset();
+      }
 
       renderCurrentRoute();
     })();

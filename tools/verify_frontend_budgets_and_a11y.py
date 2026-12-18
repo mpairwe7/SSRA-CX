@@ -203,6 +203,21 @@ def main() -> None:
         and 'railEl?.matches(":hover")' in ops_ui_src
         and 'railEl.classList.remove("is-collapsed")' in ops_ui_src
         and '<h2 id="settings-pane-title"' in web_srv_src
+        and "@media (max-height: 500px) and (orientation: landscape)" in web_srv_src
+        and "window.visualViewport" in web_srv_src
+        and "--keyboard-inset" in web_srv_src
+        and 'id="chat-view-heading"' in web_srv_src
+        and 'id="close-search-btn"' in web_srv_src
+        and "border-end-end-radius: 5px" in web_srv_src
+        and 'errCode === "ECONNREFUSED"' in web_srv_src
+        and "window.speechSynthesis.paused" in web_srv_src
+        and "vs.speech_engines" in web_srv_src
+        and "Preview demo session (not server-verified)" in ops_ui_src
+        and "Preview blocked: live taxpayer reply dispatch requires" in ops_ui_src
+        and "ILLUSTRATIVE_FALLBACK" in ops_ui_src
+        and ':root[dir="rtl"] .staff-rail' in ops_ui_src
+        and "window.visualViewport" in ops_ui_src
+        and "All Nodes Healthy" not in ops_ui_src
     ), (
         "Lighthouse / Mobile Responsiveness / WCAG 2.2 AA invariants missing (compression, robots.txt, meta description, aria-checked, or mobile drawer)"
     )

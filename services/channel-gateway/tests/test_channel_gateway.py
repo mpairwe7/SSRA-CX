@@ -6,6 +6,7 @@ import hashlib
 import hmac
 import json
 
+import pytest
 from ssra_channel_gateway import (
     CHANNEL_PORT_REGISTRY,
     USSD_MAX_CHARS,
@@ -300,3 +301,70 @@ def test_sms_and_ivr_adapters_never_cut_a_figure() -> None:
     assert ivr["ssml_or_text"].startswith("Estimate only. Your PAYE for this month is 25,000 SSP.")
     assert ivr["ssml_or_text"].endswith("Pay only through a designated bank.")
     assert ivr["omitted_sentences"] == 2
+
+
+def test_channel_gateway_fails_closed_without_reference_mode_and_bounds_opt_out(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Verify channel gateway fails closed outside explicit reference mode and bounds opted-out senders."""
+    from ssra_channel_gateway.main import MAX_TRACKED_SENDERS
+
+    with pytest.raises(ValueError, match="require_signature=True"):
+        create_channel_gateway_app(require_signature=True)
+    with pytest.raises(ValueError, match="require_signature=True"):
+        create_channel_gateway_app(
+            require_signature=True,
+            webhook_secret="ssra-dev-webhook-key",
+        )
+
+    app = create_channel_gateway_app()
+    client = AsgiTestClient(app)
+
+    monkeypatch.delenv("SSRA_RUNTIME_MODE", raising=False)
+    prod_res = client.get("/healthz")
+    assert prod_res.status_code == 503
+    assert prod_res.json()["code"] == "UPSTREAM_UNAVAILABLE"
+
+    monkeypatch.setenv("SSRA_RUNTIME_MODE", "reference")
+    ref_res = client.get("/healthz")
+    assert ref_res.status_code == 200
+    assert ref_res.headers.get("x-ssra-runtime-mode") == "reference"
+
+    # Accepted opt-out entries are preserved even when registry hits MAX_TRACKED_SENDERS
+    for i in range(MAX_TRACKED_SENDERS):
+        payload = {
+            "message_id": f"opt_{i}",
+            "channel": "sms",
+            "sender_ref": f"sender_{i}",
+            "text": "STOP",
+            "locale": "en",
+        }
+        r = client.post("/v1/webhooks/inbound", json=payload)
+        assert r.status_code == 200
+        assert r.json()["consent_action"] == "OPTED_OUT"
+
+    over_cap = client.post(
+        "/v1/webhooks/inbound",
+        json={
+            "message_id": "opt_over_cap",
+            "channel": "sms",
+            "sender_ref": "sender_overflow",
+            "text": "STOP",
+            "locale": "en",
+        },
+    )
+    assert over_cap.status_code == 503
+
+    # Previously accepted opt-out stays preserved and overflow sender was not marked seen
+    check_first = client.post(
+        "/v1/webhooks/inbound",
+        json={
+            "message_id": "followup_0",
+            "channel": "sms",
+            "sender_ref": "sender_0",
+            "text": "hello",
+            "locale": "en",
+        },
+    )
+    assert check_first.status_code == 200
+    assert check_first.json()["sender_opted_out"] is True

@@ -8,6 +8,7 @@ import os
 import re
 import secrets
 import socket
+import threading
 import time
 from collections.abc import Awaitable, Callable, Mapping
 from datetime import date
@@ -248,6 +249,7 @@ def create_runtime_app(
     local_asr_transcriber: Callable[[bytes, str], str] | None = None,
     wer_evidence: Mapping[LocaleCode, VoiceWerEvidence] | None = None,
     max_voice_call_sessions: int = _MAX_VOICE_CALL_SESSIONS,
+    voice_call_session_ttl_seconds: float | None = None,
 ) -> FastAPI:
     """Create the FastAPI application for services/agent-runtime with security middleware and SSE streaming."""
     assert_sovereign_and_production_readiness(
@@ -266,12 +268,17 @@ def create_runtime_app(
     voice_call_session_tokens: dict[str, str] = {}
     voice_call_opening_prompts: dict[str, list[str]] = {}
     voice_call_last_activity_ts: dict[str, float] = {}
-    try:
-        voice_session_idle_ttl = max(
-            1.0, float(os.environ.get("SSRA_VOICE_SESSION_IDLE_TTL_SECONDS", "1800") or "1800")
-        )
-    except ValueError:
-        voice_session_idle_ttl = 1800.0
+    voice_call_lock = threading.RLock()
+    if voice_call_session_ttl_seconds is not None:
+        voice_session_idle_ttl = max(0.01, float(voice_call_session_ttl_seconds))
+    else:
+        try:
+            voice_session_idle_ttl = max(
+                1.0,
+                float(os.environ.get("SSRA_VOICE_SESSION_IDLE_TTL_SECONDS", "1800") or "1800"),
+            )
+        except ValueError:
+            voice_session_idle_ttl = 1800.0
 
     @app.middleware("http")
     async def runtime_security_middleware(
@@ -691,10 +698,28 @@ def create_runtime_app(
         return out
 
     @app.get("/v1/turns/{thread_id}/replay", response_model=list[ReconstructedTurnRecord])
-    def replay_thread(thread_id: str) -> list[ReconstructedTurnRecord]:
+    def replay_thread(
+        thread_id: str,
+        x_ssra_subject_ref: str | None = Header(default=None, alias="X-SSRA-Subject-Ref"),
+    ) -> list[ReconstructedTurnRecord]:
         """Reconstruct turn-by-turn forensic replay records for a validated conversation thread."""
         safe_tid = validate_safe_thread_id(thread_id)
-        return active_runtime.reconstruct_conversation(safe_tid)
+        records = active_runtime.reconstruct_conversation(safe_tid)
+        bound_subjects = active_runtime.get_thread_bound_subjects(safe_tid) | {
+            r.subject_ref for r in records if r.subject_ref
+        }
+        if bound_subjects:
+            caller_sub = (x_ssra_subject_ref or "").strip()
+            caller_bytes = caller_sub.encode("utf-8")
+            if not caller_sub or any(
+                not hmac.compare_digest(caller_bytes, sub.encode("utf-8")) for sub in bound_subjects
+            ):
+                raise SSRAError(
+                    McpErrorCode.NOT_AUTHORIZED,
+                    "X-SSRA-Subject-Ref does not match the subject bound to this thread",
+                    status_code=403,
+                )
+        return records
 
     @app.post("/v1/field-officer/assist", response_model=FieldOfficerAssistResponse)
     def field_officer_assist(
@@ -826,58 +851,68 @@ def create_runtime_app(
     ) -> dict[str, Any]:
         """Execute a Call Receptionist turn (`VoiceCallSession` + 11-node runtime + Cloudflare TTS fallback)."""
         turn_started = time.monotonic()
-        now_ts = turn_started
-        sess = voice_call_sessions.get(body.session_id)
-        if sess is not None:
-            expected_tok = voice_call_session_tokens.get(body.session_id, "")
-            provided_tok = (body.session_token or x_voice_session_token or "").strip()
-            if not provided_tok or not hmac.compare_digest(expected_tok, provided_tok):
-                raise SSRAError(
-                    McpErrorCode.NOT_AUTHORIZED,
-                    "Invalid or missing voice session_token",
-                    status_code=403,
-                )
-            session_token = expected_tok
-            opening_prompts = voice_call_opening_prompts.get(body.session_id, [])
-            voice_call_last_activity_ts[body.session_id] = now_ts
-        else:
-            # Evict ended or idle-expired caller sessions before checking capacity (prevents abandoned-call DoS).
-            stale_ids = [
+        with voice_call_lock:
+            now_ts = time.monotonic()
+            # Evict ended or idle-expired caller sessions under lock before lookup/capacity check
+            # (prevents abandoned-call 429 DoS and stale-ID replacement races).
+            expired_ids = [
                 sid
-                for sid, existing in voice_call_sessions.items()
+                for sid, existing in list(voice_call_sessions.items())
                 if existing.phase == "ended"
                 or (now_ts - voice_call_last_activity_ts.get(sid, now_ts)) > voice_session_idle_ttl
             ]
-            for sid in stale_ids:
-                voice_call_sessions.pop(sid, None)
-                voice_call_session_tokens.pop(sid, None)
-                voice_call_opening_prompts.pop(sid, None)
-                voice_call_last_activity_ts.pop(sid, None)
-            if len(voice_call_sessions) >= max_voice_call_sessions:
-                raise SSRAError(
-                    McpErrorCode.RATE_LIMITED,
-                    "Maximum concurrent voice call sessions reached",
-                    status_code=429,
+            for sid in expired_ids:
+                current_sess = voice_call_sessions.get(sid)
+                if current_sess is not None and (
+                    current_sess.phase == "ended"
+                    or (now_ts - voice_call_last_activity_ts.get(sid, now_ts))
+                    > voice_session_idle_ttl
+                ):
+                    voice_call_sessions.pop(sid, None)
+                    voice_call_session_tokens.pop(sid, None)
+                    voice_call_opening_prompts.pop(sid, None)
+                    voice_call_last_activity_ts.pop(sid, None)
+            sess = voice_call_sessions.get(body.session_id)
+            if sess is not None:
+                expected_tok = voice_call_session_tokens.get(body.session_id, "")
+                provided_tok = (body.session_token or x_voice_session_token or "").strip()
+                if not provided_tok or not hmac.compare_digest(expected_tok, provided_tok):
+                    raise SSRAError(
+                        McpErrorCode.NOT_AUTHORIZED,
+                        "Invalid or missing voice session_token",
+                        status_code=403,
+                    )
+                session_token = expected_tok
+                opening_prompts = voice_call_opening_prompts.get(body.session_id, [])
+                voice_call_last_activity_ts[body.session_id] = now_ts
+            else:
+                if len(voice_call_sessions) >= max_voice_call_sessions:
+                    raise SSRAError(
+                        McpErrorCode.RATE_LIMITED,
+                        "Maximum concurrent voice call sessions reached",
+                        status_code=429,
+                    )
+                active_wer = (
+                    wer_evidence
+                    if wer_evidence is not None
+                    else (
+                        REFERENCE_WER_EVIDENCE
+                        if is_reference_mode()
+                        else APPROVED_VOICE_WER_EVIDENCE
+                    )
                 )
-            active_wer = (
-                wer_evidence
-                if wer_evidence is not None
-                else (
-                    REFERENCE_WER_EVIDENCE if is_reference_mode() else APPROVED_VOICE_WER_EVIDENCE
+                sess = VoiceCallSession(
+                    session_id=body.session_id,
+                    locale=body.locale,
+                    voice_id=body.voice_id,
+                    wer_evidence=active_wer,
                 )
-            )
-            sess = VoiceCallSession(
-                session_id=body.session_id,
-                locale=body.locale,
-                voice_id=body.voice_id,
-                wer_evidence=active_wer,
-            )
-            opening_prompts = [p.text for p in sess.start_call()]
-            session_token = secrets.token_urlsafe(24)
-            voice_call_sessions[body.session_id] = sess
-            voice_call_session_tokens[body.session_id] = session_token
-            voice_call_opening_prompts[body.session_id] = opening_prompts
-            voice_call_last_activity_ts[body.session_id] = now_ts
+                opening_prompts = [p.text for p in sess.start_call()]
+                session_token = secrets.token_urlsafe(24)
+                voice_call_sessions[body.session_id] = sess
+                voice_call_session_tokens[body.session_id] = session_token
+                voice_call_opening_prompts[body.session_id] = opening_prompts
+                voice_call_last_activity_ts[body.session_id] = now_ts
 
         if body.disclosure_finished and sess.disclosure_playing:
             sess.mark_disclosure_finished()
