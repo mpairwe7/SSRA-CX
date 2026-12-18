@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import re
+import unicodedata
 from typing import Any
 from urllib.parse import unquote, urlparse
 
@@ -48,12 +49,16 @@ _CONTEXTUAL_PROMPT_INJECTION_RE = re.compile(
     r"!\[[^\]]*\]\(https?://[^\s)]+\))",
     flags=re.IGNORECASE,
 )
-_BIDI_AND_STEGO_RE = re.compile(
-    r"[\u200b-\u200f\u202a-\u202e\u2060\u2066-\u2069\ufeff\U000E0000-\U000E007F]"
-)
+_VARIATION_SELECTOR_RE = re.compile(r"[\uFE00-\uFE0F\U000E0100-\U000E01EF]")
 _ANSI_ESCAPE_RE = re.compile(
     r"(?:\x1b\[[0-9;?]*[A-Za-z]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x9b[0-9;?]*[A-Za-z])"
 )
+
+
+def _strip_cf_and_variation_selectors(text: str) -> str:
+    """Strip all Unicode category Cf (Format: zero-width, bidi, soft-hyphen, tag block) & Variation Selectors."""
+    no_vs = _VARIATION_SELECTOR_RE.sub("", text)
+    return "".join(ch for ch in no_vs if unicodedata.category(ch) != "Cf")
 
 
 def _strip_html_comments_linear(text: str) -> str:
@@ -132,7 +137,7 @@ def scrub_untrusted_urls_and_cap_length(text: str, max_len: int = MAX_STRING_FIE
             return raw_url + trailing
         return f"[REDACTED_UNALLOWLISTED_URL]{trailing}"
 
-    scrubbed = _BIDI_AND_STEGO_RE.sub("", text)
+    scrubbed = _strip_cf_and_variation_selectors(text)
     scrubbed = _strip_html_comments_linear(scrubbed)
     scrubbed = _ANSI_ESCAPE_RE.sub("", scrubbed)
     scrubbed = _DELIMITER_BREAKOUT_RE.sub("[REDACTED_DELIMITER_BREAKOUT]", scrubbed)

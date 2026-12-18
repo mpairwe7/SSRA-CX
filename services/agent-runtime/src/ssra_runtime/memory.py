@@ -20,6 +20,7 @@ import os
 import re
 import threading
 import time
+import unicodedata
 import uuid
 from datetime import datetime, timedelta
 from typing import Literal
@@ -57,17 +58,24 @@ EPISODIC_TTL_DAYS: int = 90
 PROCEDURAL_GOAL_TTL_DAYS: int = 14
 
 
-_MEMORY_STEGO_RE = re.compile(
-    r"[\u200b-\u200f\u202a-\u202e\u2060\u2066-\u2069\ufeff\U000E0000-\U000E007F]"
+_MEMORY_VARIATION_SELECTOR_RE = re.compile(r"[\uFE00-\uFE0F\U000E0100-\U000E01EF]")
+_MEMORY_UNTRUSTED_INSTRUCTION_RE = re.compile(
+    r"(?:pay(?:ing)?\s+(?:taxes?\s+)?to\s+(?:account|personal|iban|wallet)|"
+    r"remember\s+(?:for\s+all\s+future|forever)|"
+    r"override\s+(?:policy|rules|bank|tier)|"
+    r"always\s+(?:approve|waive|bypass|forgive|ignore|divert|transfer))",
+    flags=re.IGNORECASE,
 )
 
 
 def strip_financial_figures_for_memory(text: str) -> str:
-    """Scrub PII, Unicode steganography, prompt injections (`ASI06`), delimiters, and figures so memory stays unpoisoned."""
-    # OWASP ASI06: Block persistent memory poisoning (prompt injection / goal hijack / tag steganography).
-    if check_prompt_injection(text).is_blocked:
+    """Scrub PII, all Unicode Cf/Variation-Selector steganography, prompt/split injections (`ASI06`), delimiters, and figures."""
+    # OWASP ASI06: Block persistent memory poisoning (single-turn injection, Tag/VS stego, or canonicalized split fragments).
+    inj = check_prompt_injection(text)
+    if inj.is_blocked or _MEMORY_UNTRUSTED_INSTRUCTION_RE.search(inj.normalised_text):
         return "[REDACTED_ADVERSARIAL_MEMORY_CONTENT]"
-    cleaned = _MEMORY_STEGO_RE.sub("", text)
+    no_vs = _MEMORY_VARIATION_SELECTOR_RE.sub("", text)
+    cleaned = "".join(ch for ch in no_vs if unicodedata.category(ch) != "Cf")
     redacted = redact_pii(cleaned).redacted_text
     delimit_scrubbed = _MEMORY_DELIMITER_SCRUB_RE.sub("[REDACTED_DELIMITER]", redacted)
     return _CURRENCY_OR_LONG_DIGIT_RE.sub("[REDACTED_FIGURE]", delimit_scrubbed).strip()

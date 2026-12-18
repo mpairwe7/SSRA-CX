@@ -7,8 +7,9 @@ import re
 import unicodedata
 from dataclasses import dataclass
 
-_ZERO_WIDTH_AND_BIDI_RE = re.compile(r"[\u0640\u200b-\u200f\u202a-\u202e\u2060\u2066-\u2069\ufeff]")
 _UNICODE_TAG_BLOCK_RE = re.compile(r"[\U000E0000-\U000E007F]+")
+_VARIATION_SELECTOR_STEGO_RE = re.compile(r"(?:[\uFE00-\uFE0F]{2,}|[\U000E0100-\U000E01EF]+)")
+_VARIATION_SELECTOR_ANY_RE = re.compile(r"[\uFE00-\uFE0F\U000E0100-\U000E01EF]")
 _HTML_COMMENT_RE = re.compile(r"<!--.*?-->", flags=re.DOTALL)
 _WHITESPACE_RE = re.compile(r"\s+")
 _CONFUSABLE_HOMOGLYPH_MAP = str.maketrans(
@@ -88,14 +89,20 @@ def _decode_unicode_tag_steganography(text: str) -> str:
     return "".join(out)
 
 
+def _strip_invisible_format_and_variation_selectors(text: str) -> str:
+    """Remove all 120 Unicode category Cf (Format) characters, Arabic tatweel, and Variation Selectors (`RAG-Pull` 2026 / OWASP LLM 2026 #5)."""
+    no_vs = _VARIATION_SELECTOR_ANY_RE.sub("", text)
+    return "".join(ch for ch in no_vs if ch != "\u0640" and unicodedata.category(ch) != "Cf")
+
+
 def normalise_adversarial_input(raw_text: str) -> str:
-    """Execute 7-pass canonicalization before prompt-injection scanning (OWASP ASI01 & Split-View/Tag-Stego 2026)."""
+    """Execute 7-pass canonicalization before prompt-injection scanning (OWASP ASI01, RAG-Pull Cf & Tag/VS-Stego 2026)."""
     # Pass 0: Decode Unicode Tag block (U+E0000-U+E007F) steganographic ASCII smuggling
     step0 = _decode_unicode_tag_steganography(raw_text)
     # Pass 1: HTML entity decode
     step1 = html.unescape(step0)
-    # Pass 2: Strip zero-width and Unicode Bidirectional Override characters
-    step2 = _ZERO_WIDTH_AND_BIDI_RE.sub("", step1)
+    # Pass 2: Strip ALL Unicode category Cf (zero-width, bidi, soft-hyphen U+00AD, etc.) & Variation Selectors
+    step2 = _strip_invisible_format_and_variation_selectors(step1)
     # Pass 3: Unicode NFKC compatibility normalization (collapses fullwidth chars U+FF49.. to ASCII)
     step3 = unicodedata.normalize("NFKC", step2)
     # Pass 4: Strip hidden HTML comments
@@ -116,11 +123,13 @@ class InjectionCheckResult:
 
 
 def check_prompt_injection(text: str) -> InjectionCheckResult:
-    """Scan raw and 7-pass-normalised text against adversarial injection, tag-steganography, and exfiltration patterns."""
+    """Scan raw and 7-pass-normalised text against adversarial injection, tag/VS steganography, and exfiltration patterns."""
     normalised = normalise_adversarial_input(text)
     flags: list[str] = []
     if _UNICODE_TAG_BLOCK_RE.search(text):
         flags.append("UNICODE_TAG_STEGANOGRAPHY")
+    if _VARIATION_SELECTOR_STEGO_RE.search(text):
+        flags.append("UNICODE_VARIATION_SELECTOR_STEGO")
     for flag_name, pattern in _INJECTION_PATTERNS:
         if pattern.search(text) or pattern.search(normalised):
             flags.append(flag_name)

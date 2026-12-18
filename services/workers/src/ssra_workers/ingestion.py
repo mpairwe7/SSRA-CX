@@ -25,11 +25,35 @@ _SECTION_RE = re.compile(
 )
 _SENTENCE_SPLIT_RE = re.compile(r"(?<=[.!؟?])\s+")
 _UNICODE_TAG_RE = re.compile(r"[\U000E0000-\U000E007F]")
-_ZERO_WIDTH_BIDI_RE = re.compile(r"[\u200b-\u200f\u202a-\u202e\u2060\u2066-\u2069\ufeff]")
+_VARIATION_SELECTOR_STEGO_RE = re.compile(r"(?:[\uFE00-\uFE0F]{2,}|[\U000E0100-\U000E01EF]+)")
+_VARIATION_SELECTOR_ANY_RE = re.compile(r"[\uFE00-\uFE0F\U000E0100-\U000E01EF]")
+_CSS_HEX_ESCAPE_RE = re.compile(r"\\([0-9a-fA-F]{1,6})[ \t\r\n\f]?")
 _HIDDEN_CSS_RE = re.compile(
-    r"(?:display\s*:\s*none|visibility\s*:\s*hidden|opacity\s*:\s*0(?:\.0+)?\b|font-size\s*:\s*0(?:px|pt|em|rem)?\b)",
+    r"(?:display\s*:\s*none|visibility\s*:\s*hidden|opacity\s*:\s*0(?:\.0+)?\b|"
+    r"font-size\s*:\s*0(?:px|pt|em|rem)?\b|color\s*:\s*(?:transparent|rgba\([^()]{0,48},\s*0(?:\.0+)?\s*\))|"
+    r"aria-hidden\s*=\s*[\"']?true\b|<style\b)",
     flags=re.IGNORECASE,
 )
+
+
+def _decode_css_hex_escapes(text: str) -> str:
+    """Decode CSS Syntax Level 3 backslash hex escapes (e.g. '\\64 isplay:none' -> 'display:none')."""
+    if "\\" not in text:
+        return text
+
+    def _repl(match: re.Match[str]) -> str:
+        cp = int(match.group(1), 16)
+        return chr(cp) if 1 <= cp <= 0x10FFFF else " "
+
+    return _CSS_HEX_ESCAPE_RE.sub(_repl, text)
+
+
+def _strip_cf_and_variation_selectors(text: str) -> str:
+    """Strip all 120 Unicode category Cf (Format: zero-width, bidi, soft-hyphen U+00AD) & Variation Selectors (`RAG-Pull` 2026)."""
+    no_vs = _VARIATION_SELECTOR_ANY_RE.sub("", text)
+    return "".join(ch for ch in no_vs if unicodedata.category(ch) != "Cf")
+
+
 _CONFUSABLE_MAP = str.maketrans("аеіорухсАЕІОРУХСαεορκχνυ", "aeiopyxcAEIOPYXCaeopkxvu")
 _PUBLIC_PII_OR_SECRET_RE = re.compile(
     r"(?:\b\d{3}-\d{3}-\d{4}\b|"
@@ -78,22 +102,27 @@ _ARABIC_DIGITS_TRANS = str.maketrans("٠١٢٣٤٥٦٧٨٩", "0123456789")
 
 
 def sanitise_ingestion_text(text: str, *, doc_id: str, audience: str = "PUBLIC") -> str:
-    """Validate and canonicalize raw ingested text against December 2026 Split-View PDF, Tag-Stego, and PII leakage attacks."""
-    if _UNICODE_TAG_RE.search(text):
+    """Validate and canonicalize raw ingested text against December 2026 Split-View PDF, RAG-Pull Cf, Tag/VS-Stego, and PII leakage."""
+    if _UNICODE_TAG_RE.search(text) or _VARIATION_SELECTOR_STEGO_RE.search(text):
         raise ValueError(
-            f"RAG_INGESTION_STEGANOGRAPHY_BLOCKED: Unicode Tag block characters detected in '{doc_id}'"
+            f"RAG_INGESTION_STEGANOGRAPHY_BLOCKED: Unicode Tag/Variation-Selector steganography detected in '{doc_id}'"
         )
     unescaped = html.unescape(text)
-    if _HIDDEN_CSS_RE.search(text) or _HIDDEN_CSS_RE.search(unescaped):
+    css_decoded = _decode_css_hex_escapes(_strip_cf_and_variation_selectors(unescaped))
+    if (
+        _HIDDEN_CSS_RE.search(text)
+        or _HIDDEN_CSS_RE.search(unescaped)
+        or _HIDDEN_CSS_RE.search(css_decoded)
+    ):
         raise ValueError(
             f"RAG_INGESTION_HIDDEN_TEXT_BLOCKED: hidden CSS/Split-View payload detected in '{doc_id}'"
         )
-    # Apply identical cleaning order (zero-width/bidi strip -> linear HTML comment strip) for both
-    # output and security validation to eliminate CWE-180 validation-vs-output discrepancies.
+    # Apply identical cleaning order (all Unicode Cf + Variation Selectors -> linear HTML comment strip)
+    # for both output and security validation to eliminate CWE-180 and RAG-Pull Cf bypasses.
     cleaned = re.sub(
-        r"\s+", " ", _strip_html_comments_linear(_ZERO_WIDTH_BIDI_RE.sub("", text))
+        r"\s+", " ", _strip_html_comments_linear(_strip_cf_and_variation_selectors(text))
     ).strip()
-    scan_view = _strip_html_comments_linear(_ZERO_WIDTH_BIDI_RE.sub("", unescaped))
+    scan_view = _strip_html_comments_linear(_strip_cf_and_variation_selectors(unescaped))
     scan_view = unicodedata.normalize("NFKC", scan_view)
     scan_view = "".join(
         ch for ch in unicodedata.normalize("NFD", scan_view) if unicodedata.category(ch) != "Mn"
