@@ -887,6 +887,16 @@ describe("@ssra/console ASVS L3 Passkey & Knowledge Release Workflow", () => {
         staffId: "   ",
       }),
     ).toEqual({ allowed: false, reason: "INVALID_STAFF_IDENTITY_CLAIMS" });
+    expect(authorizeConsoleRoute({ ...session, role: "ssra_staff" }, "/admin", "GET")).toEqual({
+      allowed: false,
+      reason: "INSUFFICIENT_ROLE_GOVERNANCE_OR_AUDIT_REQUIRED",
+    });
+    expect(authorizeConsoleRoute({ ...session, role: "ssra_admin" }, "/admin", "GET")).toEqual({
+      allowed: true,
+    });
+    expect(authorizeConsoleRoute({ ...session, role: "ssra_auditor" }, "/admin", "GET")).toEqual({
+      allowed: true,
+    });
     expect(
       authorizeConsoleRoute({ ...session, role: "ssra_staff" }, "/admin/audit", "GET"),
     ).toEqual({

@@ -106,6 +106,13 @@ test("the staff dashboard remains preview-only and returns focus after navigatio
   await expect(page.locator("#staff-rail")).toBeVisible();
   await expect(page.getByTestId("authenticated-session-pill")).toContainText("Deng M.");
   await expect(page.getByTestId("approve-send-btn")).toBeVisible();
+  await expect(page.locator('#staff-rail-groups a[href="/admin"]')).toHaveCount(0);
+  await expect(page.locator("#staff-preview-persona-group")).toHaveClass(/is-hidden/);
+  // OWASP API5:2023 BFLA: signed-in ssra_staff navigating to /admin or /admin/flags redirects to /agent
+  await page.goto(`${consoleBaseUrl}/admin`);
+  await expect(page).toHaveURL(/\/agent$/);
+  await page.goto(`${consoleBaseUrl}/admin/flags`);
+  await expect(page).toHaveURL(/\/agent$/);
   await page.getByTestId("ops-signout-btn").click();
 
   await page.getByTestId("signin-email-input").fill("auditor@nra.gov.ss");
@@ -113,8 +120,13 @@ test("the staff dashboard remains preview-only and returns focus after navigatio
   await page.getByTestId("console-signin-submit-btn").click();
   await expect(page).toHaveURL(/\/analytics$/);
   await expect(page.getByTestId("authenticated-session-pill")).toContainText("Nyabol K.");
+  await expect(page.locator("#staff-preview-persona-group")).toHaveClass(/is-hidden/);
   await page.getByRole("link", { name: "All tickets" }).click();
   await expect(page.getByTestId("auditor-readonly-notice")).toBeVisible();
+  await page.goto(`${consoleBaseUrl}/admin/flags`);
+  await expect(page.getByTestId("auditor-readonly-notice")).toBeVisible();
+  await expect(page.locator("[data-set-degrade]")).toHaveCount(0);
+  await expect(page.locator("[data-toggle-flag]")).toHaveCount(0);
   await page.getByTestId("ops-signout-btn").click();
 });
 

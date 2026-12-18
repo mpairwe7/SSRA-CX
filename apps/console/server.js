@@ -312,13 +312,14 @@ const server = http.createServer(async (req, res) => {
       const nowSec = Math.floor(Date.now() / 1000);
       const claimsOk =
         sigOk &&
+        hdr?.typ === "logout+jwt" &&
         pld?.iss === "https://sso.ssra.gov.ss/realms/ssra" &&
         pld?.aud === "ssra-staff-console" &&
         pld?.nonce === undefined &&
         typeof pld?.jti === "string" &&
         typeof pld?.iat === "number" &&
         typeof pld?.exp === "number" &&
-        nowSec <= pld.exp &&
+        nowSec < pld.exp &&
         Math.abs(nowSec - pld.iat) <= 120 &&
         Boolean(pld?.events?.["http://schemas.openid.net/event/backchannel-logout"]) &&
         Boolean(pld?.sid || pld?.sub);

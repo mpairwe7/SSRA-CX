@@ -38,6 +38,21 @@ LIVE_WEB_URL=https://<tunnel-host> LIVE_CONSOLE_URL=http://127.0.0.1:3034 \
 
 The script checks security headers, `/healthz`, locale fallback, denial of `/v1/*` and staff paths, `400` for malformed input, and that forged identity stays anonymous. It then asks eight public questions (TIN steps, PAYE, WHT, a phishing URL, the official portal, a personal balance, an out-of-scope request, and Juba Arabic) and checks that each is answered with no invented defaults, no internal telemetry, and no estimate without an approved source. Finally it checks the announcer, the thread identifier, Arabic RTL, and the staff preview's heading, capability claims, combobox, and API denial. The exit code is non-zero if any check fails. It retries a navigation only on Chromium's `ERR_NETWORK_CHANGED`, which Docker interface changes can trigger, and records how many retries it made.
 
+To verify the OAuth 2.1 + PKCE `S256` SSO flow (discovery, JWKS, path-traversal blocking, exact `redirect_uri` / `client_id` binding on `/auth` and `/token`, single-use code replay blocking, front-channel `GET`/`POST` logout CSRF & forced-logout checks, browser sign-out cookie/token revocation, `?next=` role clamping, and four-role dashboard isolation for `ssra_admin`, `ssra_staff`, `ssra_auditor`, and `verified_taxpayer`) using `.env` reference credentials (without printing or logging secrets):
+
+- **Local operator stack:**
+  ```bash
+  node tools/verify_hf_auth_and_isolation.mjs \
+    --url http://127.0.0.1:3033 --env .env
+  ```
+- **Hosted Hugging Face R&D Space:**
+  ```bash
+  node tools/verify_hf_auth_and_isolation.mjs \
+    --url https://landwind22-ssra-assist.hf.space --env .env
+  ```
+
+Note: Back-channel logout (`POST /api/auth/backchannel-logout`) signature verification, `jti` replay protection, and `sid`/`sub` session invalidation require separate verification via the BFF unit/security suites (`apps/web/tests/web.test.ts`, `libs/ssra_security/tests/test_security.py`) and are not exercised by `verify_hf_auth_and_isolation.mjs`.
+
 ## Layer 2: Core API and agent runtime
 
 ```bash
