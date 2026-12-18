@@ -171,9 +171,11 @@ class GovernedMcpGatewayClient:
     ) -> None:
         """Scan MCP tool descriptions and JSON schemas for embedded prompt injection (CSA July 2026 MCP03:2025)."""
         desc_scan = check_prompt_injection(description)
-        in_scan = check_prompt_injection(json.dumps(input_schema, sort_keys=True))
+        in_scan = check_prompt_injection(
+            json.dumps(input_schema, sort_keys=True, ensure_ascii=False)
+        )
         out_scan = (
-            check_prompt_injection(json.dumps(output_schema, sort_keys=True))
+            check_prompt_injection(json.dumps(output_schema, sort_keys=True, ensure_ascii=False))
             if output_schema is not None
             else None
         )

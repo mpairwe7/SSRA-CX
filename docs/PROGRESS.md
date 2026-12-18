@@ -5,6 +5,20 @@
 **Current Status:** Phases 0–4 contain reference implementations; Gates R0 and R1 are approved for non-production remediation. Production readiness remains blocked by provider, staff identity, analytics provenance, durable-state questions, artifact/model trust, and later phase gates. Local verification is separate from production approval.
 **Single Source of Truth:** [`docs/00-master-prompt.md`](./00-master-prompt.md)
 
+## 0.38 Data Ingestion Pipeline, OWASP Agentic Security (`ASI01`/`ASI06`/`MCP06`) & ISO/IEC 42001 Data Governance Hardening (2026-12-18)
+
+- **Phase 1 — Data Ingestion Pipeline & Corpus Governance Hardening (`services/workers/src/ssra_workers/ingestion.py`, `tools/ingest_public_corpus.py`, `knowledge/snapshot-manifest-2026.10.1.json`):**
+  - Added `sanitise_ingestion_text()` defending against December 2026 Split-View PDF (`arXiv:2606.15020v2`) and CrackedPDFs (`arXiv:2607.19396v2`) attacks: blocks Unicode Tag steganography (`U+E0000`–`U+E007F`), hidden CSS (`display:none`, `visibility:hidden`, `opacity:0`, `font-size:0`), 6-pass canonicalized/homoglyph indirect prompt injections, and unredacted personal TINs or private keys in `PUBLIC` statutory documents.
+  - Added `_verify_data_governance_and_lineage()` in `tools/ingest_public_corpus.py` enforcing ISO/IEC 42001 Annex A.7 & EU AI Act Art. 10 controls (unique chunk IDs, 100% `doc_id` foreign-key lineage vs `knowledge/sources.yaml`, bi-temporal `effective_to >= effective_from` ordering, steganography-free chunks, and PII/secret-free `PUBLIC` chunks) and emitting a structured `data_governance` attestation block in `knowledge/snapshot-manifest-2026.10.1.json`.
+- **Phase 2 — Cross-Agentic Security Hardening (`services/agent-runtime/src/ssra_runtime/guardrails/injection.py`, `services/agent-runtime/src/ssra_runtime/memory.py`, `libs/ssra_mcp/src/ssra_mcp/sanitiser.py`):**
+  - Upgraded `injection.py` to 7-pass canonicalization with Unicode Tag block (`U+E0000`–`U+E007F`) ASCII-smuggling decoding and explicit `UNICODE_TAG_STEGANOGRAPHY` blocking (`ASI01`).
+  - Hardened `libs/ssra_mcp/src/ssra_mcp/sanitiser.py` (`_BIDI_AND_STEGO_RE`, `_HTML_COMMENT_RE`, expanded `MCP06` injection patterns) so tool outputs cannot smuggle hidden instructions past sanitisation (`ASI02`/`MCP06`).
+  - Hardened `memory.py` (`strip_financial_figures_for_memory`) against **OWASP `ASI06` Memory & Context Poisoning**, running `check_prompt_injection()` + steganography stripping so adversarial instructions are replaced with `[REDACTED_ADVERSARIAL_MEMORY_CONTENT]` before Tier 2 episodic or Qdrant persistence.
+- **Phase 3 — CycloneDX 1.6 Data-BOM & Living-Docs Traceability (`tools/generate_sbom.py`, `infra/observability/cyclonedx-sbom.json`, `infra/observability/slsa-provenance-v1.json`, `docs/security/ingestion-agentic-data-governance-audit-2026-12.md`):**
+  - Enriched `ssra-knowledge-snapshot` with full CycloneDX 1.6 `data[]` dataset governance metadata (classification `PUBLIC_STATUTORY`, owners, ISO 42001 A.7 & RAGShield verification properties) and added `ssra-tax-facts-registry` as a SHA-256-hashed Data-BOM component.
+  - Published `docs/security/ingestion-agentic-data-governance-audit-2026-12.md` documenting all findings, verified research, and residual `OQ-009`/`OQ-015`/`OQ-018`/`OQ-019` fail-closed boundaries.
+- **Threat-model delta:** Closes Unicode Tag block (`U+E0000`–`U+E007F`) steganography across user input, ingestion, memory, and MCP tool outputs; blocks hidden CSS/Split-View PDF ingestion payloads and `PUBLIC` corpus PII leaks; closes `ASI06` persistent episodic memory poisoning; and establishes ISO/IEC 42001 Annex A.7 cryptographic lineage in the CycloneDX 1.6 Data-BOM. Zero new runtime dependencies added.
+
 ## 0.37 CPU Inference Serving Flow Optimization, Call Receptionist Robustness/UX Audit & December 2026 Living-Docs Traceability Skill (2026-12-18)
 
 - **CPU `llama.cpp b12464` & `faster-whisper` CTranslate2 int8 Serving Optimization (`services/llm-sunflower/entrypoint.sh`, `services/asr-whisper/server.py`, `infra/space/start.sh`, `Dockerfile`, `services/agent-runtime/src/ssra_runtime/nodes/llm_compose.py`):**

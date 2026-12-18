@@ -10,6 +10,15 @@
     "tax_facts": 58,
     "termbase_entries": 11
   },
+  "data_governance": {
+    "bitemporal_valid_chunks": 35,
+    "iso42001_annex_a7_verified": true,
+    "pii_free_public_chunks": 35,
+    "source_lineage_verified": true,
+    "standard": "ISO/IEC 42001 Annex A.7 & EU AI Act Art. 10",
+    "steganography_free_chunks": 35,
+    "unique_chunk_ids": 35
+  },
   "locales_covered": [
     "ar",
     "bfa",

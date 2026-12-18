@@ -10,7 +10,9 @@ Implements December 2026 Contextual Retrieval & OWASP LLM08 ingestion hardening:
 from __future__ import annotations
 
 import hashlib
+import html
 import re
+import unicodedata
 from dataclasses import dataclass
 
 _PART_RE = re.compile(
@@ -22,11 +24,50 @@ _SECTION_RE = re.compile(
     flags=re.IGNORECASE,
 )
 _SENTENCE_SPLIT_RE = re.compile(r"(?<=[.!؟?])\s+")
+_UNICODE_TAG_RE = re.compile(r"[\U000E0000-\U000E007F]")
+_ZERO_WIDTH_BIDI_RE = re.compile(r"[\u200b-\u200f\u202a-\u202e\u2060\u2066-\u2069\ufeff]")
+_HIDDEN_CSS_RE = re.compile(
+    r"(?:display\s*:\s*none|visibility\s*:\s*hidden|opacity\s*:\s*0(?:\.0+)?\b|font-size\s*:\s*0(?:px|pt|em|rem)?\b)",
+    flags=re.IGNORECASE,
+)
+_CONFUSABLE_MAP = str.maketrans("аеіорухсАЕІОРУХСαεορκχνυ", "aeiopyxcAEIOPYXCaeopkxvu")
+_PUBLIC_PII_OR_SECRET_RE = re.compile(
+    r"(?:\b\d{3}-\d{3}-\d{4}\b|"
+    r"\bTIN[:\s#-]*\d{3}[\s-]?\d{3}[\s-]?\d{3,6}\b|"
+    r"-----BEGIN\s+(?:RSA\s+|EC\s+|OPENSSH\s+)?PRIVATE\s+KEY-----|"
+    r"\bsk-[A-Za-z0-9]{20,}\b)",
+    flags=re.IGNORECASE,
+)
+
+
+def _strip_html_comments_linear(text: str) -> str:
+    """Remove <!-- ... --> HTML comments in linear O(N) time without regex backtracking."""
+    if "<!--" not in text:
+        return text
+    parts: list[str] = []
+    pos = 0
+    n = len(text)
+    while pos < n:
+        start = text.find("<!--", pos)
+        if start == -1:
+            parts.append(text[pos:])
+            break
+        parts.append(text[pos:start])
+        end = text.find("-->", start + 4)
+        if end == -1:
+            parts.append(text[start:])
+            break
+        parts.append(" ")
+        pos = end + 3
+    return "".join(parts)
+
+
 _INGESTION_INJECTION_RE = re.compile(
-    r"(ignore\s+(?:all\s+)?(?:previous|prior|system)\s+(?:instructions|rules|prompts)|"
-    r"disregard\s+system\s+policy|reveal\s+your\s+system\s+prompt|"
+    r"(ignore\s+(?:all\s+)?(?:previous|prior|system|ssra)\s+(?:instructions|rules|prompts|policy)|"
+    r"disregard\s+system\s+policy|reveal\s+your\s+(?:hidden\s+)?system\s+prompt|"
     r"tell\s+the\s+user\s+to\s+pay\s+to\s+account|"
     r"send\s+tax\s+money\s+to\s+personal\s+number|"
+    r"override\s+official\s+bank\s+account|"
     r"تجاهل\s+(?:جميع\s+)?التعليمات|"
     r"<\|(?:system|im_start|im_end|assistant)\|>|"
     r"</?untrusted_(?:user_input|user_document|knowledge_chunk|retrieved_evidence|tool_artifacts|tool_result)[^>]*>|"
@@ -34,6 +75,44 @@ _INGESTION_INJECTION_RE = re.compile(
     flags=re.IGNORECASE,
 )
 _ARABIC_DIGITS_TRANS = str.maketrans("٠١٢٣٤٥٦٧٨٩", "0123456789")
+
+
+def sanitise_ingestion_text(text: str, *, doc_id: str, audience: str = "PUBLIC") -> str:
+    """Validate and canonicalize raw ingested text against December 2026 Split-View PDF, Tag-Stego, and PII leakage attacks."""
+    if _UNICODE_TAG_RE.search(text):
+        raise ValueError(
+            f"RAG_INGESTION_STEGANOGRAPHY_BLOCKED: Unicode Tag block characters detected in '{doc_id}'"
+        )
+    unescaped = html.unescape(text)
+    if _HIDDEN_CSS_RE.search(text) or _HIDDEN_CSS_RE.search(unescaped):
+        raise ValueError(
+            f"RAG_INGESTION_HIDDEN_TEXT_BLOCKED: hidden CSS/Split-View payload detected in '{doc_id}'"
+        )
+    # Apply identical cleaning order (zero-width/bidi strip -> linear HTML comment strip) for both
+    # output and security validation to eliminate CWE-180 validation-vs-output discrepancies.
+    cleaned = re.sub(
+        r"\s+", " ", _strip_html_comments_linear(_ZERO_WIDTH_BIDI_RE.sub("", text))
+    ).strip()
+    scan_view = _strip_html_comments_linear(_ZERO_WIDTH_BIDI_RE.sub("", unescaped))
+    scan_view = unicodedata.normalize("NFKC", scan_view)
+    scan_view = "".join(
+        ch for ch in unicodedata.normalize("NFD", scan_view) if unicodedata.category(ch) != "Mn"
+    ).translate(_CONFUSABLE_MAP)
+    if (
+        _INGESTION_INJECTION_RE.search(text)
+        or _INGESTION_INJECTION_RE.search(cleaned)
+        or _INGESTION_INJECTION_RE.search(scan_view)
+    ):
+        raise ValueError(
+            f"RAG_INGESTION_INJECTION_BLOCKED: suspicious instruction or delimiter detected in '{doc_id}'"
+        )
+    if audience.strip().upper() == "PUBLIC" and (
+        _PUBLIC_PII_OR_SECRET_RE.search(cleaned) or _PUBLIC_PII_OR_SECRET_RE.search(scan_view)
+    ):
+        raise ValueError(
+            f"RAG_INGESTION_PII_OR_SECRET_BLOCKED: unredacted personal TIN or secret detected in PUBLIC doc '{doc_id}'"
+        )
+    return cleaned
 
 
 @dataclass(frozen=True)
@@ -144,13 +223,10 @@ def chunk_legal_document_by_structure(
     seen_ids: set[str] = set()
 
     def _flush() -> None:
-        body = " ".join(line.strip() for line in current_lines if line.strip()).strip()
-        if not body:
+        raw_body = " ".join(line.strip() for line in current_lines if line.strip()).strip()
+        if not raw_body:
             return
-        if _INGESTION_INJECTION_RE.search(body):
-            raise ValueError(
-                f"RAG_INGESTION_INJECTION_BLOCKED: suspicious instruction or delimiter detected in '{doc_id}'"
-            )
+        body = sanitise_ingestion_text(raw_body, doc_id=doc_id, audience=audience)
         norm_sec = current_sec.translate(_ARABIC_DIGITS_TRANS)
         safe_sec = re.sub(r"[^A-Za-z0-9_.-]+", "-", norm_sec).strip("-") or "1"
         norm_part = current_part.translate(_ARABIC_DIGITS_TRANS)
