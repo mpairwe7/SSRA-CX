@@ -51,10 +51,33 @@ _CONTEXTUAL_PROMPT_INJECTION_RE = re.compile(
 _BIDI_AND_STEGO_RE = re.compile(
     r"[\u200b-\u200f\u202a-\u202e\u2060\u2066-\u2069\ufeff\U000E0000-\U000E007F]"
 )
-_HTML_COMMENT_RE = re.compile(r"<!--.*?-->", flags=re.DOTALL)
 _ANSI_ESCAPE_RE = re.compile(
     r"(?:\x1b\[[0-9;?]*[A-Za-z]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x9b[0-9;?]*[A-Za-z])"
 )
+
+
+def _strip_html_comments_linear(text: str) -> str:
+    """Remove <!-- ... --> HTML comments in O(N) time without regex suffix backtracking."""
+    if "<!--" not in text:
+        return text
+    parts: list[str] = []
+    pos = 0
+    n = len(text)
+    while pos < n:
+        start = text.find("<!--", pos)
+        if start == -1:
+            parts.append(text[pos:])
+            break
+        parts.append(text[pos:start])
+        end = text.find("-->", start + 4)
+        if end == -1:
+            parts.append(text[start:])
+            break
+        parts.append(" ")
+        pos = end + 3
+    return "".join(parts)
+
+
 _OPEN_REDIRECT_QUERY_RE = re.compile(
     r"(?:^|[&#?;])(?:redirect|redirect_uri|redirect_url|return|return_to|returnurl|next|url|goto|continue|dest|destination|target|callback)=",
     flags=re.IGNORECASE,
@@ -110,7 +133,7 @@ def scrub_untrusted_urls_and_cap_length(text: str, max_len: int = MAX_STRING_FIE
         return f"[REDACTED_UNALLOWLISTED_URL]{trailing}"
 
     scrubbed = _BIDI_AND_STEGO_RE.sub("", text)
-    scrubbed = _HTML_COMMENT_RE.sub(" ", scrubbed)
+    scrubbed = _strip_html_comments_linear(scrubbed)
     scrubbed = _ANSI_ESCAPE_RE.sub("", scrubbed)
     scrubbed = _DELIMITER_BREAKOUT_RE.sub("[REDACTED_DELIMITER_BREAKOUT]", scrubbed)
     scrubbed = _CONTEXTUAL_PROMPT_INJECTION_RE.sub(

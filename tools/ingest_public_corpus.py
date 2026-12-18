@@ -40,7 +40,10 @@ _INVISIBLE_STEGO_RE = re.compile(
     r"[\u200b-\u200f\u202a-\u202e\u2060\u2066-\u2069\ufeff\U000E0000-\U000E007F]"
 )
 _PUBLIC_PII_OR_SECRET_RE = re.compile(
-    r"(?:\b\d{3}-\d{3}-\d{4}\b|-----BEGIN\s+(?:RSA\s+|EC\s+|OPENSSH\s+)?PRIVATE\s+KEY-----|\bsk-[A-Za-z0-9]{20,}\b)",
+    r"(?:\b\d{3}-\d{3}-\d{4}\b|"
+    r"\bTIN[:\s#-]*\d{3}[\s-]?\d{3}[\s-]?\d{3,6}\b|"
+    r"-----BEGIN\s+(?:RSA\s+|EC\s+|OPENSSH\s+)?PRIVATE\s+KEY-----|"
+    r"\bsk-[A-Za-z0-9]{20,}\b)",
     flags=re.IGNORECASE,
 )
 _MACRO_POLICY_TARGETS = {"6"}  # 6% Tax-to-GDP ratio by 2027 vision target in SSRA Act 2023
@@ -124,9 +127,14 @@ def _verify_data_governance_and_lineage(
     stego_free = 0
 
     for chk in chunks:
-        cid = str(chk.get("id", "")).strip()
-        if not cid or cid in seen_chunk_ids:
-            raise ValueError(f"Data governance violation: missing or duplicate chunk id '{cid}'")
+        raw_id = chk.get("id")
+        if not isinstance(raw_id, str) or not raw_id.strip():
+            raise ValueError(
+                f"Data governance violation: missing or non-string chunk id {raw_id!r}"
+            )
+        cid = raw_id.strip()
+        if cid in seen_chunk_ids:
+            raise ValueError(f"Data governance violation: duplicate chunk id '{cid}'")
         seen_chunk_ids.add(cid)
 
         doc_id = str(chk.get("doc_id", "")).strip()
@@ -155,7 +163,7 @@ def _verify_data_governance_and_lineage(
             )
         stego_free += 1
 
-        audience = str(chk.get("audience", "PUBLIC")).upper()
+        audience = str(chk.get("audience") or "PUBLIC").strip().upper()
         if audience == "PUBLIC":
             if _PUBLIC_PII_OR_SECRET_RE.search(combined):
                 raise ValueError(f"Data governance PII/secret violation in PUBLIC chunk '{cid}'")
