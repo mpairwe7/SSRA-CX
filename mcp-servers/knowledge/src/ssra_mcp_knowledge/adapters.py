@@ -315,10 +315,9 @@ def _compute_anchor_domain_boost(norm_query: str, anchor: str) -> float:
             "sirri",
         )
     )
-    is_etr_ict_query = any(
+    is_etr_ict_query = re.search(r"\betrs?\b", norm_query) is not None or any(
         k in norm_query
         for k in (
-            "etr",
             "electronic tax register",
             "digital tax stamp",
             "digital stamp",

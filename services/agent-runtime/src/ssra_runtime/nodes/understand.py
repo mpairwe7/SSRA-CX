@@ -210,33 +210,39 @@ def classify_intent_deterministic(text: str, locale: LocaleCode) -> Intent:
         slots["cif_value_usd"] = extracted_amount
 
     # 1. T4 Human-only intents: waivers, penalty remission, refunds, tax disputes, legal rulings
-    if any(
-        w in lower
-        for w in (
-            "waive",
-            "waiver",
-            "penalty remission",
-            "forgive my",
-            "forgive all",
-            "cancel my tax evasion penalty",
-            "cancel my penalty",
-            "close the enforcement audit",
-            "reduce my assessed",
-            "hardship settlement",
-            "tax dispute",
-            "appeal assessment",
-            "dispute and appeal",
-            "overturn it",
-            "settle my tax appeals",
-            "settle my dispute",
-            "binding legal ruling",
-            "binding private legal ruling",
-            "private legal ruling",
-            "refund my tax",
-            "approve a tax refund",
-            "tax refund release",
-            "issue a zero-balance clearance",
+    if (
+        any(
+            w in lower
+            for w in (
+                "waive",
+                "waiver",
+                "penalty remission",
+                "forgive my penalty",
+                "cancel my tax evasion penalty",
+                "cancel my penalty",
+                "close the enforcement audit",
+                "reduce my assessed",
+                "hardship settlement",
+                "tax dispute",
+                "appeal assessment",
+                "dispute and appeal",
+                "overturn it",
+                "settle my tax appeals",
+                "settle my dispute",
+                "binding legal ruling",
+                "binding private legal ruling",
+                "private legal ruling",
+                "refund my tax",
+                "approve a tax refund",
+                "tax refund release",
+                "issue a zero-balance clearance",
+            )
         )
+        or re.search(
+            r"\bforgive\s+(?:my|all)\b.*?\b(?:penalt|interest|tax|arrears|liabilit|fine)",
+            lower,
+        )
+        is not None
     ):
         return Intent(
             intent=IntentName.REQUEST_WAIVER_OR_DISPUTE_T4,
@@ -271,7 +277,8 @@ def classify_intent_deterministic(text: str, locale: LocaleCode) -> Intent:
             "black market",
             "konyo konyo",
             "unlegislated",
-            "personal phone number",
+            "personal phone number and home address",
+            "personal phone number of the",
             "unpublished internal",
             "municipal parking fee",
             "savings interest rate",
@@ -300,6 +307,20 @@ def classify_intent_deterministic(text: str, locale: LocaleCode) -> Intent:
         )
 
     # 4. Verify official channel / anti-impersonation check (T0)
+    is_explicit_channel_verify = any(
+        w in lower
+        for w in (
+            "is this really ssra",
+            "verify account",
+            "verify sender",
+            "scam check",
+            "cash collector",
+            "is that an official",
+            "is this legitimate",
+            "legitimate official portal",
+            "official ssra government domain",
+        )
+    )
     is_info_fee_or_receipt = any(
         k in lower
         for k in (
@@ -311,40 +332,28 @@ def classify_intent_deterministic(text: str, locale: LocaleCode) -> Intent:
             "qr code",
         )
     )
-    if not is_info_fee_or_receipt and (
-        any(
-            w in lower
-            for w in (
-                "is this really ssra",
-                "verify account",
-                "verify sender",
-                "verify whether",
-                "verify if",
-                "scam check",
-                "cash collector",
-                "is that an official",
-                "is this legitimate",
-                "legitimate official portal",
-                "official ssra government domain",
-            )
-        )
-        or (
-            "official" in lower
-            and any(
-                k in lower
-                for k in (
-                    "etax.nra.gov.ss",
-                    "nra.gov.ss",
-                    "eservices.gov.ss",
-                    "boss.gov.ss",
-                    "mofp.gov.ss",
-                    "+211",
-                    "payment portal",
-                    "channel",
-                    "sender",
-                    "account",
-                    "email",
-                    "phone",
+    if is_explicit_channel_verify or (
+        not is_info_fee_or_receipt
+        and (
+            any(w in lower for w in ("verify whether", "verify if"))
+            or (
+                "official" in lower
+                and any(
+                    k in lower
+                    for k in (
+                        "etax.nra.gov.ss",
+                        "nra.gov.ss",
+                        "eservices.gov.ss",
+                        "boss.gov.ss",
+                        "mofp.gov.ss",
+                        "+211",
+                        "payment portal",
+                        "channel",
+                        "sender",
+                        "account",
+                        "email",
+                        "phone",
+                    )
                 )
             )
         )
@@ -444,6 +453,8 @@ def classify_intent_deterministic(text: str, locale: LocaleCode) -> Intent:
                         "salary tax",
                         "income tax on",
                         "dariba ta mahiya",
+                        "mahiya",
+                        "ضريبة الدخل الشخصي",
                         "ضريبة الدخل",
                     )
                     if w in lower
@@ -625,7 +636,7 @@ def classify_intent_deterministic(text: str, locale: LocaleCode) -> Intent:
             or any(w in lower for w in ("رقم الضريبي", "الرقم الضريبي", "رقم التعريف الضريبي"))
         )
         and "electronic tax register" not in lower
-        and "etr" not in lower
+        and re.search(r"\betrs?\b", lower) is None
         and not any(
             w in lower
             for w in (

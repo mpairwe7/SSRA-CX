@@ -242,7 +242,7 @@ def compose_node(state: ConversationGraphState) -> dict[str, Any]:
                 f"تقدير فقط (ليس تقييماً رسمياً — ESTIMATE ONLY): لراتب شهري إجمالي قدره {gross} SSP، "
                 f"تُقدَّر ضريبة الدخل الشخصي الشهرية (PAYE) بمبلغ {tax} SSP (بنسبة فعلية {eff}%)، "
                 f"بصافي راتب شهري يُقدَّر بمبلغ {net} SSP. تُقدَّم إقرارات PAYE الشهرية وتُسدد عبر "
-                f"https://etax.nra.gov.ss/ قبل اليوم {due_day} من الشهر التالي (بتوقيت جوبا Africa/Juba)."
+                f"https://etax.nra.gov.ss/ بحلول اليوم {due_day} من الشهر التالي (بتوقيت جوبا Africa/Juba)."
             )
         else:
             text = (

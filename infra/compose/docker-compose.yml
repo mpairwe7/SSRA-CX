@@ -175,7 +175,7 @@ services:
     environment:
       SSRA_GATEWAY_ROUTES_FILE: /etc/agentgateway/routes.yaml
       SSRA_LLM_UPSTREAM_URL: ${SSRA_LLM_UPSTREAM_URL:-http://sunflower-llm:8001/v1}
-      SSRA_LLM_FORCED_MODEL: ${SSRA_LLM_FORCED_MODEL:-ssra-sovereign/sunflower-qwen3.5-9b}
+      SSRA_LLM_MODEL: ${SSRA_LLM_MODEL:-ssra-sovereign/sunflower-qwen3.5-9b}
     expose:
       - "8090"
     volumes:
