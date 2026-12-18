@@ -17,6 +17,7 @@ import hmac
 import json
 import os
 import re
+import unicodedata
 from datetime import date
 from pathlib import Path
 from urllib.parse import urlparse
@@ -36,9 +37,7 @@ MANIFEST_OUT = ROOT / "knowledge" / "snapshot-manifest-2026.10.1.json"
 
 _PERCENT_RE = re.compile(r"\b(\d+(?:\.\d+)?)%")
 _URL_RE = re.compile(r"https?://[^\s)\]>\"',;]+", flags=re.IGNORECASE)
-_INVISIBLE_STEGO_RE = re.compile(
-    r"[\u200b-\u200f\u202a-\u202e\u2060\u2066-\u2069\ufeff\U000E0000-\U000E007F]"
-)
+_INVISIBLE_STEGO_RE = re.compile(r"[\uFE00-\uFE0F\U000E0000-\U000E007F\U000E0100-\U000E01EF]")
 _PUBLIC_PII_OR_SECRET_RE = re.compile(
     r"(?:\b\d{3}-\d{3}-\d{4}\b|"
     r"\bTIN[:\s#-]*\d{3}[\s-]?\d{3}[\s-]?\d{3,6}\b|"
@@ -157,9 +156,11 @@ def _verify_data_governance_and_lineage(
         combined = (
             f"{chk.get('doc_title', '')}\n{chk.get('section_anchor', '')}\n{chk.get('content', '')}"
         )
-        if _INVISIBLE_STEGO_RE.search(combined):
+        if _INVISIBLE_STEGO_RE.search(combined) or any(
+            unicodedata.category(ch) == "Cf" for ch in combined
+        ):
             raise ValueError(
-                f"Data governance steganography violation: invisible/tag/bidi characters in chunk '{cid}'"
+                f"Data governance steganography violation: invisible Cf/tag/variation-selector characters in chunk '{cid}'"
             )
         stego_free += 1
 

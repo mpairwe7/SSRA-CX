@@ -5,6 +5,14 @@
 **Current Status:** Phases 0–4 contain reference implementations; Gates R0 and R1 are approved for non-production remediation. Production readiness remains blocked by provider, staff identity, analytics provenance, durable-state questions, artifact/model trust, and later phase gates. Local verification is separate from production approval.
 **Single Source of Truth:** [`docs/00-master-prompt.md`](./00-master-prompt.md)
 
+## 0.39 QA Audit Gap Closure — `RAG-Pull` Unicode `Cf`/Variation-Selector Defense, CSS Hex Escape Blocking, Split-`ASI06` Memory Guard & Verified-Silence ASR Short-Circuit (2026-12-18)
+
+- **Closed `GAP-01` & `GAP-03` (`RAG-Pull` `arXiv:2510.11195v2` & OWASP LLM 2026 Strategy #5 — `guardrails/injection.py`, `libs/ssra_mcp/sanitiser.py`, `services/workers/ingestion.py`, `tools/ingest_public_corpus.py`, `memory.py`):** Replaced partial zero-width/bidi allowlists with complete Unicode General Category `Cf` (all 120 invisible format characters including `U+00AD` soft hyphen) + Variation Selector (`U+FE00`–`U+FE0F`, `U+E0100`–`U+E01EF`) stripping across input guard, ingestion, corpus manifest, memory, and MCP output sanitiser, and added explicit `UNICODE_VARIATION_SELECTOR_STEGO` blocking.
+- **Closed `GAP-02` (`OpenRAG-Soc` ACM WebConf 2026 — `services/workers/ingestion.py`):** Added CSS Syntax Level 3 backslash hex-escape decoding (`\64 isplay:none` → `display:none`) and extended hidden-carrier rejection to `aria-hidden="true"`, `<style>` tags, and `color: transparent` / `rgba(..., 0)`.
+- **Closed `GAP-04` (Voice Silence ASR 27.4s Tail — `services/voice/src/ssra_voice/__init__.py`):** Added structured `last_outcome` (`accept` | `no_speech` | `unreliable` | `error`) on `LocalWhisperAsrClient` so authoritatively verified silence (`no_speech` / empty VAD segments) short-circuits in `<2s` with `silence_detected: True`, while unreliable hallucinations and HTTP errors continue falling through to Cloudflare Workers AI / Gemini.
+- **Closed `GAP-05b` (Split-Payload `ASI06` Memory Drift — `services/agent-runtime/src/ssra_runtime/memory.py`):** Added `_MEMORY_UNTRUSTED_INSTRUCTION_RE` + full Unicode `Cf`/Variation-Selector scrubbing in `strip_financial_figures_for_memory()` to neutralize split payment-diversion / override fragments before Tier 2 persistence.
+- **Threat-model delta:** Closes reproduced `U+00AD` soft-hyphen `Cf` bypasses across runtime and ingestion, closes CSS hex-escape Split-View payloads, closes Variation Selector byte-smuggling, and eliminates the 27.4s silence-ASR latency tail on Call Receptionist. Zero new runtime dependencies added.
+
 ## 0.38 Data Ingestion Pipeline, OWASP Agentic Security (`ASI01`/`ASI06`/`MCP06`) & ISO/IEC 42001 Data Governance Hardening (2026-12-18)
 
 - **Phase 1 — Data Ingestion Pipeline & Corpus Governance Hardening (`services/workers/src/ssra_workers/ingestion.py`, `tools/ingest_public_corpus.py`, `knowledge/snapshot-manifest-2026.10.1.json`):**
