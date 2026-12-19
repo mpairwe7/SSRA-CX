@@ -16,6 +16,8 @@ import httpx
 DEFAULT_HF_SPACE_URL = "https://landwind22-ssra-assist.hf.space"
 PRIMARY_ASR_MODEL = "Sunbird/faster-whisper-51-african-languages"
 PRIMARY_ASR_BACKEND = "local_faster_whisper_cpu_int8"
+PRIMARY_TTS_MODEL = "mradermacher/orpheus-3b-tts-multilingual-GGUF"
+PRIMARY_TTS_BACKEND = "local_orpheus_gguf_q4_k_m"
 
 
 def _post_json(
@@ -66,9 +68,14 @@ def _assert_engine_disclosed(payload: dict[str, Any], where: str) -> dict[str, A
     return engine
 
 
-def run_regression_suite(base_url: str, *, require_primary_asr: bool = True) -> dict[str, Any]:
-    """Run the suite. By default the English ASR round trip must be answered by the primary CPU STT
-    model (ADR-033); pass require_primary_asr=False to accept any tier (fallback-chain check only)."""
+def run_regression_suite(
+    base_url: str,
+    *,
+    require_primary_asr: bool = True,
+    require_primary_tts: bool = True,
+) -> dict[str, Any]:
+    """Run the suite. By default English ASR is answered by primary CPU faster-whisper (ADR-033)
+    and English TTS by primary CPU Orpheus-3B Q4_K_M GGUF (ADR-039)."""
     base = base_url.rstrip("/")
     results: list[dict[str, Any]] = []
     started_at = time.perf_counter()
@@ -93,15 +100,22 @@ def run_regression_suite(base_url: str, *, require_primary_asr: bool = True) -> 
     assert len(tts_chain) >= 4 and tts_chain[0].get("provider") == "local_hf_cache", (
         f"Unexpected TTS fallback chain: {tts_chain}"
     )
+    if require_primary_tts:
+        assert tts_chain[0].get("model") == PRIMARY_TTS_MODEL, (
+            f"Expected {PRIMARY_TTS_MODEL} at TTS tier 1: {tts_chain}"
+        )
     assert tts_chain[2].get("provider") == "cloudflare_workers_ai", (
         f"Expected Cloudflare Workers AI at TTS tier 3: {tts_chain}"
     )
-    assert cf_cfg.get("stt_fallback_active") is True, (
-        f"Expected stt_fallback_active=True on target {base}: {cf_cfg}"
-    )
-    assert cf_cfg.get("tts_fallback_active") is True, (
-        f"Expected tts_fallback_active=True on target {base}: {cf_cfg}"
-    )
+    engines = status_body.get("speech_engines") or {}
+    if not require_primary_asr or not (engines.get("stt") or {}).get("local"):
+        assert cf_cfg.get("stt_fallback_active") is True, (
+            f"Expected stt_fallback_active=True on target {base}: {cf_cfg}"
+        )
+    if not require_primary_tts or not (engines.get("tts") or {}).get("local"):
+        assert cf_cfg.get("tts_fallback_active") is True, (
+            f"Expected tts_fallback_active=True on target {base}: {cf_cfg}"
+        )
     results.append(
         {
             "check": "1_voice_status_and_fallback_chain",
@@ -112,7 +126,7 @@ def run_regression_suite(base_url: str, *, require_primary_asr: bool = True) -> 
         }
     )
 
-    # 2. Direct TTS synthesis via Cloudflare fallback (/api/voice/tts)
+    # 2. Direct TTS synthesis (primary local Orpheus-3B Q4_K_M GGUF unless fallback is allowed)
     tts_prompt = (
         "Welcome to the South Sudan Revenue Authority Call Receptionist. "
         "PAYE monthly returns are due by the fifteenth of the following month."
@@ -120,13 +134,20 @@ def run_regression_suite(base_url: str, *, require_primary_asr: bool = True) -> 
     tts_code, tts_body = _post_json(
         f"{base}/api/voice/tts",
         {"text": tts_prompt, "locale": "en"},
-        timeout=30.0,
+        timeout=45.0,
     )
     assert tts_code == 200, f"/api/voice/tts returned {tts_code}: {tts_body}"
     assert tts_body.get("status") == "ok", f"TTS synthesis failed: {tts_body}"
     assert int(tts_body.get("audio_bytes_len") or 0) > 1000, f"TTS audio too short: {tts_body}"
     audio_b64 = str(tts_body.get("audio_base64") or "")
     tts_engine = _assert_engine_disclosed(tts_body, "/api/voice/tts")
+    if require_primary_tts:
+        assert tts_body.get("backend") == PRIMARY_TTS_BACKEND, (
+            f"TTS was not answered by primary local Orpheus GGUF ({PRIMARY_TTS_BACKEND}): {tts_body}"
+        )
+        assert tts_engine.get("tier") == "local" and tts_engine.get("fallback_used") is False, (
+            f"Expected local primary TTS engine metadata: {tts_engine}"
+        )
     assert len(audio_b64) > 1000, "Missing audio_base64 in TTS response"
     results.append(
         {
@@ -404,8 +425,18 @@ def main() -> int:
         help="Accept an ASR answer from any tier (fallback-chain check) instead of requiring "
         f"the primary CPU STT model {PRIMARY_ASR_MODEL}.",
     )
+    parser.add_argument(
+        "--allow-tts-fallback",
+        action="store_true",
+        help="Accept a TTS answer from any tier (fallback-chain check) instead of requiring "
+        f"the primary CPU TTS model {PRIMARY_TTS_MODEL}.",
+    )
     args = parser.parse_args()
-    summary = run_regression_suite(args.url, require_primary_asr=not args.allow_asr_fallback)
+    summary = run_regression_suite(
+        args.url,
+        require_primary_asr=not args.allow_asr_fallback,
+        require_primary_tts=not args.allow_tts_fallback,
+    )
     print(json.dumps(summary, indent=2))
     return 0
 

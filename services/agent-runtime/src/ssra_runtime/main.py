@@ -56,6 +56,7 @@ from ssra_voice import (
     describe_speech_engine,
     get_cloudflare_voice_fallback_config,
     get_local_asr_transcriber,
+    get_local_tts_synthesizer,
     resolve_voice_fallback_chain,
     speech_engine_availability,
     synthesize_with_cloudflare_fallback,
@@ -1030,5 +1031,9 @@ def create_runtime_app(
     return app
 
 
-# ADR-0033: tier-1 ASR is the local Sunbird faster-whisper server when SSRA_LOCAL_ASR_URL is set.
-app = create_runtime_app(local_asr_transcriber=get_local_asr_transcriber())
+# ADR-0033 / ADR-0039: tier-1 ASR is local Sunbird faster-whisper when SSRA_LOCAL_ASR_URL is set,
+# and tier-1 TTS is local Orpheus-3B Multilingual Q4_K_M GGUF + SNAC ONNX when SSRA_LOCAL_TTS_URL is set.
+app = create_runtime_app(
+    local_asr_transcriber=get_local_asr_transcriber(),
+    local_tts_synthesizer=get_local_tts_synthesizer(),
+)

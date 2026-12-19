@@ -439,19 +439,82 @@
       "version": "4d4b8526f0a6624b75e4d3678fa26d3457667f06"
     },
     {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "e72b7bbabfab1fe19772b54e805aab902d92e080d7dc3a4a46c7161eb95d7037"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "modelCard": {
+        "modelParameters": {
+          "approach": {
+            "type": "supervised"
+          },
+          "architectureFamily": "llama.cpp-server",
+          "task": "tts_orpheus_multilingual"
+        }
+      },
+      "name": "mradermacher/orpheus-3b-tts-multilingual-GGUF",
+      "purl": "pkg:huggingface/mradermacher/orpheus-3b-tts-multilingual-GGUF@c3f6b05d876c51cc9e2321d705e9a856b26304cc",
+      "type": "machine-learning-model",
+      "version": "c3f6b05d876c51cc9e2321d705e9a856b26304cc"
+    },
+    {
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
       "modelCard": {
         "modelParameters": {
           "approach": {
             "type": "supervised"
           },
           "architectureFamily": "hf-transformers-offline",
-          "task": "tts_orpheus_multilingual"
+          "task": "tts_orpheus_multilingual_fp16"
         }
       },
       "name": "Sunbird/orpheus-3b-tts-multilingual",
       "purl": "pkg:huggingface/Sunbird/orpheus-3b-tts-multilingual@c44496fdfa162c4ecd15c846fcbcac15bba28951",
       "type": "machine-learning-model",
       "version": "c44496fdfa162c4ecd15c846fcbcac15bba28951"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "9e2991fce96c3b49c508304e656052f4f6b860fe8432164fcd976eee195fd4f0"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "modelCard": {
+        "modelParameters": {
+          "approach": {
+            "type": "supervised"
+          },
+          "architectureFamily": "onnxruntime-cpu",
+          "task": "tts_snac_vocoder"
+        }
+      },
+      "name": "onnx-community/snac_24khz-ONNX",
+      "purl": "pkg:huggingface/onnx-community/snac_24khz-ONNX@f317cdff7efb7b2a63148c9e68bbb0320fe629a1",
+      "type": "machine-learning-model",
+      "version": "f317cdff7efb7b2a63148c9e68bbb0320fe629a1"
     },
     {
       "data": [

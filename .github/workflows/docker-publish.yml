@@ -46,6 +46,7 @@ on:
       - ".dockerignore"
       - "infra/space/**"
       - "services/llm-sunflower/**"
+      - "services/tts-orpheus/**"
       - ".github/workflows/docker-publish.yml"
   workflow_dispatch:
     inputs:
