@@ -91,8 +91,10 @@ def _resolve_beam_size(raw: str | None, cpu_threads: int) -> int:
 
 
 BEAM_SIZE = _resolve_beam_size(os.environ.get("SSRA_ASR_BEAM_SIZE"), CPU_THREADS)
+MAX_NEW_TOKENS = max(32, min(448, int(os.environ.get("SSRA_ASR_MAX_NEW_TOKENS", "224"))))
 VAD_MIN_SILENCE_MS = max(100, int(os.environ.get("SSRA_ASR_VAD_MIN_SILENCE_MS", "350")))
 VAD_SPEECH_PAD_MS = max(50, int(os.environ.get("SSRA_ASR_VAD_SPEECH_PAD_MS", "200")))
+SILENCE_PEAK_THRESHOLD = 1e-4
 HOST = os.environ.get("SSRA_ASR_HOST", "127.0.0.1")
 PORT = int(os.environ.get("SSRA_ASR_PORT", "8003"))
 MAX_AUDIO_BYTES = int(os.environ.get("SSRA_ASR_MAX_AUDIO_BYTES", str(10 * 1024 * 1024)))
@@ -105,7 +107,15 @@ _ISO3 = {
     "zne": "zne", "shk": "shk", "sw": "swa", "fr": "fra", "ach": "ach", "luo": "luo",
 }  # fmt: skip
 
-_state: dict[str, Any] = {"model": None, "error": None, "language_map": {}}
+_state: dict[str, Any] = {
+    "model": None,
+    "error": None,
+    "language_map": {},
+    "warmup_ms": None,
+    "completed_requests": 0,
+    "silence_fast_bypasses": 0,
+    "total_decode_ms": 0.0,
+}
 _lock = threading.Lock()
 _busy = threading.BoundedSemaphore(1)  # CPU inference is serial; never queue work behind a stall
 
@@ -200,6 +210,7 @@ def _load_model() -> None:
             device=DEVICE,
             compute_type=COMPUTE_TYPE,  # quantizes the float16 checkpoint on the fly
             cpu_threads=CPU_THREADS,
+            num_workers=1,
         )
         _warm_up(model)
         with _lock:
@@ -225,33 +236,96 @@ def _one_second_of_silence() -> Any:
 
 
 def _warm_up(model: Any) -> None:
-    """Run one short decode before reporting ready, so the first caller does not pay for CPU
-    kernel selection, buffer allocation and page-in of the int8 weights."""
+    """Run one short deterministic decode before reporting ready, so the first caller does not pay
+    for CPU kernel selection, buffer allocation and page-in of the int8 weights."""
     try:
         language = _state["language_map"].get("eng", "en")
         started = time.monotonic()
         segments, _ = model.transcribe(
-            _one_second_of_silence(), language=language, beam_size=1, vad_filter=False
+            _one_second_of_silence(),
+            language=language,
+            beam_size=1,
+            best_of=1,
+            temperature=0.0,
+            without_timestamps=True,
+            condition_on_previous_text=False,
+            max_new_tokens=4,
+            vad_filter=False,
         )
         for _ in segments:
             pass
-        log.info("warm-up decode took %.1fs", time.monotonic() - started)
+        warmup_ms = round((time.monotonic() - started) * 1000.0, 1)
+        _state["warmup_ms"] = warmup_ms
+        log.info("warm-up decode took %.1fs", warmup_ms / 1000.0)
     except Exception as exc:  # a failed warm-up never blocks serving
         log.warning("warm-up skipped: %s", type(exc).__name__)
+
+
+def _is_near_digital_silence(pcm: Any) -> tuple[bool, float]:
+    """Return (is_silent, duration_seconds) when PCM float32 array is empty or below digital silence."""
+    if isinstance(pcm, (bytes, bytearray, memoryview, str)):
+        return False, 0.0
+    size_attr = getattr(pcm, "size", None)
+    if isinstance(size_attr, int):
+        n_samples = size_attr
+    else:
+        try:
+            n_samples = len(pcm)
+        except TypeError:
+            return False, 0.0
+    if n_samples <= 0:
+        return True, 0.0
+    duration = round(n_samples / float(SAMPLE_RATE), 2)
+    try:
+        peak = float(max(abs(float(pcm.max())), abs(float(pcm.min()))))
+    except AttributeError:
+        try:
+            peak = max((abs(float(x)) for x in pcm), default=0.0)
+        except (TypeError, ValueError):
+            return False, 0.0
+    return peak < SILENCE_PEAK_THRESHOLD, duration
 
 
 def transcribe(audio: bytes, language: str) -> dict[str, Any]:
     started = time.monotonic()
     pcm = decode_audio_bounded(audio)
+    is_silent, silent_duration = _is_near_digital_silence(pcm)
+    if is_silent:
+        decode_ms = round((time.monotonic() - started) * 1000.0, 1)
+        with _lock:
+            _state["completed_requests"] = int(_state["completed_requests"]) + 1
+            _state["silence_fast_bypasses"] = int(_state["silence_fast_bypasses"]) + 1
+            _state["total_decode_ms"] = float(_state["total_decode_ms"]) + decode_ms
+        return {
+            "text": "",
+            "language": language,
+            "duration_seconds": silent_duration,
+            "decode_ms": decode_ms,
+            "beam_size": BEAM_SIZE,
+            "cpu_threads": CPU_THREADS,
+            "segments": 0,
+            "segment_signals": [],
+            "no_speech_prob": 1.0,
+            "avg_logprob": 0.0,
+            "compression_ratio": 0.0,
+            "fast_silence_bypass": True,
+        }
+
     model = _state["model"]
     # December 2026 CTranslate2 CPU tuning: disable unused timestamp tokens, single deterministic
-    # temperature=0.0 pass (eliminates 6x fallback retry cascades), and tight conversational VAD.
+    # temperature=0.0 / best_of=1 pass (eliminates 6x fallback retry cascades), bounded decoder
+    # tokens, aligned Whisper thresholds, and tight conversational Silero VAD.
     segments, info = model.transcribe(
         pcm,
         language=language,
         beam_size=BEAM_SIZE,
+        best_of=1,
         temperature=0.0,
         without_timestamps=True,
+        max_new_tokens=MAX_NEW_TOKENS,
+        no_speech_threshold=0.6,
+        compression_ratio_threshold=2.4,
+        log_prob_threshold=-1.0,
         vad_filter=True,
         vad_parameters={
             "min_silence_duration_ms": VAD_MIN_SILENCE_MS,
@@ -270,6 +344,9 @@ def transcribe(audio: bytes, language: str) -> dict[str, Any]:
             }
         )
     decode_ms = round((time.monotonic() - started) * 1000.0, 1)
+    with _lock:
+        _state["completed_requests"] = int(_state["completed_requests"]) + 1
+        _state["total_decode_ms"] = float(_state["total_decode_ms"]) + decode_ms
     return {
         "text": " ".join(str(s["text"]) for s in seg_signals if s["text"]),
         "language": language,
@@ -311,6 +388,10 @@ class Handler(BaseHTTPRequestHandler):
             self._json(404, {"error": "not_found"})
             return
         if _state["model"] is not None:
+            completed = int(_state["completed_requests"])
+            avg_decode_ms = (
+                round(float(_state["total_decode_ms"]) / completed, 1) if completed > 0 else 0.0
+            )
             self._json(
                 200,
                 {
@@ -318,7 +399,12 @@ class Handler(BaseHTTPRequestHandler):
                     "model": MODEL_ID,
                     "revision": REVISION,
                     "beam_size": BEAM_SIZE,
+                    "max_new_tokens": MAX_NEW_TOKENS,
                     "cpu_threads": CPU_THREADS,
+                    "warmup_ms": _state["warmup_ms"],
+                    "completed_requests": completed,
+                    "silence_fast_bypasses": int(_state["silence_fast_bypasses"]),
+                    "avg_decode_ms": avg_decode_ms,
                 },
             )
         else:

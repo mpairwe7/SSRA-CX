@@ -11,10 +11,13 @@ import httpx
 import pytest
 from ssra_core import LocaleCode
 from ssra_voice import (
+    ASR_CHAIN_DEADLINE_BUDGET_SECONDS,
+    DEFAULT_LOCAL_ASR_TIMEOUT_SECONDS,
     LOCAL_FASTER_WHISPER_BACKEND,
     SUNBIRD_FASTER_WHISPER_REPO,
     LocalWhisperAsrClient,
     get_local_asr_transcriber,
+    reset_cloudflare_neuron_usage_for_tests,
     resolve_voice_fallback_chain,
     transcribe_with_cloudflare_fallback,
 )
@@ -123,15 +126,15 @@ def test_local_asr_config_and_chain() -> None:
     client = get_local_asr_transcriber(
         {"SSRA_LOCAL_ASR_URL": "http://127.0.0.1:8003", "SSRA_LOCAL_ASR_TIMEOUT_SECONDS": "bad"}
     )
-    assert client is not None and client.timeout_seconds == 8.0
+    assert client is not None and client.timeout_seconds == DEFAULT_LOCAL_ASR_TIMEOUT_SECONDS
     tuned = get_local_asr_transcriber(
         {"SSRA_LOCAL_ASR_URL": "http://127.0.0.1:8003", "SSRA_LOCAL_ASR_TIMEOUT_SECONDS": "7"}
     )
     assert tuned is not None and tuned.timeout_seconds == 7.0
     capped = get_local_asr_transcriber(
-        {"SSRA_LOCAL_ASR_URL": "http://127.0.0.1:8003", "SSRA_LOCAL_ASR_TIMEOUT_SECONDS": "20"}
+        {"SSRA_LOCAL_ASR_URL": "http://127.0.0.1:8003", "SSRA_LOCAL_ASR_TIMEOUT_SECONDS": "25"}
     )  # an override can only shorten the local share of the 45 s BFF budget
-    assert capped is not None and capped.timeout_seconds == 8.0
+    assert capped is not None and capped.timeout_seconds == DEFAULT_LOCAL_ASR_TIMEOUT_SECONDS
     with pytest.raises(ValueError):
         LocalWhisperAsrClient("https://asr.example.com")
 
@@ -250,7 +253,19 @@ def test_server_warms_up_before_reporting_ready(monkeypatch: pytest.MonkeyPatch)
     server._state["language_map"] = {"eng": "en"}
     server._one_second_of_silence = lambda: [0.0] * 16000  # numpy lives only in the ASR venv
     server._warm_up(Model())
-    assert calls == [{"samples": 16000, "language": "en", "beam_size": 1, "vad_filter": False}]
+    assert calls == [
+        {
+            "samples": 16000,
+            "language": "en",
+            "beam_size": 1,
+            "best_of": 1,
+            "temperature": 0.0,
+            "without_timestamps": True,
+            "condition_on_previous_text": False,
+            "max_new_tokens": 4,
+            "vad_filter": False,
+        }
+    ]
     assert server.BEAM_SIZE == 5
 
     class Broken:
@@ -278,6 +293,7 @@ def test_server_load_model_warms_up_before_publishing(
                 "device": server.DEVICE,
                 "compute_type": server.COMPUTE_TYPE,
                 "cpu_threads": server.CPU_THREADS,
+                "num_workers": 1,
             }
 
         def transcribe(self, audio: Any, **kwargs: Any) -> tuple[list[Any], Any]:
@@ -319,3 +335,152 @@ def test_server_beam_size_override_and_floor(monkeypatch: pytest.MonkeyPatch) ->
     assert _server_module().BEAM_SIZE == 2
     monkeypatch.setenv("SSRA_ASR_CPU_THREADS", "8")
     assert _server_module().BEAM_SIZE == 3
+
+
+def test_asr_server_digital_silence_fast_bypass() -> None:
+    server = _server_module()
+    model_called = False
+
+    class NeverCalledModel:
+        def transcribe(self, audio: Any, **kwargs: Any) -> Any:
+            nonlocal model_called
+            model_called = True
+            raise AssertionError("Whisper model should not run on pure digital silence")
+
+    def silent_pcm(_audio: bytes, _max_seconds: float = 240.0) -> list[float]:
+        return [0.0] * 16000
+
+    server._state["model"] = NeverCalledModel()
+    server.decode_audio_bounded = silent_pcm
+    res = server.transcribe(_WAV, "en")
+    assert model_called is False
+    assert res["text"] == ""
+    assert res["segment_signals"] == []
+    assert res["fast_silence_bypass"] is True
+    assert res["duration_seconds"] == 1.0
+    # Risk 7 regression: string paths and memoryviews never crash _is_near_digital_silence.
+    assert server._is_near_digital_silence("sample_audio.wav") == (False, 0.0)
+    assert server._is_near_digital_silence(memoryview(b"\x00\x01" * 100)) == (False, 0.0)
+
+
+def test_local_whisper_circuit_breaker_health_and_deadline(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import ssra_voice
+
+    calls = 0
+    fake_now = [2000.0]
+    monkeypatch.setattr(ssra_voice.time, "monotonic", lambda: fake_now[0])
+
+    def flaky_handler(request: httpx.Request) -> httpx.Response:
+        nonlocal calls
+        if request.url.path == "/healthz":
+            return httpx.Response(200, json={"status": "ok", "beam_size": 1})
+        calls += 1
+        if calls == 1:
+            return httpx.Response(422, json={"error": "unsupported"})  # must NOT trip breaker
+        if calls <= 3:
+            return httpx.Response(503, json={"error": "busy"})  # 2 transient failures open breaker
+        return httpx.Response(200, json={"text": "PAYE due date", "no_speech_prob": 0.01})
+
+    client = LocalWhisperAsrClient(
+        "http://127.0.0.1:8003",
+        transport=httpx.MockTransport(flaky_handler),
+        failure_threshold=2,
+        cooldown_seconds=15.0,
+    )
+    health = client.health_status()
+    assert health["ready"] is True and health["circuit_state"] == "closed"
+    assert client.health_status()["ready"] is True  # cached hit
+
+    with pytest.raises(RuntimeError, match="HTTP 422"):
+        client(_WAV, "din")
+    assert client.circuit_state == "closed"
+
+    with pytest.raises(RuntimeError, match="HTTP 503"):
+        client(_WAV, "en")
+    assert client.circuit_state == "closed"
+    with pytest.raises(RuntimeError, match="HTTP 503"):
+        client(_WAV, "en")
+    assert client.circuit_state == "open"
+
+    # While open, request fails fast without hitting transport.
+    before = calls
+    with pytest.raises(RuntimeError, match="local_speech_circuit_open"):
+        client(_WAV, "en")
+    assert calls == before
+
+    # After cooldown, half-open probe succeeds and closes the circuit.
+    fake_now[0] += 16.0
+    assert client.circuit_state == "half_open"
+    assert client(_WAV, "en") == "PAYE due date"
+    assert client.circuit_state == "closed"
+    client.close()
+
+    # Shared ASR chain deadline stops cloud fallback once budget is exhausted.
+    reset_cloudflare_neuron_usage_for_tests()
+    seen_timeouts: list[float] = []
+
+    def slow_local(request: httpx.Request) -> httpx.Response:
+        fake_now[0] += 36.0
+        return httpx.Response(503, json={"error": "timeout"})
+
+    def fake_post(url: str, **kwargs: Any) -> httpx.Response:
+        seen_timeouts.append(float(kwargs.get("timeout", 0.0)))
+        fake_now[0] += 3.5
+        return httpx.Response(502, content=b"bad gateway")
+
+    monkeypatch.setattr(httpx, "post", fake_post)
+    slow_client = LocalWhisperAsrClient(
+        "http://127.0.0.1:8003", transport=httpx.MockTransport(slow_local)
+    )
+    asr_res = transcribe_with_cloudflare_fallback(
+        _WAV,
+        locale=LocaleCode.EN,
+        local_transcriber=slow_client,
+        env={
+            "FLAG_CLOUDFLARE_FALLBACK": "true",
+            "CLOUDFLARE_ACCOUNT_ID": "acct-test",
+            "CLOUDFLARE_API_TOKEN": "tok-test",
+            "CF_AIG_GATEWAY": "gw-test",
+            "CF_AIG_TOKEN": "aig-test",
+            "CF_ALLOW_DIRECT_REST_FALLBACK": "true",
+            "GEMINI_API_KEY": "gem-test",
+        },
+    )
+    assert ASR_CHAIN_DEADLINE_BUDGET_SECONDS == 40.0
+    assert asr_res["status"] == "degraded"
+    assert len(seen_timeouts) == 1 and 0.0 < seen_timeouts[0] <= 4.0
+    slow_client.close()
+
+    # Transport exceptions, non-JSON /healthz, and malformed /transcribe JSON trip the breaker safely.
+    bad_calls = 0
+
+    def asr_bad_handler(request: httpx.Request) -> httpx.Response:
+        nonlocal bad_calls
+        if request.url.path == "/healthz":
+            if bad_calls == 0:
+                bad_calls += 1
+                return httpx.Response(200, content=b"plain-ok")
+            raise httpx.ConnectError("healthz refused", request=request)
+        bad_calls += 1
+        if bad_calls == 2:
+            raise httpx.ConnectError("transcribe refused", request=request)
+        return httpx.Response(200, content=b"not-json")
+
+    bad_asr = LocalWhisperAsrClient(
+        "http://127.0.0.1:8003",
+        transport=httpx.MockTransport(asr_bad_handler),
+        failure_threshold=2,
+        cooldown_seconds=10.0,
+    )
+    assert bad_asr.health_status(cache_ttl_seconds=0.0)["ready"] is True
+    assert bad_asr.health_status(cache_ttl_seconds=0.0)["ready"] is False
+    with pytest.raises(httpx.ConnectError):
+        bad_asr(_WAV, "en")
+    assert bad_asr.circuit_state == "closed"
+    with pytest.raises(ValueError):
+        bad_asr(_WAV, "en")
+    assert bad_asr.circuit_state == "open"
+    bad_asr.close()
+    reset_cloudflare_neuron_usage_for_tests()

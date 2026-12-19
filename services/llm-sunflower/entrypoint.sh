@@ -16,7 +16,11 @@ fi
 
 echo "Starting Sunflower TTT server: model=${SUNFLOWER_MODEL:-ssra-sovereign/sunflower-qwen3.5-9b} device=cpu threads=${threads} ctx=${SUNFLOWER_MAX_MODEL_LEN:-8192} poll=${SUNFLOWER_POLL:-0}" >&2
 export LD_LIBRARY_PATH="${SUNFLOWER_LD_LIBRARY_PATH:-${LD_LIBRARY_PATH:-/opt/llama-cpp}}"
-export GGML_BACKEND_PATH="${GGML_BACKEND_PATH:-/opt/llama-cpp}"
+# GGML_BACKEND_PATH expects a backend .so file, not a directory; clear directory values so
+# llama-server auto-discovers the best CPU SIMD backend (AVX2/AVX-512) beside the binary.
+if [ -z "${GGML_BACKEND_PATH:-}" ] || [ -d "${GGML_BACKEND_PATH}" ]; then
+  unset GGML_BACKEND_PATH
+fi
 # Avoid OpenMP active spin-wait contention when co-located with faster-whisper / ASGI on CPU.
 export OMP_WAIT_POLICY="${OMP_WAIT_POLICY:-PASSIVE}"
 export GOMP_SPINCOUNT="${GOMP_SPINCOUNT:-0}"

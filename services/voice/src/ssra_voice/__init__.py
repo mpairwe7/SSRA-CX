@@ -13,6 +13,7 @@ import os
 import re
 import socket
 import struct
+import threading
 import time
 import unicodedata
 import uuid
@@ -1426,6 +1427,19 @@ class TtsPhraseCache:
         phrases = fixed_voice_prompts() if cacheable_phrases is None else cacheable_phrases
         self._cacheable = frozenset(_normalize_phrase(p) for p in phrases)
         self._store: OrderedDict[str, TtsCachedAudio] = OrderedDict()
+        self._lock = threading.Lock()
+        self._hits = 0
+        self._misses = 0
+
+    def stats(self) -> dict[str, int]:
+        """Return bounded cache occupancy and hit/miss counts (no cached text or audio)."""
+        with self._lock:
+            return {
+                "entries": len(self._store),
+                "max_entries": self.max_entries,
+                "hits": self._hits,
+                "misses": self._misses,
+            }
 
     @staticmethod
     def _make_key(text: str, *, language: str, voice: str) -> str:
@@ -1454,21 +1468,30 @@ class TtsPhraseCache:
         if _normalize_phrase(text) not in self._cacheable:
             return synthesizer(text, language=language, voice=resolved_voice)
         key = self._make_key(text, language=language, voice=resolved_voice)
-        cached = self._store.get(key)
-        if cached is not None:
-            self._store.move_to_end(key)
-            return TtsCachedAudio(
-                audio=cached.audio,
-                backend=f"{cached.backend}+cache",
-                voice=cached.voice,
-                language=cached.language,
-                latency_ms=0.0,
-            )
+        with self._lock:
+            cached = self._store.get(key)
+            if cached is not None:
+                self._store.move_to_end(key)
+                self._hits += 1
+                return TtsCachedAudio(
+                    audio=cached.audio,
+                    backend=f"{cached.backend}+cache",
+                    voice=cached.voice,
+                    language=cached.language,
+                    latency_ms=0.0,
+                )
+            self._misses += 1
         fresh: TtsCachedAudio = synthesizer(text, language=language, voice=resolved_voice)
-        if not fresh.error and looks_like_valid_audio_bytes(fresh.audio):
-            if len(self._store) >= self.max_entries:
-                self._store.popitem(last=False)
-            self._store[key] = fresh
+        base_backend = (fresh.backend or "").strip().lower().removesuffix("+cache")
+        if (
+            not fresh.error
+            and base_backend not in CLOUD_SPEECH_BACKENDS
+            and looks_like_valid_audio_bytes(fresh.audio)
+        ):
+            with self._lock:
+                if key not in self._store and len(self._store) >= self.max_entries:
+                    self._store.popitem(last=False)
+                self._store[key] = fresh
         return fresh
 
 
@@ -1802,10 +1825,21 @@ def resolve_recording_consent(dtmf_digit: str | None) -> bool:
     return dtmf_digit == "1"
 
 
+_WARM_TRANSFER_PROMPT_EN = (
+    "Connecting you to an SSRA tax officer now. "
+    "Please hold, or say call me back to schedule a callback."
+)
+
+
 def fixed_voice_prompts() -> frozenset[str]:
     """Return the fixed, non-personal prompts whose audio may be cached and reused across calls."""
     return frozenset(
-        {*_TOOL_WAIT_FILLERS.values(), _CALL_AI_DISCLOSURE_EN, _CALL_RECORDING_CONSENT_EN}
+        {
+            *_TOOL_WAIT_FILLERS.values(),
+            _CALL_AI_DISCLOSURE_EN,
+            _CALL_RECORDING_CONSENT_EN,
+            _WARM_TRANSFER_PROMPT_EN,
+        }
     )
 
 
@@ -4925,11 +4959,10 @@ def synthesize_with_cloudflare_fallback(
     locale: LocaleCode = LocaleCode.EN,
     voice: str | None = None,
     local_synthesizer: TtsSynthesizer | None = None,
+    phrase_cache: TtsPhraseCache | None = None,
     env: Mapping[str, str] | None = None,
 ) -> TtsCachedAudio:
-    """Synthesize speech preferring local sovereign TTS first, falling back to Cloudflare Workers AI (`@cf/deepgram/aura-2-en` -> `@cf/myshell-ai/melotts`)."""
-    import httpx
-
+    """Synthesize speech preferring fixed-phrase cache + local sovereign TTS first, falling back to Cloudflare Workers AI."""
     resolved_voice = resolve_tts_voice(locale.value, voice) or TTS_DEFAULT_VOICE["en"]
     cleaned_text = clean_text_for_speech(text, locale=locale)[:MAX_TTS_SYNTHESIS_CHARS].strip()
     if not cleaned_text:
@@ -4941,6 +4974,41 @@ def synthesize_with_cloudflare_fallback(
             latency_ms=0.0,
             error="Empty TTS text",
         )
+
+    def _run_uncached(synth_text: str, *, language: str, voice: str) -> TtsCachedAudio:
+        return _synthesize_uncached_chain(
+            synth_text,
+            locale=locale,
+            resolved_voice=voice,
+            local_synthesizer=local_synthesizer,
+            env=env,
+        )
+
+    if phrase_cache is not None:
+        return phrase_cache.get_or_synthesize(
+            cleaned_text,
+            language=locale.value,
+            voice=resolved_voice,
+            synthesizer=_run_uncached,
+        )
+    return _synthesize_uncached_chain(
+        cleaned_text,
+        locale=locale,
+        resolved_voice=resolved_voice,
+        local_synthesizer=local_synthesizer,
+        env=env,
+    )
+
+
+def _synthesize_uncached_chain(
+    cleaned_text: str,
+    *,
+    locale: LocaleCode,
+    resolved_voice: str,
+    local_synthesizer: TtsSynthesizer | None,
+    env: Mapping[str, str] | None,
+) -> TtsCachedAudio:
+    import httpx
 
     # Shared deadline budget across Tier-1 local TTS + Cloudflare + Gemini inside the 45 s BFF cap.
     chain_deadline = time.monotonic() + TTS_CHAIN_DEADLINE_BUDGET_SECONDS
@@ -5123,12 +5191,73 @@ SNAC_24KHZ_ONNX_SHA256 = "9e2991fce96c3b49c508304e656052f4f6b860fe8432164fcd976e
 LOCAL_ORPHEUS_TTS_BACKEND = "local_orpheus_gguf_q4_k_m"
 # Shared TTS fallback-chain deadline inside the 45 s BFF voice proxy cap (`apps/web/server.js`).
 TTS_CHAIN_DEADLINE_BUDGET_SECONDS = 40.0
-# Local TTS share of the 40 s TTS chain budget, leaving >= 15 s headroom for fallback when loading/busy.
-DEFAULT_LOCAL_TTS_TIMEOUT_SECONDS = 25.0
+# Local TTS share of the 40 s TTS chain budget: accommodates 2-vCPU sentence synthesis while
+# preserving >= 8 s headroom for cloud fallback whenever local fails fast (422/503/circuit open).
+DEFAULT_LOCAL_TTS_TIMEOUT_SECONDS = 34.0
+# Shared ASR fallback-chain deadline inside the 45 s BFF voice proxy cap.
+ASR_CHAIN_DEADLINE_BUDGET_SECONDS = 40.0
+
+
+class LocalSpeechCircuitBreaker:
+    """Thread-safe half-open circuit breaker for co-located CPU speech servers (ASR & TTS).
+
+    Opens after ``failure_threshold`` consecutive transient failures (5xx, timeouts, transport errors)
+    so subsequent callers fail fast (< 1 ms) to fallback instead of stalling behind a loading or
+    saturated local model. Client capability rejections (HTTP 422) never trip the breaker.
+    """
+
+    def __init__(self, *, failure_threshold: int = 2, cooldown_seconds: float = 15.0) -> None:
+        self.failure_threshold = max(1, failure_threshold)
+        self.cooldown_seconds = max(1.0, cooldown_seconds)
+        self._lock = threading.Lock()
+        self._failures = 0
+        self._open_until = 0.0
+        self._half_open_probe_in_flight = False
+
+    def state(self) -> Literal["closed", "open", "half_open"]:
+        with self._lock:
+            if self._open_until <= 0.0:
+                return "closed"
+            if time.monotonic() < self._open_until:
+                return "open"
+            return "half_open"
+
+    def allow_request(self) -> bool:
+        with self._lock:
+            if self._open_until <= 0.0:
+                return True
+            if time.monotonic() < self._open_until:
+                return False
+            if self._half_open_probe_in_flight:
+                return False
+            self._half_open_probe_in_flight = True
+            return True
+
+    def record_success(self) -> None:
+        with self._lock:
+            self._failures = 0
+            self._open_until = 0.0
+            self._half_open_probe_in_flight = False
+
+    def record_transient_failure(self) -> None:
+        with self._lock:
+            self._failures += 1
+            self._half_open_probe_in_flight = False
+            if self._failures >= self.failure_threshold:
+                self._open_until = time.monotonic() + self.cooldown_seconds
+
+    def release_probe_without_failure(self) -> None:
+        """Release a half-open probe slot on non-transient responses (e.g. HTTP 422) or cancellation.
+
+        Preserves existing ``_failures`` and ``_open_until`` so an interleaved 422 never resets an
+        open/half-open circuit breaker or wipes consecutive transient failure counts.
+        """
+        with self._lock:
+            self._half_open_probe_in_flight = False
 
 
 class LocalOrpheusTtsClient:
-    """Tier-1 CPU TTS: posts text to local Orpheus Q4_K_M GGUF + SNAC ONNX server; raises on failure."""
+    """Tier-1 CPU TTS: pooled loopback client + half-open breaker for local Orpheus GGUF + SNAC."""
 
     backend_name = LOCAL_ORPHEUS_TTS_BACKEND
     model_id = ORPHEUS_TTS_GGUF_REPO
@@ -5139,6 +5268,8 @@ class LocalOrpheusTtsClient:
         *,
         timeout_seconds: float = DEFAULT_LOCAL_TTS_TIMEOUT_SECONDS,
         transport: Any | None = None,
+        failure_threshold: int = 2,
+        cooldown_seconds: float = 15.0,
     ) -> None:
         from urllib.parse import urlparse
 
@@ -5147,9 +5278,77 @@ class LocalOrpheusTtsClient:
         parsed = urlparse(base_url)
         if parsed.scheme not in {"http", "https"} or not is_allowed_sovereign_host(parsed.hostname):
             raise ValueError("SSRA_LOCAL_TTS_URL must point at a local/private TTS server")
-        self.endpoint = base_url.rstrip("/") + "/v1/synthesize"
+        self._base_url = base_url.rstrip("/")
+        self.endpoint = self._base_url + "/v1/synthesize"
+        self.health_endpoint = self._base_url + "/healthz"
         self.timeout_seconds = timeout_seconds
         self._transport = transport
+        self._breaker = LocalSpeechCircuitBreaker(
+            failure_threshold=failure_threshold,
+            cooldown_seconds=cooldown_seconds,
+        )
+        self._client_lock = threading.Lock()
+        self._http_client: Any | None = None
+        self._health_cache: tuple[float, dict[str, Any]] | None = None
+
+    @property
+    def circuit_state(self) -> Literal["closed", "open", "half_open"]:
+        return self._breaker.state()
+
+    def _get_client(self) -> Any:
+        import httpx
+
+        with self._client_lock:
+            if self._http_client is None or self._http_client.is_closed:
+                self._http_client = httpx.Client(
+                    limits=httpx.Limits(
+                        max_connections=4,
+                        max_keepalive_connections=2,
+                        keepalive_expiry=30.0,
+                    ),
+                    transport=self._transport,
+                    trust_env=False,
+                )
+            return self._http_client
+
+    def close(self) -> None:
+        with self._client_lock:
+            if self._http_client is not None and not self._http_client.is_closed:
+                self._http_client.close()
+            self._http_client = None
+
+    def health_status(self, *, cache_ttl_seconds: float = 5.0) -> dict[str, Any]:
+        """Non-blocking cached /healthz snapshot for truthful /v1/voice/status telemetry."""
+        import httpx
+
+        now = time.monotonic()
+        if self._health_cache is not None and (now - self._health_cache[0]) < cache_ttl_seconds:
+            snap = dict(self._health_cache[1])
+            snap["circuit_state"] = self._breaker.state()
+            return snap
+        ready = False
+        details: dict[str, Any] = {}
+        try:
+            resp = self._get_client().get(
+                self.health_endpoint, timeout=httpx.Timeout(1.0, connect=0.5)
+            )
+            ready = resp.status_code == 200
+            try:
+                body = resp.json()
+                if isinstance(body, dict):
+                    details = body
+            except ValueError:
+                details = {}
+        except Exception:
+            ready = False
+        result: dict[str, Any] = {
+            "configured": True,
+            "ready": ready,
+            "circuit_state": self._breaker.state(),
+            "details": details,
+        }
+        self._health_cache = (now, result)
+        return dict(result)
 
     def synthesize(
         self,
@@ -5161,29 +5360,46 @@ class LocalOrpheusTtsClient:
     ) -> TtsCachedAudio:
         import httpx
 
+        if not self._breaker.allow_request():
+            raise RuntimeError("local_speech_circuit_open")
         effective_timeout = (
             self.timeout_seconds
             if timeout_seconds is None
             else max(1.0, min(self.timeout_seconds, timeout_seconds))
         )
         t0 = time.perf_counter()
-        with httpx.Client(
-            timeout=httpx.Timeout(effective_timeout, connect=2.0),
-            transport=self._transport,
-            trust_env=False,
-        ) as client:
-            resp = client.post(
-                self.endpoint,
-                json={"text": text, "language": language, "voice": voice},
-                headers={"Content-Type": "application/json"},
-            )
-        if resp.status_code != 200:
-            raise RuntimeError(f"local Orpheus GGUF TTS returned HTTP {resp.status_code}")
-        audio_bytes = resp.content
-        if len(audio_bytes) > MAX_COMPRESSED_AUDIO_BYTES or not looks_like_valid_audio_bytes(
-            audio_bytes
-        ):
-            raise RuntimeError("local Orpheus GGUF TTS returned invalid or oversized audio")
+        settled = False
+        try:
+            try:
+                resp = self._get_client().post(
+                    self.endpoint,
+                    json={"text": text, "language": language, "voice": voice},
+                    headers={"Content-Type": "application/json"},
+                    timeout=httpx.Timeout(effective_timeout, connect=2.0),
+                )
+            except Exception:
+                self._breaker.record_transient_failure()
+                settled = True
+                raise
+            if resp.status_code != 200:
+                if resp.status_code in {400, 413, 422}:
+                    self._breaker.release_probe_without_failure()
+                else:
+                    self._breaker.record_transient_failure()
+                settled = True
+                raise RuntimeError(f"local Orpheus GGUF TTS returned HTTP {resp.status_code}")
+            audio_bytes = resp.content
+            if len(audio_bytes) > MAX_COMPRESSED_AUDIO_BYTES or not looks_like_valid_audio_bytes(
+                audio_bytes
+            ):
+                self._breaker.record_transient_failure()
+                settled = True
+                raise RuntimeError("local Orpheus GGUF TTS returned invalid or oversized audio")
+            self._breaker.record_success()
+            settled = True
+        finally:
+            if not settled:
+                self._breaker.release_probe_without_failure()
         elapsed_ms = round((time.perf_counter() - t0) * 1000.0, 2)
         return TtsCachedAudio(
             audio=audio_bytes,
@@ -5214,17 +5430,18 @@ def get_local_tts_synthesizer(
 
 
 # Primary (tier-1) speech-to-text on the Hugging Face Space (ADR-0033): Sunbird's CTranslate2
-# conversion of SunflowerASR-51, served on CPU with int8 weights and 4 threads by
+# conversion of SunflowerASR-51, served on CPU with int8 weights and min(4, vCPUs) threads by
 # services/asr-whisper on loopback. Anything it cannot do falls through to the chain below.
 SUNBIRD_FASTER_WHISPER_REPO = "Sunbird/faster-whisper-51-african-languages"
 SUNBIRD_FASTER_WHISPER_REVISION = "fcb165d5fa98b771e745ffcb0b8c886771038da9"
 LOCAL_FASTER_WHISPER_BACKEND = "local_faster_whisper_cpu_int8"
-# Local share of the 45 s BFF voice budget: 8 + up to 4 x 3.5 s Cloudflare + 18 s Gemini = 40 s.
-DEFAULT_LOCAL_ASR_TIMEOUT_SECONDS = 8.0
+# Local ASR share of the 40 s ASR chain budget (accommodates 2-vCPU Whisper int8 decode while
+# keeping total ASR + Cloudflare + Gemini latency strictly inside the 45 s BFF voice cap).
+DEFAULT_LOCAL_ASR_TIMEOUT_SECONDS = 18.0
 
 
 class LocalWhisperAsrClient:
-    """Tier-1 ASR: posts audio to the local faster-whisper server; raises so the caller falls back."""
+    """Tier-1 ASR: pooled loopback client + half-open breaker for local faster-whisper server."""
 
     backend_name = LOCAL_FASTER_WHISPER_BACKEND
     model_id = SUNBIRD_FASTER_WHISPER_REPO
@@ -5235,6 +5452,8 @@ class LocalWhisperAsrClient:
         *,
         timeout_seconds: float = DEFAULT_LOCAL_ASR_TIMEOUT_SECONDS,
         transport: Any | None = None,
+        failure_threshold: int = 2,
+        cooldown_seconds: float = 15.0,
     ) -> None:
         from urllib.parse import urlparse
 
@@ -5243,30 +5462,129 @@ class LocalWhisperAsrClient:
         parsed = urlparse(base_url)
         if parsed.scheme not in {"http", "https"} or not is_allowed_sovereign_host(parsed.hostname):
             raise ValueError("SSRA_LOCAL_ASR_URL must point at a local/private ASR server")
-        self.endpoint = base_url.rstrip("/") + "/v1/transcribe"
+        self._base_url = base_url.rstrip("/")
+        self.endpoint = self._base_url + "/v1/transcribe"
+        self.health_endpoint = self._base_url + "/healthz"
         self.timeout_seconds = timeout_seconds
         self._transport = transport
+        self._breaker = LocalSpeechCircuitBreaker(
+            failure_threshold=failure_threshold,
+            cooldown_seconds=cooldown_seconds,
+        )
+        self._client_lock = threading.Lock()
+        self._http_client: Any | None = None
+        self._health_cache: tuple[float, dict[str, Any]] | None = None
+
+    @property
+    def circuit_state(self) -> Literal["closed", "open", "half_open"]:
+        return self._breaker.state()
+
+    def _get_client(self) -> Any:
+        import httpx
+
+        with self._client_lock:
+            if self._http_client is None or self._http_client.is_closed:
+                self._http_client = httpx.Client(
+                    limits=httpx.Limits(
+                        max_connections=4,
+                        max_keepalive_connections=2,
+                        keepalive_expiry=30.0,
+                    ),
+                    transport=self._transport,
+                    trust_env=False,
+                )
+            return self._http_client
+
+    def close(self) -> None:
+        with self._client_lock:
+            if self._http_client is not None and not self._http_client.is_closed:
+                self._http_client.close()
+            self._http_client = None
+
+    def health_status(self, *, cache_ttl_seconds: float = 5.0) -> dict[str, Any]:
+        """Non-blocking cached /healthz snapshot for truthful /v1/voice/status telemetry."""
+        import httpx
+
+        now = time.monotonic()
+        if self._health_cache is not None and (now - self._health_cache[0]) < cache_ttl_seconds:
+            snap = dict(self._health_cache[1])
+            snap["circuit_state"] = self._breaker.state()
+            return snap
+        ready = False
+        details: dict[str, Any] = {}
+        try:
+            resp = self._get_client().get(
+                self.health_endpoint, timeout=httpx.Timeout(1.0, connect=0.5)
+            )
+            ready = resp.status_code == 200
+            try:
+                body = resp.json()
+                if isinstance(body, dict):
+                    details = body
+            except ValueError:
+                details = {}
+        except Exception:
+            ready = False
+        result: dict[str, Any] = {
+            "configured": True,
+            "ready": ready,
+            "circuit_state": self._breaker.state(),
+            "details": details,
+        }
+        self._health_cache = (now, result)
+        return dict(result)
 
     def transcribe_with_outcome(
-        self, audio_bytes: bytes, locale: str
+        self,
+        audio_bytes: bytes,
+        locale: str,
+        *,
+        timeout_seconds: float | None = None,
     ) -> tuple[str, Literal["accept", "no_speech", "unreliable"]]:
         """Transcribe audio and return a request-local (text, outcome) tuple safe for concurrent callers."""
         import httpx
 
-        with httpx.Client(
-            timeout=httpx.Timeout(self.timeout_seconds, connect=2.0),
-            transport=self._transport,
-            trust_env=False,
-        ) as client:
-            resp = client.post(
-                self.endpoint,
-                params={"language": locale},
-                content=audio_bytes,
-                headers={"Content-Type": "application/octet-stream"},
-            )
-        if resp.status_code != 200:
-            raise RuntimeError(f"local faster-whisper ASR returned HTTP {resp.status_code}")
-        return _evaluate_local_transcript(resp.json())
+        if not self._breaker.allow_request():
+            raise RuntimeError("local_speech_circuit_open")
+        effective_timeout = (
+            self.timeout_seconds
+            if timeout_seconds is None
+            else max(1.0, min(self.timeout_seconds, timeout_seconds))
+        )
+        settled = False
+        try:
+            try:
+                resp = self._get_client().post(
+                    self.endpoint,
+                    params={"language": locale},
+                    content=audio_bytes,
+                    headers={"Content-Type": "application/octet-stream"},
+                    timeout=httpx.Timeout(effective_timeout, connect=2.0),
+                )
+            except Exception:
+                self._breaker.record_transient_failure()
+                settled = True
+                raise
+            if resp.status_code != 200:
+                if resp.status_code in {400, 413, 422}:
+                    self._breaker.release_probe_without_failure()
+                else:
+                    self._breaker.record_transient_failure()
+                settled = True
+                raise RuntimeError(f"local faster-whisper ASR returned HTTP {resp.status_code}")
+            try:
+                payload = resp.json()
+                result = _evaluate_local_transcript(payload)
+            except Exception:
+                self._breaker.record_transient_failure()
+                settled = True
+                raise
+            self._breaker.record_success()
+            settled = True
+            return result
+        finally:
+            if not settled:
+                self._breaker.release_probe_without_failure()
 
     def __call__(self, audio_bytes: bytes, locale: str) -> str:
         text, _ = self.transcribe_with_outcome(audio_bytes, locale)
@@ -5346,14 +5664,22 @@ def transcribe_with_cloudflare_fallback(
         duration_seconds=duration_seconds,
     )
 
+    # Shared deadline budget across Tier-1 local ASR + Cloudflare + Gemini inside the 45 s BFF cap.
+    chain_deadline = time.monotonic() + ASR_CHAIN_DEADLINE_BUDGET_SECONDS
+
     # 1. Try local ASR first
     last_err: str | None = None
     if local_transcriber is not None:
         try:
             local_outcome: str | None = None
             if isinstance(local_transcriber, LocalWhisperAsrClient):
+                local_remaining = chain_deadline - time.monotonic()
                 raw_local_text, local_outcome = local_transcriber.transcribe_with_outcome(
-                    audio_bytes, locale.value
+                    audio_bytes,
+                    locale.value,
+                    timeout_seconds=max(
+                        1.0, min(local_transcriber.timeout_seconds, local_remaining)
+                    ),
                 )
                 local_text = raw_local_text.strip()
             else:
@@ -5417,17 +5743,28 @@ def transcribe_with_cloudflare_fallback(
         for model in (cf_cfg.stt_model_primary, cf_cfg.stt_model_secondary):
             if not model:
                 continue
+            if chain_deadline - time.monotonic() <= 1.0:
+                last_err = last_err or "TimeoutException"
+                break
             for url, headers in build_cf_workers_ai_targets(model, env=env):
+                remaining = chain_deadline - time.monotonic()
+                if remaining <= 1.0:
+                    last_err = last_err or "TimeoutException"
+                    break
+                stage_timeout = min(cf_timeout, remaining)
                 try:
                     with _prefer_ipv4_getaddrinfo():
                         if model.rstrip("/").endswith("/whisper"):
                             raw_headers = {k: v for k, v in headers.items() if k != "Content-Type"}
                             resp = httpx.post(
-                                url, headers=raw_headers, content=audio_bytes, timeout=cf_timeout
+                                url, headers=raw_headers, content=audio_bytes, timeout=stage_timeout
                             )
                         else:
                             resp = httpx.post(
-                                url, headers=headers, json={"audio": b64_audio}, timeout=cf_timeout
+                                url,
+                                headers=headers,
+                                json={"audio": b64_audio},
+                                timeout=stage_timeout,
                             )
                     if resp.status_code != 200:
                         continue
@@ -5447,7 +5784,8 @@ def transcribe_with_cloudflare_fallback(
                     if isinstance(exc, httpx.TransportError):
                         cf_transport_failed = True
 
-    if gem_key:
+    gem_remaining = chain_deadline - time.monotonic()
+    if gem_key and gem_remaining > 1.0:
         if cf_transport_failed:
             _CF_TRANSPORT_COOLDOWN["until"] = time.monotonic() + 180.0
         if audio_bytes.startswith(b"RIFF"):
@@ -5478,7 +5816,7 @@ def transcribe_with_cloudflare_fallback(
                 gem_stt_url,
                 headers={"x-goog-api-key": gem_key, "Content-Type": "application/json"},
                 json=gem_stt_body,
-                timeout=18.0,
+                timeout=min(18.0, gem_remaining),
             )
             if r_stt.status_code == 200:
                 cands = r_stt.json().get("candidates") or []
@@ -5532,9 +5870,10 @@ def describe_speech_engine(backend: str | None, kind: Literal["stt", "tts"]) -> 
     caller must be shown or told. No raw provider error or credential is included.
     """
     name = (backend or "").strip().lower()
-    if name in CLOUD_SPEECH_BACKENDS:
+    base_name = name.removesuffix("+cache")
+    if base_name in CLOUD_SPEECH_BACKENDS:
         tier = "cloud"
-    elif name in _NO_SPEECH_BACKENDS:
+    elif base_name in _NO_SPEECH_BACKENDS:
         tier = "none"
     else:
         tier = "local"
@@ -5580,6 +5919,7 @@ def speech_engine_availability(
 
 __all__ = [
     "APPROVED_VOICE_WER_EVIDENCE",
+    "ASR_CHAIN_DEADLINE_BUDGET_SECONDS",
     "ASR_MODEL_BY_LOCALE",
     "CALLER_RECONNECT_GRACE_SECONDS",
     "CARRYOVER_TTL_SECONDS",
@@ -5638,6 +5978,7 @@ __all__ = [
     "LanguageVote",
     "LobbyCallEntry",
     "LocalOrpheusTtsClient",
+    "LocalSpeechCircuitBreaker",
     "LocalWhisperAsrClient",
     "LowBandwidthVoiceProfile",
     "OfficerCallBrief",

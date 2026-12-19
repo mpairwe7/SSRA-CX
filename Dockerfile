@@ -137,9 +137,10 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     SSRA_ASR_COMPUTE_TYPE=int8 \
     SSRA_ASR_CPU_THREADS=auto \
     SSRA_ASR_BEAM_SIZE=auto \
+    SSRA_ASR_MAX_NEW_TOKENS=224 \
     SSRA_ASR_PORT=8003 \
     SSRA_LOCAL_ASR_URL="http://127.0.0.1:8003" \
-    SSRA_LOCAL_ASR_TIMEOUT_SECONDS=8 \
+    SSRA_LOCAL_ASR_TIMEOUT_SECONDS=18 \
     OMP_WAIT_POLICY=PASSIVE \
     GOMP_SPINCOUNT=0 \
     HF_HUB_CACHE=/opt/models/hub \
@@ -229,8 +230,9 @@ ENV SUNFLOWER_REPO="${SUNFLOWER_REPO}" \
     ORPHEUS_LLAMA_HOST=127.0.0.1 \
     ORPHEUS_LLAMA_PORT=8005 \
     ORPHEUS_THREADS=auto \
-    ORPHEUS_MAX_MODEL_LEN=2048 \
-    ORPHEUS_CACHE_RAM_MIB=64 \
+    ORPHEUS_MAX_MODEL_LEN=1536 \
+    ORPHEUS_CACHE_RAM_MIB=128 \
+    ORPHEUS_SLOT_PROMPT_SIMILARITY=0.1 \
     SSRA_TTS_HOST=127.0.0.1 \
     SSRA_TTS_PORT=8004 \
     SSRA_TTS_LLAMA_HOST=127.0.0.1 \
@@ -238,7 +240,9 @@ ENV SUNFLOWER_REPO="${SUNFLOWER_REPO}" \
     SSRA_TTS_SNAC_ONNX_PATH="/opt/models/snac_24khz_decoder.onnx" \
     SSRA_TTS_CPU_THREADS=auto \
     SSRA_TTS_MAX_TOKENS=auto \
-    SSRA_LOCAL_TTS_TIMEOUT_SECONDS=25 \
+    SSRA_TTS_CHUNK_MAX_CHARS=auto \
+    SSRA_TTS_LLAMA_TIMEOUT_SECONDS=32 \
+    SSRA_LOCAL_TTS_TIMEOUT_SECONDS=34 \
     LLM_MODEL="ssra-sovereign/sunflower-qwen3.5-9b" \
     SSRA_VLLM_SUNFLOWER_URL="http://127.0.0.1:8002/v1" \
     SSRA_LLM_GATEWAY_URL="http://127.0.0.1:8090/v1" \
@@ -260,8 +264,7 @@ COPY --chmod=0555 services/tts-orpheus/entrypoint.sh /usr/local/bin/orpheus-llam
 COPY --chown=10001:10001 --from=llama_unpack /opt/llama-cpp/ /opt/llama-cpp/
 COPY --chown=10001:10001 --from=llama_cpu_runtime /usr/lib/*/libgomp.so.1* /opt/llama-cpp/
 ENV SUNFLOWER_LD_LIBRARY_PATH="/opt/llama-cpp:/usr/local/lib" \
-    ORPHEUS_LD_LIBRARY_PATH="/opt/llama-cpp:/usr/local/lib" \
-    GGML_BACKEND_PATH="/opt/llama-cpp"
+    ORPHEUS_LD_LIBRARY_PATH="/opt/llama-cpp:/usr/local/lib"
 RUN LD_LIBRARY_PATH=/opt/llama-cpp:/usr/local/lib ldd /opt/llama-cpp/llama-server > /tmp/llama-ldd.txt && \
     ! grep -q 'not found' /tmp/llama-ldd.txt
 RUN --mount=type=bind,source=infra/docker/assert-cpu-only.sh,target=/tmp/assert-cpu-only.sh \

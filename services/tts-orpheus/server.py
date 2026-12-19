@@ -14,7 +14,8 @@ Configuration (environment):
     SSRA_TTS_SNAC_ONNX_PATH       /opt/models/snac_24khz_decoder.onnx (default)
     SSRA_TTS_CPU_THREADS          auto (min(4, vCPUs))
     SSRA_TTS_MAX_TOKENS           auto (700 on <=2 vCPUs, 1200 on >2 vCPUs)
-    SSRA_TTS_LLAMA_TIMEOUT_SECONDS 22 (default)
+    SSRA_TTS_CHUNK_MAX_CHARS      180 (default; sentence-boundary chunking with cross-fade)
+    SSRA_TTS_LLAMA_TIMEOUT_SECONDS 32 (default)
     SSRA_TTS_MAX_BODY_BYTES       65536 (default)
     SSRA_TTS_MAX_CHARS            480 (default)
 
@@ -92,7 +93,9 @@ LLAMA_HOST = os.environ.get("SSRA_TTS_LLAMA_HOST", "127.0.0.1")
 LLAMA_PORT = int(os.environ.get("SSRA_TTS_LLAMA_PORT", "8005"))
 MAX_BODY_BYTES = max(1024, int(os.environ.get("SSRA_TTS_MAX_BODY_BYTES", "65536")))
 MAX_TTS_CHARS = max(32, int(os.environ.get("SSRA_TTS_MAX_CHARS", "480")))
-LLAMA_TIMEOUT_SECONDS = max(2.0, float(os.environ.get("SSRA_TTS_LLAMA_TIMEOUT_SECONDS", "22.0")))
+LLAMA_TIMEOUT_SECONDS = max(2.0, float(os.environ.get("SSRA_TTS_LLAMA_TIMEOUT_SECONDS", "32.0")))
+_SENTENCE_SPLIT_RE = re.compile(r"(?<=[.!?;])\s+")
+_CLAUSE_SPLIT_RE = re.compile(r"(?<=,)\s+")
 
 
 def _resolve_cpu_threads(raw: str | None) -> int:
@@ -110,8 +113,19 @@ def _resolve_max_tokens(raw: str | None, cpu_threads: int) -> int:
     return max(140, min(2048, int(val)))
 
 
+def _resolve_chunk_max_chars(raw: str | None, max_tokens_cap: int) -> int:
+    """Bind chunk length to the token cap so 2-vCPU 700-token chunks (~8.4 s SNAC) never truncate."""
+    val = (raw or "").strip().lower()
+    if not val or val == "auto":
+        return min(MAX_TTS_CHARS, 110 if max_tokens_cap <= 700 else 180)
+    return max(48, min(MAX_TTS_CHARS, int(val)))
+
+
 CPU_THREADS = _resolve_cpu_threads(os.environ.get("SSRA_TTS_CPU_THREADS"))
 MAX_TOKENS_CAP = _resolve_max_tokens(os.environ.get("SSRA_TTS_MAX_TOKENS"), CPU_THREADS)
+CHUNK_MAX_CHARS = _resolve_chunk_max_chars(
+    os.environ.get("SSRA_TTS_CHUNK_MAX_CHARS"), MAX_TOKENS_CAP
+)
 
 # Exact speaker IDs verified from Sunbird/orpheus-3b-tts-multilingual model card.
 # Stored as a static dict mapping to constant strings so HTTP response headers never carry tainted input.
@@ -244,6 +258,138 @@ def _flatten_floats(obj: Any) -> list[float]:
     return out
 
 
+def _split_long_unit_on_words(unit: str, max_chars: int) -> list[str]:
+    """Word-boundary fallback so unpunctuated text > max_chars still fits the per-chunk token cap."""
+    words = unit.split()
+    if not words:
+        return []
+    out: list[str] = []
+    buf = ""
+    for word in words:
+        if not buf:
+            buf = word
+        elif len(buf) + 1 + len(word) <= max_chars:
+            buf = f"{buf} {word}"
+        else:
+            out.append(buf)
+            buf = word
+    if buf:
+        out.append(buf)
+    return out
+
+
+def split_tts_chunks(text: str, *, max_chars: int = CHUNK_MAX_CHARS) -> list[str]:
+    """Split speech text on sentence, clause, and word boundaries so CPU KV cache stays compact."""
+    cleaned = " ".join(text.split())
+    if not cleaned:
+        return []
+    if len(cleaned) <= max_chars:
+        return [cleaned]
+
+    raw_sentences = [s.strip() for s in _SENTENCE_SPLIT_RE.split(cleaned) if s.strip()]
+    units: list[str] = []
+    for sentence in raw_sentences:
+        if len(sentence) <= max_chars:
+            units.append(sentence)
+            continue
+        clauses = [c.strip() for c in _CLAUSE_SPLIT_RE.split(sentence) if c.strip()]
+        buf = ""
+        for clause in clauses:
+            if len(clause) > max_chars:
+                if buf:
+                    units.append(buf)
+                    buf = ""
+                units.extend(_split_long_unit_on_words(clause, max_chars))
+            elif not buf:
+                buf = clause
+            elif len(buf) + 1 + len(clause) <= max_chars:
+                buf = f"{buf} {clause}"
+            else:
+                units.append(buf)
+                buf = clause
+        if buf:
+            units.append(buf)
+
+    chunks: list[str] = []
+    current = ""
+    for unit in units:
+        if not current:
+            current = unit
+        elif len(current) + 1 + len(unit) <= max_chars:
+            current = f"{current} {unit}"
+        else:
+            chunks.append(current)
+            current = unit
+    if current:
+        chunks.append(current)
+    return chunks
+
+
+def _polish_pcm_chunk(
+    samples: Any,
+    *,
+    sample_rate: int = SNAC_SAMPLE_RATE,
+    edge_fade_ms: float = 5.0,
+) -> list[float]:
+    """Sanitize NaN/Inf, remove subtle SNAC DC offset, clamp [-1, 1], and apply short edge fades."""
+    flat = _flatten_floats(samples)
+    if not flat:
+        return []
+    cleaned: list[float] = []
+    for val in flat:
+        if math.isnan(val):
+            cleaned.append(0.0)
+        elif math.isinf(val):
+            cleaned.append(1.0 if val > 0 else -1.0)
+        else:
+            cleaned.append(max(-1.0, min(1.0, val)))
+    dc = sum(cleaned) / len(cleaned)
+    if abs(dc) > 1e-4:
+        cleaned = [max(-1.0, min(1.0, v - dc)) for v in cleaned]
+    fade_len = min(len(cleaned) // 4, max(0, int(sample_rate * edge_fade_ms / 1000.0)))
+    if fade_len > 1:
+        for i in range(fade_len):
+            gain = i / float(fade_len)
+            cleaned[i] *= gain
+            cleaned[-1 - i] *= gain
+    return cleaned
+
+
+def concat_pcm_chunks_with_crossfade(
+    chunks_samples: list[Any],
+    *,
+    sample_rate: int = SNAC_SAMPLE_RATE,
+    crossfade_ms: float = 8.0,
+    edge_fade_ms: float = 5.0,
+) -> list[float]:
+    """Join multi-chunk SNAC waveforms with raised-cosine cross-fades and DC/edge polish."""
+    polished = [
+        _polish_pcm_chunk(chunk, sample_rate=sample_rate, edge_fade_ms=edge_fade_ms)
+        for chunk in chunks_samples
+    ]
+    non_empty = [c for c in polished if c]
+    if not non_empty:
+        return []
+    if len(non_empty) == 1:
+        return non_empty[0]
+
+    xfade = max(0, int(sample_rate * crossfade_ms / 1000.0))
+    out = list(non_empty[0])
+    for nxt in non_empty[1:]:
+        overlap = min(xfade, len(out) // 3, len(nxt) // 3)
+        if overlap > 1:
+            start = len(out) - overlap
+            for i in range(overlap):
+                phase = (i + 1) / float(overlap + 1)
+                w_nxt = 0.5 * (1.0 - math.cos(math.pi * phase))
+                w_prev = 1.0 - w_nxt
+                out[start + i] = max(-1.0, min(1.0, out[start + i] * w_prev + nxt[i] * w_nxt))
+            out.extend(nxt[overlap:])
+        else:
+            out.extend(nxt)
+    return out
+
+
 def pcm_float32_to_wav_bytes(samples: Any, *, sample_rate: int = SNAC_SAMPLE_RATE) -> bytes:
     """Encode float32 [-1.0, 1.0] mono audio samples into a 16-bit little-endian RIFF/WAVE clip."""
     try:
@@ -251,6 +397,10 @@ def pcm_float32_to_wav_bytes(samples: Any, *, sample_rate: int = SNAC_SAMPLE_RAT
 
         arr = np.asarray(samples, dtype=np.float32).reshape(-1)
         arr = np.nan_to_num(arr, nan=0.0, posinf=1.0, neginf=-1.0)
+        if arr.size > 0:
+            dc = float(np.mean(arr))
+            if abs(dc) > 1e-4:
+                arr = arr - dc
         clipped = np.clip(arr, -1.0, 1.0)
         raw_pcm = (clipped * 32767.0).astype("<i2").tobytes()
     except ModuleNotFoundError:
@@ -278,6 +428,89 @@ def _is_loopback_host(host: str) -> bool:
     return host.strip().lower() in {"127.0.0.1", "localhost", "::1"}
 
 
+class _LlamaKeepAlivePool:
+    """Thread-safe persistent HTTP/1.1 connection to the loopback Orpheus llama-server."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._conn: http.client.HTTPConnection | None = None
+        self._target: tuple[str, int] | None = None
+
+    def _close_locked(self) -> None:
+        if self._conn is not None:
+            try:
+                self._conn.close()
+            except OSError as exc:
+                log.debug("ignoring llama keep-alive close error: %s", type(exc).__name__)
+            self._conn = None
+            self._target = None
+
+    def request_json(
+        self,
+        method: str,
+        path: str,
+        payload: dict[str, Any] | None = None,
+        *,
+        host: str = LLAMA_HOST,
+        port: int = LLAMA_PORT,
+        timeout: float = LLAMA_TIMEOUT_SECONDS,
+    ) -> tuple[int, dict[str, Any]]:
+        if not _is_loopback_host(host):
+            raise ValueError("SSRA_TTS_LLAMA_HOST must be a loopback address")
+        body = json.dumps(payload).encode("utf-8") if payload is not None else None
+        headers = {"Connection": "keep-alive"}
+        if body is not None:
+            headers["Content-Type"] = "application/json"
+
+        deadline = time.monotonic() + max(0.5, timeout)
+        with self._lock:
+            for attempt in range(2):
+                remaining = deadline - time.monotonic()
+                if remaining <= 0.2:
+                    self._close_locked()
+                    raise TimeoutError("llama_keepalive_deadline_exceeded")
+                reused = self._conn is not None and self._target == (host, port)
+                try:
+                    if not reused:
+                        self._close_locked()
+                        self._conn = http.client.HTTPConnection(host, port, timeout=remaining)
+                        self._target = (host, port)
+                    else:
+                        assert self._conn is not None
+                        self._conn.timeout = remaining
+                        if self._conn.sock is not None:
+                            self._conn.sock.settimeout(remaining)
+                    self._conn.request(method, path, body=body, headers=headers)
+                    resp = self._conn.getresponse()
+                    raw = resp.read(8 * 1024 * 1024)
+                    if resp.will_close or not resp.isclosed():
+                        self._close_locked()
+                    try:
+                        parsed = json.loads(raw.decode("utf-8")) if raw else {}
+                    except ValueError:
+                        parsed = {}
+                    return resp.status, parsed if isinstance(parsed, dict) else {}
+                except (
+                    http.client.RemoteDisconnected,
+                    http.client.CannotSendRequest,
+                    http.client.BadStatusLine,
+                    http.client.ResponseNotReady,
+                    BrokenPipeError,
+                    ConnectionResetError,
+                ):
+                    self._close_locked()
+                    # Only retry once when an already-pooled keep-alive socket went stale.
+                    if not reused or attempt == 1:
+                        raise
+                except Exception:
+                    self._close_locked()
+                    raise
+        raise RuntimeError("llama_keepalive_exhausted")
+
+
+_llama_pool = _LlamaKeepAlivePool()
+
+
 def _llama_request_json(
     method: str,
     path: str,
@@ -287,28 +520,35 @@ def _llama_request_json(
     port: int = LLAMA_PORT,
     timeout: float = LLAMA_TIMEOUT_SECONDS,
 ) -> tuple[int, dict[str, Any]]:
-    """Send a loopback-only HTTP request to the co-located Orpheus llama-server."""
-    if not _is_loopback_host(host):
-        raise ValueError("SSRA_TTS_LLAMA_HOST must be a loopback address")
-    conn = http.client.HTTPConnection(host, port, timeout=timeout)
-    try:
-        body = json.dumps(payload).encode("utf-8") if payload is not None else None
-        headers = {"Content-Type": "application/json"} if body is not None else {}
-        conn.request(method, path, body=body, headers=headers)
-        resp = conn.getresponse()
-        raw = resp.read(8 * 1024 * 1024)
-        try:
-            parsed = json.loads(raw.decode("utf-8")) if raw else {}
-        except ValueError:
-            parsed = {}
-        return resp.status, parsed if isinstance(parsed, dict) else {}
-    finally:
-        conn.close()
+    """Send a loopback-only HTTP/1.1 keep-alive request to the co-located Orpheus llama-server."""
+    return _llama_pool.request_json(method, path, payload, host=host, port=port, timeout=timeout)
 
 
 _lock = threading.Lock()
 _synth_lock = threading.Lock()
-_state: dict[str, Any] = {"snac": None, "error": None}
+_state: dict[str, Any] = {
+    "snac": None,
+    "error": None,
+    "snac_warmup_ms": None,
+    "completed_requests": 0,
+    "failed_requests": 0,
+    "total_latency_ms": 0.0,
+}
+
+
+def _warm_up_snac(session: Any) -> float | None:
+    """Run one 1-frame dummy SNAC decode at startup so the first real caller avoids ORT cold-start."""
+    try:
+        started = time.monotonic()
+        decode_snac_codes_to_pcm(
+            [0, 4096, 2 * 4096, 3 * 4096, 4 * 4096, 5 * 4096, 6 * 4096], snac_session=session
+        )
+        warmup_ms = round((time.monotonic() - started) * 1000.0, 1)
+        log.info("SNAC 24kHz ONNX warm-up complete in %.1fms", warmup_ms)
+        return warmup_ms
+    except Exception as exc:
+        log.warning("SNAC warm-up skipped: %s", type(exc).__name__)
+        return None
 
 
 def _load_snac_model() -> None:
@@ -322,19 +562,29 @@ def _load_snac_model() -> None:
         opts = ort.SessionOptions()
         opts.intra_op_num_threads = CPU_THREADS
         opts.inter_op_num_threads = 1
+        opts.execution_mode = ort.ExecutionMode.ORT_SEQUENTIAL
+        opts.enable_cpu_mem_arena = True
+        opts.enable_mem_pattern = True
         opts.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
+        # December 2026 co-located CPU inference standard: disable active thread-pool spinning so
+        # ONNX Runtime yields cores cleanly to co-located llama-server and CTranslate2 ASR.
+        opts.add_session_config_entry("session.intra_op.allow_spinning", "0")
+        opts.add_session_config_entry("session.inter_op.allow_spinning", "0")
         session = ort.InferenceSession(
             str(model_path),
             sess_options=opts,
             providers=["CPUExecutionProvider"],
         )
+        warmup_ms = _warm_up_snac(session)
         with _lock:
             _state["snac"] = session
             _state["error"] = None
+            _state["snac_warmup_ms"] = warmup_ms
         log.info(
-            "SNAC 24kHz ONNX decoder loaded path=%s threads=%d in %.2fs",
+            "SNAC 24kHz ONNX decoder loaded path=%s threads=%d warmup_ms=%s in %.2fs",
             model_path,
             CPU_THREADS,
+            warmup_ms,
             time.monotonic() - started,
         )
     except Exception as exc:
@@ -343,12 +593,12 @@ def _load_snac_model() -> None:
         log.error("SNAC ONNX decoder unavailable: %s", type(exc).__name__)
 
 
-def decode_snac_codes_to_wav(
+def decode_snac_codes_to_pcm(
     audio_codes: list[int],
     *,
     snac_session: Any,
-) -> tuple[bytes, int]:
-    """Decode SNAC audio codes into 24 kHz WAV bytes via the CPU ONNX Runtime session."""
+) -> tuple[Any, int]:
+    """Decode SNAC audio codes into float32 PCM samples via the CPU ONNX Runtime session."""
     l1, l2, l3 = redistribute_snac_codes(audio_codes)
     if not l1:
         raise ValueError("no_audio_frames_generated")
@@ -367,8 +617,118 @@ def decode_snac_codes_to_wav(
             "audio_codes.2": [l3],
         }
     outputs = snac_session.run(["audio_values"], feeds)
-    wav_bytes = pcm_float32_to_wav_bytes(outputs[0], sample_rate=SNAC_SAMPLE_RATE)
-    return wav_bytes, len(l1)
+    return outputs[0], len(l1)
+
+
+def decode_snac_codes_to_wav(
+    audio_codes: list[int],
+    *,
+    snac_session: Any,
+) -> tuple[bytes, int]:
+    """Decode SNAC audio codes into 24 kHz WAV bytes via the CPU ONNX Runtime session."""
+    samples, frame_count = decode_snac_codes_to_pcm(audio_codes, snac_session=snac_session)
+    wav_bytes = pcm_float32_to_wav_bytes(samples, sample_rate=SNAC_SAMPLE_RATE)
+    return wav_bytes, frame_count
+
+
+def _call_llama_with_timeout(
+    requester: Any,
+    method: str,
+    path: str,
+    payload: dict[str, Any],
+    timeout: float,
+) -> tuple[int, dict[str, Any]]:
+    if requester is _llama_request_json:
+        return requester(method, path, payload, timeout=timeout)
+    return requester(method, path, payload)
+
+
+def synthesize_speech_with_metrics(
+    text: str,
+    *,
+    speaker_id: str,
+    snac_session: Any | None = None,
+    llama_requester: Any | None = None,
+    max_tokens_cap: int = MAX_TOKENS_CAP,
+    chunk_max_chars: int = CHUNK_MAX_CHARS,
+    request_timeout_seconds: float = LLAMA_TIMEOUT_SECONDS,
+) -> tuple[bytes, int, int, float]:
+    """Run punctuation-chunked Orpheus-3B GGUF + SNAC 24 kHz ONNX synthesis with shared deadline."""
+    session = snac_session if snac_session is not None else _state["snac"]
+    if session is None:
+        raise RuntimeError("snac_decoder_not_loaded")
+    requester = _llama_request_json if llama_requester is None else llama_requester
+
+    chunks = split_tts_chunks(text, max_chars=chunk_max_chars)
+    if not chunks:
+        raise ValueError("empty_text")
+
+    deadline = time.monotonic() + max(2.0, request_timeout_seconds)
+    pcm_chunks: list[Any] = []
+    total_frames = 0
+    vocoder_ms = 0.0
+
+    for chunk in chunks:
+        remaining = deadline - time.monotonic()
+        if remaining < 2.0:
+            raise TimeoutError("orpheus_chunk_deadline_exceeded")
+
+        tagged = f"{speaker_id}: {chunk}"
+        tok_status, tok_body = _call_llama_with_timeout(
+            requester,
+            "POST",
+            "/tokenize",
+            {"content": tagged, "add_special": False, "parse_special": False},
+            timeout=min(5.0, remaining),
+        )
+        if tok_status != 200 or not isinstance(tok_body.get("tokens"), list):
+            raise RuntimeError(f"orpheus_tokenize_failed:{tok_status}")
+
+        remaining = deadline - time.monotonic()
+        if remaining < 2.0:
+            raise TimeoutError("orpheus_chunk_deadline_exceeded")
+
+        prompt_ids = build_prompt_token_ids(tok_body["tokens"])
+        n_predict = compute_max_predict_tokens(chunk, max_tokens_cap=max_tokens_cap)
+        # Reserve 1.5 s headroom for SNAC ONNX decode & WAV encoding inside the request budget.
+        completion_timeout = max(1.0, remaining - 1.5)
+        comp_status, comp_body = _call_llama_with_timeout(
+            requester,
+            "POST",
+            "/completion",
+            {
+                "prompt": prompt_ids,
+                "n_predict": n_predict,
+                "temperature": 0.6,
+                "top_p": 0.95,
+                "min_p": 0.05,
+                "repeat_penalty": 1.1,
+                "repeat_last_n": 64,
+                "return_tokens": True,
+                "cache_prompt": True,
+                "stop": ["<custom_token_2>", "<custom_token_6>"],
+            },
+            timeout=completion_timeout,
+        )
+        if comp_status != 200:
+            raise RuntimeError(f"orpheus_completion_failed:{comp_status}")
+        if _completion_hit_token_limit(comp_body):
+            raise RuntimeError("orpheus_completion_truncated")
+
+        audio_codes = extract_audio_tokens(comp_body)
+        t_voc = time.monotonic()
+        chunk_pcm, frame_count = decode_snac_codes_to_pcm(audio_codes, snac_session=session)
+        vocoder_ms += (time.monotonic() - t_voc) * 1000.0
+        pcm_chunks.append(chunk_pcm)
+        total_frames += frame_count
+
+    if len(pcm_chunks) == 1:
+        polished = _polish_pcm_chunk(pcm_chunks[0], sample_rate=SNAC_SAMPLE_RATE)
+        wav_bytes = pcm_float32_to_wav_bytes(polished, sample_rate=SNAC_SAMPLE_RATE)
+    else:
+        combined = concat_pcm_chunks_with_crossfade(pcm_chunks, sample_rate=SNAC_SAMPLE_RATE)
+        wav_bytes = pcm_float32_to_wav_bytes(combined, sample_rate=SNAC_SAMPLE_RATE)
+    return wav_bytes, total_frames, len(pcm_chunks), round(vocoder_ms, 1)
 
 
 def synthesize_speech(
@@ -380,44 +740,14 @@ def synthesize_speech(
     max_tokens_cap: int = MAX_TOKENS_CAP,
 ) -> tuple[bytes, int]:
     """Run full Orpheus-3B GGUF tokenization, token generation, and SNAC 24 kHz ONNX decoding."""
-    session = snac_session if snac_session is not None else _state["snac"]
-    if session is None:
-        raise RuntimeError("snac_decoder_not_loaded")
-    requester = _llama_request_json if llama_requester is None else llama_requester
-
-    tagged = f"{speaker_id}: {text}"
-    tok_status, tok_body = requester(
-        "POST",
-        "/tokenize",
-        {"content": tagged, "add_special": False, "parse_special": False},
+    wav_bytes, frames, _, _ = synthesize_speech_with_metrics(
+        text,
+        speaker_id=speaker_id,
+        snac_session=snac_session,
+        llama_requester=llama_requester,
+        max_tokens_cap=max_tokens_cap,
     )
-    if tok_status != 200 or not isinstance(tok_body.get("tokens"), list):
-        raise RuntimeError(f"orpheus_tokenize_failed:{tok_status}")
-
-    prompt_ids = build_prompt_token_ids(tok_body["tokens"])
-    n_predict = compute_max_predict_tokens(text, max_tokens_cap=max_tokens_cap)
-    comp_status, comp_body = requester(
-        "POST",
-        "/completion",
-        {
-            "prompt": prompt_ids,
-            "n_predict": n_predict,
-            "temperature": 0.6,
-            "top_p": 0.95,
-            "repeat_penalty": 1.1,
-            "return_tokens": True,
-            "cache_prompt": False,
-            "stop": ["<custom_token_2>", "<custom_token_6>"],
-        },
-    )
-    if comp_status != 200:
-        raise RuntimeError(f"orpheus_completion_failed:{comp_status}")
-
-    if _completion_hit_token_limit(comp_body):
-        raise RuntimeError("orpheus_completion_truncated")
-
-    audio_codes = extract_audio_tokens(comp_body)
-    return decode_snac_codes_to_wav(audio_codes, snac_session=session)
+    return wav_bytes, frames
 
 
 def _completion_hit_token_limit(completion_payload: dict[str, Any]) -> bool:
@@ -443,11 +773,19 @@ def _completion_hit_token_limit(completion_payload: dict[str, Any]) -> bool:
 
 
 def _llama_is_ready() -> bool:
+    """Probe llama-server /health on a dedicated short connection so /healthz never blocks on synthesis."""
+    if not _is_loopback_host(LLAMA_HOST):
+        return False
+    conn = http.client.HTTPConnection(LLAMA_HOST, LLAMA_PORT, timeout=2.0)
     try:
-        status, _ = _llama_request_json("GET", "/health", timeout=2.0)
-        return status == 200
+        conn.request("GET", "/health")
+        resp = conn.getresponse()
+        resp.read(4096)
+        return resp.status == 200
     except Exception:
         return False
+    finally:
+        conn.close()
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -468,7 +806,16 @@ class Handler(BaseHTTPRequestHandler):
         except (BrokenPipeError, ConnectionResetError):
             log.info("client disconnected before TTS JSON status=%d", status)
 
-    def _wav(self, wav_bytes: bytes, *, speaker_id: str, frames: int, elapsed_ms: float) -> None:
+    def _wav(
+        self,
+        wav_bytes: bytes,
+        *,
+        speaker_id: str,
+        frames: int,
+        chunks: int,
+        vocoder_ms: float,
+        elapsed_ms: float,
+    ) -> None:
         safe_speaker = ALLOWED_CHECKPOINT_SPEAKERS.get(speaker_id, "unknown")
         try:
             self.send_response(200)
@@ -476,6 +823,8 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header("Content-Length", str(len(wav_bytes)))
             self.send_header("X-SSRA-TTS-Speaker", safe_speaker)
             self.send_header("X-SSRA-TTS-Frames", str(int(frames)))
+            self.send_header("X-SSRA-TTS-Chunks", str(int(chunks)))
+            self.send_header("X-SSRA-TTS-Vocoder-Ms", f"{float(vocoder_ms):.1f}")
             self.send_header("X-SSRA-TTS-Latency-Ms", f"{float(elapsed_ms):.1f}")
             self.end_headers()
             self.wfile.write(wav_bytes)
@@ -488,6 +837,8 @@ class Handler(BaseHTTPRequestHandler):
             return
         snac_ok = _state["snac"] is not None
         llama_ok = _llama_is_ready() if snac_ok else False
+        completed = int(_state["completed_requests"])
+        avg_ms = round(float(_state["total_latency_ms"]) / completed, 1) if completed > 0 else 0.0
         if snac_ok and llama_ok:
             self._json(
                 200,
@@ -499,6 +850,11 @@ class Handler(BaseHTTPRequestHandler):
                     "vocoder": "snac_24khz_onnx",
                     "cpu_threads": CPU_THREADS,
                     "max_tokens_cap": MAX_TOKENS_CAP,
+                    "chunk_max_chars": CHUNK_MAX_CHARS,
+                    "snac_warmup_ms": _state["snac_warmup_ms"],
+                    "completed_requests": completed,
+                    "failed_requests": int(_state["failed_requests"]),
+                    "avg_latency_ms": avg_ms,
                 },
             )
             return
@@ -559,15 +915,38 @@ class Handler(BaseHTTPRequestHandler):
             self._json(503, {"error": "busy"})
             return
         started = time.monotonic()
+        result_wav: tuple[bytes, int, int, float, float] | None = None
+        err_name: str | None = None
+        # Release _synth_lock before writing the HTTP response so slow socket writes never stall callers.
         try:
-            wav_bytes, frames = synthesize_speech(text, speaker_id=speaker_id)
+            wav_bytes, frames, chunks, vocoder_ms = synthesize_speech_with_metrics(
+                text, speaker_id=speaker_id
+            )
             elapsed_ms = (time.monotonic() - started) * 1000.0
-            self._wav(wav_bytes, speaker_id=speaker_id, frames=frames, elapsed_ms=elapsed_ms)
+            with _lock:
+                _state["completed_requests"] = int(_state["completed_requests"]) + 1
+                _state["total_latency_ms"] = float(_state["total_latency_ms"]) + elapsed_ms
+            result_wav = (wav_bytes, frames, chunks, vocoder_ms, elapsed_ms)
         except Exception as exc:
-            log.warning("orpheus synthesis failed: %s", type(exc).__name__)
-            self._json(503, {"error": type(exc).__name__})
+            with _lock:
+                _state["failed_requests"] = int(_state["failed_requests"]) + 1
+            err_name = type(exc).__name__
+            log.warning("orpheus synthesis failed: %s", err_name)
         finally:
             _synth_lock.release()
+
+        if result_wav is not None:
+            wav_bytes, frames, chunks, vocoder_ms, elapsed_ms = result_wav
+            self._wav(
+                wav_bytes,
+                speaker_id=speaker_id,
+                frames=frames,
+                chunks=chunks,
+                vocoder_ms=vocoder_ms,
+                elapsed_ms=elapsed_ms,
+            )
+        else:
+            self._json(503, {"error": err_name or "synthesis_failed"})
 
 
 def main() -> None:
