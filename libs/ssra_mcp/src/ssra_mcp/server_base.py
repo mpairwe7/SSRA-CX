@@ -17,6 +17,7 @@ import hashlib
 import ipaddress
 import json
 import re
+import secrets
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime, timedelta
@@ -34,7 +35,6 @@ from ssra_core import (
     SSRAError,
     build_mcp_span_attributes,
     ensure_w3c_traceparent,
-    new_id,
     otlp_exporter,
     utc_now,
 )
@@ -46,6 +46,19 @@ from ssra_security import (
     compute_action_digest,
     compute_least_privilege_mcp_scope,
     redact_pii,
+)
+
+from ssra_mcp.elicitation import (
+    ElicitationResponse,
+    ElicitationUiComponent,
+    build_elicitation_request,
+    validate_elicitation_response,
+)
+from ssra_mcp.stores import (
+    InMemoryMcpIdempotencyStore,
+    InMemoryMcpTaskStore,
+    McpIdempotencyStore,
+    McpTaskStore,
 )
 
 MCP_PROTOCOL_VERSION = "2026-07-28"
@@ -329,6 +342,10 @@ class ProvenanceEnvelope(BaseModel):
     record_id: str
     retrieved_at: datetime
     as_of: str
+    retryable: bool = False
+    retry_after_seconds: int | None = None
+    stale_as_of: str | None = None
+    degraded_mode: Literal["NONE", "REFERENCE_FIXTURE", "STALE_CACHE", "OFFLINE_VERIFIED"] = "NONE"
 
 
 @dataclass(frozen=True)
@@ -370,6 +387,39 @@ class RegisteredTool:
     def description_sha256(self) -> str:
         """Compute the immutable SHA-256 hex digest of the tool description."""
         return hashlib.sha256(self.description.encode("utf-8")).hexdigest()
+
+    @property
+    def input_schema_sha256(self) -> str:
+        """Compute the immutable canonical SHA-256 hex digest of the input JSON Schema."""
+        canon = json.dumps(self.input_schema, sort_keys=True, separators=(",", ":"))
+        return hashlib.sha256(canon.encode("utf-8")).hexdigest()
+
+    @property
+    def output_schema_sha256(self) -> str:
+        """Compute the immutable canonical SHA-256 hex digest of the output JSON Schema."""
+        canon = json.dumps(self.output_schema, sort_keys=True, separators=(",", ":"))
+        return hashlib.sha256(canon.encode("utf-8")).hexdigest()
+
+    @property
+    def combined_sha256(self) -> str:
+        """Compute the composite OWASP MCP02/03/09 integrity digest over tier, description, and schemas."""
+        material = (
+            f"{self.tier.value}:{self.description_sha256}:"
+            f"{self.input_schema_sha256}:{self.output_schema_sha256}"
+        )
+        return hashlib.sha256(material.encode("utf-8")).hexdigest()
+
+    def manifest_entry(self, server_name: str) -> dict[str, str]:
+        """Emit a deterministic lockfile entry for `infra/gateway/mcp-tool-hashes.lock.json`."""
+        return {
+            "server": server_name,
+            "tool": self.name,
+            "tier": self.tier.value,
+            "description_sha256": self.description_sha256,
+            "input_schema_sha256": self.input_schema_sha256,
+            "output_schema_sha256": self.output_schema_sha256,
+            "combined_sha256": self.combined_sha256,
+        }
 
 
 class McpRequestMeta(BaseModel):
@@ -413,8 +463,17 @@ _ALLOWED_MCP_METHODS: frozenset[str] = frozenset(
         "tasks/get",
         "tasks/update",
         "tasks/cancel",
+        "elicitation/create",
     }
 )
+_MCP_TERMINAL_TASK_STATES: frozenset[str] = frozenset({"completed", "failed", "cancelled"})
+_MCP_VALID_TASK_STATUS_MAP: dict[str, str] = {
+    "working": "RUNNING",
+    "input_required": "INPUT_REQUIRED",
+    "completed": "COMPLETED",
+    "failed": "FAILED",
+    "cancelled": "CANCELLED",
+}
 
 
 class StatelessMcpServer:
@@ -430,6 +489,8 @@ class StatelessMcpServer:
         confirmation_manager: ConfirmationTokenManager | None = None,
         audit_ledger: HashChainedAuditLedger | None = None,
         adapter: Any = None,
+        task_store: McpTaskStore | None = None,
+        idempotency_store: McpIdempotencyStore | None = None,
     ) -> None:
         self.server_name = server_name
         self.audience = audience or f"mcp-{server_name}"
@@ -439,8 +500,12 @@ class StatelessMcpServer:
         self.audit_ledger = audit_ledger or HashChainedAuditLedger()
         self.adapter: Any = adapter
         self._tools: dict[str, RegisteredTool] = {}
-        self._idempotent_cache: dict[str, tuple[str, str, dict[str, Any]]] = {}
-        self._tasks: dict[str, dict[str, Any]] = {}
+        self._idempotency_store: McpIdempotencyStore = (
+            idempotency_store if idempotency_store is not None else InMemoryMcpIdempotencyStore()
+        )
+        self._task_store: McpTaskStore = (
+            task_store if task_store is not None else InMemoryMcpTaskStore()
+        )
 
     @property
     def tools(self) -> dict[str, RegisteredTool]:
@@ -479,7 +544,12 @@ class StatelessMcpServer:
             },
             "capabilities": {
                 "tools": {"listChanged": False},
-                "extensions": {"io.modelcontextprotocol/tasks": {}},
+                "elicitation": {"form": {}},
+                "extensions": {
+                    "io.modelcontextprotocol/tasks": {
+                        "states": ["working", "input_required", "completed", "failed", "cancelled"],
+                    }
+                },
             },
             "_meta": {
                 "protocolVersion": MCP_PROTOCOL_VERSION,
@@ -507,6 +577,9 @@ class StatelessMcpServer:
                     "name": t.name,
                     "description": t.description,
                     "descriptionSha256": t.description_sha256,
+                    "inputSchemaSha256": t.input_schema_sha256,
+                    "outputSchemaSha256": t.output_schema_sha256,
+                    "combinedSha256": t.combined_sha256,
                     "tier": t.tier.value,
                     "annotations": t.annotations.model_dump(),
                     "inputSchema": t.input_schema,
@@ -516,6 +589,36 @@ class StatelessMcpServer:
             ],
         }
 
+    def handle_elicitation_create(self, params: dict[str, Any]) -> dict[str, Any]:
+        """Handle MCP 2026 Form-Mode `elicitation/create` requests bound to SSRA's closed UI registry."""
+        raw_schema = params.get("requestedSchema")
+        if not isinstance(raw_schema, dict):
+            raise SSRAError(
+                McpErrorCode.VALIDATION_FAILED,
+                "elicitation/create requires a JSON Schema 2020-12 object in requestedSchema.",
+                status_code=400,
+            )
+        ui_comp_raw = str(params.get("ui_component", "ConfirmActionSheet"))
+        ui_comp: ElicitationUiComponent = (
+            "CalculatorForm" if ui_comp_raw == "CalculatorForm" else "ConfirmActionSheet"
+        )
+        req_obj = build_elicitation_request(
+            message=str(params.get("message", "Confirm structured input")).strip(),
+            requested_schema=dict(raw_schema),
+            ui_component=ui_comp,
+        )
+        out: dict[str, Any] = {
+            "resultType": "complete",
+            "_meta": {"protocolVersion": MCP_PROTOCOL_VERSION, "server": self.server_name},
+            "elicitation": req_obj.model_dump(mode="json"),
+        }
+        raw_resp = params.get("response")
+        if isinstance(raw_resp, dict):
+            resp_obj = ElicitationResponse.model_validate(raw_resp)
+            verdict = validate_elicitation_response(req_obj, resp_obj)
+            out["verdict"] = verdict.model_dump(mode="json")
+        return out
+
     def handle_task_method(
         self,
         method: str,
@@ -523,43 +626,33 @@ class StatelessMcpServer:
         *,
         caller_sub: str = "ANONYMOUS",
     ) -> dict[str, Any]:
-        """MCP 2026-07-28 Tasks extension (SEP-2663) with State-Handle Hijacking & TTL protection."""
+        """MCP 2026-07-28 5-state Tasks extension (`io.modelcontextprotocol/tasks`) with hijack & TTL guards."""
         now = utc_now()
         now_iso = now.isoformat()
-        # Evict expired tasks proactively
-        expired_ids = [
-            tid for tid, trec in self._tasks.items() if str(trec.get("expiresAt", "9999")) < now_iso
-        ]
-        for tid in expired_ids:
-            self._tasks.pop(tid, None)
+        self._task_store.evict_expired_tasks(now_iso)
 
         if method == "tasks/create":
-            if len(self._tasks) >= MAX_MCP_TASKS:
-                reclaimable = [
-                    tid
-                    for tid, trec in self._tasks.items()
-                    if trec.get("status") not in ("RUNNING", "working")
-                ]
-                if not reclaimable:
+            if self._task_store.count_tasks() >= MAX_MCP_TASKS:
+                if not self._task_store.reclaim_one_non_active_task():
                     raise SSRAError(
                         McpErrorCode.RATE_LIMITED,
                         f"Active MCP task capacity ({MAX_MCP_TASKS}) reached",
                         status_code=429,
                     )
-                self._tasks.pop(reclaimable[0], None)
-            task_id = new_id("task")
+            task_id = f"task_{secrets.token_urlsafe(18)}"
             task_rec: dict[str, Any] = {
                 "taskId": task_id,
                 "owner_sub": caller_sub,
                 "status": "RUNNING",
                 "taskStatus": "working",
+                "pollIntervalMs": 1000,
                 "operation": str(params.get("operation", "background_task")),
                 "createdAt": now_iso,
                 "lastUpdatedAt": now_iso,
                 "ttlMs": MCP_TASK_TTL_SECONDS * 1000,
                 "expiresAt": (now + timedelta(seconds=MCP_TASK_TTL_SECONDS)).isoformat(),
             }
-            self._tasks[task_id] = task_rec
+            self._task_store.put_task(task_id, task_rec)
             return {
                 "resultType": "complete",
                 "_meta": {"protocolVersion": MCP_PROTOCOL_VERSION},
@@ -567,7 +660,7 @@ class StatelessMcpServer:
             }
 
         task_id = str(params.get("taskId", ""))
-        rec = self._tasks.get(task_id)
+        rec = self._task_store.get_task(task_id)
         if rec is None:
             raise SSRAError(
                 McpErrorCode.NOT_FOUND,
@@ -580,15 +673,40 @@ class StatelessMcpServer:
                 "State-handle hijacking blocked: caller does not own taskId",
                 status_code=403,
             )
+        current_state = str(rec.get("taskStatus", "working"))
+        if (
+            method in ("tasks/update", "tasks/cancel")
+            and current_state in _MCP_TERMINAL_TASK_STATES
+        ):
+            raise SSRAError(
+                McpErrorCode.VALIDATION_FAILED,
+                f"Terminal MCP task '{task_id}' ({current_state}) cannot transition further",
+                status_code=409,
+            )
         rec["lastUpdatedAt"] = now_iso
         if method == "tasks/update":
+            target_status = str(params.get("targetStatus", "working")).strip()
+            if target_status not in _MCP_VALID_TASK_STATUS_MAP:
+                raise SSRAError(
+                    McpErrorCode.VALIDATION_FAILED,
+                    f"Unsupported MCP task targetStatus '{target_status}'",
+                    status_code=400,
+                )
+            if "inputRequests" in params:
+                rec["inputRequests"] = params["inputRequests"]
             if "inputResponses" in params:
                 rec["inputResponses"] = params["inputResponses"]
-            rec["status"] = "RUNNING"
-            rec["taskStatus"] = "working"
+            if "result" in params:
+                rec["result"] = params["result"]
+            if "error" in params:
+                rec["error"] = params["error"]
+            rec["taskStatus"] = target_status
+            rec["status"] = _MCP_VALID_TASK_STATUS_MAP[target_status]
+            self._task_store.put_task(task_id, rec)
         elif method == "tasks/cancel":
             rec["status"] = "CANCELLED"
             rec["taskStatus"] = "cancelled"
+            self._task_store.put_task(task_id, rec)
         return {
             "resultType": "complete",
             "_meta": {"protocolVersion": MCP_PROTOCOL_VERSION},
@@ -658,21 +776,16 @@ class StatelessMcpServer:
                     f"State-changing tool '{tool_name}' ({tool.tier}) requires confirmation_token and idempotency_key",
                     status_code=403,
                 )
-            expired_idem = [
-                ik
-                for ik, (_, exp_iso, _) in self._idempotent_cache.items()
-                if exp_iso < now_check_iso
-            ]
-            for ik in expired_idem:
-                self._idempotent_cache.pop(ik, None)
+            self._idempotency_store.evict_expired_idempotent(now_check_iso)
             action_digest = compute_action_digest(
                 tool_name=tool_name,
                 arguments=clean_args,
                 subject_ref=claims.sub,
             )
             cache_key = f"{self.server_name}:{tool_name}:{claims.sub or 'anon'}:{idempotency_key}"
-            if cache_key in self._idempotent_cache:
-                cached_digest, _, cached_envelope = self._idempotent_cache[cache_key]
+            cached_entry = self._idempotency_store.get_idempotent(cache_key)
+            if cached_entry is not None:
+                cached_digest, _, cached_envelope = cached_entry
                 if cached_digest != action_digest:
                     raise SSRAError(
                         McpErrorCode.VALIDATION_FAILED,
@@ -712,7 +825,10 @@ class StatelessMcpServer:
         )
         from ssra_mcp.sanitiser import sanitise_structured_output
 
-        raw_result = sanitise_structured_output(tool.handler(clean_args, ctx))
+        handler_output = dict(tool.handler(clean_args, ctx))
+        raw_prov_meta = handler_output.pop("_provenance", None)
+        prov_meta: dict[str, Any] = raw_prov_meta if isinstance(raw_prov_meta, dict) else {}
+        raw_result = sanitise_structured_output(handler_output)
 
         # 5. Validate output against JSON Schema 2020-12
         try:
@@ -725,11 +841,32 @@ class StatelessMcpServer:
             ) from exc
 
         now = utc_now()
+        degraded_map: dict[
+            str, Literal["NONE", "REFERENCE_FIXTURE", "STALE_CACHE", "OFFLINE_VERIFIED"]
+        ] = {
+            "NONE": "NONE",
+            "REFERENCE_FIXTURE": "REFERENCE_FIXTURE",
+            "STALE_CACHE": "STALE_CACHE",
+            "OFFLINE_VERIFIED": "OFFLINE_VERIFIED",
+        }
+        degraded_mode = degraded_map.get(str(prov_meta.get("degraded_mode", "NONE")), "NONE")
         provenance = ProvenanceEnvelope(
             system=tool.upstream_system,
             record_id=str(raw_result.get("record_id", f"{self.server_name}:{tool_name}")),
             retrieved_at=now,
             as_of=str(raw_result.get("as_of", now.date().isoformat())),
+            retryable=bool(prov_meta.get("retryable", False)),
+            retry_after_seconds=(
+                int(prov_meta["retry_after_seconds"])
+                if isinstance(prov_meta.get("retry_after_seconds"), int)
+                else None
+            ),
+            stale_as_of=(
+                str(prov_meta["stale_as_of"])
+                if isinstance(prov_meta.get("stale_as_of"), str)
+                else None
+            ),
+            degraded_mode=degraded_mode,
         )
         otel_span = build_mcp_span_attributes(
             server_name=self.server_name,
@@ -780,14 +917,13 @@ class StatelessMcpServer:
         )
 
         if cache_key is not None:
-            if len(self._idempotent_cache) >= MAX_MCP_IDEMPOTENT_CACHE:
-                oldest_key = next(iter(self._idempotent_cache))
-                self._idempotent_cache.pop(oldest_key, None)
             exp_iso = (now + timedelta(seconds=MCP_IDEMPOTENCY_TTL_SECONDS)).isoformat()
-            self._idempotent_cache[cache_key] = (
+            self._idempotency_store.put_idempotent(
+                cache_key,
                 action_digest,
                 exp_iso,
-                copy.deepcopy(response_envelope),
+                response_envelope,
+                max_entries=MAX_MCP_IDEMPOTENT_CACHE,
             )
 
         return response_envelope
@@ -903,6 +1039,11 @@ class StatelessMcpServer:
                 if req.method == "tools/list":
                     return JSONResponse(content=self.handle_list_tools(), status_code=200)
 
+                if req.method == "elicitation/create":
+                    return JSONResponse(
+                        content=self.handle_elicitation_create(req.params), status_code=200
+                    )
+
                 if req.method.startswith("tasks/"):
                     caller_sub = "ANONYMOUS"
                     if authorization:
@@ -956,13 +1097,19 @@ class StatelessMcpServer:
                         f'scope="{req_scope}", '
                         f'error="{oauth_err}"'
                     )
+                retryable = err.status_code in (429, 503)
+                retry_after = 30 if retryable else None
+                if retry_after is not None:
+                    err_headers["Retry-After"] = str(retry_after)
+                err_body: dict[str, Any] = {
+                    "code": err.code.value,
+                    "message": err.message,
+                    "retryable": retryable,
+                }
+                if retry_after is not None:
+                    err_body["retry_after_seconds"] = retry_after
                 return JSONResponse(
-                    content={
-                        "error": {
-                            "code": err.code.value,
-                            "message": err.message,
-                        }
-                    },
+                    content={"error": err_body},
                     status_code=err.status_code,
                     headers=err_headers,
                 )
