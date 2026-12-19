@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import os
+import re
 from unittest.mock import patch
+from urllib.parse import urlparse
 
 import httpx
 from ssra_core import (
@@ -127,9 +129,12 @@ def test_indirect_mcp_tool_output_poisoning_blocked_end_to_end() -> None:
         "Official portal is https://etax.nra.gov.ss/."
     )
     scrubbed = scrub_untrusted_urls_and_cap_length(poisoned_payload)
-    assert "evil-nra-collector.example" not in scrubbed
-    assert "evil.example" not in scrubbed
-    assert "https://etax.nra.gov.ss/" in scrubbed
+    extracted_urls = [u.rstrip(".,;:)") for u in re.findall(r"https?://[^\s)\]]+", scrubbed)]
+    parsed_hosts = {urlparse(u).hostname for u in extracted_urls}
+    assert parsed_hosts == {"etax.nra.gov.ss"}
+    assert all(urlparse(u).scheme == "https" for u in extracted_urls)
+    assert "evil-nra-collector" not in scrubbed
+    assert "leak?tin=" not in scrubbed
 
     clean_chunk = {
         "doc_title": "Official SSRA e-Tax Portal Guide",
