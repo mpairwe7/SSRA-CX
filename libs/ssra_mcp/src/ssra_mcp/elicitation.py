@@ -56,6 +56,12 @@ def _contains_nul(value: Any) -> bool:
 
 def validate_elicitation_schema(schema: dict[str, Any]) -> None:
     """Enforce MCP Form-Mode flat-primitive JSON Schema 2020-12 constraints."""
+    if _contains_nul(schema):
+        raise SSRAError(
+            McpErrorCode.VALIDATION_FAILED,
+            "Elicitation requestedSchema contains prohibited NUL byte.",
+            status_code=400,
+        )
     if schema.get("$schema") != _JSON_SCHEMA_2020_12:
         raise SSRAError(
             McpErrorCode.VALIDATION_FAILED,

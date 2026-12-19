@@ -446,4 +446,64 @@ def test_sqlite_mcp_state_store_survives_restart_for_tasks_and_idempotency(
     store2.put_idempotent("k_evict_1", "d1", "2026-12-19T00:00:00+00:00", {"a": 1}, max_entries=1)
     store2.put_idempotent("k_evict_2", "d2", "2026-12-19T01:00:00+00:00", {"a": 2}, max_entries=1)
     assert store2.get_idempotent("k_evict_2") is not None
+    assert store2.get_task("task_missing_000") is None
     store2.close()
+
+
+def test_store_eviction_capacity_and_nul_list_guards(monkeypatch: pytest.MonkeyPatch) -> None:
+    from ssra_mcp import (
+        InMemoryMcpIdempotencyStore,
+        InMemoryMcpTaskStore,
+        validate_elicitation_schema,
+    )
+
+    # 1. NUL byte nested inside a list in requestedSchema is rejected
+    with pytest.raises(SSRAError):
+        validate_elicitation_schema(
+            {
+                "$schema": JSON_SCHEMA_2020_12,
+                "type": "object",
+                "additionalProperties": False,
+                "properties": {"choice": {"type": "string", "enum": ["valid", "bad\x00item"]}},
+            }
+        )
+
+    # 2. InMemoryMcpTaskStore reclaim_one_non_active_task + InMemoryMcpIdempotencyStore capacity eviction
+    mem_tasks = InMemoryMcpTaskStore()
+    mem_tasks.put_task("t_active", {"taskStatus": "working", "expiresAt": "2099-01-01T00:00:00Z"})
+    assert mem_tasks.reclaim_one_non_active_task() is False
+    mem_tasks.put_task("t_done", {"taskStatus": "completed", "expiresAt": "2099-01-01T00:00:00Z"})
+    assert mem_tasks.reclaim_one_non_active_task() is True
+    assert mem_tasks.count_tasks() == 1
+
+    mem_idem = InMemoryMcpIdempotencyStore()
+    mem_idem.put_idempotent("k1", "d1", "2099-01-01T00:00:00Z", {"v": 1}, max_entries=1)
+    mem_idem.put_idempotent("k2", "d2", "2099-01-01T00:00:00Z", {"v": 2}, max_entries=1)
+    assert mem_idem.get_idempotent("k1") is None
+    assert mem_idem.get_idempotent("k2") is not None
+
+    # 3. Server task capacity reclamation and 429 RATE_LIMITED when all slots are active
+    monkeypatch.setattr("ssra_mcp.server_base.MAX_MCP_TASKS", 2)
+    srv = StatelessMcpServer(server_name="cap-test")
+    t1 = srv.handle_task_method("tasks/create", {"operation": "op1"}, caller_sub="sub_1")["task"][
+        "taskId"
+    ]
+    srv.handle_task_method("tasks/create", {"operation": "op2"}, caller_sub="sub_1")
+    with pytest.raises(SSRAError) as cap_err:
+        srv.handle_task_method("tasks/create", {"operation": "op3"}, caller_sub="sub_1")
+    assert cap_err.value.status_code == 429
+
+    # Complete t1 -> terminal task cannot be cancelled again (409), and a 3rd task reclaims t1
+    srv.handle_task_method(
+        "tasks/update",
+        {"taskId": t1, "targetStatus": "completed"},
+        caller_sub="sub_1",
+    )
+    with pytest.raises(SSRAError) as term_err:
+        srv.handle_task_method("tasks/cancel", {"taskId": t1}, caller_sub="sub_1")
+    assert term_err.value.status_code == 409
+
+    t3 = srv.handle_task_method("tasks/create", {"operation": "op3"}, caller_sub="sub_1")["task"][
+        "taskId"
+    ]
+    assert t3.startswith("task_")
