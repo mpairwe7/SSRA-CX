@@ -869,8 +869,21 @@ def main() -> None:
                 f"MCP tool '{t_key}' output_schema must set additionalProperties: False"
             )
     assert discovered_tools == canonical_tool_tiers, (
-        "MCP tool catalog / tier drift between mcp-servers/* (33 tools) and ai/policies/risk-tiers.yaml"
+        "MCP tool catalog / tier drift between mcp-servers/* (41 tools) and ai/policies/risk-tiers.yaml"
     )
+    tool_lock_path = ROOT / "infra" / "gateway" / "mcp-tool-hashes.lock.json"
+    assert tool_lock_path.is_file(), "Missing infra/gateway/mcp-tool-hashes.lock.json"
+    tool_lock = json.loads(tool_lock_path.read_text(encoding="utf-8"))
+    assert tool_lock.get("tool_count") == len(discovered_tools), (
+        "infra/gateway/mcp-tool-hashes.lock.json tool_count mismatch"
+    )
+    gw_client.verify_tool_hash_lockfile(lock_path=tool_lock_path)
+    for runtime_df in (ROOT / "Dockerfile", ROOT / "services" / "agent-runtime" / "Dockerfile"):
+        assert "infra/gateway/mcp-tool-hashes.lock.json" in runtime_df.read_text(
+            encoding="utf-8"
+        ), (
+            f"{runtime_df.relative_to(ROOT)} must copy infra/gateway/mcp-tool-hashes.lock.json for fail-closed gateway startup"
+        )
 
     otel_cfg = yaml.safe_load(
         (ROOT / "infra" / "observability" / "otel-collector-config.yaml").read_text(

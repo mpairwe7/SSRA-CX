@@ -142,6 +142,7 @@ RUN --mount=type=bind,source=infra/docker/assert-cpu-only.sh,target=/tmp/assert-
 WORKDIR /app
 COPY --chown=10001:10001 package.json pnpm-lock.yaml pnpm-workspace.yaml pyproject.toml uv.lock ./
 COPY --chown=10001:10001 ai ./ai
+COPY --chown=10001:10001 infra/gateway/mcp-tool-hashes.lock.json ./infra/gateway/mcp-tool-hashes.lock.json
 COPY --chown=10001:10001 knowledge ./knowledge
 COPY --chown=10001:10001 libs ./libs
 COPY --chown=10001:10001 mcp-servers ./mcp-servers

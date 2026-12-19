@@ -4,7 +4,7 @@ Every architectural decision with a real reversal cost is recorded here before i
 
 ---
 
-## ADR Catalog (ADR-001 to ADR-036)
+## ADR Catalog (ADR-001 to ADR-038)
 
 | ID | Title | One-Line Problem Statement | Status | Reversal Cost |
 |---|---|---|---|---|
@@ -45,3 +45,4 @@ Every architectural decision with a real reversal cost is recorded here before i
 | **[ADR-035](./0035-sunflower-gguf-rd-space-serving.md)** | Sunflower GGUF in the Public R&D Reference Space | How can the project owner enable the SHA-pinned CPU GGUF in the public R&D demo without advancing the production artifact-trust gate? | Accepted for R&D demo only; not production authorization | Medium |
 | **[ADR-036](./0036-december-2026-rag-hybrid-crag-security-hardening.md)** | December 2026 High-Stakes RAG Pipeline Hardening | How do we close retrieval fallback, multilingual normalization, ACL/bi-temporal filtering, OWASP LLM08 indirect prompt injection, contextual chunking, claim-to-source verification, and T0 cache poisoning gaps across all RAG flows? | Accepted (repository safety baseline) | Low–Medium |
 | **[ADR-037](./0037-fde-dec2026-ssra-resilience-offline-vc-and-interoperability.md)** | December 2026 FDE Operational Resilience Suite — Offline W3C VC 2.0 Verification, Border/Exemption/Reconciliation & Tax Administration 3.0 Ports, USSD Reach, and Durable Persistence Foundation | How do we close SSRA's 2025–2026 offline certificate verification, Nimule E-Permit / MoFP 3-month Letter of No Objection, BoSS TSA bank reconciliation, Tax Admin 3.0 e-Invoice/e-Audit, USSD reach, and durable PostgreSQL/RLS/outbox gaps while keeping production fail-closed? | Accepted (repository safety & FDE baseline) | Low–Medium |
+| **[ADR-038](./0038-mcp-dec2026-elicitation-durable-tasks-tool-hash-lock-and-fde-tools.md)** | December 2026 MCP Protocol, OWASP MCP02/03/09 Supply-Chain Lockfile & FDE Domain Tool Suite | How do we add MCP 2026 Form-Mode elicitation, 5-state restart-safe tasks, an immutable 41-tool SHA-256 supply-chain lockfile, and 8 governed FDE domain MCP tools across the existing 11 servers? | Accepted (repository safety & MCP baseline) | Low–Medium |

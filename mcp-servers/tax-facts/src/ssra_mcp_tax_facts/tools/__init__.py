@@ -5,12 +5,21 @@ from __future__ import annotations
 from datetime import date
 from typing import Any
 
+from ssra_adapters import B2BEInvoiceValidationRequest, MockTaxAdmin30Adapter
 from ssra_core import RiskTier, juba_today
-from ssra_mcp import JSON_SCHEMA_2020_12, RegisteredTool, ToolAnnotations, ToolContext
+from ssra_mcp import (
+    JSON_SCHEMA_2020_12,
+    RegisteredTool,
+    ToolAnnotations,
+    ToolContext,
+    require_subject_ref,
+)
 from ssra_rules import TaxFactsRegistry
 
 
 def build_tax_facts_tools(registry: TaxFactsRegistry) -> list[RegisteredTool]:
+    ta30_adapter = MockTaxAdmin30Adapter()
+
     def _get_tax_fact(args: dict[str, Any], _ctx: ToolContext) -> dict[str, Any]:
         as_of_str = args.get("as_of")
         as_of_date = date.fromisoformat(str(as_of_str)) if as_of_str else juba_today()
@@ -54,6 +63,40 @@ def build_tax_facts_tools(registry: TaxFactsRegistry) -> list[RegisteredTool]:
         payload = res.model_dump(mode="json")
         payload["record_id"] = f"calc:wht:{category}:{res.gross_amount_ssp}:{res.snapshot_version}"
         return payload
+
+    def _validate_b2b_einvoice(args: dict[str, Any], _ctx: ToolContext) -> dict[str, Any]:
+        req = B2BEInvoiceValidationRequest.model_validate(args)
+        res = ta30_adapter.validate_b2b_einvoice(req)
+        return {
+            "invoice_id": res.invoice_id,
+            "valid": res.valid,
+            "syntax_ok": res.syntax_ok,
+            "arithmetic_ok": res.arithmetic_ok,
+            "exemption_ref_ok": res.exemption_ref_ok,
+            "issues": list(res.issues),
+            "computed_total": res.computed_total,
+            "standard": res.standard,
+            "record_id": f"ta30:einvoice:{res.invoice_id}",
+            "as_of": res.as_of.date().isoformat(),
+            "_provenance": {"degraded_mode": "OFFLINE_VERIFIED"},
+        }
+
+    def _get_eaudit_case_status(_args: dict[str, Any], ctx: ToolContext) -> dict[str, Any]:
+        sub = require_subject_ref(ctx)
+        rec = ta30_adapter.get_eaudit_case_status(subject_ref=sub)
+        return {
+            "case_ref_masked": rec.case_ref_masked,
+            "module": rec.module,
+            "stage": rec.stage,
+            "outstanding_notice_count": rec.outstanding_notice_count,
+            "is_reference_fixture": rec.is_reference_fixture,
+            "guidance": rec.guidance,
+            "record_id": f"ta30:eaudit:{sub}",
+            "as_of": rec.as_of.date().isoformat(),
+            "_provenance": {
+                "degraded_mode": "REFERENCE_FIXTURE" if rec.is_reference_fixture else "NONE"
+            },
+        }
 
     return [
         RegisteredTool(
@@ -239,5 +282,112 @@ def build_tax_facts_tools(registry: TaxFactsRegistry) -> list[RegisteredTool]:
             data_classification="PUBLIC",
             upstream_system="ssra-rules-engine",
             handler=_calculate_withholding,
+        ),
+        RegisteredTool(
+            name="validate_b2b_einvoice",
+            description="Deterministically pre-validate an OECD Tax Administration 3.0 B2B e-Invoice payload for finite Decimal arithmetic and MoFP Letter of No Objection linkage (OQ-025).",
+            tier=RiskTier.T0,
+            annotations=ToolAnnotations(readOnlyHint=True, idempotentHint=True),
+            input_schema={
+                "$schema": JSON_SCHEMA_2020_12,
+                "type": "object",
+                "additionalProperties": False,
+                "required": [
+                    "invoice_id",
+                    "supplier_tin_masked",
+                    "buyer_tin_masked",
+                    "currency",
+                    "subtotal_amount",
+                    "tax_amount",
+                    "total_amount",
+                    "tax_treatment",
+                ],
+                "properties": {
+                    "invoice_id": {"type": "string", "minLength": 2, "maxLength": 128},
+                    "supplier_tin_masked": {"type": "string", "minLength": 4, "maxLength": 32},
+                    "buyer_tin_masked": {"type": "string", "minLength": 4, "maxLength": 32},
+                    "currency": {"type": "string", "enum": ["SSP", "USD"]},
+                    "subtotal_amount": {"type": "string", "minLength": 1, "maxLength": 64},
+                    "tax_amount": {"type": "string", "minLength": 1, "maxLength": 64},
+                    "total_amount": {"type": "string", "minLength": 1, "maxLength": 64},
+                    "tax_treatment": {
+                        "type": "string",
+                        "enum": ["STANDARD", "EXEMPT_WITH_LNO", "ZERO_RATED"],
+                    },
+                    "exemption_lno_ref": {"type": ["string", "null"], "maxLength": 128},
+                },
+            },
+            output_schema={
+                "$schema": JSON_SCHEMA_2020_12,
+                "type": "object",
+                "additionalProperties": False,
+                "required": [
+                    "invoice_id",
+                    "valid",
+                    "syntax_ok",
+                    "arithmetic_ok",
+                    "exemption_ref_ok",
+                    "issues",
+                    "computed_total",
+                    "standard",
+                    "record_id",
+                    "as_of",
+                ],
+                "properties": {
+                    "invoice_id": {"type": "string"},
+                    "valid": {"type": "boolean"},
+                    "syntax_ok": {"type": "boolean"},
+                    "arithmetic_ok": {"type": "boolean"},
+                    "exemption_ref_ok": {"type": "boolean"},
+                    "issues": {"type": "array", "items": {"type": "string"}},
+                    "computed_total": {"type": ["string", "null"]},
+                    "standard": {"type": "string"},
+                    "record_id": {"type": "string"},
+                    "as_of": {"type": "string"},
+                },
+            },
+            data_classification="PUBLIC",
+            upstream_system="ssra-tax-admin-30-validator",
+            handler=_validate_b2b_einvoice,
+        ),
+        RegisteredTool(
+            name="get_eaudit_case_status",
+            description="Retrieve the authenticated taxpayer's masked SSRA Electronic Tax Audit case status (OQ-025; fails closed in production).",
+            tier=RiskTier.T1,
+            annotations=ToolAnnotations(readOnlyHint=True, idempotentHint=True),
+            input_schema={
+                "$schema": JSON_SCHEMA_2020_12,
+                "type": "object",
+                "additionalProperties": False,
+                "properties": {},
+            },
+            output_schema={
+                "$schema": JSON_SCHEMA_2020_12,
+                "type": "object",
+                "additionalProperties": False,
+                "required": [
+                    "case_ref_masked",
+                    "module",
+                    "stage",
+                    "outstanding_notice_count",
+                    "is_reference_fixture",
+                    "guidance",
+                    "record_id",
+                    "as_of",
+                ],
+                "properties": {
+                    "case_ref_masked": {"type": "string"},
+                    "module": {"type": "string"},
+                    "stage": {"type": "string"},
+                    "outstanding_notice_count": {"type": "integer"},
+                    "is_reference_fixture": {"type": "boolean"},
+                    "guidance": {"type": "string"},
+                    "record_id": {"type": "string"},
+                    "as_of": {"type": "string"},
+                },
+            },
+            data_classification="CONFIDENTIAL_TAXPAYER",
+            upstream_system="ssra-tax-admin-30-adapter",
+            handler=_get_eaudit_case_status,
         ),
     ]

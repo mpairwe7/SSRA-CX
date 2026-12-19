@@ -1,5 +1,15 @@
 """SSRA Assist stateless MCP 2026-07-28 framework."""
 
+from ssra_mcp.elicitation import (
+    ElicitationAction,
+    ElicitationRequest,
+    ElicitationResponse,
+    ElicitationUiComponent,
+    ElicitationVerdict,
+    build_elicitation_request,
+    validate_elicitation_response,
+    validate_elicitation_schema,
+)
 from ssra_mcp.sanitiser import (
     ALLOWED_SSRA_DOMAINS,
     is_allowed_ssra_url,
@@ -24,25 +34,45 @@ from ssra_mcp.server_base import (
     validate_mcp_oauth_url,
     validate_mcp_transport_headers,
 )
+from ssra_mcp.stores import (
+    InMemoryMcpIdempotencyStore,
+    InMemoryMcpTaskStore,
+    McpIdempotencyStore,
+    McpTaskStore,
+    SqliteMcpStateStore,
+)
 
 __all__ = [
     "ALLOWED_SSRA_DOMAINS",
     "JSON_SCHEMA_2020_12",
     "MAX_MCP_REQUEST_BODY_BYTES",
     "MCP_PROTOCOL_VERSION",
+    "ElicitationAction",
+    "ElicitationRequest",
+    "ElicitationResponse",
+    "ElicitationUiComponent",
+    "ElicitationVerdict",
+    "InMemoryMcpIdempotencyStore",
+    "InMemoryMcpTaskStore",
+    "McpIdempotencyStore",
     "McpRequestMeta",
+    "McpTaskStore",
     "ProvenanceEnvelope",
     "RegisteredTool",
+    "SqliteMcpStateStore",
     "StatelessMcpRequest",
     "StatelessMcpServer",
     "ToolAnnotations",
     "ToolContext",
+    "build_elicitation_request",
     "is_allowed_ssra_url",
     "read_bounded_mcp_json_body",
     "redact_audit_args",
     "require_subject_ref",
     "sanitise_structured_output",
     "scrub_untrusted_urls_and_cap_length",
+    "validate_elicitation_response",
+    "validate_elicitation_schema",
     "validate_mcp_oauth_url",
     "validate_mcp_transport_headers",
     "wrap_tool_result_as_untrusted_data",

@@ -16,6 +16,7 @@ tasks:
       - uv run python tools/codegen/generate_contracts.py
       - uv run python tools/codegen/export_openapi.py
       - uv run python tools/ingest_public_corpus.py
+      - uv run python tools/generate_mcp_tool_lock.py
       - uv run python tools/generate_sbom.py
       - uv run python tools/run_sast_dast_sec_pipeline.py --emit-sarif
 

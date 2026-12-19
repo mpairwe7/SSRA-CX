@@ -399,7 +399,12 @@ def run_python_ast_and_agentic_sast(repo_root: Path) -> list[dict[str, str]]:
                         f"SAST-PY-04 ASI02 violation: {tool_reg.tier.value} tool '{t_key}' "
                         f"must not accept model-supplied '{forbidden_arg}'"
                     )
-    assert tool_count == 33, f"Expected 33 governed MCP tools in SAST scan, found {tool_count}"
+    assert tool_count == 41, f"Expected 41 governed MCP tools in SAST scan, found {tool_count}"
+    tool_lock_path = repo_root / "infra" / "gateway" / "mcp-tool-hashes.lock.json"
+    assert tool_lock_path.is_file(), (
+        "SAST-PY-04 violation: missing infra/gateway/mcp-tool-hashes.lock.json"
+    )
+    gw_client.verify_tool_hash_lockfile(lock_path=tool_lock_path)
 
     # SAST-PY-05: OpenTofu HCL multi-line block hygiene (prevents Trivy HCL parser errors)
     tf_files = sorted((repo_root / "infra" / "tofu").rglob("*.tf"))
