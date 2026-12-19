@@ -670,3 +670,40 @@ def test_speecht5_single_chunk_kv_cache_stop_token_and_load_models(
     assert server._state["decoder"] is not None
     assert server._state["vocoder"] is not None
     assert server._state["warmup_ms"] is not None
+
+
+def test_tts_chain_budget_exhaustion_skips_and_forwards_timeout_seconds() -> None:
+    import json
+
+    seen_bodies: list[dict[str, Any]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen_bodies.append(json.loads(request.content.decode("utf-8")))
+        return httpx.Response(200, content=_AUDIBLE_WAV, headers={"Content-Type": "audio/wav"})
+
+    t2 = LocalSpeechT5TtsClient(
+        "http://127.0.0.1:8006", timeout_seconds=34.0, transport=httpx.MockTransport(handler)
+    )
+    # Exhausted turn budget (<= 1.0 s) skips synthesis immediately without calling server.
+    skipped = synthesize_with_cloudflare_fallback(
+        "PAYE monthly returns.",
+        locale=LocaleCode.EN,
+        local_tier2_synthesizer=t2,
+        chain_budget_seconds=0.5,
+        env={},
+    )
+    assert skipped.backend == "error" and "exhausted" in (skipped.error or "")
+    assert seen_bodies == []
+
+    # Shorter remaining turn budget forwards bounded timeout_seconds in JSON payload.
+    ok = synthesize_with_cloudflare_fallback(
+        "PAYE monthly returns.",
+        locale=LocaleCode.EN,
+        local_tier2_synthesizer=t2,
+        chain_budget_seconds=12.0,
+        env={},
+    )
+    assert ok.backend == LOCAL_SPEECHT5_TTS_BACKEND
+    assert len(seen_bodies) == 1
+    assert 1.0 <= float(seen_bodies[0]["timeout_seconds"]) <= 12.0
+    t2.close()

@@ -622,7 +622,7 @@ def synthesize_speech_with_metrics(
     if len(chunks) > _MAX_CHUNKS_PER_REQUEST:
         raise _InputValidationError("text_too_long_after_normalization")
 
-    deadline = time.monotonic() + max(3.0, timeout_seconds)
+    deadline = time.monotonic() + max(1.0, timeout_seconds)
     pcm_chunks: list[Any] = []
     for chunk in chunks:
         raw_wav = _synthesize_single_chunk(
@@ -863,6 +863,13 @@ class Handler(BaseHTTPRequestHandler):
             self._json(422, {"error": "unsupported_language", "language": language[:16]})
             return
 
+        req_timeout = TIMEOUT_SECONDS
+        raw_req_timeout = data.get("timeout_seconds")
+        if isinstance(raw_req_timeout, (int, float)) and not isinstance(raw_req_timeout, bool):
+            val = float(raw_req_timeout)
+            if math.isfinite(val) and val > 0.0:
+                req_timeout = max(1.0, min(TIMEOUT_SECONDS, val))
+
         if not _synth_lock.acquire(blocking=False):
             self._json(503, {"error": "busy"})
             return
@@ -874,7 +881,9 @@ class Handler(BaseHTTPRequestHandler):
         rms = 0.0
         elapsed_ms = 0.0
         try:
-            wav_bytes, chunks, rms = synthesize_speech_with_metrics(text)
+            wav_bytes, chunks, rms = synthesize_speech_with_metrics(
+                text, timeout_seconds=req_timeout
+            )
             elapsed_ms = round((time.monotonic() - started) * 1000.0, 1)
             with _lock:
                 _state["completed_requests"] = int(_state["completed_requests"]) + 1

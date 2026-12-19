@@ -5037,7 +5037,16 @@ def _synthesize_uncached_chain(
         if chain_budget_seconds is None
         else float(chain_budget_seconds)
     )
-    effective_budget = max(2.0, min(TTS_CHAIN_DEADLINE_BUDGET_SECONDS, raw_budget))
+    if raw_budget <= 1.0:
+        return TtsCachedAudio(
+            audio=b"",
+            backend="error",
+            voice=resolved_voice,
+            language=locale.value,
+            latency_ms=0.0,
+            error="TTS chain deadline exhausted before synthesis",
+        )
+    effective_budget = min(TTS_CHAIN_DEADLINE_BUDGET_SECONDS, raw_budget)
     chain_deadline = time.monotonic() + effective_budget
 
     # 1. Try local Tier-1 (Orpheus-3B GGUF) then local Tier-2 (SpeechT5 ONNX) before any cloud egress.
@@ -5529,9 +5538,14 @@ class LocalOrpheusTtsClient:
             try:
                 resp = self._get_client().post(
                     self.endpoint,
-                    json={"text": text, "language": language, "voice": voice},
+                    json={
+                        "text": text,
+                        "language": language,
+                        "voice": voice,
+                        "timeout_seconds": round(effective_timeout, 2),
+                    },
                     headers={"Content-Type": "application/json"},
-                    timeout=httpx.Timeout(effective_timeout, connect=2.0),
+                    timeout=httpx.Timeout(effective_timeout, connect=min(2.0, effective_timeout)),
                 )
             except Exception:
                 self._breaker.record_transient_failure(token)

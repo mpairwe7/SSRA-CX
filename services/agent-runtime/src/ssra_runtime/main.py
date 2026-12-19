@@ -1014,9 +1014,8 @@ def create_runtime_app(
                 "engine": describe_speech_engine("none", "tts"),
             }
         elif body.synthesize_tts and spoken_reply:
-            remaining_turn_budget = max(
-                5.0,
-                TTS_CHAIN_DEADLINE_BUDGET_SECONDS - (time.monotonic() - turn_started),
+            remaining_turn_budget = TTS_CHAIN_DEADLINE_BUDGET_SECONDS - (
+                time.monotonic() - turn_started
             )
             tts_res = synthesize_with_cloudflare_fallback(
                 spoken_reply,
