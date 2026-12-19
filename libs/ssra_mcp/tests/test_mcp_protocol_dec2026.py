@@ -507,3 +507,82 @@ def test_store_eviction_capacity_and_nul_list_guards(monkeypatch: pytest.MonkeyP
         "taskId"
     ]
     assert t3.startswith("task_")
+
+
+def test_elicitation_coderabbit_hardening_keywords_union_types_remote_ref_and_message_bounds() -> (
+    None
+):
+    from ssra_mcp import ElicitationRequest, validate_elicitation_schema
+
+    # 1. Unsupported root keywords such as patternProperties are rejected (no nested bypass)
+    with pytest.raises(SSRAError) as pat_err:
+        validate_elicitation_schema(
+            {
+                "$schema": JSON_SCHEMA_2020_12,
+                "type": "object",
+                "additionalProperties": False,
+                "properties": {"x": {"type": "string"}},
+                "patternProperties": {"^nested$": {"type": "object"}},
+            }
+        )
+    assert pat_err.value.status_code == 400
+
+    # 2. Union types (list) and non-dict property schemas raise controlled 400 SSRAError (never TypeError)
+    with pytest.raises(SSRAError) as union_err:
+        validate_elicitation_schema(
+            {
+                "$schema": JSON_SCHEMA_2020_12,
+                "type": "object",
+                "additionalProperties": False,
+                "properties": {"x": {"type": ["string", "null"]}},
+            }
+        )
+    assert union_err.value.status_code == 400
+
+    with pytest.raises(SSRAError) as nondict_err:
+        validate_elicitation_schema(
+            {
+                "$schema": JSON_SCHEMA_2020_12,
+                "type": "object",
+                "additionalProperties": False,
+                "properties": {"x": "invalid"},
+            }
+        )
+    assert nondict_err.value.status_code == 400
+
+    # 3. Remote $ref rejected both at schema validation AND in validator registry defense-in-depth
+    ref_schema = {
+        "$schema": JSON_SCHEMA_2020_12,
+        "type": "object",
+        "additionalProperties": False,
+        "properties": {"x": {"type": "string", "$ref": "http://127.0.0.1/internal"}},
+    }
+    with pytest.raises(SSRAError) as ref_schema_err:
+        validate_elicitation_schema(ref_schema)
+    assert ref_schema_err.value.status_code == 400
+
+    # Even if an ElicitationRequest is constructed directly bypassing validate_elicitation_schema,
+    # validate_elicitation_response refuses remote $ref retrieval without network I/O.
+    direct_req = ElicitationRequest(message="Bypass test", requestedSchema=ref_schema)
+    with pytest.raises(SSRAError) as ref_val_err:
+        validate_elicitation_response(
+            direct_req, ElicitationResponse(action="accept", content={"x": "hello"})
+        )
+    assert ref_val_err.value.status_code == 400
+
+    # 4. NUL byte in message and too-short/too-long messages return controlled 400
+    valid_schema = {
+        "$schema": JSON_SCHEMA_2020_12,
+        "type": "object",
+        "additionalProperties": False,
+        "properties": {"x": {"type": "string"}},
+    }
+    with pytest.raises(SSRAError) as nul_msg_err:
+        build_elicitation_request(message="Bad\x00msg", requested_schema=valid_schema)
+    assert nul_msg_err.value.status_code == 400
+
+    srv = StatelessMcpServer(server_name="elicit-bounds")
+    for bad_msg in ("   ", "x" * 600):
+        with pytest.raises(SSRAError) as msg_err:
+            srv.handle_elicitation_create({"message": bad_msg, "requestedSchema": valid_schema})
+        assert msg_err.value.status_code == 400

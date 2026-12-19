@@ -878,6 +878,12 @@ def main() -> None:
         "infra/gateway/mcp-tool-hashes.lock.json tool_count mismatch"
     )
     gw_client.verify_tool_hash_lockfile(lock_path=tool_lock_path)
+    for runtime_df in (ROOT / "Dockerfile", ROOT / "services" / "agent-runtime" / "Dockerfile"):
+        assert "infra/gateway/mcp-tool-hashes.lock.json" in runtime_df.read_text(
+            encoding="utf-8"
+        ), (
+            f"{runtime_df.relative_to(ROOT)} must copy infra/gateway/mcp-tool-hashes.lock.json for fail-closed gateway startup"
+        )
 
     otel_cfg = yaml.safe_load(
         (ROOT / "infra" / "observability" / "otel-collector-config.yaml").read_text(

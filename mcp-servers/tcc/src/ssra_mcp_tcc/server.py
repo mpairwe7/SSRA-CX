@@ -115,7 +115,7 @@ def create_tcc_mcp_server(
         record_id = (
             f"vc:verify:{res.credential_id}"
             if res.credential_id
-            else f"vc:verify:sha256:{hashlib.sha256(qr_payload.encode('utf-8')).hexdigest()[:16]}"
+            else f"vc:verify:sha256:{hashlib.sha256(qr_payload.encode('utf-8', errors='surrogatepass')).hexdigest()[:16]}"
         )
         return {
             "valid": res.valid,

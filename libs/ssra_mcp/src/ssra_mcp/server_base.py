@@ -608,11 +608,18 @@ class StatelessMcpServer:
         ui_comp: ElicitationUiComponent = (
             "CalculatorForm" if ui_comp_raw == "CalculatorForm" else "ConfirmActionSheet"
         )
-        req_obj = build_elicitation_request(
-            message=str(params.get("message", "Confirm structured input")).strip(),
-            requested_schema=dict(raw_schema),
-            ui_component=ui_comp,
-        )
+        try:
+            req_obj = build_elicitation_request(
+                message=str(params.get("message", "Confirm structured input")).strip(),
+                requested_schema=dict(raw_schema),
+                ui_component=ui_comp,
+            )
+        except ValidationError as exc:
+            raise SSRAError(
+                McpErrorCode.VALIDATION_FAILED,
+                f"Malformed elicitation request payload: {exc.errors()[0]['msg']}",
+                status_code=400,
+            ) from exc
         out: dict[str, Any] = {
             "resultType": "complete",
             "_meta": {"protocolVersion": MCP_PROTOCOL_VERSION, "server": self.server_name},

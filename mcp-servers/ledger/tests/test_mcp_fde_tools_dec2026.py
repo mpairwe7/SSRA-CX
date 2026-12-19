@@ -95,15 +95,16 @@ def test_tcc_offline_vc_qr_and_revocation_tools() -> None:
         )
     assert blank_exc.value.code == McpErrorCode.VALIDATION_FAILED
 
-    # Malformed QR payload produces safe sha256 record_id without echoing payload
-    bad_qr = tcc_default.handle_call_tool(
-        tool_name="verify_offline_vc_qr",
-        arguments={"qr_payload": "NOT_A_VALID_QR_PAYLOAD"},
-        bearer_token=None,
-    )
-    assert bad_qr["structuredContent"]["valid"] is False
-    assert bad_qr["structuredContent"]["status"] == "INVALID_FORMAT"
-    assert bad_qr["structuredContent"]["record_id"].startswith("vc:verify:sha256:")
+    # Malformed QR payload (including lone Unicode surrogate) produces safe sha256 record_id
+    for malformed_payload in ("NOT_A_VALID_QR_PAYLOAD", "NOT_A_QR\ud800"):
+        bad_qr = tcc_default.handle_call_tool(
+            tool_name="verify_offline_vc_qr",
+            arguments={"qr_payload": malformed_payload},
+            bearer_token=None,
+        )
+        assert bad_qr["structuredContent"]["valid"] is False
+        assert bad_qr["structuredContent"]["status"] == "INVALID_FORMAT"
+        assert bad_qr["structuredContent"]["record_id"].startswith("vc:verify:sha256:")
 
     # 2. Configured production trust root -> OFFLINE_VERIFIED
     tcc_prod = create_tcc_mcp_server(vc_trust_registry=prod_registry)

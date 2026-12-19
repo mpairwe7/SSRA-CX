@@ -22,6 +22,7 @@ RUN --mount=type=cache,target=/root/.cache/pip,sharing=locked \
 WORKDIR /app
 COPY --chown=10001:10001 pyproject.toml uv.lock ./
 COPY --chown=10001:10001 ai ./ai
+COPY --chown=10001:10001 infra/gateway/mcp-tool-hashes.lock.json ./infra/gateway/mcp-tool-hashes.lock.json
 COPY --chown=10001:10001 knowledge ./knowledge
 COPY --chown=10001:10001 libs ./libs
 COPY --chown=10001:10001 mcp-servers ./mcp-servers

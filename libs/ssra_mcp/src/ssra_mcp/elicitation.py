@@ -10,10 +10,41 @@ from typing import Any, Literal
 
 import jsonschema
 from pydantic import BaseModel, ConfigDict, Field
+from referencing import Registry, Resource
+from referencing.exceptions import NoSuchResource, Unresolvable
 from ssra_core import McpErrorCode, SSRAError
 
 _JSON_SCHEMA_2020_12 = "https://json-schema.org/draft/2020-12/schema"
 _ALLOWED_FORM_FIELD_TYPES = frozenset({"string", "integer", "number", "boolean"})
+_ALLOWED_ROOT_SCHEMA_KEYS = frozenset(
+    {"$schema", "type", "additionalProperties", "properties", "required", "title", "description"}
+)
+_ALLOWED_PROP_SCHEMA_KEYS = frozenset(
+    {
+        "type",
+        "title",
+        "description",
+        "enum",
+        "const",
+        "default",
+        "minLength",
+        "maxLength",
+        "pattern",
+        "format",
+        "minimum",
+        "maximum",
+        "exclusiveMinimum",
+        "exclusiveMaximum",
+        "multipleOf",
+    }
+)
+
+
+def _deny_remote_ref(uri: str) -> Resource[Any]:
+    raise NoSuchResource(ref=uri)
+
+
+_NO_REMOTE_REF_REGISTRY: Registry[Any] = Registry(retrieve=_deny_remote_ref)
 
 ElicitationAction = Literal["accept", "decline", "cancel"]
 ElicitationUiComponent = Literal["ConfirmActionSheet", "CalculatorForm"]
@@ -55,11 +86,18 @@ def _contains_nul(value: Any) -> bool:
 
 
 def validate_elicitation_schema(schema: dict[str, Any]) -> None:
-    """Enforce MCP Form-Mode flat-primitive JSON Schema 2020-12 constraints."""
+    """Enforce MCP Form-Mode flat-primitive JSON Schema 2020-12 constraints and block $ref/nested keywords."""
     if _contains_nul(schema):
         raise SSRAError(
             McpErrorCode.VALIDATION_FAILED,
             "Elicitation requestedSchema contains prohibited NUL byte.",
+            status_code=400,
+        )
+    disallowed_root = sorted(set(schema) - _ALLOWED_ROOT_SCHEMA_KEYS)
+    if disallowed_root:
+        raise SSRAError(
+            McpErrorCode.VALIDATION_FAILED,
+            f"Elicitation requestedSchema contains unsupported root keyword(s): {disallowed_root}",
             status_code=400,
         )
     if schema.get("$schema") != _JSON_SCHEMA_2020_12:
@@ -82,7 +120,21 @@ def validate_elicitation_schema(schema: dict[str, Any]) -> None:
             status_code=400,
         )
     for prop_name, prop_def in props.items():
-        if not isinstance(prop_def, dict) or prop_def.get("type") not in _ALLOWED_FORM_FIELD_TYPES:
+        if not isinstance(prop_def, dict):
+            raise SSRAError(
+                McpErrorCode.VALIDATION_FAILED,
+                f"Elicitation Form-Mode property '{prop_name}' must be a JSON Schema object.",
+                status_code=400,
+            )
+        disallowed_prop = sorted(set(prop_def) - _ALLOWED_PROP_SCHEMA_KEYS)
+        if disallowed_prop:
+            raise SSRAError(
+                McpErrorCode.VALIDATION_FAILED,
+                f"Elicitation property '{prop_name}' contains unsupported keyword(s): {disallowed_prop}",
+                status_code=400,
+            )
+        prop_type = prop_def.get("type")
+        if not isinstance(prop_type, str) or prop_type not in _ALLOWED_FORM_FIELD_TYPES:
             raise SSRAError(
                 McpErrorCode.VALIDATION_FAILED,
                 f"Elicitation Form-Mode property '{prop_name}' must use a flat primitive type {sorted(_ALLOWED_FORM_FIELD_TYPES)}.",
@@ -105,6 +157,12 @@ def build_elicitation_request(
     ui_component: ElicitationUiComponent = "ConfirmActionSheet",
 ) -> ElicitationRequest:
     """Validate and construct an MCP 2026 Form-Mode elicitation request."""
+    if _contains_nul(message):
+        raise SSRAError(
+            McpErrorCode.VALIDATION_FAILED,
+            "Elicitation message contains prohibited NUL byte.",
+            status_code=400,
+        )
     validate_elicitation_schema(requested_schema)
     return ElicitationRequest(
         message=message,
@@ -138,11 +196,13 @@ def validate_elicitation_response(
             status_code=400,
         )
     try:
-        jsonschema.Draft202012Validator(request.requestedSchema).validate(response.content)
-    except jsonschema.ValidationError as exc:
+        jsonschema.Draft202012Validator(
+            request.requestedSchema, registry=_NO_REMOTE_REF_REGISTRY
+        ).validate(response.content)
+    except (jsonschema.ValidationError, Unresolvable) as exc:
         raise SSRAError(
             McpErrorCode.VALIDATION_FAILED,
-            f"Elicitation content failed requestedSchema validation: {exc.message}",
+            f"Elicitation content failed requestedSchema validation: {exc}",
             status_code=400,
         ) from exc
     return ElicitationVerdict(
