@@ -643,6 +643,30 @@ def main() -> None:
             and f"--checksum=sha256:{primary_sha256}" in dockerfile_text
             and f"resolve/{primary_revision}/{primary_filename}" in dockerfile_text
         ), f"{dockerfile_name} must pin the llm_primary Hub revision and artifact SHA-256"
+
+    # ADR-039: primary CPU Orpheus-3B Q4_K_M GGUF TTS + SNAC 24 kHz ONNX decoder pins & R&D boundary
+    orpheus_tts = routing["hf_cache"]["models"]["tts_orpheus_multilingual"]
+    snac_vocoder = routing["hf_cache"]["models"]["tts_snac_vocoder"]
+    orpheus_df = (ROOT / "services" / "tts-orpheus" / "Dockerfile").read_text(encoding="utf-8")
+    for dockerfile_text, dockerfile_name in (
+        (orpheus_df, "services/tts-orpheus/Dockerfile"),
+        ((ROOT / "Dockerfile").read_text(encoding="utf-8"), "Dockerfile"),
+    ):
+        assert (
+            f"ARG ORPHEUS_REPO={orpheus_tts['repo_id']}" in dockerfile_text
+            and f"ARG ORPHEUS_REVISION={orpheus_tts['revision']}" in dockerfile_text
+            and f"ARG ORPHEUS_SHA256={orpheus_tts['sha256']}" in dockerfile_text
+            and f"--checksum=sha256:{orpheus_tts['sha256']}" in dockerfile_text
+            and f"resolve/{orpheus_tts['revision']}/{orpheus_tts['model_file']}" in dockerfile_text
+            and f"ARG SNAC_ONNX_REPO={snac_vocoder['repo_id']}" in dockerfile_text
+            and f"ARG SNAC_ONNX_REVISION={snac_vocoder['revision']}" in dockerfile_text
+            and f"ARG SNAC_ONNX_SHA256={snac_vocoder['sha256']}" in dockerfile_text
+            and f"--checksum=sha256:{snac_vocoder['sha256']}" in dockerfile_text
+            and f"resolve/{snac_vocoder['revision']}/{snac_vocoder['model_file']}"
+            in dockerfile_text
+        ), (
+            f"{dockerfile_name} must pin the Orpheus GGUF and SNAC ONNX revisions and SHA-256 digests"
+        )
     assert "llama-server" in sunflower_df and "llama-server" in (ROOT / "Dockerfile").read_text(
         encoding="utf-8"
     ), "CPU model Dockerfiles must use the native llama.cpp server"
@@ -669,22 +693,39 @@ def main() -> None:
             "SSRA_DEPLOYMENT_STAGE=r-and-d",
             "SSRA_SUNFLOWER_ENABLED=1",
             "SSRA_LLM_COMPOSE_MODE=rephrase",
+            "SSRA_LOCAL_TTS_ENABLED=1",
+            'SSRA_LOCAL_TTS_URL="http://127.0.0.1:8004"',
             'ai.ssra.model.license="Apache-2.0"',
+            'ai.ssra.tts.model.license="Apache-2.0"',
+            'ai.ssra.tts.vocoder.license="MIT"',
             "/usr/share/licenses/sunflower/LICENSE",
+            "/usr/share/licenses/orpheus-tts/LICENSE",
+            "/usr/share/licenses/snac-24khz/LICENSE",
         )
-    ), "the R&D target must use reference mode, enable the primary model, and retain its license"
+    ), (
+        "the R&D target must use reference mode, enable primary LLM & Orpheus TTS models, and retain their licenses"
+    )
     space_package = space_df.split("FROM runtime AS space-with-sunflower", 1)[1].split(
         "FROM space-with-sunflower AS space-rd", 1
     )[0]
-    assert "SSRA_SUNFLOWER_ENABLED=0" in space_package and (
-        "SSRA_RUNTIME_MODE=reference" not in space_package
-        and "SSRA_LLM_COMPOSE_MODE=rephrase" not in space_package
+    assert (
+        "SSRA_SUNFLOWER_ENABLED=0" in space_package
+        and "SSRA_LOCAL_TTS_ENABLED=0" in space_package
+        and (
+            "SSRA_RUNTIME_MODE=reference" not in space_package
+            and "SSRA_LLM_COMPOSE_MODE=rephrase" not in space_package
+            and "SSRA_LOCAL_TTS_ENABLED=1" not in space_package
+        )
     ), "the packaging-only target must stay disabled; only space-rd opts into model serving"
     space_runtime = space_df.split("FROM ${PYTHON_IMAGE} AS runtime", 1)[1].split(
         "FROM runtime AS space-with-sunflower", 1
     )[0]
-    assert "llama-server" not in space_runtime and "/opt/llama-cpp" not in space_runtime, (
-        "default Space runtime must not carry the disabled llama.cpp server or native libraries"
+    assert (
+        "llama-server" not in space_runtime
+        and "/opt/llama-cpp" not in space_runtime
+        and "SSRA_LOCAL_TTS_ENABLED=0" in space_runtime
+    ), (
+        "default Space runtime must stay weightless and not carry llama.cpp or enabled local GGUF TTS"
     )
     space_rollback = space_df.split("FROM runtime AS space-rd-weightless", 1)[1].split(
         "FROM runtime AS default", 1
@@ -695,9 +736,10 @@ def main() -> None:
             "SSRA_RUNTIME_MODE=reference",
             "SSRA_DEPLOYMENT_STAGE=r-and-d",
             "SSRA_SUNFLOWER_ENABLED=0",
+            "SSRA_LOCAL_TTS_ENABLED=0",
             "SSRA_LLM_COMPOSE_MODE=off",
         )
-    ), "the Space rollback must stay a disclosed, Sunflower-free reference deployment"
+    ), "the Space rollback must stay a disclosed, Sunflower/Orpheus-free reference deployment"
     assert "secrets" in prod_compose, (
         "docker-compose.prod.yml must define top-level file-based secrets"
     )
@@ -764,6 +806,24 @@ def main() -> None:
     assert primary_repo in model_cards_txt and primary_rev in model_cards_txt and sbom_ok, (
         f"Primary LLM '{primary_repo}@{primary_rev}' out of sync between model-routing.yaml, model-cards-and-datasheet.md, and cyclonedx-sbom.json"
     )
+    for tts_key in ("tts_orpheus_multilingual", "tts_snac_vocoder"):
+        tts_cfg = routing["hf_cache"]["models"][tts_key]
+        tts_repo = str(tts_cfg["repo_id"])
+        tts_rev = str(tts_cfg["revision"])
+        tts_sha = str(tts_cfg["sha256"])
+        tts_sbom_ok = any(
+            comp.get("type") == "machine-learning-model"
+            and comp.get("name") == tts_repo
+            and comp.get("version") == tts_rev
+            and any(
+                item.get("alg") == "SHA-256" and item.get("content") == tts_sha
+                for item in comp.get("hashes", [])
+            )
+            for comp in sbom.get("components", [])
+        )
+        assert tts_repo in model_cards_txt and tts_rev in model_cards_txt and tts_sbom_ok, (
+            f"Primary TTS component '{tts_repo}@{tts_rev}' out of sync between model-routing.yaml, model-cards-and-datasheet.md, and cyclonedx-sbom.json"
+        )
     slsa_path = ROOT / "infra" / "observability" / "slsa-provenance-v1.json"
     assert slsa_path.is_file(), "Missing SLSA v1.0 provenance statement (slsa-provenance-v1.json)"
     slsa_doc = json.loads(slsa_path.read_text(encoding="utf-8"))
@@ -784,6 +844,7 @@ def main() -> None:
         "apps/web/Dockerfile",
         "apps/console/Dockerfile",
         "services/llm-sunflower/Dockerfile",
+        "services/tts-orpheus/Dockerfile",
     ):
         df_txt = (ROOT / df_rel).read_text(encoding="utf-8")
         assert "USER 10001:10001" in df_txt, (

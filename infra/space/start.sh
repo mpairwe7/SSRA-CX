@@ -60,6 +60,30 @@ case "${SSRA_ASR_ENABLED:-1}" in
     ;;
 esac
 
+# Primary/default CPU TTS (ADR-0039): Orpheus-3B Multilingual Q4_K_M GGUF (:8005) + SNAC 24 kHz ONNX
+# decoder (:8004) in the isolated CPU /opt/asr-venv. Disabled on weightless / rollback images.
+TTS_LLAMA_PID=""
+TTS_PID=""
+case "${SSRA_LOCAL_TTS_ENABLED:-0}" in
+  1|true|yes|on)
+    if [ -x /usr/local/bin/orpheus-llama-serve ] && [ -s "${ORPHEUS_MODEL_PATH:-/opt/models/orpheus-3b-tts-multilingual.Q4_K_M.gguf}" ]; then
+      nice -n 5 /usr/local/bin/orpheus-llama-serve &
+      TTS_LLAMA_PID=$!
+      SSRA_TTS_CPU_THREADS="${ASR_THREADS}" OMP_NUM_THREADS="${ASR_THREADS}" \
+        OMP_WAIT_POLICY=PASSIVE GOMP_SPINCOUNT=0 PYTHONPATH="" \
+        nice -n 5 /opt/asr-venv/bin/python /app/services/tts-orpheus/server.py &
+      TTS_PID=$!
+    else
+      echo "Local Orpheus TTS assets missing; falling back to next TTS tier" >&2
+      unset SSRA_LOCAL_TTS_URL
+    fi
+    ;;
+  *)
+    echo "Local Orpheus TTS disabled (SSRA_LOCAL_TTS_ENABLED=${SSRA_LOCAL_TTS_ENABLED:-0}); using fallback TTS" >&2
+    unset SSRA_LOCAL_TTS_URL
+    ;;
+esac
+
 env ${SINGLE} uvicorn ssra_runtime.main:app --host 127.0.0.1 --port 8001 --no-access-log &
 RT_PID=$!
 
@@ -67,10 +91,10 @@ env ${SINGLE} node apps/web/server.js &
 WEB_PID=$!
 
 stop_all() {
-  # shellcheck disable=SC2086 # LLM_PID/GW_PID/ASR_PID may be empty and must then expand to nothing
-  kill -TERM "$API_PID" "$RT_PID" "$WEB_PID" $GW_PID $LLM_PID $ASR_PID 2>/dev/null || true
+  # shellcheck disable=SC2086 # optional service PIDs may be empty and must then expand to nothing
+  kill -TERM "$API_PID" "$RT_PID" "$WEB_PID" $GW_PID $LLM_PID $ASR_PID $TTS_PID $TTS_LLAMA_PID 2>/dev/null || true
   # shellcheck disable=SC2086
-  wait "$API_PID" "$RT_PID" "$WEB_PID" $GW_PID $LLM_PID $ASR_PID 2>/dev/null || true
+  wait "$API_PID" "$RT_PID" "$WEB_PID" $GW_PID $LLM_PID $ASR_PID $TTS_PID $TTS_LLAMA_PID 2>/dev/null || true
 }
 trap 'stop_all; exit 0' TERM INT
 

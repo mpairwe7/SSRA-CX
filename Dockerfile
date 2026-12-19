@@ -15,6 +15,14 @@ ARG SUNFLOWER_SHA256=ab91ba1bdc43f24c768b1269ee48a2ca8e5942e328a7826534a0deae456
 # The repo is gated: the HF_TOKEN build secret must belong to an account that accepted its terms.
 ARG ASR_REPO=Sunbird/faster-whisper-51-african-languages
 ARG ASR_REVISION=fcb165d5fa98b771e745ffcb0b8c886771038da9
+# Primary/default TTS (ADR-0039): Apache-2.0 Q4_K_M GGUF conversion of Sunbird/orpheus-3b-tts-multilingual
+# paired with MIT SNAC 24 kHz ONNX CPU decoder; embedded only in `space-rd` while OQ-018 is open.
+ARG ORPHEUS_REPO=mradermacher/orpheus-3b-tts-multilingual-GGUF
+ARG ORPHEUS_REVISION=c3f6b05d876c51cc9e2321d705e9a856b26304cc
+ARG ORPHEUS_SHA256=e72b7bbabfab1fe19772b54e805aab902d92e080d7dc3a4a46c7161eb95d7037
+ARG SNAC_ONNX_REPO=onnx-community/snac_24khz-ONNX
+ARG SNAC_ONNX_REVISION=f317cdff7efb7b2a63148c9e68bbb0320fe629a1
+ARG SNAC_ONNX_SHA256=9e2991fce96c3b49c508304e656052f4f6b860fe8432164fcd976eee195fd4f0
 
 FROM node:24.23.0-trixie-slim@sha256:83079001d4ca6bf276035aa1c7b819b9542fc87a858a4fdc52ccc014bbf92143 AS node_runtime
 RUN mkdir -p /opt/node-libs && cp -a /usr/lib/*/libstdc++.so.6* /opt/node-libs/
@@ -38,6 +46,16 @@ FROM scratch AS llm_model
 ADD --checksum=sha256:ab91ba1bdc43f24c768b1269ee48a2ca8e5942e328a7826534a0deae456143fc \
     https://huggingface.co/landwind22/ssra-assist-sunflower-qwen3.5-9b-q4-k-m/resolve/d35ef9911900abbdd8890598148cc4bc8638ddc8/Sunflower-Qwen3.5-9B-Q4_K_M.gguf \
     /Sunflower-Qwen3.5-9B-Q4_K_M.gguf
+
+FROM scratch AS tts_model
+ADD --checksum=sha256:e72b7bbabfab1fe19772b54e805aab902d92e080d7dc3a4a46c7161eb95d7037 \
+    https://huggingface.co/mradermacher/orpheus-3b-tts-multilingual-GGUF/resolve/c3f6b05d876c51cc9e2321d705e9a856b26304cc/orpheus-3b-tts-multilingual.Q4_K_M.gguf \
+    /orpheus-3b-tts-multilingual.Q4_K_M.gguf
+
+FROM scratch AS snac_model
+ADD --checksum=sha256:9e2991fce96c3b49c508304e656052f4f6b860fe8432164fcd976eee195fd4f0 \
+    https://huggingface.co/onnx-community/snac_24khz-ONNX/resolve/f317cdff7efb7b2a63148c9e68bbb0320fe629a1/onnx/decoder_model.onnx \
+    /snac_24khz_decoder.onnx
 
 # Hash-locked CPU ASR virtualenv (faster-whisper + CTranslate2; no torch/CUDA), isolated like the LLM.
 FROM ${PYTHON_IMAGE} AS asr_deps
@@ -110,6 +128,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     INTERNAL_API_URL="http://127.0.0.1:8000" \
     INTERNAL_RUNTIME_URL="http://127.0.0.1:8001" \
     SSRA_SUNFLOWER_ENABLED=0 \
+    SSRA_LOCAL_TTS_ENABLED=0 \
     SSRA_LLM_COMPOSE_MODE=off \
     SSRA_ASR_ENABLED=1 \
     SSRA_ASR_MODEL="${ASR_REPO}" \
@@ -163,6 +182,12 @@ FROM runtime AS space-with-sunflower
 ARG SUNFLOWER_REPO
 ARG SUNFLOWER_REVISION
 ARG SUNFLOWER_SHA256
+ARG ORPHEUS_REPO
+ARG ORPHEUS_REVISION
+ARG ORPHEUS_SHA256
+ARG SNAC_ONNX_REPO
+ARG SNAC_ONNX_REVISION
+ARG SNAC_ONNX_SHA256
 ARG LLAMA_CPP_IMAGE
 LABEL org.opencontainers.image.licenses="NOASSERTION" \
       ai.ssra.deployment.stage="r-and-d" \
@@ -170,6 +195,14 @@ LABEL org.opencontainers.image.licenses="NOASSERTION" \
       ai.ssra.model.revision="${SUNFLOWER_REVISION}" \
       ai.ssra.model.sha256="${SUNFLOWER_SHA256}" \
       ai.ssra.model.license="Apache-2.0" \
+      ai.ssra.tts.model.repo="${ORPHEUS_REPO}" \
+      ai.ssra.tts.model.revision="${ORPHEUS_REVISION}" \
+      ai.ssra.tts.model.sha256="${ORPHEUS_SHA256}" \
+      ai.ssra.tts.model.license="Apache-2.0" \
+      ai.ssra.tts.vocoder.repo="${SNAC_ONNX_REPO}" \
+      ai.ssra.tts.vocoder.revision="${SNAC_ONNX_REVISION}" \
+      ai.ssra.tts.vocoder.sha256="${SNAC_ONNX_SHA256}" \
+      ai.ssra.tts.vocoder.license="MIT" \
       ai.ssra.llama.cpp.image="${LLAMA_CPP_IMAGE}"
 ENV SUNFLOWER_REPO="${SUNFLOWER_REPO}" \
     SUNFLOWER_REVISION="${SUNFLOWER_REVISION}" \
@@ -187,6 +220,25 @@ ENV SUNFLOWER_REPO="${SUNFLOWER_REPO}" \
     SUNFLOWER_UBATCH_SIZE=128 \
     SUNFLOWER_CACHE_RAM_MIB=256 \
     SUNFLOWER_REASONING=off \
+    ORPHEUS_REPO="${ORPHEUS_REPO}" \
+    ORPHEUS_REVISION="${ORPHEUS_REVISION}" \
+    ORPHEUS_SHA256="${ORPHEUS_SHA256}" \
+    ORPHEUS_MODEL="ssra-sovereign/orpheus-3b-tts-multilingual" \
+    ORPHEUS_MODEL_PATH="/opt/models/orpheus-3b-tts-multilingual.Q4_K_M.gguf" \
+    ORPHEUS_SERVER_BIN="/opt/llama-cpp/llama-server" \
+    ORPHEUS_LLAMA_HOST=127.0.0.1 \
+    ORPHEUS_LLAMA_PORT=8005 \
+    ORPHEUS_THREADS=auto \
+    ORPHEUS_MAX_MODEL_LEN=2048 \
+    ORPHEUS_CACHE_RAM_MIB=64 \
+    SSRA_TTS_HOST=127.0.0.1 \
+    SSRA_TTS_PORT=8004 \
+    SSRA_TTS_LLAMA_HOST=127.0.0.1 \
+    SSRA_TTS_LLAMA_PORT=8005 \
+    SSRA_TTS_SNAC_ONNX_PATH="/opt/models/snac_24khz_decoder.onnx" \
+    SSRA_TTS_CPU_THREADS=auto \
+    SSRA_TTS_MAX_TOKENS=auto \
+    SSRA_LOCAL_TTS_TIMEOUT_SECONDS=25 \
     LLM_MODEL="ssra-sovereign/sunflower-qwen3.5-9b" \
     SSRA_VLLM_SUNFLOWER_URL="http://127.0.0.1:8002/v1" \
     SSRA_LLM_GATEWAY_URL="http://127.0.0.1:8090/v1" \
@@ -197,19 +249,26 @@ ENV SUNFLOWER_REPO="${SUNFLOWER_REPO}" \
     SSRA_LLM_TIMEOUT_COOLDOWN_SECONDS=20 \
     SSRA_LLM_MAX_TOKENS=160 \
     SSRA_LLM_MAX_TOKENS_CAP=512 \
-    SSRA_SUNFLOWER_ENABLED=0
+    SSRA_SUNFLOWER_ENABLED=0 \
+    SSRA_LOCAL_TTS_ENABLED=0
 USER 0:0
-RUN install -d /opt/llama-cpp /usr/share/licenses/sunflower
+RUN install -d /opt/llama-cpp /usr/share/licenses/sunflower /usr/share/licenses/orpheus-tts /usr/share/licenses/snac-24khz
 COPY --chown=10001:10001 LICENSE /usr/share/licenses/sunflower/LICENSE
+COPY --chown=10001:10001 LICENSE /usr/share/licenses/orpheus-tts/LICENSE
+COPY --chown=10001:10001 services/tts-orpheus/LICENSE.snac-mit /usr/share/licenses/snac-24khz/LICENSE
+COPY --chmod=0555 services/tts-orpheus/entrypoint.sh /usr/local/bin/orpheus-llama-serve
 COPY --chown=10001:10001 --from=llama_unpack /opt/llama-cpp/ /opt/llama-cpp/
 COPY --chown=10001:10001 --from=llama_cpu_runtime /usr/lib/*/libgomp.so.1* /opt/llama-cpp/
 ENV SUNFLOWER_LD_LIBRARY_PATH="/opt/llama-cpp:/usr/local/lib" \
+    ORPHEUS_LD_LIBRARY_PATH="/opt/llama-cpp:/usr/local/lib" \
     GGML_BACKEND_PATH="/opt/llama-cpp"
 RUN LD_LIBRARY_PATH=/opt/llama-cpp:/usr/local/lib ldd /opt/llama-cpp/llama-server > /tmp/llama-ldd.txt && \
     ! grep -q 'not found' /tmp/llama-ldd.txt
 RUN --mount=type=bind,source=infra/docker/assert-cpu-only.sh,target=/tmp/assert-cpu-only.sh \
     sh /tmp/assert-cpu-only.sh /opt/llama-cpp /usr/local /usr/lib
 COPY --link --from=llm_model --chown=10001:10001 /Sunflower-Qwen3.5-9B-Q4_K_M.gguf /opt/models/Sunflower-Qwen3.5-9B-Q4_K_M.gguf
+COPY --link --from=tts_model --chown=10001:10001 /orpheus-3b-tts-multilingual.Q4_K_M.gguf /opt/models/orpheus-3b-tts-multilingual.Q4_K_M.gguf
+COPY --link --from=snac_model --chown=10001:10001 /snac_24khz_decoder.onnx /opt/models/snac_24khz_decoder.onnx
 USER 10001:10001
 
 # Stable target name used by the R&D-only publisher and Space deploy workflow.
@@ -217,16 +276,20 @@ FROM space-with-sunflower AS space-rd
 ENV SSRA_RUNTIME_MODE=reference \
     SSRA_DEPLOYMENT_STAGE=r-and-d \
     SSRA_SUNFLOWER_ENABLED=1 \
-    SSRA_LLM_COMPOSE_MODE=rephrase
+    SSRA_LLM_COMPOSE_MODE=rephrase \
+    SSRA_LOCAL_TTS_ENABLED=1 \
+    SSRA_LOCAL_TTS_URL="http://127.0.0.1:8004"
 
-# Sunflower-free rollback for the public R&D Space. Keep reference mode and the disclosure active;
-# the production `runtime` target remains fail-closed and is never used as a demo rollback.
+# Sunflower/Orpheus-free rollback for the public R&D Space. Keep reference mode and the disclosure
+# active; the production `runtime` target remains fail-closed and is never used as a demo rollback.
 FROM runtime AS space-rd-weightless
 LABEL ai.ssra.deployment.stage="r-and-d" \
-      ai.ssra.sunflower.enabled="false"
+      ai.ssra.sunflower.enabled="false" \
+      ai.ssra.tts.enabled="false"
 ENV SSRA_RUNTIME_MODE=reference \
     SSRA_DEPLOYMENT_STAGE=r-and-d \
     SSRA_SUNFLOWER_ENABLED=0 \
+    SSRA_LOCAL_TTS_ENABLED=0 \
     SSRA_LLM_COMPOSE_MODE=off
 
 # Keep the default target last so production builds stay weightless while OQ-018 is open.

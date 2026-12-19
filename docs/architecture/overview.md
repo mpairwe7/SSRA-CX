@@ -1,11 +1,11 @@
 # SSRA Assist — Architecture Overview (C4 Levels 1–3)
 
 **Status:** Reference implementation architecture (phases 0–4 code present; production deployment and live integrations remain separately gated)
-**Reconciled:** 2026-12-17
+**Reconciled:** 2026-12-19
 **Source of Truth:** [`docs/00-master-prompt.md`](../00-master-prompt.md)
 **Assurance status:** R0 evidence and the open remediation register are recorded in [`docs/audit/`](../audit/). Gates R0 and R1 were approved in the active project session on 2026-10-22, with R1 limited to non-production R2 reference remediation; see [the R1 approval record](../audit/phase-R1-approval.md). This document does not authorize a production deployment.
 
-The public Hugging Face Space is an R&D reference demo under [ADR-035](../adr/0035-sunflower-gguf-rd-space-serving.md). It runs the SHA-pinned Sunflower Q4_K_M model in reference mode; the standard image and production Compose profile remain weightless while OQ-018 is open. The demo is not an official SSRA service and must not receive real taxpayer or confidential data.
+The public Hugging Face Space is an R&D reference demo under [ADR-035](../adr/0035-sunflower-gguf-rd-space-serving.md) and [ADR-039](../adr/0039-orpheus-3b-multilingual-gguf-primary-cpu-tts.md). It runs the SHA-pinned Sunflower Q4_K_M text model and Orpheus-3B Multilingual Q4_K_M GGUF + SNAC 24 kHz ONNX CPU TTS model in reference mode; the standard image, `space-rd-weightless` rollback image, and production Compose profile remain weightless while OQ-018 is open. The demo is not an official SSRA service and must not receive real taxpayer or confidential data.
 
 ---
 
@@ -48,7 +48,7 @@ The Compose files are not identical deployment topologies:
 | Profile | Declared components | Important limits |
 |---|---|---|
 | `infra/compose/docker-compose.yml` | Hardened `edge-gateway` L7 API Gateway & Load Balancer (NGINX 1.29 Unprivileged, `least_conn`, rate limits, SSE streaming), PostgreSQL + pgvector, Valkey, NATS, Keycloak, Core API, governed `agentgateway` (`ssra_runtime.gateway_server` on `:8090`), agent runtime, channel gateway, taxpayer frontend, and staff console. | This is the general local service stack; it does not declare all 11 MCP servers, voice services, or workers as separate containers. Production TLS 1.3 PKI certs (`infra/edge/tls-1.3.conf.template`) and NCA hosting require `OQ-003`. |
-| `infra/compose/docker-compose.gpu.yml` | Local CPU llama.cpp GGUF model server, optional FP8 vLLM, TTS, PostgreSQL, Valkey, Qdrant, Core API, governed `ssra-agentgateway` (`:8090`), agent runtime, taxpayer frontend, and staff console. | This benchmark/reference profile enforces governed LLM egress via `ssra-agentgateway` but omits Keycloak, NATS, channel gateway, MCP server containers, and workers. The GGUF model artifact remains blocked from production by `OQ-018`. |
+| `infra/compose/docker-compose.gpu.yml` | Local CPU llama.cpp Sunflower GGUF model server, CPU-only Orpheus-3B Q4_K_M GGUF + SNAC 24 kHz ONNX TTS (`services/tts-orpheus`, ADR-039), optional FP8 vLLM, PostgreSQL, Valkey, Qdrant, Core API, governed `ssra-agentgateway` (`:8090`), agent runtime, taxpayer frontend, and staff console. | This benchmark/reference profile enforces governed LLM egress via `ssra-agentgateway` but omits Keycloak, NATS, channel gateway, MCP server containers, and workers. Both GGUF model artifacts remain blocked from production by `OQ-018`. |
 | `infra/compose/docker-compose.yml` + `infra/compose/docker-compose.prod.yml` (`--profile prod` / `dr`) | The production/DR overlay extends the general stack with `edge-gateway` resource limits, PostgreSQL WAL archiving, secret mounts, pinned inference services, and resource controls. | This is a production-intended configuration artifact; multi-replica horizontal scaling requires closing `OQ-015` (PostgreSQL LangGraph checkpointing & Valkey shared sessions) and NCA hosting approval (`OQ-003`). |
 
 ADR-016 records Docker Compose as the current container-operation direction; the Kubernetes/RKE2/k3s items in earlier reference material are not the current Compose deployment baseline. NCA hosting and production authorization remain subject to OQ-003 and SSRA approval.

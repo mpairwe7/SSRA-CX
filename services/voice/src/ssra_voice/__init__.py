@@ -4809,14 +4809,29 @@ def resolve_voice_fallback_chain(
             },
         ],
         "tts_chain": [
-            {
-                "tier": 1,
-                "provider": "local_hf_cache",
-                "backend": "orpheus_3b" if locale == LocaleCode.EN else "mms_tts",
-                "model": "Sunbird/orpheus-3b-tts-multilingual"
+            (
+                {
+                    "tier": 1,
+                    "provider": "local_hf_cache",
+                    "backend": LOCAL_ORPHEUS_TTS_BACKEND,
+                    "model": ORPHEUS_TTS_GGUF_REPO,
+                    "revision": ORPHEUS_TTS_GGUF_REVISION,
+                    "quantization": "Q4_K_M",
+                    "model_file": ORPHEUS_TTS_GGUF_FILE,
+                    "vocoder": SNAC_24KHZ_ONNX_REPO,
+                    "enabled": bool(
+                        src.get("SSRA_LOCAL_TTS_URL", "").strip()
+                        or src.get("ORPHEUS_TTS_URL", "").strip()
+                    ),
+                }
                 if locale == LocaleCode.EN
-                else local_desc.tts_repo_id,
-            },
+                else {
+                    "tier": 1,
+                    "provider": "local_hf_cache",
+                    "backend": "mms_tts",
+                    "model": local_desc.tts_repo_id,
+                }
+            ),
             {
                 "tier": 2,
                 "provider": "local_hf_cache",
@@ -5068,6 +5083,92 @@ def synthesize_with_cloudflare_fallback(
         latency_ms=0.0,
         error=f"All TTS backends failed ({last_err or 'http_error'})",
     )
+
+
+# Primary (tier-1) text-to-speech on CPU / R&D Space (ADR-0039): Apache-2.0 Q4_K_M GGUF conversion
+# of Sunbird/orpheus-3b-tts-multilingual served by pinned llama.cpp b12464 + MIT SNAC 24 kHz ONNX
+# decoder on loopback (`services/tts-orpheus`). Unmapped locales or errors fall through to fallback.
+ORPHEUS_TTS_GGUF_REPO = "mradermacher/orpheus-3b-tts-multilingual-GGUF"
+ORPHEUS_TTS_GGUF_REVISION = "c3f6b05d876c51cc9e2321d705e9a856b26304cc"
+ORPHEUS_TTS_GGUF_FILE = "orpheus-3b-tts-multilingual.Q4_K_M.gguf"
+ORPHEUS_TTS_GGUF_SHA256 = "e72b7bbabfab1fe19772b54e805aab902d92e080d7dc3a4a46c7161eb95d7037"
+SNAC_24KHZ_ONNX_REPO = "onnx-community/snac_24khz-ONNX"
+SNAC_24KHZ_ONNX_REVISION = "f317cdff7efb7b2a63148c9e68bbb0320fe629a1"
+SNAC_24KHZ_ONNX_SHA256 = "9e2991fce96c3b49c508304e656052f4f6b860fe8432164fcd976eee195fd4f0"
+LOCAL_ORPHEUS_TTS_BACKEND = "local_orpheus_gguf_q4_k_m"
+# Local TTS share of the 45 s BFF voice budget, leaving headroom for fallback when loading or busy.
+DEFAULT_LOCAL_TTS_TIMEOUT_SECONDS = 25.0
+
+
+class LocalOrpheusTtsClient:
+    """Tier-1 CPU TTS: posts text to local Orpheus Q4_K_M GGUF + SNAC ONNX server; raises on failure."""
+
+    backend_name = LOCAL_ORPHEUS_TTS_BACKEND
+    model_id = ORPHEUS_TTS_GGUF_REPO
+
+    def __init__(
+        self,
+        base_url: str,
+        *,
+        timeout_seconds: float = DEFAULT_LOCAL_TTS_TIMEOUT_SECONDS,
+        transport: Any | None = None,
+    ) -> None:
+        from urllib.parse import urlparse
+
+        from ssra_security import is_allowed_sovereign_host
+
+        parsed = urlparse(base_url)
+        if parsed.scheme not in {"http", "https"} or not is_allowed_sovereign_host(parsed.hostname):
+            raise ValueError("SSRA_LOCAL_TTS_URL must point at a local/private TTS server")
+        self.endpoint = base_url.rstrip("/") + "/v1/synthesize"
+        self.timeout_seconds = timeout_seconds
+        self._transport = transport
+
+    def __call__(self, text: str, *, language: str, voice: str) -> TtsCachedAudio:
+        import httpx
+
+        t0 = time.perf_counter()
+        with httpx.Client(
+            timeout=httpx.Timeout(self.timeout_seconds, connect=2.0),
+            transport=self._transport,
+            trust_env=False,
+        ) as client:
+            resp = client.post(
+                self.endpoint,
+                json={"text": text, "language": language, "voice": voice},
+                headers={"Content-Type": "application/json"},
+            )
+        if resp.status_code != 200:
+            raise RuntimeError(f"local Orpheus GGUF TTS returned HTTP {resp.status_code}")
+        audio_bytes = resp.content
+        if len(audio_bytes) > MAX_COMPRESSED_AUDIO_BYTES or not looks_like_valid_audio_bytes(
+            audio_bytes
+        ):
+            raise RuntimeError("local Orpheus GGUF TTS returned invalid or oversized audio")
+        elapsed_ms = round((time.perf_counter() - t0) * 1000.0, 2)
+        return TtsCachedAudio(
+            audio=audio_bytes,
+            backend=self.backend_name,
+            voice=voice,
+            language=language,
+            latency_ms=elapsed_ms,
+        )
+
+
+def get_local_tts_synthesizer(
+    env: Mapping[str, str] | None = None,
+) -> LocalOrpheusTtsClient | None:
+    """Build the tier-1 local Orpheus GGUF TTS client from `SSRA_LOCAL_TTS_URL` (or `ORPHEUS_TTS_URL`), or None."""
+    src = os.environ if env is None else env
+    url = src.get("SSRA_LOCAL_TTS_URL", "").strip() or src.get("ORPHEUS_TTS_URL", "").strip()
+    if not url:
+        return None
+    try:
+        timeout = float(src.get("SSRA_LOCAL_TTS_TIMEOUT_SECONDS", "") or 0)
+    except ValueError:
+        timeout = 0.0
+    capped = min(timeout, DEFAULT_LOCAL_TTS_TIMEOUT_SECONDS) if timeout > 0 else 0.0
+    return LocalOrpheusTtsClient(url, timeout_seconds=capped or DEFAULT_LOCAL_TTS_TIMEOUT_SECONDS)
 
 
 # Primary (tier-1) speech-to-text on the Hugging Face Space (ADR-0033): Sunbird's CTranslate2
@@ -5448,8 +5549,10 @@ __all__ = [
     "DEFAULT_CF_TTS_MODEL",
     "DEFAULT_CF_TTS_MODEL_2",
     "DEFAULT_LOCAL_ASR_TIMEOUT_SECONDS",
+    "DEFAULT_LOCAL_TTS_TIMEOUT_SECONDS",
     "LOBBY_EVENT_TYPES",
     "LOCAL_FASTER_WHISPER_BACKEND",
+    "LOCAL_ORPHEUS_TTS_BACKEND",
     "MAX_CARRYOVER_CONTEXT_CHARS",
     "MAX_COMPRESSED_AUDIO_BYTES",
     "MAX_DECODED_PCM_BYTES",
@@ -5457,8 +5560,15 @@ __all__ = [
     "MAX_SMS_CONTINUATION_CHARS",
     "MAX_TTS_SYNTHESIS_CHARS",
     "MAX_VOICE_WER_GATE",
+    "ORPHEUS_TTS_GGUF_FILE",
+    "ORPHEUS_TTS_GGUF_REPO",
+    "ORPHEUS_TTS_GGUF_REVISION",
+    "ORPHEUS_TTS_GGUF_SHA256",
     "POST_TTS_ECHO_COOLDOWN_MS",
     "REPLY_FRAME_KINDS",
+    "SNAC_24KHZ_ONNX_REPO",
+    "SNAC_24KHZ_ONNX_REVISION",
+    "SNAC_24KHZ_ONNX_SHA256",
     "SUNBIRD_FASTER_WHISPER_REPO",
     "SUNBIRD_FASTER_WHISPER_REVISION",
     "TTS_DEFAULT_VOICE",
@@ -5484,6 +5594,7 @@ __all__ = [
     "LanguageSwitchDecision",
     "LanguageVote",
     "LobbyCallEntry",
+    "LocalOrpheusTtsClient",
     "LocalWhisperAsrClient",
     "LowBandwidthVoiceProfile",
     "OfficerCallBrief",
@@ -5532,6 +5643,7 @@ __all__ = [
     "get_cloudflare_neurons_used_today",
     "get_cloudflare_voice_fallback_config",
     "get_local_asr_transcriber",
+    "get_local_tts_synthesizer",
     "get_localized_tool_wait_filler",
     "is_backchannel_utterance",
     "is_callback_request",

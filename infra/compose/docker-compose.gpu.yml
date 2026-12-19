@@ -200,29 +200,22 @@ services:
       - ssra_sovereign_net
 
   ssra-orpheus-tts:
-    image: ${DOCKER_IMAGE_ORPHEUS:-app-orpheus-tts}:latest
+    build:
+      context: ../..
+      dockerfile: services/tts-orpheus/Dockerfile
+      target: ${SSRA_ORPHEUS_BUILD_TARGET:-embedded}
     container_name: ssra-orpheus-tts
     environment:
-      - HF_HOME=/app/hf_cache
-      - HF_HUB_OFFLINE=1
-      - ORPHEUS_GPU_MEM_UTIL=${ORPHEUS_GPU_MEM_UTIL:-0.35}
-      - ORPHEUS_QUANTIZATION=${ORPHEUS_QUANTIZATION:-fp8}
-      - NVIDIA_VISIBLE_DEVICES=${ORPHEUS_GPU_ID:-3}
-    volumes:
-      - type: bind
-        source: ${SSRA_HF_CACHE_DIR:-/mnt/nas1/caches/huggingface_cache}
-        target: /app/hf_cache
+      - ORPHEUS_THREADS=${ORPHEUS_THREADS:-auto}
+      - SSRA_TTS_CPU_THREADS=${SSRA_TTS_CPU_THREADS:-auto}
+      - SSRA_TTS_MAX_TOKENS=${SSRA_TTS_MAX_TOKENS:-1200}
+      - SSRA_TTS_HOST=0.0.0.0
+      - SSRA_TTS_PORT=8100
+      - ORPHEUS_LLAMA_HOST=127.0.0.1
+      - ORPHEUS_LLAMA_PORT=8005
     ports:
-      - "${SSRA_ORPHEUS_PORT:-18100}:8100"
-    ipc: host
+      - "127.0.0.1:${SSRA_ORPHEUS_PORT:-18100}:8100"
     restart: unless-stopped
-    deploy:
-      resources:
-        reservations:
-          devices:
-            - driver: nvidia
-              device_ids: ["${ORPHEUS_GPU_ID:-3}"]
-              capabilities: [gpu]
     networks:
       - ssra_sovereign_net
 
@@ -450,6 +443,7 @@ services:
       REASONER_MODEL: "${REASONER_MODEL:-Qwen/Qwen3.8-27B-FP8}"
       SSRA_ENABLE_THINKING: "${SSRA_ENABLE_THINKING:-true}"
       ORPHEUS_TTS_URL: ${ORPHEUS_TTS_URL:-http://ssra-orpheus-tts:8100}
+      SSRA_LOCAL_TTS_URL: ${SSRA_LOCAL_TTS_URL:-http://ssra-orpheus-tts:8100}
       WHISPER_SALT_MODEL: ${WHISPER_SALT_MODEL:-Sunbird/SunflowerASR-51-african-languages}
       SSRA_MEMORY_VECTOR_BACKEND: ${SSRA_MEMORY_VECTOR_BACKEND:-qdrant}
       SSRA_QDRANT_URL: ${SSRA_QDRANT_URL:-http://ssra-qdrant:6333}

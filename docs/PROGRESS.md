@@ -1,9 +1,16 @@
 # SSRA Assist — Delivery Progress Across Phases 0–4 (`docs/PROGRESS.md`)
 
-**Last Updated:** 2026-12-18
+**Last Updated:** 2026-12-19
 
 **Current Status:** Phases 0–4 contain reference implementations; Gates R0 and R1 are approved for non-production remediation. Production readiness remains blocked by provider, staff identity, analytics provenance, durable-state questions, artifact/model trust, and later phase gates. Local verification is separate from production approval.
 **Single Source of Truth:** [`docs/00-master-prompt.md`](./00-master-prompt.md)
+
+## 0.45 Primary/Default Local CPU TTS via Orpheus-3B Multilingual Q4_K_M GGUF + SNAC 24 kHz ONNX ([ADR-039](./adr/0039-orpheus-3b-multilingual-gguf-primary-cpu-tts.md)) (2026-12-19)
+
+- **SHA-256-Pinned CPU TTS Stack (`services/tts-orpheus/`, `ai/routing/model-routing.yaml`, `Dockerfile`, `infra/space/start.sh`, `infra/compose/docker-compose.gpu.yml`):** Configured `mradermacher/orpheus-3b-tts-multilingual-GGUF` (`orpheus-3b-tts-multilingual.Q4_K_M.gguf` @ `c3f6b05d876c51cc9e2321d705e9a856b26304cc`, Apache-2.0, SHA-256 `e72b7bbabfab1fe19772b54e805aab902d92e080d7dc3a4a46c7161eb95d7037`, verified `2026-12-19`, published `2026-05-06` > 7-day cooldown) served via pinned CPU `llama.cpp b12464` (`127.0.0.1:8005`) paired with `onnx-community/snac_24khz-ONNX` (`onnx/decoder_model.onnx` @ `f317cdff7efb7b2a63148c9e68bbb0320fe629a1`, MIT, SHA-256 `9e2991fce96c3b49c508304e656052f4f6b860fe8432164fcd976eee195fd4f0`, verified `2026-12-19`) in the isolated CPU `/opt/asr-venv` (`127.0.0.1:8004`, reusing pinned `onnxruntime==1.32.0` + `numpy==2.5.5` with zero PyTorch/CUDA and zero new external dependencies).
+- **Tier-1 Runtime Wiring & Sovereign Fallback (`services/voice/src/ssra_voice/__init__.py`, `services/agent-runtime/src/ssra_runtime/main.py`, `tools/run_call_receptionist_hf_regression.py`):** Added `LocalOrpheusTtsClient` (`local_orpheus_gguf_q4_k_m`, sovereign loopback/private host guard, 25 s bounded timeout, WAV magic-byte & size validation), `get_local_tts_synthesizer()`, and `/v1/voice/status` Tier-1 fallback-chain metadata; wired `local_tts_synthesizer` into `create_runtime_app(...)`; updated the HF Call Receptionist regression suite to assert Tier-1 `local_orpheus_gguf_q4_k_m` synthesis by default (`--allow-tts-fallback` for weightless/cloud-fallback verification).
+- **Governance, Supply-Chain & R&D Boundary (`tools/verify_supply_chain_and_signatures.py`, `infra/observability/cyclonedx-sbom.json`, `docs/adr/0039-*`):** Embedded Orpheus GGUF + SNAC ONNX + Apache-2.0/MIT licenses exclusively in `space-with-sunflower` (`SSRA_LOCAL_TTS_ENABLED=0`) and enabled serving only in `space-rd` (`SSRA_LOCAL_TTS_ENABLED=1`, `SSRA_LOCAL_TTS_URL="http://127.0.0.1:8004"`) and local/reference Compose; kept default `runtime`, `space-rd-weightless`, and `docker-compose.prod.yml` weightless while `OQ-018` remains open.
+- **Verification & Threat-model delta:** Eliminates Tier-1 cloud egress dependency for English/Acholi/Swahili speech synthesis while preserving clean HTTP `422`/`503` fallback for unmapped locales (`ar`, `pga`, `din`, etc.) or saturation; loopback-only SSRF guard, single-flight lock, no access logs for taxpayer text, CIS non-root `USER 10001:10001` Dockerfile verification, `>= 98.0%` Python coverage, and zero new runtime dependencies.
 
 ## 0.44 December 2026 MCP Protocol Hardening, OWASP MCP02/03/09 Tool-Hash Supply-Chain Lockfile & 8 FDE Domain MCP Tools ([ADR-038](./adr/0038-mcp-dec2026-elicitation-durable-tasks-tool-hash-lock-and-fde-tools.md)) (2026-12-18)
 
