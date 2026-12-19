@@ -8,6 +8,7 @@ import base64
 import json
 import math
 import os
+import re
 import struct
 import sys
 import time
@@ -318,6 +319,10 @@ def run_regression_suite(
     assert asr_body.get("status") == "ok", f"ASR transcription failed: {asr_body}"
     tx_text = str(asr_body.get("text") or "").strip()
     assert len(tx_text) >= 15, f"ASR transcript unexpectedly short: {asr_body}"
+    tx_low = tx_text.lower()
+    assert re.search(r"\bmonthly\b", tx_low) and re.search(r"\b(?:15th|fifteenth)\b", tx_low), (
+        f"ASR round-trip lost critical PAYE deadline terms: {tx_text!r}"
+    )
     if require_primary_asr:
         assert asr_body.get("backend") == PRIMARY_ASR_BACKEND, (
             f"ASR was not answered by the primary CPU model ({PRIMARY_ASR_BACKEND}): {asr_body}"
@@ -330,6 +335,60 @@ def run_regression_suite(
             "backend": asr_body.get("backend"),
             "model": asr_body.get("model"),
             "transcript": tx_text,
+        }
+    )
+
+    bpt_tts_code, bpt_tts_body = _post_json(
+        f"{base}/api/voice/tts",
+        {"text": "Business Profit Tax returns are filed annually.", "locale": "en"},
+        timeout=50.0,
+    )
+    assert bpt_tts_code == 200 and bpt_tts_body.get("status") == "ok", (
+        f"Check 3b TTS failed: {bpt_tts_body}"
+    )
+    bpt_rms = _assert_audible_tts(bpt_tts_body, "/api/voice/tts (3b statutory)")
+    bpt_tts_engine = _assert_engine_disclosed(bpt_tts_body, "/api/voice/tts (3b statutory)")
+    if require_primary_tts:
+        assert (
+            bpt_tts_engine.get("tier") == "local" and bpt_tts_engine.get("fallback_used") is False
+        ), f"Expected local sovereign TTS on Check 3b: {bpt_tts_engine}"
+    bpt_asr_code, bpt_asr_body = _post_json(
+        f"{base}/api/voice/asr",
+        {
+            "audio_base64": str(bpt_tts_body.get("audio_base64") or ""),
+            "locale": "en",
+            "duration_seconds": 6.0,
+        },
+        timeout=50.0,
+    )
+    assert bpt_asr_code == 200 and bpt_asr_body.get("status") == "ok", (
+        f"Check 3b ASR failed: {bpt_asr_body}"
+    )
+    _assert_engine_disclosed(bpt_asr_body, "/api/voice/asr (3b statutory)")
+    if require_primary_asr:
+        assert bpt_asr_body.get("backend") == PRIMARY_ASR_BACKEND, (
+            f"Check 3b ASR was not answered by primary CPU model ({PRIMARY_ASR_BACKEND}): {bpt_asr_body}"
+        )
+        assert bpt_asr_body.get("model") == PRIMARY_ASR_MODEL, (
+            f"Check 3b unexpected ASR model: {bpt_asr_body}"
+        )
+    bpt_tx = str(bpt_asr_body.get("text") or "").strip()
+    bpt_low = bpt_tx.lower()
+    assert (
+        re.search(r"\bbusiness\b", bpt_low)
+        and re.search(r"\bprofit\b", bpt_low)
+        and re.search(r"\bannual(?:ly)?\b", bpt_low)
+    ), f"Check 3b statutory CEER failed (lost critical Business Profit Tax terms): {bpt_tx!r}"
+    results.append(
+        {
+            "check": "3b_statutory_ceer_tts_asr_roundtrip",
+            "status": "PASS",
+            "tts_backend": bpt_tts_body.get("backend"),
+            "tts_engine_tier": bpt_tts_engine.get("tier"),
+            "tts_latency_ms": bpt_tts_body.get("latency_ms"),
+            "tts_rms": bpt_rms,
+            "asr_backend": bpt_asr_body.get("backend"),
+            "transcript": bpt_tx,
         }
     )
 
@@ -362,6 +421,7 @@ def run_regression_suite(
     )
 
     # 4b. Grounded Tax Q&A (PAYE salary tax calculation + deadline) + TTS synthesis
+    c2_started = time.perf_counter()
     c2_code, c2 = _post_json(
         f"{base}/api/voice/receptionist/turn",
         {
@@ -373,6 +433,7 @@ def run_regression_suite(
         },
         timeout=50.0,
     )
+    c2_wall_ms = round((time.perf_counter() - c2_started) * 1000.0, 1)
     assert c2_code == 200, f"Tax Q&A turn failed ({c2_code}): {c2}"
     assert c2.get("decision_action") == "STREAM_ASR", f"Unexpected decision_action: {c2}"
     spoken_qna = str(c2.get("spoken_response_text") or "")
@@ -399,6 +460,8 @@ def run_regression_suite(
             "spoken_response_text": spoken_qna,
             "tts_backend": tts_turn.get("backend"),
             "tts_voice": tts_turn.get("voice"),
+            "tts_latency_ms": tts_turn.get("latency_ms"),
+            "wall_ms": c2_wall_ms,
             "tts_audio_bytes": tts_turn.get("audio_bytes_len"),
             "tts_rms": turn_rms,
         }

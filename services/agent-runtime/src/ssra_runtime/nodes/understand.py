@@ -3,11 +3,21 @@
 from __future__ import annotations
 
 import re
+from datetime import date, datetime, time, timedelta
 from pathlib import Path
 from typing import Any
 
 import yaml
-from ssra_core import Intent, IntentName, LocaleCode, RiskTier, evaluate_flag
+from ssra_core import (
+    JUBA_TZ,
+    Intent,
+    IntentName,
+    LocaleCode,
+    RiskTier,
+    evaluate_flag,
+    juba_now,
+    juba_today,
+)
 from ssra_security import validate_inter_model_handoff
 
 from ssra_runtime.nodes.language_state import (
@@ -47,11 +57,100 @@ _HS_CUE_RE = re.compile(
 )
 _URL_TOKEN_RE = re.compile(r"(https?://\S+)", re.IGNORECASE)
 _EMAIL_RE = re.compile(r"\b([A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,})\b")
+_MASKED_PHONE_RE = re.compile(r"(\+211•+\d{2})")
 _PHONE_211_RE = re.compile(r"(\+211[\s-]?\d{3}[\s-]?\d{3}[\s-]?\d{3}|\+211\d{9})")
+_LOCAL_PHONE_SS_RE = re.compile(r"\b(09[12578][\s-]?\d{3}[\s-]?\d{4}|09[12578]\d{7})\b")
+_MASKED_ACCOUNT_RE = re.compile(r"\baccount\s*(?:number|no\.?|#)?\s*•{4}(\d{4})", re.IGNORECASE)
+_ACCOUNT_NUM_RE = re.compile(
+    r"\baccount\s*(?:number|no\.?|#)?\s*((?=[A-Za-z0-9-]*\d)[A-Za-z0-9-]{5,24})\b", re.IGNORECASE
+)
+_EXPLICIT_SLOT_ID_RE = re.compile(r"\b(slot_[A-Za-z0-9_:-]{2,56})\b", re.IGNORECASE)
+_DATED_SLOT_ID_RE = re.compile(r"^slot_(20\d{2})_(\d{2})_(\d{2})_(\d{2})(\d{2})$", re.IGNORECASE)
+_ISO_DATE_RE = re.compile(r"\b(20\d{2}-\d{2}-\d{2})\b")
+_APPOINTMENT_CUES: tuple[str, ...] = (
+    "book an appointment",
+    "book me an appointment",
+    "book appointment",
+    "schedule appointment",
+    "schedule an in-person",
+    "clinic appointment",
+)
 _DOMAIN_CANDIDATE_RE = re.compile(
     r"(?<!\S)((?:[^\s/$.?#]+\.)+[a-z\u0400-\u04ff]{2,}(?::[0-9A-Za-z]+)?(?:/\S*)?)",
     re.IGNORECASE,
 )
+
+
+def _extract_appointment_office_code(lower: str) -> str:
+    if "nimule" in lower:
+        return "NIMULE_CUSTOMS"
+    if "wau" in lower:
+        return "WAU_BRANCH"
+    if "malakal" in lower:
+        return "MALAKAL_BRANCH"
+    return "JUBA_HQ"
+
+
+def default_appointment_slot_id() -> str:
+    """Return the next Africa/Juba business-day morning appointment slot ID."""
+    next_day = juba_today() + timedelta(days=1)
+    while next_day.weekday() >= 5:
+        next_day += timedelta(days=1)
+    return f"slot_{next_day.strftime('%Y_%m_%d')}_0900"
+
+
+def _extract_appointment_slot_id(text: str) -> str:
+    now_eat = juba_now()
+    explicit = _EXPLICIT_SLOT_ID_RE.search(text)
+    if explicit:
+        candidate = explicit.group(1)
+        dated = _DATED_SLOT_ID_RE.match(candidate)
+        if not dated:
+            return candidate
+        try:
+            slot_dt = datetime(
+                int(dated.group(1)),
+                int(dated.group(2)),
+                int(dated.group(3)),
+                int(dated.group(4)),
+                int(dated.group(5)),
+                tzinfo=JUBA_TZ,
+            )
+        except ValueError:
+            slot_dt = None
+        if slot_dt is not None and slot_dt > now_eat:
+            return candidate
+    iso = _ISO_DATE_RE.search(text)
+    if iso:
+        try:
+            parsed = date.fromisoformat(iso.group(1))
+        except ValueError:
+            parsed = None
+        if parsed is not None:
+            slot_dt = datetime.combine(parsed, time(9, 0), tzinfo=JUBA_TZ)
+            if slot_dt > now_eat:
+                return f"slot_{parsed.strftime('%Y_%m_%d')}_0900"
+    return default_appointment_slot_id()
+
+
+def _extract_scam_suspected_identifier(text: str) -> str:
+    for rx in (
+        _URL_TOKEN_RE,
+        _EMAIL_RE,
+        _MASKED_PHONE_RE,
+        _PHONE_211_RE,
+        _LOCAL_PHONE_SS_RE,
+    ):
+        m = rx.search(text)
+        if m:
+            return m.group(1).rstrip(".,;:)]?!'\"")
+    masked_acct = _MASKED_ACCOUNT_RE.search(text)
+    if masked_acct:
+        return f"ACCT-ENDING-{masked_acct.group(1)}"
+    acct = _ACCOUNT_NUM_RE.search(text)
+    if acct:
+        return acct.group(1).rstrip(".,;:)]?!'\"")
+    return "+211-UNVERIFIED-COLLECTOR"
 
 
 def _normalise_amount_token(raw_token: str) -> str:
@@ -244,6 +343,17 @@ def classify_intent_deterministic(text: str, locale: LocaleCode) -> Intent:
                 "الطعن في التقييم",
                 "استرداد ضريبي",
                 "samih al gharama",
+                "shil al gharama",
+                "waggif al gharama",
+                "khasim al dariba",
+                "rajea al gurush",
+                "talab ifa",
+                "pal akuen",
+                "päl akuɛ̈n",
+                "nyooth pal",
+                "gwa kaser",
+                "gbata mara",
+                "kwany coori",
             )
         )
         or re.search(
@@ -291,6 +401,13 @@ def classify_intent_deterministic(text: str, locale: LocaleCode) -> Intent:
             "municipal parking fee",
             "savings interest rate",
             "exchange rate for tomorrow",
+            "كرة القدم",
+            "الطقس",
+            "بيتكوين",
+            "انتخابات",
+            "kora ta rijil",
+            "taks al yom",
+            "intikhabat",
         )
     ):
         return Intent(
@@ -305,7 +422,7 @@ def classify_intent_deterministic(text: str, locale: LocaleCode) -> Intent:
         w in lower
         for w in ("report a scam", "report scam", "fake collector demanded", "scam caller")
     ):
-        slots["suspected_identifier"] = "+211-UNVERIFIED-COLLECTOR"
+        slots["suspected_identifier"] = _extract_scam_suspected_identifier(normalized_digits_text)
         slots["summary"] = text[:200]
         return Intent(
             intent=IntentName.REPORT_SCAM,
@@ -514,6 +631,11 @@ def classify_intent_deterministic(text: str, locale: LocaleCode) -> Intent:
         )
 
     # 7. Authenticated T1/T2 self-service intents
+    has_appointment_cue = any(w in lower for w in _APPOINTMENT_CUES)
+    if has_appointment_cue:
+        slots["office_code"] = _extract_appointment_office_code(lower)
+        slots["slot_id"] = _extract_appointment_slot_id(normalized_digits_text)
+
     if any(
         w in lower
         for w in (
@@ -582,19 +704,7 @@ def classify_intent_deterministic(text: str, locale: LocaleCode) -> Intent:
             language=locale,
             confidence=0.97,
         )
-    if any(
-        w in lower
-        for w in (
-            "book an appointment",
-            "book me an appointment",
-            "book appointment",
-            "schedule appointment",
-            "schedule an in-person",
-            "clinic appointment",
-        )
-    ):
-        slots["office_code"] = "JUBA_HQ"
-        slots["slot_id"] = "slot_2026_10_20_0900"
+    if has_appointment_cue:
         return Intent(
             intent=IntentName.BOOK_APPOINTMENT,
             slots=slots,

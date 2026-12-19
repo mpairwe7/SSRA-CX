@@ -953,3 +953,43 @@ def test_orpheus_min_rms_guard_2vcpu_budget_handoff_and_wav_audibility() -> None
     assert second.audio == loud_wav and second.backend == LOCAL_ORPHEUS_TTS_BACKEND
     assert third.audio == loud_wav and third.backend == f"{LOCAL_ORPHEUS_TTS_BACKEND}+cache"
     assert synth_calls == 2
+
+
+def test_orpheus_server_honors_request_timeout_seconds() -> None:
+    server = _server_module()
+    captured: list[float] = []
+
+    def fake_synth(
+        text: str,
+        *,
+        speaker_id: str,
+        request_timeout_seconds: float = 32.0,
+    ) -> tuple[bytes, int, int, float]:
+        captured.append(request_timeout_seconds)
+        return _WAV, 7, 1, 12.5
+
+    orig_synth = server.synthesize_speech_with_metrics
+    orig_snac = server._state["snac"]
+    orig_cap = server.ORPHEUS_CPU_MAX_CHARS
+    server.synthesize_speech_with_metrics = fake_synth
+    server._state["snac"] = object()
+    server.ORPHEUS_CPU_MAX_CHARS = 0
+    httpd = server.ThreadingHTTPServer(("127.0.0.1", 0), server.Handler)
+    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    base = f"http://127.0.0.1:{httpd.server_address[1]}"
+    try:
+        with httpx.Client(trust_env=False, timeout=5) as http:
+            for raw_timeout in (0.2, 7.5, 999.0, 10**401):
+                resp = http.post(
+                    f"{base}/v1/synthesize",
+                    json={"text": "Hello.", "language": "en", "timeout_seconds": raw_timeout},
+                )
+                assert resp.status_code == 200
+    finally:
+        httpd.shutdown()
+        httpd.server_close()
+        server.synthesize_speech_with_metrics = orig_synth
+        server._state["snac"] = orig_snac
+        server.ORPHEUS_CPU_MAX_CHARS = orig_cap
+
+    assert captured == [1.0, 7.5, server.LLAMA_TIMEOUT_SECONDS, server.LLAMA_TIMEOUT_SECONDS]

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import array
 import base64
 import contextlib
 import difflib
@@ -13,6 +14,7 @@ import os
 import re
 import socket
 import struct
+import sys
 import threading
 import time
 import unicodedata
@@ -5060,6 +5062,7 @@ def _synthesize_uncached_chain(
             break
         try:
             if isinstance(candidate_synth, (LocalOrpheusTtsClient, LocalSpeechT5TtsClient)):
+                is_typed_local = True
                 local_res = candidate_synth.synthesize(
                     cleaned_text,
                     language=locale.value,
@@ -5067,13 +5070,14 @@ def _synthesize_uncached_chain(
                     timeout_seconds=max(1.0, min(candidate_synth.timeout_seconds, local_remaining)),
                 )
             else:
+                is_typed_local = False
                 local_res = candidate_synth(
                     cleaned_text, language=locale.value, voice=resolved_voice
                 )
             if (
                 not local_res.error
                 and looks_like_valid_audio_bytes(local_res.audio)
-                and has_audible_tts_audio(local_res.audio)
+                and (is_typed_local or has_audible_tts_audio(local_res.audio))
             ):
                 return local_res
         except Exception as exc:
@@ -5297,9 +5301,12 @@ def _wav_pcm16_rms(audio_bytes: bytes) -> float | None:
     n_samples = len(data_payload) // 2
     if n_samples == 0:
         return 0.0
-    samples = struct.unpack_from(f"<{n_samples}h", data_payload, 0)
-    mean_sq = sum((s / 32768.0) ** 2 for s in samples) / n_samples
-    return math.sqrt(mean_sq)
+    samples = array.array("h")
+    samples.frombytes(data_payload[: n_samples * 2])
+    if sys.byteorder != "little":
+        samples.byteswap()
+    sum_sq = sum(s * s for s in samples)
+    return math.sqrt(sum_sq / n_samples) / 32768.0
 
 
 def has_audible_tts_audio(audio_bytes: bytes, *, min_rms: float = MIN_VALID_TTS_WAV_RMS) -> bool:

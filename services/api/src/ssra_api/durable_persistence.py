@@ -127,6 +127,8 @@ class SqlAlchemyDurableOutboxStore:
                 .order_by(OutboxEventORM.created_at.asc())
                 .limit(batch_size)
             )
+            if session.bind is not None and session.bind.dialect.name == "postgresql":
+                stmt = stmt.with_for_update(skip_locked=True)
             rows = list(session.scalars(stmt))
             for row in rows:
                 evt = _orm_to_cloud_event(row)

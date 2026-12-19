@@ -139,6 +139,13 @@ def _detect_available_vcpus() -> int:
                 bounds.append(max(1, quota // period))
     except (OSError, ValueError):
         pass
+    try:
+        q1 = int(Path("/sys/fs/cgroup/cpu/cpu.cfs_quota_us").read_text(encoding="utf-8").strip())
+        p1 = int(Path("/sys/fs/cgroup/cpu/cpu.cfs_period_us").read_text(encoding="utf-8").strip())
+        if q1 > 0 and p1 > 0:
+            bounds.append(max(1, q1 // p1))
+    except (OSError, ValueError):
+        pass
     host = os.cpu_count() or 2
     bounds.append(max(1, host))
     return min(bounds)
@@ -724,7 +731,7 @@ def synthesize_speech_with_metrics(
     if not chunks:
         raise ValueError("empty_text")
 
-    deadline = time.monotonic() + max(3.0, request_timeout_seconds)
+    deadline = time.monotonic() + max(1.0, request_timeout_seconds)
     pcm_chunks: list[Any] = []
     total_frames = 0
     vocoder_ms = 0.0
@@ -993,6 +1000,16 @@ class Handler(BaseHTTPRequestHandler):
             )
             return
 
+        req_timeout = LLAMA_TIMEOUT_SECONDS
+        raw_req_timeout = payload.get("timeout_seconds")
+        if isinstance(raw_req_timeout, (int, float)) and not isinstance(raw_req_timeout, bool):
+            try:
+                val = float(raw_req_timeout)
+            except OverflowError:
+                val = LLAMA_TIMEOUT_SECONDS if raw_req_timeout > 0 else 0.0
+            if math.isfinite(val) and val > 0.0:
+                req_timeout = max(1.0, min(LLAMA_TIMEOUT_SECONDS, val))
+
         if not _synth_lock.acquire(blocking=False):
             self._json(503, {"error": "busy"})
             return
@@ -1002,7 +1019,7 @@ class Handler(BaseHTTPRequestHandler):
         # Release _synth_lock before writing the HTTP response so slow socket writes never stall callers.
         try:
             wav_bytes, frames, chunks, vocoder_ms = synthesize_speech_with_metrics(
-                text, speaker_id=speaker_id
+                text, speaker_id=speaker_id, request_timeout_seconds=req_timeout
             )
             elapsed_ms = (time.monotonic() - started) * 1000.0
             with _lock:

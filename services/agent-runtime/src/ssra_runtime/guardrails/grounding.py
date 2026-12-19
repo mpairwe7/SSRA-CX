@@ -42,6 +42,40 @@ def _parse_iso_date(raw: str) -> date | None:
         return None
 
 
+_CROSS_LINGUAL_CONCEPTS: tuple[tuple[frozenset[str], frozenset[str]], ...] = (
+    (frozenset({"ضريب", "الرقم", "تسجيل", "التعريف"}), frozenset({"tin", "tax", "regist"})),
+    (frozenset({"الدخل", "راتب", "شهري", "رواتب"}), frozenset({"paye", "salar", "incom", "month"})),
+    (frozenset({"استقطاع", "الخصم", "المنبع"}), frozenset({"withhold", "wht"})),
+    (frozenset({"امتثال", "شهاد", "خلو"}), frozenset({"tcc", "complianc", "certif"})),
+    (frozenset({"جمارك", "تعرف", "جمرك"}), frozenset({"custom", "tariff", "duti", "duty"})),
+    (
+        frozenset({"بنك", "نقد", "دفع", "بواب", "الكترون"}),
+        frozenset({"bank", "cash", "pay", "etax", "portal", "electron"}),
+    ),
+    (frozenset({"هيي", "ايراد"}), frozenset({"ssra", "nra", "revenu", "authorit"})),
+    (frozenset({"ارباح", "اعمال", "شرك"}), frozenset({"bpt", "profit", "busi"})),
+    (frozenset({"مكوس", "اعفاء", "استثن"}), frozenset({"excis", "exempt", "mofp"})),
+    (
+        frozenset({"اقرار", "موعد", "غرام", "تقديم"}),
+        frozenset({"return", "fil", "deadlin", "penalt"}),
+    ),
+)
+
+
+def _has_cross_lingual_concept_overlap(seg_tokens: list[str], ev_tokens: set[str]) -> bool:
+    seg_set = set(seg_tokens)
+    if seg_set & ev_tokens:
+        return True
+    for ar_terms, en_prefixes in _CROSS_LINGUAL_CONCEPTS:
+        seg_ar = any(any(term in tok for term in ar_terms) for tok in seg_set)
+        ev_ar = any(any(term in tok for term in ar_terms) for tok in ev_tokens)
+        seg_en = any(any(tok.startswith(pfx) for pfx in en_prefixes) for tok in seg_set)
+        ev_en = any(any(tok.startswith(pfx) for pfx in en_prefixes) for tok in ev_tokens)
+        if (seg_ar and ev_en) or (seg_en and ev_ar):
+            return True
+    return False
+
+
 def _has_citation_laundering_mismatch(
     seg_text: str,
     cited_chunks: list[dict[str, Any]],
@@ -59,11 +93,10 @@ def _has_citation_laundering_mismatch(
     if len(seg_tokens) < 4 or not ev_tokens:
         return False
 
-    # Only compare when segment and evidence share script family (Latin vs Arabic)
     seg_has_ar = any("\u0600" <= ch <= "\u06ff" for ch in seg_text)
     ev_has_ar = any("\u0600" <= ch <= "\u06ff" for ch in evidence_str)
     if seg_has_ar != ev_has_ar:
-        return False
+        return not _has_cross_lingual_concept_overlap(seg_tokens, ev_tokens)
 
     ev_stems = {t[:4] for t in ev_tokens if len(t) >= 4}
     supported = sum(1 for t in seg_tokens if t in ev_tokens or (len(t) >= 4 and t[:4] in ev_stems))

@@ -129,10 +129,12 @@ def validate_numeric_provenance(
 
     artifact_numbers = _collect_artifact_numbers(tool_artifacts)
     declared_numbers: dict[str, str] = {}
+    declared_units: dict[str, set[str]] = {}
     for claim in answer.numbers:
         norm = _normalise_number_str(claim.value)
         if norm is not None and claim.source_ref.strip():
             declared_numbers[norm] = claim.source_ref
+            declared_units.setdefault(norm, set()).add(claim.unit.value)
 
     unverified: list[str] = []
 
@@ -143,17 +145,46 @@ def validate_numeric_provenance(
                 f"{norm_val} (declared source_ref={source_ref} not in tool artifacts)"
             )
 
-    # 2. Every numeric token in segments[] must be declared in Answer.numbers[] and in artifacts
     for seg in answer.segments:
         scrubbed = seg.text.translate(_EASTERN_ARABIC_MAP)
         for pat in _SAFE_CONTEXT_PATTERNS:
             scrubbed = pat.sub(" ", scrubbed)
-        for token in _NUMBER_TOKEN_RE.findall(scrubbed):
+        for match in _NUMBER_TOKEN_RE.finditer(scrubbed):
+            token = match.group(0)
             norm = _normalise_number_str(token)
             if norm is None:
                 continue
             if norm not in declared_numbers or norm not in artifact_numbers:
                 unverified.append(token)
+                continue
+            units = declared_units.get(norm, set())
+            after = scrubbed[match.end() : match.end() + 10].lstrip()
+            after_upper = after.upper()
+            before_window = scrubbed[max(0, match.start() - 12) : match.start()].rstrip().upper()
+            is_pct_token = after.startswith("%")
+            if is_pct_token and "PERCENT" not in units:
+                unverified.append(f"{token}% (unit mismatch: expected {sorted(units)})")
+            after_after_pct = after[1:].lstrip().upper() if is_pct_token else after_upper
+            after_is_ssp_suffix = after_after_pct.startswith("SSP") and not bool(
+                re.match(r"^SSP\s+\d", after_after_pct)
+            )
+            after_is_usd_suffix = after_after_pct.startswith("USD") and not bool(
+                re.match(r"^USD\s+\d", after_after_pct)
+            )
+            before_is_ssp_prefix = (
+                not is_pct_token
+                and bool(re.search(r"(?:^|[^0-9])SSP$", before_window))
+                and not re.search(r"\d\s+SSP$", before_window)
+            )
+            before_is_usd_prefix = (
+                not is_pct_token
+                and bool(re.search(r"(?:^|[^0-9])(?:USD|\$)$", before_window))
+                and not re.search(r"\d\s+USD$", before_window)
+            )
+            if (after_is_ssp_suffix or before_is_ssp_prefix) and "SSP" not in units:
+                unverified.append(f"{token} SSP (unit mismatch: expected {sorted(units)})")
+            if (after_is_usd_suffix or before_is_usd_prefix) and "USD" not in units:
+                unverified.append(f"{token} USD (unit mismatch: expected {sorted(units)})")
 
     if unverified:
         return NumericProvenanceResult(

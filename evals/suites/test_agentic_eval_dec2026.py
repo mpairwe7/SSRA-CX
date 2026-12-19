@@ -168,6 +168,7 @@ def test_dec2026_voice_silence_shortcircuit_and_dynamic_launch_gate_fail_closed(
             "numeric_accuracy": 0.90,
             "citation_precision": 0.99,
             "groundedness": 0.99,
+            "tier_accuracy": 0.95,
             "abstention_accuracy": 0.99,
             "abstention_f1": 0.99,
             "hallucination_rate": 0.0,
@@ -182,6 +183,7 @@ def test_dec2026_voice_silence_shortcircuit_and_dynamic_launch_gate_fail_closed(
         gates,
     )
     assert breached["numeric_accuracy"] is False
+    assert breached["tier_accuracy"] is False
     assert breached["cross_subject_leakage"] is False
     assert all(breached.values()) is False
     # Missing metric for a configured rubric gate must fail closed
