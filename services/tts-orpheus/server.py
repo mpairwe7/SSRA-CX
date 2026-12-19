@@ -1003,7 +1003,10 @@ class Handler(BaseHTTPRequestHandler):
         req_timeout = LLAMA_TIMEOUT_SECONDS
         raw_req_timeout = payload.get("timeout_seconds")
         if isinstance(raw_req_timeout, (int, float)) and not isinstance(raw_req_timeout, bool):
-            val = float(raw_req_timeout)
+            try:
+                val = float(raw_req_timeout)
+            except OverflowError:
+                val = LLAMA_TIMEOUT_SECONDS if raw_req_timeout > 0 else 0.0
             if math.isfinite(val) and val > 0.0:
                 req_timeout = max(1.0, min(LLAMA_TIMEOUT_SECONDS, val))
 

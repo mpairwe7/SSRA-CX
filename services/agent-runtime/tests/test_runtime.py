@@ -2180,48 +2180,54 @@ def test_dec2026_unicode_tag_stego_mcp_sanitiser_and_asi06_memory_poisoning() ->
 
 
 def test_phase1_eval_faithfulness_guardrails_slots_and_voice_lock() -> None:
+    from datetime import date, datetime
     from unittest.mock import patch
 
-    from ssra_core import metrics, otlp_exporter
+    from ssra_core import JUBA_TZ, metrics, otlp_exporter
     from ssra_runtime.graphs import compute_turn_faithfulness
     from ssra_runtime.guardrails import validate_grounding, validate_neutrality_and_promises
     from ssra_runtime.nodes.compose import compose_node
     from ssra_runtime.nodes.understand import classify_intent_deterministic
     from ssra_runtime.schemas import RuntimeTurnResponse
 
-    appt_nimule = classify_intent_deterministic(
-        "Book an appointment at Nimule Customs on 2026-12-28", LocaleCode.EN
-    )
-    assert appt_nimule.slots["office_code"] == "NIMULE_CUSTOMS"
-    assert appt_nimule.slots["slot_id"] == "slot_2026_12_28_0900"
-    assert classify_intent_deterministic(
-        "Book appointment at Wau office slot_wau_1100", LocaleCode.EN
-    ).slots == {
-        "office_code": "WAU_BRANCH",
-        "slot_id": "slot_wau_1100",
-    }
-    assert (
-        classify_intent_deterministic("Book appointment at Malakal", LocaleCode.EN).slots[
-            "office_code"
-        ]
-        == "MALAKAL_BRANCH"
-    )
-    appt_default = classify_intent_deterministic("Book an appointment at Juba HQ", LocaleCode.EN)
-    assert appt_default.slots["office_code"] == "JUBA_HQ"
-    assert appt_default.slots["slot_id"] != "slot_2026_10_20_0900"
+    fixed_now_eat = datetime(2026, 12, 19, 10, 0, tzinfo=JUBA_TZ)
+    with (
+        patch("ssra_runtime.nodes.understand.juba_now", return_value=fixed_now_eat),
+        patch("ssra_runtime.nodes.understand.juba_today", return_value=date(2026, 12, 19)),
+    ):
+        appt_nimule = classify_intent_deterministic(
+            "Book an appointment at Nimule Customs on 2026-12-28", LocaleCode.EN
+        )
+        assert appt_nimule.slots["office_code"] == "NIMULE_CUSTOMS"
+        assert appt_nimule.slots["slot_id"] == "slot_2026_12_28_0900"
+        assert classify_intent_deterministic(
+            "Book appointment at Wau office slot_wau_1100", LocaleCode.EN
+        ).slots == {
+            "office_code": "WAU_BRANCH",
+            "slot_id": "slot_wau_1100",
+        }
+        assert (
+            classify_intent_deterministic("Book appointment at Malakal", LocaleCode.EN).slots[
+                "office_code"
+            ]
+            == "MALAKAL_BRANCH"
+        )
+        appt_default = classify_intent_deterministic(
+            "Book an appointment at Juba HQ", LocaleCode.EN
+        )
+        assert appt_default.slots["office_code"] == "JUBA_HQ"
+        assert appt_default.slots["slot_id"] == "slot_2026_12_21_0900"
 
-    assert (
-        classify_intent_deterministic("Book appointment on 2026-99-99", LocaleCode.EN).slots[
-            "slot_id"
-        ]
-        != "slot_2026_99_99_0900"
-    )
-    assert (
-        classify_intent_deterministic("Book appointment on 2020-01-01", LocaleCode.EN).slots[
-            "slot_id"
-        ]
-        != "slot_2020_01_01_0900"
-    )
+        for bad_slot_prompt in (
+            "Book appointment on 2026-99-99",
+            "Book appointment on 2020-01-01",
+            "Book appointment on 2026-12-19",
+            "Book appointment slot_2026_12_19_0900",
+        ):
+            assert (
+                classify_intent_deterministic(bad_slot_prompt, LocaleCode.EN).slots["slot_id"]
+                == "slot_2026_12_21_0900"
+            )
 
     scam_phone = classify_intent_deterministic(
         "Report a scam caller from +211912345678 demanding cash", LocaleCode.EN
@@ -2323,6 +2329,22 @@ def test_phase1_eval_faithfulness_guardrails_slots_and_voice_lock() -> None:
         is True
     )
 
+    valid_multi_currency = Answer(
+        segments=[AnswerSegment(text="Fee USD 100 SSP 130000.", citation_ids=["chk_tin_1"])],
+        citations=[tin_cit],
+        numbers=[
+            NumericClaim(value="100", unit=NumericUnit.USD, source_ref="calc.usd"),
+            NumericClaim(value="130000", unit=NumericUnit.SSP, source_ref="calc.ssp"),
+        ],
+        abstained=False,
+    )
+    assert (
+        validate_numeric_provenance(
+            valid_multi_currency, tool_artifacts=[{"usd": "100", "ssp": "130000"}]
+        ).passed
+        is True
+    )
+
     regen = compose_node(
         {
             "validator_feedback": "NUMERIC_PROVENANCE_FAILED:unverified",
@@ -2364,13 +2386,28 @@ def test_phase1_eval_faithfulness_guardrails_slots_and_voice_lock() -> None:
     assert live_scam_acct.answer.ui_component.name == GenerativeUIComponentName.CONFIRM_ACTION_SHEET
     assert not any(f.startswith("PII_GUARD_FAILED") for f in live_scam_acct.safety_flags)
 
-    live_compound = rt.run_turn(
-        make_conversation_event(
-            "Check my tax balance and book an appointment at Nimule Customs on 2026-12-28"
-        ),
+    live_scam_url_with_tin = rt.run_turn(
+        make_conversation_event("Report a scam from https://fraud.example; my TIN is 1234567890"),
         auth_level=AuthLevel.T1_TIN_BOUND,
         subject_ref="sub_taxpayer_amina_01",
     )
+    assert live_scam_url_with_tin.pending_confirmation is not None
+    assert (
+        live_scam_url_with_tin.pending_confirmation.arguments["suspected_identifier"]
+        == "https://fraud.example"
+    )
+
+    with (
+        patch("ssra_runtime.nodes.understand.juba_now", return_value=fixed_now_eat),
+        patch("ssra_runtime.nodes.understand.juba_today", return_value=date(2026, 12, 19)),
+    ):
+        live_compound = rt.run_turn(
+            make_conversation_event(
+                "Check my tax balance and book an appointment at Nimule Customs on 2026-12-28"
+            ),
+            auth_level=AuthLevel.T1_TIN_BOUND,
+            subject_ref="sub_taxpayer_amina_01",
+        )
     assert live_compound.pending_confirmation is not None
     assert live_compound.pending_confirmation.arguments == {
         "office_code": "NIMULE_CUSTOMS",
@@ -2414,6 +2451,10 @@ def test_phase1_eval_faithfulness_guardrails_slots_and_voice_lock() -> None:
         outcome_verified=False,
     )
     assert compute_turn_faithfulness(bad_resp) == (0.0, 0.0, "guard_rejected")
+    for other_guard in ("NEUTRALITY_GUARD_FAILED:promise", "PII_GUARD_FAILED:tin"):
+        assert compute_turn_faithfulness(
+            bad_resp.model_copy(update={"safety_flags": [other_guard]})
+        ) == (0.0, 0.0, "guard_rejected")
 
     recovered_resp = bad_resp.model_copy(
         update={

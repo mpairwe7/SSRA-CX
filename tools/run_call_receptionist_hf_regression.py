@@ -8,6 +8,7 @@ import base64
 import json
 import math
 import os
+import re
 import struct
 import sys
 import time
@@ -319,7 +320,7 @@ def run_regression_suite(
     tx_text = str(asr_body.get("text") or "").strip()
     assert len(tx_text) >= 15, f"ASR transcript unexpectedly short: {asr_body}"
     tx_low = tx_text.lower()
-    assert "monthly" in tx_low and ("15th" in tx_low or "fifteenth" in tx_low), (
+    assert re.search(r"\bmonthly\b", tx_low) and re.search(r"\b(?:15th|fifteenth)\b", tx_low), (
         f"ASR round-trip lost critical PAYE deadline terms: {tx_text!r}"
     )
     if require_primary_asr:
@@ -373,9 +374,11 @@ def run_regression_suite(
         )
     bpt_tx = str(bpt_asr_body.get("text") or "").strip()
     bpt_low = bpt_tx.lower()
-    assert "business" in bpt_low and "profit" in bpt_low and "annual" in bpt_low, (
-        f"Check 3b statutory CEER failed (lost critical Business Profit Tax terms): {bpt_tx!r}"
-    )
+    assert (
+        re.search(r"\bbusiness\b", bpt_low)
+        and re.search(r"\bprofit\b", bpt_low)
+        and re.search(r"\bannual(?:ly)?\b", bpt_low)
+    ), f"Check 3b statutory CEER failed (lost critical Business Profit Tax terms): {bpt_tx!r}"
     results.append(
         {
             "check": "3b_statutory_ceer_tts_asr_roundtrip",

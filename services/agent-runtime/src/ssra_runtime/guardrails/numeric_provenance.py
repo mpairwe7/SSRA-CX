@@ -165,6 +165,12 @@ def validate_numeric_provenance(
             if is_pct_token and "PERCENT" not in units:
                 unverified.append(f"{token}% (unit mismatch: expected {sorted(units)})")
             after_after_pct = after[1:].lstrip().upper() if is_pct_token else after_upper
+            after_is_ssp_suffix = after_after_pct.startswith("SSP") and not bool(
+                re.match(r"^SSP\s+\d", after_after_pct)
+            )
+            after_is_usd_suffix = after_after_pct.startswith("USD") and not bool(
+                re.match(r"^USD\s+\d", after_after_pct)
+            )
             before_is_ssp_prefix = (
                 not is_pct_token
                 and bool(re.search(r"(?:^|[^0-9])SSP$", before_window))
@@ -175,9 +181,9 @@ def validate_numeric_provenance(
                 and bool(re.search(r"(?:^|[^0-9])(?:USD|\$)$", before_window))
                 and not re.search(r"\d\s+USD$", before_window)
             )
-            if (after_after_pct.startswith("SSP") or before_is_ssp_prefix) and "SSP" not in units:
+            if (after_is_ssp_suffix or before_is_ssp_prefix) and "SSP" not in units:
                 unverified.append(f"{token} SSP (unit mismatch: expected {sorted(units)})")
-            if (after_after_pct.startswith("USD") or before_is_usd_prefix) and "USD" not in units:
+            if (after_is_usd_suffix or before_is_usd_prefix) and "USD" not in units:
                 unverified.append(f"{token} USD (unit mismatch: expected {sorted(units)})")
 
     if unverified:

@@ -979,7 +979,7 @@ def test_orpheus_server_honors_request_timeout_seconds() -> None:
     base = f"http://127.0.0.1:{httpd.server_address[1]}"
     try:
         with httpx.Client(trust_env=False, timeout=5) as http:
-            for raw_timeout in (0.2, 7.5, 999.0):
+            for raw_timeout in (0.2, 7.5, 999.0, 10**401):
                 resp = http.post(
                     f"{base}/v1/synthesize",
                     json={"text": "Hello.", "language": "en", "timeout_seconds": raw_timeout},
@@ -992,4 +992,4 @@ def test_orpheus_server_honors_request_timeout_seconds() -> None:
         server._state["snac"] = orig_snac
         server.ORPHEUS_CPU_MAX_CHARS = orig_cap
 
-    assert captured == [1.0, 7.5, server.LLAMA_TIMEOUT_SECONDS]
+    assert captured == [1.0, 7.5, server.LLAMA_TIMEOUT_SECONDS, server.LLAMA_TIMEOUT_SECONDS]

@@ -3,12 +3,21 @@
 from __future__ import annotations
 
 import re
-from datetime import date, timedelta
+from datetime import date, datetime, time, timedelta
 from pathlib import Path
 from typing import Any
 
 import yaml
-from ssra_core import Intent, IntentName, LocaleCode, RiskTier, evaluate_flag, juba_today
+from ssra_core import (
+    JUBA_TZ,
+    Intent,
+    IntentName,
+    LocaleCode,
+    RiskTier,
+    evaluate_flag,
+    juba_now,
+    juba_today,
+)
 from ssra_security import validate_inter_model_handoff
 
 from ssra_runtime.nodes.language_state import (
@@ -51,11 +60,12 @@ _EMAIL_RE = re.compile(r"\b([A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,})\b")
 _MASKED_PHONE_RE = re.compile(r"(\+211•+\d{2})")
 _PHONE_211_RE = re.compile(r"(\+211[\s-]?\d{3}[\s-]?\d{3}[\s-]?\d{3}|\+211\d{9})")
 _LOCAL_PHONE_SS_RE = re.compile(r"\b(09[12578][\s-]?\d{3}[\s-]?\d{4}|09[12578]\d{7})\b")
-_MASKED_ACCOUNT_RE = re.compile(r"•{4}(\d{4})")
+_MASKED_ACCOUNT_RE = re.compile(r"\baccount\s*(?:number|no\.?|#)?\s*•{4}(\d{4})", re.IGNORECASE)
 _ACCOUNT_NUM_RE = re.compile(
     r"\baccount\s*(?:number|no\.?|#)?\s*((?=[A-Za-z0-9-]*\d)[A-Za-z0-9-]{5,24})\b", re.IGNORECASE
 )
 _EXPLICIT_SLOT_ID_RE = re.compile(r"\b(slot_[A-Za-z0-9_:-]{2,56})\b", re.IGNORECASE)
+_DATED_SLOT_ID_RE = re.compile(r"^slot_(20\d{2})_(\d{2})_(\d{2})_(\d{2})(\d{2})$", re.IGNORECASE)
 _ISO_DATE_RE = re.compile(r"\b(20\d{2}-\d{2}-\d{2})\b")
 _APPOINTMENT_CUES: tuple[str, ...] = (
     "book an appointment",
@@ -90,35 +100,56 @@ def default_appointment_slot_id() -> str:
 
 
 def _extract_appointment_slot_id(text: str) -> str:
+    now_eat = juba_now()
     explicit = _EXPLICIT_SLOT_ID_RE.search(text)
     if explicit:
-        return explicit.group(1)
+        candidate = explicit.group(1)
+        dated = _DATED_SLOT_ID_RE.match(candidate)
+        if not dated:
+            return candidate
+        try:
+            slot_dt = datetime(
+                int(dated.group(1)),
+                int(dated.group(2)),
+                int(dated.group(3)),
+                int(dated.group(4)),
+                int(dated.group(5)),
+                tzinfo=JUBA_TZ,
+            )
+        except ValueError:
+            slot_dt = None
+        if slot_dt is not None and slot_dt > now_eat:
+            return candidate
     iso = _ISO_DATE_RE.search(text)
     if iso:
         try:
             parsed = date.fromisoformat(iso.group(1))
         except ValueError:
             parsed = None
-        if parsed is not None and parsed >= juba_today():
-            return f"slot_{parsed.strftime('%Y_%m_%d')}_0900"
+        if parsed is not None:
+            slot_dt = datetime.combine(parsed, time(9, 0), tzinfo=JUBA_TZ)
+            if slot_dt > now_eat:
+                return f"slot_{parsed.strftime('%Y_%m_%d')}_0900"
     return default_appointment_slot_id()
 
 
 def _extract_scam_suspected_identifier(text: str) -> str:
-    masked_acct = _MASKED_ACCOUNT_RE.search(text)
-    if masked_acct:
-        return f"ACCT-ENDING-{masked_acct.group(1)}"
     for rx in (
         _URL_TOKEN_RE,
         _EMAIL_RE,
         _MASKED_PHONE_RE,
         _PHONE_211_RE,
         _LOCAL_PHONE_SS_RE,
-        _ACCOUNT_NUM_RE,
     ):
         m = rx.search(text)
         if m:
             return m.group(1).rstrip(".,;:)]?!'\"")
+    masked_acct = _MASKED_ACCOUNT_RE.search(text)
+    if masked_acct:
+        return f"ACCT-ENDING-{masked_acct.group(1)}"
+    acct = _ACCOUNT_NUM_RE.search(text)
+    if acct:
+        return acct.group(1).rstrip(".,;:)]?!'\"")
     return "+211-UNVERIFIED-COLLECTOR"
 
 

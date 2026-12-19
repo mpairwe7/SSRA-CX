@@ -135,7 +135,14 @@ class TurnFaithfulness(NamedTuple):
 def compute_turn_faithfulness(resp: RuntimeTurnResponse) -> TurnFaithfulness:
     """Compute grounding faithfulness metrics shared by Prometheus and OTel."""
     has_guard_failure = any(
-        flag.startswith(("GROUNDING_FAILED:", "NUMERIC_PROVENANCE_FAILED:"))
+        flag.startswith(
+            (
+                "GROUNDING_FAILED:",
+                "NUMERIC_PROVENANCE_FAILED:",
+                "NEUTRALITY_GUARD_FAILED:",
+                "PII_GUARD_FAILED:",
+            )
+        )
         for flag in resp.safety_flags
     )
     if resp.answer.abstained:
