@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import hmac
 import os
@@ -756,7 +757,8 @@ def create_runtime_app(
             rich_ui=not body.low_data_mode,
             metadata=body.metadata,
         )
-        turn = active_runtime.run_turn(
+        turn = await asyncio.to_thread(
+            active_runtime.run_turn,
             event,
             auth_level=body.auth_level,
             subject_ref=body.subject_ref,

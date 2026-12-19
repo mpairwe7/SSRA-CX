@@ -15,10 +15,12 @@ from __future__ import annotations
 import json
 import tempfile
 import time
+from datetime import UTC, datetime
 from pathlib import Path
 
-from sqlalchemy import create_engine
-from ssra_api.database import Base
+from sqlalchemy import create_engine, select
+from sqlalchemy.orm import Session
+from ssra_api.database import Base, OutboxEventORM, VcRevocationORM
 from ssra_api.durable_persistence import (
     SqlAlchemyDurableOutboxStore,
     SqlAlchemyRuntimeCheckpointStore,
@@ -90,6 +92,23 @@ def run_dr_drill() -> dict[str, object]:
             assert len(primary_pending) == 1
             assert primary_pending[0].type == staged_evt.type
 
+            with Session(primary_engine) as primary_session:
+                primary_outbox_rows = list(
+                    primary_session.scalars(
+                        select(OutboxEventORM).where(
+                            OutboxEventORM.published_to_nats == 0,
+                            OutboxEventORM.dead_lettered_at.is_(None),
+                        )
+                    )
+                )
+                primary_rev_rows = list(
+                    primary_session.scalars(
+                        select(VcRevocationORM).order_by(VcRevocationORM.credential_id.asc())
+                    )
+                )
+            assert len(primary_outbox_rows) == 1
+            assert len(primary_rev_rows) == 1
+
             bundle = {
                 "audit_events": [
                     ev.model_dump(mode="json") for ev in primary_rt.audit_ledger.events
@@ -104,22 +123,27 @@ def run_dr_drill() -> dict[str, object]:
                 ],
                 "outbox_events": [
                     {
-                        "context_name": ev.source.split("/")[-1],
-                        "event_type": ev.type,
-                        "subject": ev.subject,
-                        "data": ev.data,
-                        "idempotency_key": f"idem_dr_{idx}",
+                        "context_name": row.source.removeprefix("urn:ssra:api:"),
+                        "event_type": row.event_type,
+                        "subject": row.subject,
+                        "data": dict(row.payload),
+                        "idempotency_key": row.idempotency_key,
                     }
-                    for idx, ev in enumerate(primary_pending, start=1)
+                    for row in primary_outbox_rows
                 ],
                 "vc_revocations": [
                     {
-                        "credential_id": vc_id,
-                        "issuer": "did:web:ssra.gov.ss",
-                        "reason": "DR_TEST_REVOKE",
-                        "revoked_by": "dr_drill_runner",
+                        "credential_id": row.credential_id,
+                        "issuer": row.issuer,
+                        "reason": row.reason,
+                        "revoked_by": row.revoked_by,
+                        "revoked_at": (
+                            row.revoked_at.replace(tzinfo=UTC)
+                            if row.revoked_at.tzinfo is None
+                            else row.revoked_at
+                        ).isoformat(),
                     }
-                    for vc_id in sorted(primary_rev.list_revoked_ids())
+                    for row in primary_rev_rows
                 ],
             }
             archive_file.write_text(json.dumps(bundle, sort_keys=True), encoding="utf-8")
@@ -148,23 +172,55 @@ def run_dr_drill() -> dict[str, object]:
                     data=row["data"],
                     idempotency_key=row["idempotency_key"],
                 )
-            for row in loaded["vc_revocations"]:
-                dr_rev.revoke_credential(
-                    credential_id=row["credential_id"],
-                    issuer=row["issuer"],
-                    reason=row["reason"],
-                    revoked_by=row["revoked_by"],
-                )
+            with Session(dr_engine) as dr_session, dr_session.begin():
+                for row in loaded["vc_revocations"]:
+                    dr_session.add(
+                        VcRevocationORM(
+                            credential_id=row["credential_id"],
+                            issuer=row["issuer"],
+                            reason=row["reason"],
+                            revoked_by=row["revoked_by"],
+                            revoked_at=datetime.fromisoformat(row["revoked_at"]),
+                        )
+                    )
 
             restored_ckpt = dr_ckpt.load_checkpoint("thr_dr_drill_01")
             assert restored_ckpt == ckpt_loaded
             restored_outbox_pending = dr_outbox.list_pending()
             assert len(restored_outbox_pending) == 1
+            assert restored_outbox_pending[0].source == primary_pending[0].source
             assert restored_outbox_pending[0].type == primary_pending[0].type
             assert restored_outbox_pending[0].subject == primary_pending[0].subject
             assert restored_outbox_pending[0].data == primary_pending[0].data
+            dr_outbox.stage_domain_event(
+                context_name="cases",
+                event_type="ssra.case.created.v1",
+                subject="case_dr_01",
+                data={"priority": "HIGH"},
+                idempotency_key="idem_dr_01",
+            )
+            assert len(dr_outbox.list_pending()) == 1
             restored_revoked = dr_rev.list_revoked_ids()
             assert "urn:ssra:vc:dr-test-01" in restored_revoked
+            with Session(dr_engine) as dr_session:
+                restored_rev_rows = list(
+                    dr_session.scalars(
+                        select(VcRevocationORM).order_by(VcRevocationORM.credential_id.asc())
+                    )
+                )
+            assert len(restored_rev_rows) == 1
+            restored_rev_meta = restored_rev_rows[0]
+            expected_rev_meta = loaded["vc_revocations"][0]
+            assert restored_rev_meta.credential_id == expected_rev_meta["credential_id"]
+            assert restored_rev_meta.issuer == expected_rev_meta["issuer"]
+            assert restored_rev_meta.reason == expected_rev_meta["reason"]
+            assert restored_rev_meta.revoked_by == expected_rev_meta["revoked_by"]
+            restored_rev_at = (
+                restored_rev_meta.revoked_at.replace(tzinfo=UTC)
+                if restored_rev_meta.revoked_at.tzinfo is None
+                else restored_rev_meta.revoked_at
+            )
+            assert restored_rev_at.isoformat() == expected_rev_meta["revoked_at"]
 
             dr_ledger = HashChainedAuditLedger()
             restored_events = [AuditEvent.model_validate(raw) for raw in loaded["audit_events"]]

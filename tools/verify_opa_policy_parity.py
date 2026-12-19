@@ -39,6 +39,18 @@ class RegoDecisionRule:
     conditions: tuple[str, ...]
 
 
+def _validate_rego_condition(cond: str) -> None:
+    if (
+        _EQ_RE.match(cond)
+        or _IN_SET_RE.match(cond)
+        or _NOT_BOOL_RE.match(cond)
+        or _OBJ_GET_NULL_RE.match(cond)
+        or _OBJ_GET_STR_RE.match(cond)
+    ):
+        return
+    raise ValueError(f"Unsupported Rego condition expression: {cond!r}")
+
+
 def parse_policy_gate_rego(rego_text: str) -> tuple[str, list[RegoDecisionRule]]:
     """Parse `default decision` and every `decision := ... if { ... }` block from Rego v1."""
     default_decision: str | None = None
@@ -68,6 +80,7 @@ def parse_policy_gate_rego(rego_text: str) -> tuple[str, list[RegoDecisionRule]]
             current_decision = None
             current_conds = []
         else:
+            _validate_rego_condition(line)
             current_conds.append(line)
 
     if current_decision is not None:

@@ -30,7 +30,7 @@ from ssra_core import (
     get_active_traceparent,
     new_id,
 )
-from ssra_mcp import MCP_PROTOCOL_VERSION, StatelessMcpServer
+from ssra_mcp import MCP_PROTOCOL_VERSION, StatelessMcpServer, validate_mcp_transport_headers
 from ssra_mcp_appointments import create_appointments_mcp_server
 from ssra_mcp_cases import create_cases_mcp_server
 from ssra_mcp_customs import create_customs_mcp_server
@@ -46,7 +46,6 @@ from ssra_security import (
     ConfirmationTokenManager,
     TokenExchangeService,
     compute_least_privilege_mcp_scope,
-    is_allowed_sovereign_host,
 )
 
 from ssra_runtime.guardrails.injection import check_prompt_injection
@@ -148,18 +147,21 @@ class GovernedMcpGatewayClient:
                 )
         if resolved_gw_url:
             parsed = urlparse(resolved_gw_url)
+            host = (parsed.hostname or "").lower()
+            is_loopback = host in ("127.0.0.1", "localhost")
             if (
                 parsed.scheme not in ("http", "https")
-                or not parsed.hostname
+                or (parsed.scheme == "http" and not is_loopback)
+                or not host
                 or parsed.username is not None
                 or parsed.password is not None
-                or not is_allowed_sovereign_host(parsed.hostname)
             ):
                 raise SSRAError(
                     McpErrorCode.NOT_AUTHORIZED,
-                    f"MCP HTTP gateway URL '{resolved_gw_url}' blocked by sovereign host guard",
+                    f"MCP HTTP gateway URL '{resolved_gw_url}' blocked by transport security guard",
                     status_code=403,
                 )
+            validate_mcp_transport_headers(parsed.netloc, None)
         self._gateway_base_url = resolved_gw_url or None
         self._http_client: httpx.Client | None = (
             httpx.Client(
@@ -396,8 +398,10 @@ class GovernedMcpGatewayClient:
                     else McpErrorCode.NOT_AUTHORIZED
                 )
                 raise SSRAError(code, err_msg, status_code=resp.status_code)
-            if resp.status_code == 400:
-                raise SSRAError(McpErrorCode.VALIDATION_FAILED, err_msg, status_code=400)
+            if resp.status_code in (400, 409, 422):
+                raise SSRAError(
+                    McpErrorCode.VALIDATION_FAILED, err_msg, status_code=resp.status_code
+                )
             if resp.status_code == 404:
                 raise SSRAError(McpErrorCode.NOT_FOUND, err_msg, status_code=404)
             raise SSRAError(McpErrorCode.UPSTREAM_UNAVAILABLE, err_msg, status_code=503)
@@ -593,6 +597,9 @@ class GovernedMcpGatewayClient:
             _call_once,
             is_idempotent=is_retryable_read,
             max_attempts=2,
+            should_retry=lambda exc: (
+                not isinstance(exc, SSRAError) or exc.code == McpErrorCode.UPSTREAM_UNAVAILABLE
+            ),
         )
         artifact = ToolArtifact(
             id=new_id("art"),

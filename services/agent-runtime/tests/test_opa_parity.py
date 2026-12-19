@@ -55,6 +55,21 @@ decision := "ALLOW" if {
     )
 
 
+def test_opa_rego_parser_rejects_unreachable_unsupported_condition() -> None:
+    verifier = _load_verifier()
+    bad_rego = """
+package ssra.policy_gate
+import rego.v1
+default decision := "DENY"
+decision := "ALLOW" if {
+    input.tier == "T99"
+    unsupported_builtin(input.tier)
+}
+"""
+    with pytest.raises(ValueError, match="Unsupported Rego condition"):
+        verifier.parse_policy_gate_rego(bad_rego)
+
+
 def test_opa_rego_conflict_detector_catches_conflicting_rules() -> None:
     verifier = _load_verifier()
     conflicting_rego = """

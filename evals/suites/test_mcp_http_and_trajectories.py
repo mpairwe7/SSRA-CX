@@ -91,9 +91,24 @@ def test_mcp_http_streamable_end_to_end_t0_t1_and_fault_injection() -> None:
 
 
 def test_mcp_http_transport_faults_trip_circuit_breaker_and_reject_bad_json_and_hosts() -> None:
-    with pytest.raises(SSRAError) as ssrf_exc:
-        GovernedMcpGatewayClient(gateway_base_url="https://evil.example.com")
-    assert ssrf_exc.value.code == McpErrorCode.NOT_AUTHORIZED
+    for bad_url in (
+        "https://evil.example.com",
+        "http://agentgateway:8090",
+        "https://10.0.0.5:8090",
+    ):
+        with pytest.raises(SSRAError) as ssrf_exc:
+            GovernedMcpGatewayClient(gateway_base_url=bad_url)
+        assert ssrf_exc.value.code == McpErrorCode.NOT_AUTHORIZED
+
+    for allowed_url in (
+        "https://mcp.ssra.gov.ss",
+        "https://agentgateway.ssra.svc.cluster.local:8090",
+    ):
+        ok_client = GovernedMcpGatewayClient(
+            gateway_base_url=allowed_url,
+            http_transport=httpx.MockTransport(lambda _r: httpx.Response(500)),
+        )
+        ok_client.close()
 
     def _drop_handler(_req: httpx.Request) -> httpx.Response:
         raise httpx.RemoteProtocolError("server disconnected mid-stream")
@@ -154,6 +169,8 @@ def test_mcp_http_transport_faults_trip_circuit_breaker_and_reject_bad_json_and_
 
     error_cases: tuple[tuple[int, dict[str, Any], McpErrorCode], ...] = (
         (400, {"error": {"message": "bad args"}}, McpErrorCode.VALIDATION_FAILED),
+        (409, {"error": {"message": "slot conflict"}}, McpErrorCode.VALIDATION_FAILED),
+        (422, {"error": {"message": "idempotency mismatch"}}, McpErrorCode.VALIDATION_FAILED),
         (404, {"error": {"message": "missing tool"}}, McpErrorCode.NOT_FOUND),
         (500, {"error": {"message": "server crash"}}, McpErrorCode.UPSTREAM_UNAVAILABLE),
         (
@@ -166,12 +183,15 @@ def test_mcp_http_transport_faults_trip_circuit_breaker_and_reject_bad_json_and_
         (200, {"structured_content": [], "provenance": "bad"}, McpErrorCode.UPSTREAM_UNAVAILABLE),
     )
     for status_code, body, expected_code in error_cases:
+        call_count = 0
 
         def _resp_handler(
             _req: httpx.Request,
             sc: int = status_code,
             payload: dict[str, Any] = body,
         ) -> httpx.Response:
+            nonlocal call_count
+            call_count += 1
             return httpx.Response(sc, json=payload)
 
         err_client = GovernedMcpGatewayClient(
@@ -186,16 +206,23 @@ def test_mcp_http_transport_faults_trip_circuit_breaker_and_reject_bad_json_and_
                     arguments={"gross_monthly_ssp": "250000"},
                 )
             assert mapped_exc.value.code == expected_code
+            if status_code in (400, 403, 404, 409, 422):
+                assert mapped_exc.value.status_code == status_code
+                assert call_count == 1
+                assert err_client.circuit_breakers["tax-facts"].state == "CLOSED"
         finally:
             err_client.close()
 
+    rate_limit_calls = 0
+
+    def _rate_limit_handler(_req: httpx.Request) -> httpx.Response:
+        nonlocal rate_limit_calls
+        rate_limit_calls += 1
+        return httpx.Response(429, text="Too Many Requests", headers={"Retry-After": "45"})
+
     plain_429_client = GovernedMcpGatewayClient(
         gateway_base_url="http://127.0.0.1:8090",
-        http_transport=httpx.MockTransport(
-            lambda _req: httpx.Response(
-                429, text="Too Many Requests", headers={"Retry-After": "45"}
-            )
-        ),
+        http_transport=httpx.MockTransport(_rate_limit_handler),
     )
     try:
         with pytest.raises(SSRAError) as plain_429_exc:
@@ -206,6 +233,7 @@ def test_mcp_http_transport_faults_trip_circuit_breaker_and_reject_bad_json_and_
             )
         assert plain_429_exc.value.code == McpErrorCode.RATE_LIMITED
         assert "Retry-After=45s" in plain_429_exc.value.message
+        assert rate_limit_calls == 1
         assert plain_429_client.circuit_breakers["tax-facts"].state == "CLOSED"
     finally:
         plain_429_client.close()
@@ -262,10 +290,15 @@ def test_nested_otlp_capture_events_and_eac_customs_boundary() -> None:
     )
     assert legit_eac.intent != IntentName.OUT_OF_SCOPE
     foreign_tra = classify_intent_deterministic(
-        "What is the Tanzania TRA VAT filing rate?",
+        "What is the Tanzania (TRA) VAT filing rate?",
         LocaleCode.EN,
     )
     assert foreign_tra.intent == IntentName.OUT_OF_SCOPE
+    scam_with_foreign_ref = classify_intent_deterministic(
+        "Report a scam caller claiming to collect Tanzania TRA VAT for SSRA",
+        LocaleCode.EN,
+    )
+    assert scam_with_foreign_ref.intent == IntentName.REPORT_SCAM
 
 
 def test_15_scenario_stateful_trajectory_tool_f1_and_otel_trace_paths() -> None:

@@ -3377,8 +3377,9 @@ function renderPwaShellHtml(locale, nonce) {
       const MAX_VOICE_EMPTY_RETRIES = 3;
       const VOICE_BACKCHANNELS = new Set(["mm", "mmm", "mm hm", "mmhm", "uh huh", "okay", "ok", "i see", "right", "got it", "نعم", "تمام", "ايوه", "أيوة"]);
       let activeSpeechRec = null;
+      const SERVER_VOICE_STATUS_TTL_MS = 30_000;
       let serverVoiceSttAvailable = false;
-      let serverVoiceSttChecked = false;
+      let serverVoiceSttCheckedAtMs = 0;
       let serverVoiceStatusPromise = null;
       let activeUtterance = null;
       let voiceContinuousActive = false;
@@ -5762,7 +5763,7 @@ function renderPwaShellHtml(locale, nonce) {
 
       function refreshServerVoiceStatus() {
         if (navigator.onLine === false) {
-          serverVoiceSttChecked = true;
+          serverVoiceSttCheckedAtMs = 0;
           serverVoiceSttAvailable = false;
           return Promise.resolve(null);
         }
@@ -5773,12 +5774,12 @@ function renderPwaShellHtml(locale, nonce) {
         })
           .then((r) => (r.ok ? r.json() : null))
           .then((vs) => {
-            serverVoiceSttChecked = true;
+            serverVoiceSttCheckedAtMs = Date.now();
             serverVoiceSttAvailable = Boolean(vs?.speech_engines?.stt?.available);
             return vs;
           })
           .catch(() => {
-            serverVoiceSttChecked = true;
+            serverVoiceSttCheckedAtMs = Date.now();
             serverVoiceSttAvailable = false;
             return null;
           })
@@ -5957,6 +5958,23 @@ function renderPwaShellHtml(locale, nonce) {
             recorder.onstop = async () => {
               releaseTracks();
               let switchedToBrowserFallback = false;
+              const fallbackFromServerAsrFailure = (failMsg) => {
+                serverVoiceSttAvailable = false;
+                serverVoiceSttCheckedAtMs = Date.now();
+                const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+                if (SR && (state.locale === "en" || state.locale === "ar" || state.locale === "pga")) {
+                  if (activeSpeechRec === handle) activeSpeechRec = null;
+                  switchedToBrowserFallback = true;
+                  setVoiceStatus(
+                    "Server speech recognition is unavailable; switching to browser speech recognition (your browser may process audio outside SSRA).",
+                  );
+                  startBrowserVoiceRecognition(continuousLoop && voiceContinuousActive);
+                  return;
+                }
+                voiceContinuousActive = false;
+                syncVoiceModalButtons();
+                setVoiceStatus(failMsg);
+              };
               try {
                 if (cancelled || captureEpoch !== voiceTurnEpoch) return;
                 const blob = new Blob(chunks, { type: recorder.mimeType || "audio/webm" });
@@ -5978,6 +5996,7 @@ function renderPwaShellHtml(locale, nonce) {
                 asrAbortController = new AbortController();
                 const asrTimeoutId = window.setTimeout(() => asrAbortController?.abort(), 45_000);
                 let resp;
+                let data = null;
                 try {
                   resp = await fetch("/api/voice/asr", {
                     method: "POST",
@@ -5989,28 +6008,16 @@ function renderPwaShellHtml(locale, nonce) {
                     }),
                     signal: asrAbortController.signal,
                   });
+                  if (resp.ok) {
+                    data = await resp.json().catch(() => null);
+                  }
                 } finally {
                   window.clearTimeout(asrTimeoutId);
                   asrAbortController = null;
                 }
                 if (cancelled || captureEpoch !== voiceTurnEpoch) return;
-                const data = resp.ok ? await resp.json().catch(() => null) : null;
-                if (cancelled || captureEpoch !== voiceTurnEpoch) return;
                 if (!resp.ok || !data || data.status !== "ok") {
-                  serverVoiceSttAvailable = false;
-                  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-                  if (SR && (state.locale === "en" || state.locale === "ar" || state.locale === "pga")) {
-                    if (activeSpeechRec === handle) activeSpeechRec = null;
-                    switchedToBrowserFallback = true;
-                    setVoiceStatus(
-                      "Server speech recognition is unavailable; switching to browser speech recognition (your browser may process audio outside SSRA).",
-                    );
-                    startBrowserVoiceRecognition(continuousLoop && voiceContinuousActive);
-                    return;
-                  }
-                  voiceContinuousActive = false;
-                  syncVoiceModalButtons();
-                  setVoiceStatus("Server speech recognition failed. Type your question instead.");
+                  fallbackFromServerAsrFailure("Server speech recognition failed. Type your question instead.");
                   return;
                 }
                 const tx = String(data.text || "").trim();
@@ -6040,9 +6047,7 @@ function renderPwaShellHtml(locale, nonce) {
                 deliverVoiceTranscript(tx, { continuousLoop, disclosure });
               } catch {
                 if (cancelled || captureEpoch !== voiceTurnEpoch) return;
-                voiceContinuousActive = false;
-                syncVoiceModalButtons();
-                setVoiceStatus("Server speech recognition could not be reached. Type your question instead.");
+                fallbackFromServerAsrFailure("Server speech recognition could not be reached. Type your question instead.");
               } finally {
                 if (!switchedToBrowserFallback) {
                   if (activeSpeechRec === handle) activeSpeechRec = null;
@@ -6060,7 +6065,10 @@ function renderPwaShellHtml(locale, nonce) {
           })
           .catch(() => {
             releaseTracks();
-            if (activeSpeechRec === handle) activeSpeechRec = null;
+            if (cancelled || stopBeforeReady || activeSpeechRec !== handle || captureEpoch !== voiceTurnEpoch) {
+              return;
+            }
+            activeSpeechRec = null;
             voiceContinuousActive = false;
             syncVoiceModalButtons();
             openCallTextFallback(
@@ -6221,7 +6229,9 @@ function renderPwaShellHtml(locale, nonce) {
           startSovereignVoiceRecording(continuousLoop);
           return;
         }
-        if (!serverVoiceSttChecked && canSovereignCapture && navigator.onLine !== false) {
+        const statusStale =
+          serverVoiceSttCheckedAtMs === 0 || Date.now() - serverVoiceSttCheckedAtMs >= SERVER_VOICE_STATUS_TTL_MS;
+        if (statusStale && canSovereignCapture && navigator.onLine !== false) {
           const statusEpoch = voiceTurnEpoch;
           refreshServerVoiceStatus().then(() => {
             if (statusEpoch !== voiceTurnEpoch || activeSpeechRec) return;
