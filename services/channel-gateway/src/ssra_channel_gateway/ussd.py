@@ -1,11 +1,13 @@
-"""Phase 4 Deterministic USSD Menu Engine (Section 11).
+"""Phase 4 + FDE Deterministic USSD Menu Engine (Section 11 & ADR-037).
 
 Invariants:
 1. Deterministic menu state machine with ZERO LLM calls in the synchronous path (<2s SLO).
 2. Every USSD screen is strictly <= 182 characters (`USSD_MAX_CHARS = 182`).
 3. Respects operator session timeout (`USSD_SESSION_TTL_SECONDS = 120`).
 4. Includes '9. Send details by SMS' option (keeping topic screens open as `CON` so users can
-   press `9` in-session or dial `1*9`..`5*9` directly) and full Juba Arabic (`pga`) localization.
+   press `9` in-session or dial `1*9`..`7*9` directly) and Juba Arabic (`pga`) localization.
+5. Covers Nimule/border E-Permits, MoFP 3-month Exemptions / Letter of No Objection (`6`), and
+   illegal cash-collection / roadblock / double-taxation escalation (`7`).
 """
 
 from __future__ import annotations
@@ -21,6 +23,8 @@ _TOPIC_NAMES_EN: dict[str, str] = {
     "3": "PAYE Deadlines",
     "4": "Official Sender Verification",
     "5": "Customs & $500 Exemption",
+    "6": "E-Permit & MoFP Exemption",
+    "7": "Report Cash/Roadblock",
 }
 _TOPIC_NAMES_PGA: dict[str, str] = {
     "1": "Tasjil TIN",
@@ -28,6 +32,8 @@ _TOPIC_NAMES_PGA: dict[str, str] = {
     "3": "Mawid PAYE",
     "4": "At'akkad min SSRA",
     "5": "Jamarik ($500)",
+    "6": "E-Permit wa Afa MoFP",
+    "7": "Balagh Kaash/Hajib",
 }
 
 
@@ -68,25 +74,29 @@ def render_ussd_screen(
         if is_pga:
             menu = (
                 "CON Qaima ta SSRA:\n"
-                "1. Tasjil TIN\n"
-                "2. Dafa bil Bank\n"
-                "3. Mawid PAYE\n"
-                "4. At'akkad min SSRA\n"
-                "5. Jamarik ($500)\n"
-                "9. Arsil bil SMS\n"
-                "0. Muwazaf SSRA"
+                "1. TIN\n"
+                "2. Bank\n"
+                "3. PAYE\n"
+                "4. At'akkad\n"
+                "5. Jamarik $500\n"
+                "6. E-Permit/Afa\n"
+                "7. Kaash/Hajib\n"
+                "9. SMS\n"
+                "0. Muwazaf"
             )
         else:
             # Tier C locales (e.g. `din`) use the approved English menu fallback until OQ-008 human translator sign-off
             menu = (
                 "CON SSRA Official Menu:\n"
-                "1. TIN Registration\n"
-                "2. Cash-Free Bank Payment\n"
-                "3. PAYE Deadlines\n"
-                "4. Verify SSRA Sender\n"
-                "5. Customs ($500 Exempt)\n"
-                "9. Send Details by SMS\n"
-                "0. Officer Callback"
+                "1. TIN Reg\n"
+                "2. Bank Pay\n"
+                "3. PAYE Due\n"
+                "4. Verify SSRA\n"
+                "5. Customs $500\n"
+                "6. E-Permit/Exempt\n"
+                "7. Cash/Roadblock\n"
+                "9. SMS\n"
+                "0. Officer"
             )
         return UssdScreenResponse(
             session_id=session_id,
@@ -152,11 +162,35 @@ def render_ussd_screen(
         return UssdScreenResponse(
             session_id=session_id, response_type="CON", screen_text=txt[:USSD_MAX_CHARS]
         )
+    if choice == "6":
+        txt = (
+            "CON E-Permit majan gabil border. Afa min MoFP bas fi https://eservices.gov.ss/; "
+            "SSRA bit'akkad wa bitaddi No Objection (3 shuhur). 9 SMS aw 0."
+            if is_pga
+            else "CON E-Permit is free pre-arrival. Only MoFP grants exemptions via "
+            "https://eservices.gov.ss/; SSRA issues 3-month No Objection. Press 9 or 0."
+        )
+        return UssdScreenResponse(
+            session_id=session_id, response_type="CON", screen_text=txt[:USSD_MAX_CHARS]
+        )
+    if choice == "7":
+        txt = (
+            "CON Dafa kaash aw hajib ghayr qanuni mamnu (Qarar 35/2025). "
+            "Lajna dariba wilaya aw SSRA: adrub 0 li muwazaf aw 9 li SMS."
+            if is_pga
+            else "CON Manual cash & illegal roadblocks are banned (Order 35/2025). "
+            "Report cash demands or State/National double tax: press 0 (Officer) or 9."
+        )
+        return UssdScreenResponse(
+            session_id=session_id, response_type="CON", screen_text=txt[:USSD_MAX_CHARS]
+        )
     if choice == "9":
         portal_url = (
             "https://customs.eservices.gov.ss/"
             if parent_topic == "5"
-            else "https://etax.nra.gov.ss/"
+            else (
+                "https://eservices.gov.ss/" if parent_topic == "6" else "https://etax.nra.gov.ss/"
+            )
         )
         if is_pga:
             topic_label_pga = _TOPIC_NAMES_PGA.get(parent_topic, "SSRA e-Tax")
@@ -184,9 +218,9 @@ def render_ussd_screen(
         )
 
     fallback = (
-        "CON Ikhtiyar ghalat. Adrub 1 (TIN), 2 (Bank), 3 (PAYE), 5 (Jamarik), 9 (SMS), aw 0."
+        "CON Ikhtiyar ghalat. Adrub 1-7, 9 (SMS), aw 0 (Muwazaf)."
         if is_pga
-        else "CON Invalid option. Press 1 (TIN), 2 (Payment), 3 (PAYE), 5 (Customs), 9 (SMS), or 0 (Officer)."
+        else "CON Invalid option. Press 1-7, 9 (SMS), or 0 (Officer)."
     )
     return UssdScreenResponse(
         session_id=session_id, response_type="CON", screen_text=fallback[:USSD_MAX_CHARS]

@@ -33,7 +33,8 @@ def test_core_api_fails_closed_without_explicit_reference_mode(
 
 def test_api_health_and_database_ddl_invariants() -> None:
     """Verify database DDL invariants, FORCE ROW LEVEL SECURITY, and recursive outbox PII redaction."""
-    assert len(Base.metadata.tables) == 13
+    assert len(Base.metadata.tables) == 15
+    assert {"runtime_checkpoints", "vc_revocations"} <= set(Base.metadata.tables)
     assert any("ENABLE ROW LEVEL SECURITY" in stmt for stmt in POSTGRES18_RLS_AND_WORM_DDL)
     assert any("FORCE ROW LEVEL SECURITY" in stmt for stmt in POSTGRES18_RLS_AND_WORM_DDL)
     assert any("FOR SELECT" in stmt for stmt in POSTGRES18_RLS_AND_WORM_DDL)

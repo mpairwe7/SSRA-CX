@@ -1608,6 +1608,12 @@ export function renderOpsDashboardHtml(rawPathname, nonce, publicWebOrigin, opti
       font: inherit; font-size: 0.82rem;
     }
     .ops-search-input::placeholder { color: var(--text-3); }
+    .ops-vc-row { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
+    .ops-vc-result {
+      margin-top: 12px; padding: 12px 14px; border-radius: 12px;
+      border: 1px solid var(--border-1); background: var(--ops-inset);
+      font-size: 0.82rem; line-height: 1.5; color: var(--text-1);
+    }
     .ops-draft-head-row {
       display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; margin-bottom: 8px;
     }
@@ -3028,15 +3034,40 @@ export function renderOpsDashboardHtml(rawPathname, nonce, publicWebOrigin, opti
             "</section>" +
           "</div>" +
           '<section class="ops-panel ops-panel-mt" aria-label="11 MCP servers health">' +
-            '<div class="ops-panel-head"><h2>11 Governed MCP Servers (Streamable HTTP 2026-07-28 via agentgateway)</h2><span class="ops-chip good">11 / 11 Healthy</span></div>' +
+            '<div class="ops-panel-head"><h2>11 Governed MCP Servers (Streamable HTTP 2026-07-28 via agentgateway)</h2><span class="ops-chip warn">Reference / Preview Only</span></div>' +
             '<div class="ops-panel-body">' +
-              '<table class="ops-table"><thead><tr><th>MCP Server</th><th>Risk Tier Scope</th><th>Auth &amp; Subject Binding</th><th>Status</th></tr></thead><tbody>' +
-                '<tr><td><code>mcp-tax-facts</code> / <code>mcp-knowledge</code> / <code>mcp-official-channels</code></td><td>Tier T0 (Public Deterministic)</td><td>Snapshot <code>2026.10.1</code></td><td><span class="ops-chip good">Healthy</span></td></tr>' +
-                '<tr><td><code>mcp-taxpayer</code> / <code>mcp-ledger</code> / <code>mcp-payments-info</code> / <code>mcp-customs</code></td><td>Tier T1 / T2 (TIN-Bound)</td><td>RFC 8693 + DPoP <code>subject_ref</code></td><td><span class="ops-chip good">Healthy</span></td></tr>' +
-                '<tr><td><code>mcp-tcc</code> / <code>mcp-cases</code> / <code>mcp-appointments</code> / <code>mcp-notifications</code></td><td>Tier T1–T3 (Governed)</td><td>OPA Policy Gate + WORM Audit</td><td><span class="ops-chip good">Healthy</span></td></tr>' +
+              '<table class="ops-table"><thead><tr><th>MCP Server</th><th>Risk Tier Scope</th><th>Auth &amp; Subject Binding</th><th>Mode Status</th></tr></thead><tbody>' +
+                '<tr><td><code>mcp-tax-facts</code> / <code>mcp-knowledge</code> / <code>mcp-official-channels</code></td><td>Tier T0 (Public Deterministic)</td><td>Snapshot <code>2026.10.1</code></td><td><span class="ops-chip info">Reference Fixture</span></td></tr>' +
+                '<tr><td><code>mcp-taxpayer</code> / <code>mcp-ledger</code> / <code>mcp-payments-info</code> / <code>mcp-customs</code></td><td>Tier T1 / T2 (TIN-Bound)</td><td>RFC 8693 + DPoP <code>subject_ref</code></td><td><span class="ops-chip warn">Fail-Closed (OQ-001/002)</span></td></tr>' +
+                '<tr><td><code>mcp-tcc</code> / <code>mcp-cases</code> / <code>mcp-appointments</code> / <code>mcp-notifications</code></td><td>Tier T1–T3 (Governed)</td><td>OPA Policy Gate + WORM Audit</td><td><span class="ops-chip warn">Fail-Closed (OQ-015/016)</span></td></tr>' +
               "</tbody></table>" +
             "</div>" +
           "</section>" +
+          (routePath === "/admin/connectors"
+            ? '<section class="ops-panel ops-panel-mt" aria-label="FDE go-live readiness and Tax Administration 3.0 connectors">' +
+                '<div class="ops-panel-head"><h2>FDE Go-Live Readiness Matrix &amp; Tax Administration 3.0 Connectors (ADR-037)</h2><span class="ops-chip warn">FAIL_CLOSED_PROD</span></div>' +
+                '<div class="ops-panel-body">' +
+                  '<table class="ops-table"><thead><tr><th>Open Gate</th><th>SSRA Operational Capability</th><th>Resilience &amp; Standard</th><th>Production Status</th></tr></thead><tbody>' +
+                    '<tr><td><code>OQ-015</code></td><td>Durable PostgreSQL 18 Outbox, Checkpoints &amp; RLS</td><td>SQLAlchemy 2.x + Alembic <code>0002</code> + Auditor Read-Only SoD</td><td><span class="ops-chip warn">FAIL_CLOSED_PROD</span></td></tr>' +
+                    '<tr><td><code>OQ-019</code></td><td>Offline W3C VC 2.0 QR Verification &amp; Snapshots</td><td>Ed25519 <code>SSRAVC2:</code> + 90-day LNO cap + Revocation DB</td><td><span class="ops-chip warn">TRUST_ROOT_UNCONFIGURED</span></td></tr>' +
+                    '<tr><td><code>OQ-023</code></td><td>Nimule Border E-Permit &amp; MoFP Exemption / 3-Month LNO</td><td>Typed Port + <code>UpstreamCircuitBreaker</code> + USSD Option 6</td><td><span class="ops-chip warn">REFERENCE_ADAPTER_ONLY</span></td></tr>' +
+                    '<tr><td><code>OQ-024</code></td><td>BoSS / TSA Bank Receipt Reconciliation &amp; Cash Ban</td><td>Presidential Order 35/2025 Manual-Cash Rejection + USSD Option 7</td><td><span class="ops-chip warn">REFERENCE_ADAPTER_ONLY</span></td></tr>' +
+                    '<tr><td><code>OQ-025</code></td><td>Tax Admin 3.0 B2B e-Invoice Pre-Validation &amp; e-Audit</td><td>Deterministic Decimal Arithmetic + Subject-Bound e-Audit Port</td><td><span class="ops-chip warn">REFERENCE_ADAPTER_ONLY</span></td></tr>' +
+                  "</tbody></table>" +
+                "</div>" +
+              "</section>" +
+              '<section class="ops-panel ops-panel-mt" aria-label="Offline W3C Verifiable Credentials 2.0 QR inspector">' +
+                '<div class="ops-panel-head"><h2>Offline W3C Verifiable Credentials 2.0 QR Inspector (OQ-019)</h2><span class="ops-chip warn">TRUST_ROOT_UNCONFIGURED</span></div>' +
+                '<div class="ops-panel-body">' +
+                  '<div class="ops-vc-row">' +
+                    '<input id="ops-vc-input" class="ops-search-input" type="text" placeholder="Paste SSRAVC2:... compact QR credential payload to inspect envelope structure" aria-label="W3C VC 2.0 QR payload" />' +
+                    '<button type="button" id="ops-vc-inspect-btn" class="ops-btn primary">Inspect QR Payload</button>' +
+                    '<button type="button" id="ops-vc-sample-btn" class="ops-btn">Load Sample Envelope</button>' +
+                  "</div>" +
+                  '<div id="ops-vc-result" class="ops-vc-result" role="status" aria-live="polite">Trust root status: TRUST_ROOT_UNCONFIGURED (OQ-019). Browser console inspects SSRAVC2 payload format only and fails closed until SSRA provisions an approved Ed25519 public trust root.</div>' +
+                "</div>" +
+              "</section>"
+            : "") +
           renderRouteSpecSection(routePath);
         }
 
@@ -3766,6 +3797,16 @@ export function renderOpsDashboardHtml(rawPathname, nonce, publicWebOrigin, opti
           renderCurrentRoute();
           return;
         }
+        if (e.target.closest("#ops-vc-sample-btn")) {
+          const vcInput = document.getElementById("ops-vc-input");
+          if (vcInput) vcInput.value = "SSRAVC2:REFERENCE_ENVELOPE_PREVIEW_ONLY";
+          inspectOfflineVcInput();
+          return;
+        }
+        if (e.target.closest("#ops-vc-inspect-btn")) {
+          inspectOfflineVcInput();
+          return;
+        }
         const degBtn = e.target.closest("[data-set-degrade]");
         if (degBtn && state.role === "ssra_admin") {
           state.degradationLevel = Number(degBtn.getAttribute("data-set-degrade")) || 1;
@@ -4343,6 +4384,26 @@ export function renderOpsDashboardHtml(rawPathname, nonce, publicWebOrigin, opti
       signOutBackdrop?.addEventListener("click", (e) => {
         if (e.target === signOutBackdrop) closeSignOutDialog(true);
       });
+
+      function inspectOfflineVcInput() {
+        const vcInput = document.getElementById("ops-vc-input");
+        const vcOut = document.getElementById("ops-vc-result");
+        if (!vcInput || !vcOut) return;
+        const raw = String(vcInput.value || "").trim();
+        if (!raw.startsWith("SSRAVC2:") || raw.length > 4096) {
+          vcOut.textContent = "INVALID_FORMAT: Payload must start with SSRAVC2: and stay within 4096 characters.";
+          return;
+        }
+        const body = raw.slice(8);
+        if (!body || !/^[A-Za-z0-9_-]+$/.test(body)) {
+          vcOut.textContent = "INVALID_FORMAT: Encoded SSRAVC2 body contains non-base64url characters.";
+          return;
+        }
+        vcOut.textContent =
+          "TRUST_ROOT_UNCONFIGURED (OQ-019): Valid SSRAVC2 envelope shape detected (" +
+          body.length +
+          " chars), but cryptographic Ed25519 verification fails closed until SSRA provisions an official offline public trust root.";
+      }
 
       // Keyboard Shortcuts & Governance Help Dialog (WCAG 2.2 SC 3.2.6)
       const shortcutsBackdrop = document.getElementById("ops-shortcuts-backdrop");

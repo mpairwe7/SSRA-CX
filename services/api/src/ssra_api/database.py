@@ -160,7 +160,7 @@ class AuditEventORM(Base):
 
 
 class OutboxEventORM(Base):
-    """Planned durable outbox mapping; the current reference runtime does not write this model."""
+    """Durable CloudEvents 1.0 transactional outbox ORM entity (ADR-037 / OQ-015)."""
 
     __tablename__ = "outbox_events"
 
@@ -168,9 +168,43 @@ class OutboxEventORM(Base):
     source: Mapped[str] = mapped_column(String(128), nullable=False)
     event_type: Mapped[str] = mapped_column(String(128), nullable=False, index=True)
     subject: Mapped[str] = mapped_column(String(128), nullable=False)
+    idempotency_key: Mapped[str | None] = mapped_column(String(128), nullable=True, unique=True)
     payload: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False, default=dict)
     published_to_nats: Mapped[int] = mapped_column(SmallInteger, nullable=False, default=0)
+    attempt_count: Mapped[int] = mapped_column(SmallInteger, nullable=False, default=0)
+    last_error: Mapped[str | None] = mapped_column(String(512), nullable=True)
+    published_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    dead_lettered_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
     created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+
+
+class RuntimeCheckpointORM(Base):
+    """Durable restart-safe LangGraph thread checkpoint & subject-binding state (OQ-015)."""
+
+    __tablename__ = "runtime_checkpoints"
+
+    thread_id: Mapped[str] = mapped_column(String(128), primary_key=True)
+    subject_refs: Mapped[list[str]] = mapped_column(JSON, nullable=False, default=list)
+    checkpoint_state: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False, default=dict)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+
+
+class VcRevocationORM(Base):
+    """Durable W3C Verifiable Credentials 2.0 revocation registry (ADR-037 / OQ-019)."""
+
+    __tablename__ = "vc_revocations"
+
+    credential_id: Mapped[str] = mapped_column(String(256), primary_key=True)
+    issuer: Mapped[str] = mapped_column(String(256), nullable=False, index=True)
+    reason: Mapped[str] = mapped_column(String(512), nullable=False)
+    revoked_by: Mapped[str] = mapped_column(String(128), nullable=False)
+    revoked_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )
 

@@ -1,6 +1,6 @@
 # SSRA Assist — Threat Model v1 & Controls Matrix (`docs/security/threat-model.md`)
 
-**Status:** v1.7 (Phase 0–4 Reference Baseline + December 2026 GGUF Containment, RAG Hardening, OAuth 2.1 / Dashboard Isolation & QA / Mobile / Accessibility / Channel Fail-Closed Hardening)
+**Status:** v1.8 (Phase 0–4 Reference Baseline + December 2026 GGUF Containment, RAG Hardening, OAuth 2.1 / Dashboard Isolation, QA / Accessibility / Channel Fail-Closed Hardening & FDE Offline W3C VC 2.0 / Border / Durable Persistence Suite)
 **Date:** 2026-12-18
 **Frameworks:** STRIDE, OWASP Top 10 for Agentic Applications 2026 (`ASI01`–`ASI10`), OWASP Top 10 for LLM Applications 2025, OWASP MCP Top 10, NSA AI Security Center MCP Guidance (May 2026), OWASP ASVS 5.0 (L2/L3), RFC 10017 (BCP 212), RFC 9700 (BCP 240), OpenID FAPI 2.0, RFC 9207, SLSA v1 Build Level 3
 **References:** [`docs/00-master-prompt.md`](../00-master-prompt.md) Sections 4, 8.2, 12.1–12.4
@@ -66,6 +66,7 @@ Every required abuse case from Section 12.2 is mapped below to its OWASP Agentic
 | **Append-Only Hash-Chained Audit Log & SIEM Escaping** | `libs/ssra_security/audit.py`, `siem.py`, PostgreSQL trigger (`FORCE ROW LEVEL SECURITY` + WORM), S3 WORM | Tamper-detection, delimiter-escaping (`CWE-115`), and CEF/OCSF log-injection (`ASVS V16.4.1`) tests verifying broken hash chains and privileged `jit-elevation`/`kill-switches` audit entries |
 | **Encryption in Transit & at Rest** | OpenBao Transit column encryption is exercised in reference tests. Deployment TLS and service mTLS requirements await the approved operational topology. | Unit and integration tests for the available reference controls; deployment verification remains open. |
 | **Kill Switches & Degradation Ladder (`L1`–`L5`)** | `ai/policies/`, `services/api/src/ssra_api/admin/`, `services/agent-runtime/src/ssra_runtime/graphs/conversation.py` | Runbook drill & automated tests toggling `SSRAConversationRuntime.set_kill_switches(...)` across model (`DEGRADATION_L5_STATIC_FAQ`), tool, and channel (`CHANNEL_PAUSED_KILL_SWITCH`) gates |
+| **Offline W3C VC 2.0 Verification, Durable RLS/Outbox & Border/Tax Admin 3.0 Fail-Closed Ports (ADR-037)** | `libs/ssra_security/verifiable_credentials.py`, `libs/ssra_adapters/fde_ports.py`, `services/agent-runtime/field_officer.py`, `services/api/durable_persistence.py`, `services/api/alembic/versions/0002_durable_fde_state_and_outbox.py`, `packages/ui/ops-console.js` | Unit & integration tests verifying Ed25519 domain-separated signature checks, 4 KB/16 KiB QR zip-bomb bounds, `TRUST_ROOT_UNCONFIGURED` / `REVOKED` / 90-day MoFP LNO cap enforcement, production `503` fail-closed on unconfirmed border/BoSS/e-Audit APIs (`OQ-023..025`), PII-redacted idempotent durable outbox + DLQ, restart-safe primitives-only checkpoints, and cross-dialect read-only Auditor SoD (`403`) |
 
 ---
 
