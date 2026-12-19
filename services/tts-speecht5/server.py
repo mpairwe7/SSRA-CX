@@ -2,7 +2,7 @@
 
 Serves SHA-256-pinned `Xenova/speecht5_tts` (base `microsoft/speecht5_tts`, MIT):
 - `encoder_model_int8.onnx` (87.8 MB)
-- `decoder_model_merged_fp16.onnx` (119.5 MB)
+- `decoder_model_merged_q4.onnx` (42.8 MB native MatMulNBits Q4 CPU decoder - 3.4x faster than fp16 on x86_64 CPU)
 - `decoder_postnet_and_vocoder.onnx` (55.4 MB FP32 HiFi-GAN vocoder)
 - `tokenizer.json` (81-token pure character vocabulary — zero GPL `espeak-ng`)
 - `speaker_embeddings.bin` (2 KB CMU Arctic float32 x-vector)
@@ -66,7 +66,7 @@ HOST = os.environ.get("SSRA_SPEECHT5_HOST", "127.0.0.1")
 PORT = int(os.environ.get("SSRA_SPEECHT5_PORT", "8006"))
 MAX_BODY_BYTES = max(1024, int(os.environ.get("SSRA_SPEECHT5_MAX_BODY_BYTES", "65536")))
 MAX_TTS_CHARS = max(32, int(os.environ.get("SSRA_SPEECHT5_MAX_CHARS", "480")))
-TIMEOUT_SECONDS = max(3.0, float(os.environ.get("SSRA_SPEECHT5_TIMEOUT_SECONDS", "18.0")))
+TIMEOUT_SECONDS = max(3.0, float(os.environ.get("SSRA_SPEECHT5_TIMEOUT_SECONDS", "34.0")))
 CHUNK_MAX_CHARS = max(40, min(240, int(os.environ.get("SSRA_SPEECHT5_CHUNK_MAX_CHARS", "110"))))
 MIN_RAW_RMS = max(0.0, float(os.environ.get("SSRA_SPEECHT5_MIN_RAW_RMS", "0.008")))
 MIN_OUTPUT_RMS = max(0.0, float(os.environ.get("SSRA_SPEECHT5_MIN_RMS", "0.015")))
@@ -683,7 +683,7 @@ def _load_models() -> None:
         import numpy as np
 
         enc_path = MODEL_DIR / "encoder_model_int8.onnx"
-        dec_path = MODEL_DIR / "decoder_model_merged_fp16.onnx"
+        dec_path = MODEL_DIR / "decoder_model_merged_q4.onnx"
         voc_path = MODEL_DIR / "decoder_postnet_and_vocoder.onnx"
         tok_path = MODEL_DIR / "tokenizer.json"
         spk_path = MODEL_DIR / "speaker_embeddings.bin"

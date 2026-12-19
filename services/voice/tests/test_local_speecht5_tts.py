@@ -648,7 +648,7 @@ def test_speecht5_single_chunk_kv_cache_stop_token_and_load_models(
 
     for fname in (
         "encoder_model_int8.onnx",
-        "decoder_model_merged_fp16.onnx",
+        "decoder_model_merged_q4.onnx",
         "decoder_postnet_and_vocoder.onnx",
     ):
         (tmp_path / fname).write_bytes(b"onnx-stub")
