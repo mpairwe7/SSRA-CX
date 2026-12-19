@@ -25,43 +25,9 @@ echo "CPU budget: ${NPROC} vCPU(s); ASR threads=${ASR_THREADS} beam=${SSRA_ASR_B
 env ${SINGLE} uvicorn ssra_api.main:app --host 127.0.0.1 --port 8000 --no-access-log &
 API_PID=$!
 
-LLM_PID=""
-GW_PID=""
-case "${SSRA_SUNFLOWER_ENABLED:-1}" in
-  0|false|no|off)
-    echo "Sunflower TTT model disabled (SSRA_SUNFLOWER_ENABLED=${SSRA_SUNFLOWER_ENABLED}); answers stay retrieval-only" >&2
-    unset SSRA_LLM_GATEWAY_URL
-    ;;
-  *)
-    # The native llama.cpp server runs separately from the application and ASR Python environments.
-    nice -n 5 /usr/local/bin/sunflower-serve &
-    LLM_PID=$!
-    # The runtime reaches the model only through the governed agentgateway LLM route.
-    env ${SINGLE} uvicorn ssra_runtime.gateway_server:gateway_app --host 127.0.0.1 --port 8090 --no-access-log &
-    GW_PID=$!
-    ;;
-esac
-
-# Primary speech-to-text (ADR-0033): Sunbird faster-whisper on CPU (int8; 4 threads, or fewer on a
-# smaller Space) on :8003. It warms up after loading so the first caller does not pay that cost.
-# The runtime falls back to Cloudflare Workers AI / Gemini whenever it is loading or fails.
-ASR_PID=""
-case "${SSRA_ASR_ENABLED:-1}" in
-  0|false|no|off)
-    echo "Local faster-whisper ASR disabled (SSRA_ASR_ENABLED=${SSRA_ASR_ENABLED}); using fallback STT" >&2
-    unset SSRA_LOCAL_ASR_URL
-    ;;
-  *)
-    SSRA_ASR_CPU_THREADS="${ASR_THREADS}" OMP_NUM_THREADS="${ASR_THREADS}" \
-      OMP_WAIT_POLICY=PASSIVE GOMP_SPINCOUNT=0 CT2_VERBOSE=0 \
-      CT2_USE_EXPERIMENTAL_PACKED_GEMM=1 PYTHONPATH="" \
-      nice -n 5 /opt/asr-venv/bin/python /app/services/asr-whisper/server.py &
-    ASR_PID=$!
-    ;;
-esac
-
-# Primary/default CPU TTS (ADR-0039): Orpheus-3B Multilingual Q4_K_M GGUF (:8005) + SNAC 24 kHz ONNX
-# decoder (:8004) in the isolated CPU /opt/asr-venv. Disabled on weightless / rollback images.
+# Primary/default CPU TTS (ADR-039): Orpheus-3B Multilingual Q4_K_M GGUF (:8005) + SNAC 24 kHz ONNX
+# decoder (:8004) in the isolated CPU /opt/asr-venv. Started before Sunflower so the ~2.1 GB TTS
+# weights page in cleanly without 3-way disk/CPU thrashing on 2-vCPU Spaces.
 TTS_LLAMA_PID=""
 TTS_PID=""
 case "${SSRA_LOCAL_TTS_ENABLED:-0}" in
@@ -70,7 +36,7 @@ case "${SSRA_LOCAL_TTS_ENABLED:-0}" in
       nice -n 5 /usr/local/bin/orpheus-llama-serve &
       TTS_LLAMA_PID=$!
       SSRA_TTS_CPU_THREADS="${ASR_THREADS}" OMP_NUM_THREADS="${ASR_THREADS}" \
-        OMP_WAIT_POLICY=PASSIVE GOMP_SPINCOUNT=0 PYTHONPATH="" \
+        OMP_WAIT_POLICY=PASSIVE GOMP_SPINCOUNT=0 ORT_DISABLE_ALL_TELEMETRY=1 PYTHONPATH="" \
         nice -n 5 /opt/asr-venv/bin/python /app/services/tts-orpheus/server.py &
       TTS_PID=$!
     else
@@ -81,6 +47,54 @@ case "${SSRA_LOCAL_TTS_ENABLED:-0}" in
   *)
     echo "Local Orpheus TTS disabled (SSRA_LOCAL_TTS_ENABLED=${SSRA_LOCAL_TTS_ENABLED:-0}); using fallback TTS" >&2
     unset SSRA_LOCAL_TTS_URL ORPHEUS_TTS_URL
+    ;;
+esac
+
+# Primary speech-to-text (ADR-0033): Sunbird faster-whisper on CPU (int8; min(4, vCPUs) threads)
+# on :8003. Runs a fast deterministic warm-up before reporting ready.
+ASR_PID=""
+case "${SSRA_ASR_ENABLED:-1}" in
+  0|false|no|off)
+    echo "Local faster-whisper ASR disabled (SSRA_ASR_ENABLED=${SSRA_ASR_ENABLED}); using fallback STT" >&2
+    unset SSRA_LOCAL_ASR_URL
+    ;;
+  *)
+    SSRA_ASR_CPU_THREADS="${ASR_THREADS}" OMP_NUM_THREADS="${ASR_THREADS}" \
+      OMP_WAIT_POLICY=PASSIVE GOMP_SPINCOUNT=0 CT2_VERBOSE=0 \
+      CT2_INTER_OP_THREADS=1 CT2_USE_EXPERIMENTAL_PACKED_GEMM=1 \
+      ORT_DISABLE_ALL_TELEMETRY=1 PYTHONPATH="" \
+      nice -n 5 /opt/asr-venv/bin/python /app/services/asr-whisper/server.py &
+    ASR_PID=$!
+    ;;
+esac
+
+LLM_PID=""
+GW_PID=""
+case "${SSRA_SUNFLOWER_ENABLED:-1}" in
+  0|false|no|off)
+    echo "Sunflower TTT model disabled (SSRA_SUNFLOWER_ENABLED=${SSRA_SUNFLOWER_ENABLED}); answers stay retrieval-only" >&2
+    unset SSRA_LLM_GATEWAY_URL
+    ;;
+  *)
+    # Start governed agentgateway immediately; stagger heavy 5.5 GB Sunflower GGUF load until
+    # Orpheus (:8005) finishes paging in (up to 24 s) so 2-vCPU boot stays contention-free.
+    env ${SINGLE} uvicorn ssra_runtime.gateway_server:gateway_app --host 127.0.0.1 --port 8090 --no-access-log &
+    GW_PID=$!
+    if [ -n "$TTS_LLAMA_PID" ]; then
+      (
+        trap 'exit 0' TERM INT
+        for _ in 1 2 3 4 5 6 7 8 9 10 11 12; do
+          kill -0 "$TTS_LLAMA_PID" 2>/dev/null || break
+          python3 -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8005/health', timeout=1)" >/dev/null 2>&1 && break
+          sleep 2
+        done
+        exec nice -n 5 /usr/local/bin/sunflower-serve
+      ) &
+      LLM_PID=$!
+    else
+      nice -n 5 /usr/local/bin/sunflower-serve &
+      LLM_PID=$!
+    fi
     ;;
 esac
 

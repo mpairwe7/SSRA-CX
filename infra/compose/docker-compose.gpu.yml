@@ -205,16 +205,49 @@ services:
       dockerfile: services/tts-orpheus/Dockerfile
       target: ${SSRA_ORPHEUS_BUILD_TARGET:-embedded}
     container_name: ssra-orpheus-tts
+    init: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=64m
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
     environment:
+      - OMP_WAIT_POLICY=PASSIVE
+      - GOMP_SPINCOUNT=0
+      - ORT_DISABLE_ALL_TELEMETRY=1
       - ORPHEUS_THREADS=${ORPHEUS_THREADS:-auto}
+      - ORPHEUS_MAX_MODEL_LEN=${ORPHEUS_MAX_MODEL_LEN:-1536}
+      - ORPHEUS_CACHE_RAM_MIB=${ORPHEUS_CACHE_RAM_MIB:-128}
+      - ORPHEUS_SLOT_PROMPT_SIMILARITY=${ORPHEUS_SLOT_PROMPT_SIMILARITY:-0.1}
       - SSRA_TTS_CPU_THREADS=${SSRA_TTS_CPU_THREADS:-auto}
       - SSRA_TTS_MAX_TOKENS=${SSRA_TTS_MAX_TOKENS:-1200}
+      - SSRA_TTS_CHUNK_MAX_CHARS=${SSRA_TTS_CHUNK_MAX_CHARS:-auto}
+      - SSRA_TTS_LLAMA_TIMEOUT_SECONDS=${SSRA_TTS_LLAMA_TIMEOUT_SECONDS:-32}
       - SSRA_TTS_HOST=0.0.0.0
       - SSRA_TTS_PORT=8100
       - ORPHEUS_LLAMA_HOST=127.0.0.1
       - ORPHEUS_LLAMA_PORT=8005
     ports:
       - "127.0.0.1:${SSRA_ORPHEUS_PORT:-18100}:8100"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import sys,urllib.request;sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8100/healthz', timeout=4).status == 200 else 1)"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 3m
+    deploy:
+      resources:
+        limits:
+          cpus: "${ORPHEUS_CPUS:-4}"
+          memory: ${ORPHEUS_MEMORY:-6g}
+          pids: 256
     restart: unless-stopped
     networks:
       - ssra_sovereign_net
@@ -444,6 +477,8 @@ services:
       SSRA_ENABLE_THINKING: "${SSRA_ENABLE_THINKING:-true}"
       ORPHEUS_TTS_URL: ${ORPHEUS_TTS_URL:-http://ssra-orpheus-tts:8100}
       SSRA_LOCAL_TTS_URL: ${SSRA_LOCAL_TTS_URL:-http://ssra-orpheus-tts:8100}
+      SSRA_LOCAL_TTS_TIMEOUT_SECONDS: ${SSRA_LOCAL_TTS_TIMEOUT_SECONDS:-34}
+      SSRA_LOCAL_ASR_TIMEOUT_SECONDS: ${SSRA_LOCAL_ASR_TIMEOUT_SECONDS:-18}
       WHISPER_SALT_MODEL: ${WHISPER_SALT_MODEL:-Sunbird/SunflowerASR-51-african-languages}
       SSRA_MEMORY_VECTOR_BACKEND: ${SSRA_MEMORY_VECTOR_BACKEND:-qdrant}
       SSRA_QDRANT_URL: ${SSRA_QDRANT_URL:-http://ssra-qdrant:6333}

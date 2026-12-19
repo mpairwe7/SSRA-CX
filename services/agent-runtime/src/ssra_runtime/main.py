@@ -48,6 +48,9 @@ from ssra_testing import make_conversation_event
 from ssra_voice import (
     APPROVED_VOICE_WER_EVIDENCE,
     MAX_TTS_SYNTHESIS_CHARS,
+    LocalOrpheusTtsClient,
+    LocalWhisperAsrClient,
+    TtsPhraseCache,
     TtsSynthesizer,
     VoiceCallSession,
     VoiceWerEvidence,
@@ -248,6 +251,7 @@ def create_runtime_app(
     *,
     local_tts_synthesizer: TtsSynthesizer | None = None,
     local_asr_transcriber: Callable[[bytes, str], str] | None = None,
+    tts_phrase_cache: TtsPhraseCache | None = None,
     wer_evidence: Mapping[LocaleCode, VoiceWerEvidence] | None = None,
     max_voice_call_sessions: int = _MAX_VOICE_CALL_SESSIONS,
     voice_call_session_ttl_seconds: float | None = None,
@@ -265,6 +269,7 @@ def create_runtime_app(
     )
     install_logging("ssra-agent-runtime")
     active_runtime = runtime or SSRAConversationRuntime()
+    active_tts_cache = tts_phrase_cache if tts_phrase_cache is not None else TtsPhraseCache()
     voice_call_sessions: dict[str, VoiceCallSession] = {}
     voice_call_session_tokens: dict[str, str] = {}
     voice_call_opening_prompts: dict[str, list[str]] = {}
@@ -776,6 +781,16 @@ def create_runtime_app(
     def voice_status() -> dict[str, Any]:
         """Return local HF cache + Cloudflare Workers AI voice/speech fallback status and speaker catalogue."""
         status_wer = wer_evidence if wer_evidence is not None else APPROVED_VOICE_WER_EVIDENCE
+        asr_health: dict[str, Any] = (
+            local_asr_transcriber.health_status()
+            if isinstance(local_asr_transcriber, LocalWhisperAsrClient)
+            else {"configured": local_asr_transcriber is not None}
+        )
+        tts_health: dict[str, Any] = (
+            local_tts_synthesizer.health_status()
+            if isinstance(local_tts_synthesizer, LocalOrpheusTtsClient)
+            else {"configured": local_tts_synthesizer is not None}
+        )
         return {
             "service": "ssra-voice-receptionist",
             "fallback_chain": resolve_voice_fallback_chain(LocaleCode.EN),
@@ -785,12 +800,14 @@ def create_runtime_app(
                 local_asr=local_asr_transcriber is not None,
                 local_tts=local_tts_synthesizer is not None,
             ),
+            "local_health": {"stt": asr_health, "tts": tts_health},
+            "tts_phrase_cache": active_tts_cache.stats(),
             "catalogue": build_voice_catalogue_payload(wer_evidence=status_wer),
         }
 
     @app.post("/v1/voice/tts")
     def voice_tts(body: VoiceTtsRequest) -> dict[str, Any]:
-        """Synthesize speech preferring local sovereign TTS first, falling back to Cloudflare Workers AI."""
+        """Synthesize speech preferring fixed-phrase cache + local sovereign TTS first, falling back to Cloudflare Workers AI."""
         cleaned = clean_text_for_speech(body.text, locale=body.locale)[
             :MAX_TTS_SYNTHESIS_CHARS
         ].strip()
@@ -799,6 +816,7 @@ def create_runtime_app(
             locale=body.locale,
             voice=body.voice,
             local_synthesizer=local_tts_synthesizer,
+            phrase_cache=active_tts_cache,
         )
         tts_status = "ok" if not res.error and res.audio else "degraded"
         record_voice_tts(backend=res.backend, status=tts_status, elapsed_ms=res.latency_ms)
@@ -988,6 +1006,12 @@ def create_runtime_app(
                 locale=body.locale,
                 voice=sess.voice_id,
                 local_synthesizer=local_tts_synthesizer,
+                phrase_cache=active_tts_cache,
+            )
+            record_voice_tts(
+                backend=tts_res.backend,
+                status="ok" if not tts_res.error and tts_res.audio else "degraded",
+                elapsed_ms=tts_res.latency_ms,
             )
             tts_payload = {
                 "backend": tts_res.backend,

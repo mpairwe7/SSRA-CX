@@ -17,6 +17,7 @@ from fastapi.testclient import TestClient
 from ssra_core import LocaleCode
 from ssra_runtime.main import create_runtime_app
 from ssra_voice import (
+    CLOUD_SPEECH_DISCLOSURE,
     DEFAULT_LOCAL_TTS_TIMEOUT_SECONDS,
     LOCAL_ORPHEUS_TTS_BACKEND,
     MAX_COMPRESSED_AUDIO_BYTES,
@@ -26,7 +27,9 @@ from ssra_voice import (
     SNAC_24KHZ_ONNX_REPO,
     TTS_CHAIN_DEADLINE_BUDGET_SECONDS,
     LocalOrpheusTtsClient,
+    LocalSpeechCircuitBreaker,
     describe_speech_engine,
+    fixed_voice_prompts,
     get_local_tts_synthesizer,
     reset_cloudflare_neuron_usage_for_tests,
     resolve_voice_fallback_chain,
@@ -147,14 +150,27 @@ def test_local_orpheus_config_sovereign_guard_and_chain() -> None:
 
 
 def test_runtime_voice_endpoints_use_local_orpheus_primary() -> None:
-    app = create_runtime_app(local_tts_synthesizer=_client(_WAV))
+    calls = 0
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        nonlocal calls
+        if request.url.path == "/healthz":
+            return httpx.Response(200, json={"status": "ok", "quantization": "Q4_K_M"})
+        calls += 1
+        return httpx.Response(200, content=_WAV, headers={"Content-Type": "audio/wav"})
+
+    client = LocalOrpheusTtsClient("http://127.0.0.1:8004", transport=httpx.MockTransport(handler))
+    app = create_runtime_app(local_tts_synthesizer=client)
     with TestClient(app) as tc:
         status_resp = tc.get("/v1/voice/status")
         assert status_resp.status_code == 200
         status_body = status_resp.json()
         assert status_body["speech_engines"]["tts"]["local"] is True
         assert status_body["speech_engines"]["tts"]["available"] is True
+        assert status_body["local_health"]["tts"]["ready"] is True
+        assert status_body["local_health"]["tts"]["circuit_state"] == "closed"
 
+        # Non-fixed prompt is synthesized directly and never cached across callers.
         tts_resp = tc.post(
             "/v1/voice/tts",
             json={"text": "Welcome to SSRA.", "locale": "en", "voice": "ssra_eng_0001"},
@@ -165,6 +181,34 @@ def test_runtime_voice_endpoints_use_local_orpheus_primary() -> None:
         assert tts_body["backend"] == LOCAL_ORPHEUS_TTS_BACKEND
         assert tts_body["audio_bytes_len"] == len(_WAV)
         assert tts_body["engine"] == describe_speech_engine(LOCAL_ORPHEUS_TTS_BACKEND, "tts")
+
+        # Fixed non-personal SSRA prompt hits TtsPhraseCache on second call (0.0 ms).
+        fixed_prompt = sorted(fixed_voice_prompts())[0]
+        before_fixed = calls
+        first = tc.post(
+            "/v1/voice/tts",
+            json={"text": fixed_prompt, "locale": "en", "voice": "ssra_eng_0001"},
+        )
+        second = tc.post(
+            "/v1/voice/tts",
+            json={"text": fixed_prompt, "locale": "en", "voice": "ssra_eng_0001"},
+        )
+        assert first.status_code == 200 and second.status_code == 200
+        assert calls == before_fixed + 1
+        assert second.json()["backend"] == f"{LOCAL_ORPHEUS_TTS_BACKEND}+cache"
+        assert second.json()["latency_ms"] == 0.0
+        assert second.json()["engine"]["tier"] == "local"
+        assert second.json()["engine"]["fallback_used"] is False
+
+        # Issue #211: cached cloud audio must retain cloud tier + caller disclosure.
+        cloud_cached = describe_speech_engine("cf_workers_ai+cache", "tts")
+        assert cloud_cached["tier"] == "cloud"
+        assert cloud_cached["fallback_used"] is True
+        assert cloud_cached["disclosure"] == CLOUD_SPEECH_DISCLOSURE["tts"]
+
+        after_status = tc.get("/v1/voice/status").json()
+        assert after_status["tts_phrase_cache"]["hits"] >= 1
+    client.close()
 
 
 def test_orpheus_server_token_prompt_and_snac_math() -> None:
@@ -475,4 +519,225 @@ def test_tts_chain_shares_deadline_budget_across_local_and_cloud(
     assert res.backend == "error"
     assert len(seen_timeouts) == 1
     assert 0.0 < seen_timeouts[0] <= 4.0  # capped to remaining chain deadline, skipping Gemini
+    local_client.close()
     reset_cloudflare_neuron_usage_for_tests()
+
+
+def test_orpheus_chunking_crossfade_warmup_and_circuit_breaker(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import ssra_voice
+
+    server = _server_module()
+
+    # Sentence chunking keeps short inputs single-chunk and splits long multi-sentence inputs cleanly.
+    assert server.split_tts_chunks("   ") == []
+    assert server.split_tts_chunks("PAYE is due monthly.", max_chars=80) == ["PAYE is due monthly."]
+    chunk_cap = 65
+    chunks = server.split_tts_chunks(
+        "PAYE monthly returns are due on the 15th. Business Profit Tax is due annually; "
+        "contact SSRA Juba office, or visit the e-Tax portal for assistance.",
+        max_chars=chunk_cap,
+    )
+    assert len(chunks) >= 3
+    assert all(len(c) <= chunk_cap for c in chunks)
+    # Oversized single words (> max_chars) are split at the hard limit rather than bypassing it.
+    long_word_chunks = server.split_tts_chunks("a" * 181, max_chars=110)
+    assert len(long_word_chunks) == 2 and all(len(c) <= 110 for c in long_word_chunks)
+
+    # Audio polish removes DC offset and cross-fades multi-chunk waveforms cleanly.
+    dc_chunk = [0.5] * 400
+    polished = server._polish_pcm_chunk(dc_chunk, sample_rate=24000, edge_fade_ms=5.0)
+    assert abs(sum(polished) / len(polished)) < 0.02
+    assert abs(polished[0]) < 1e-6 and abs(polished[-1]) < 1e-6
+    joined = server.concat_pcm_chunks_with_crossfade(
+        [[0.2] * 600, [-0.2] * 600], sample_rate=24000, crossfade_ms=8.0
+    )
+    assert 600 < len(joined) < 1200
+    assert server.concat_pcm_chunks_with_crossfade([]) == []
+
+    # SNAC startup warm-up runs 1-frame decode and never raises on error.
+    class StubSnac:
+        def __init__(self) -> None:
+            self.calls = 0
+
+        def run(self, output_names: list[str], feeds: dict[str, Any]) -> list[Any]:
+            self.calls += 1
+            return [[[[0.0, 0.1, -0.1, 0.05] * 64]]]
+
+    snac = StubSnac()
+    assert server._warm_up_snac(snac) is not None and snac.calls == 1
+
+    class BrokenSnac:
+        def run(self, output_names: list[str], feeds: dict[str, Any]) -> list[Any]:
+            raise RuntimeError("ort_boom")
+
+    assert server._warm_up_snac(BrokenSnac()) is None
+
+    # Multi-chunk synthesis verifies cache_prompt=True, min_p=0.05, repeat_last_n=64, and deadline guard.
+    frame_codes = [
+        10,
+        4096 + 20,
+        2 * 4096 + 30,
+        3 * 4096 + 40,
+        4 * 4096 + 50,
+        5 * 4096 + 60,
+        6 * 4096 + 70,
+    ]
+    seen_completions: list[dict[str, Any]] = []
+
+    def multi_llama(
+        _method: str, path: str, payload: dict[str, Any] | None = None
+    ) -> tuple[int, dict[str, Any]]:
+        if path == "/tokenize":
+            return 200, {"tokens": [10, 20, 30]}
+        assert payload is not None
+        seen_completions.append(payload)
+        return 200, {
+            "tokens": [
+                server.START_OF_SPEECH,
+                *[server.AUDIO_TOKEN_LO + c for c in frame_codes],
+                server.END_OF_SPEECH,
+            ]
+        }
+
+    wav_multi, frames_multi, chunk_count, vocoder_ms = server.synthesize_speech_with_metrics(
+        "First sentence for SSRA. Second sentence for PAYE filing deadlines.",
+        speaker_id="salt_eng_0001",
+        snac_session=snac,
+        llama_requester=multi_llama,
+        chunk_max_chars=48,
+    )
+    assert wav_multi.startswith(b"RIFF")
+    assert chunk_count == 2 and frames_multi == 2 and vocoder_ms >= 0.0
+    assert seen_completions[0]["cache_prompt"] is True
+    assert seen_completions[0]["min_p"] == 0.05
+    assert seen_completions[0]["repeat_last_n"] == 64
+
+    # Circuit breaker opens on 2 transient failures, admits single half-open probe, and recovers.
+    fake_now = [3000.0]
+    monkeypatch.setattr(ssra_voice.time, "monotonic", lambda: fake_now[0])
+    breaker = LocalSpeechCircuitBreaker(failure_threshold=2, cooldown_seconds=10.0)
+    assert breaker.state() == "closed"
+    tok_a = breaker.acquire()
+    tok_b = breaker.acquire()
+    tok_c = breaker.acquire()
+    assert tok_a is not None and tok_b is not None and tok_c is not None
+    breaker.record_transient_failure(tok_b)
+    assert breaker.state() == "closed"
+    breaker.record_transient_failure(tok_c)
+    assert breaker.state() == "open" and breaker.acquire() is None
+    fake_now[0] += 11.0
+    assert breaker.state() == "half_open"
+    tok_d = breaker.acquire()
+    assert tok_d is not None
+    assert breaker.acquire() is None  # single probe in flight
+    # Late stale response from closed epoch (A) and wrong probe id must NOT settle D's active probe.
+    breaker.release_probe_without_failure(tok_a)
+    breaker.record_success(tok_a)
+    breaker.record_transient_failure(tok_a)
+    breaker.record_success((tok_d[0], 999))
+    breaker.record_transient_failure((tok_d[0], 999))
+    assert breaker.allow_request() is False
+    # Active probe D returning HTTP 422 releases only its own slot without resetting the breaker.
+    breaker.release_probe_without_failure(tok_d)
+    assert breaker.state() == "half_open"
+    tok_e = breaker.acquire()
+    assert tok_e is not None
+    breaker.record_success(tok_e)
+    assert breaker.state() == "closed"
+    assert breaker.allow_request() is True
+
+    # Risk 2 regression: TtsPhraseCache must NEVER pin cloud fallback audio across cold boot.
+    from ssra_voice import TtsCachedAudio, TtsPhraseCache
+
+    boot_cache = TtsPhraseCache(max_entries=2)
+    fixed_phrase = sorted(fixed_voice_prompts())[0]
+    boot_calls = 0
+
+    def boot_synth(_text: str, *, language: str, voice: str) -> TtsCachedAudio:
+        nonlocal boot_calls
+        boot_calls += 1
+        backend = "cf_workers_ai" if boot_calls == 1 else LOCAL_ORPHEUS_TTS_BACKEND
+        return TtsCachedAudio(
+            audio=_WAV, backend=backend, voice=voice, language=language, latency_ms=10.0
+        )
+
+    b1 = boot_cache.get_or_synthesize(
+        fixed_phrase, language="en", voice="ssra_eng_0001", synthesizer=boot_synth
+    )
+    b2 = boot_cache.get_or_synthesize(
+        fixed_phrase, language="en", voice="ssra_eng_0001", synthesizer=boot_synth
+    )
+    b3 = boot_cache.get_or_synthesize(
+        fixed_phrase, language="en", voice="ssra_eng_0001", synthesizer=boot_synth
+    )
+    assert b1.backend == "cf_workers_ai"
+    assert b2.backend == LOCAL_ORPHEUS_TTS_BACKEND
+    assert b3.backend == f"{LOCAL_ORPHEUS_TTS_BACKEND}+cache"
+    assert boot_calls == 2
+
+    # Risk 3 regression: adaptive 2-vCPU chunk bound & word-boundary split on unpunctuated text.
+    assert server._resolve_chunk_max_chars("auto", 700) == 110
+    assert server._resolve_chunk_max_chars("auto", 1200) == 180
+    unpunctuated = " ".join(["taxpayer"] * 35)
+    word_chunks = server.split_tts_chunks(unpunctuated, max_chars=110)
+    assert len(word_chunks) >= 3 and all(len(c) <= 110 for c in word_chunks)
+
+    # LocalOrpheusTtsClient ignores 503 busy for breaker state, opens on unhealthy 503, + health.
+    hit_count = 0
+
+    def tts_flaky(request: httpx.Request) -> httpx.Response:
+        nonlocal hit_count
+        if request.url.path == "/healthz":
+            return httpx.Response(200, content=b"ok-plain")
+        hit_count += 1
+        if hit_count <= 2:
+            return httpx.Response(503, json={"error": "busy"})  # slot contention must NOT trip
+        if hit_count == 3:
+            return httpx.Response(503, content=b"plain-unavailable")
+        if hit_count == 4:
+            return httpx.Response(503, json={"error": "llama_unavailable"})
+        return httpx.Response(200, content=_WAV, headers={"Content-Type": "audio/wav"})
+
+    tts_cli = LocalOrpheusTtsClient(
+        "http://127.0.0.1:8004",
+        transport=httpx.MockTransport(tts_flaky),
+        failure_threshold=2,
+        cooldown_seconds=10.0,
+    )
+    assert tts_cli.health_status()["ready"] is True
+    for _ in range(2):
+        with pytest.raises(RuntimeError, match="HTTP 503"):
+            tts_cli("Hello", language="en", voice="ssra_eng_0001")
+    assert tts_cli.circuit_state == "closed"
+    for _ in range(2):
+        with pytest.raises(RuntimeError, match="HTTP 503"):
+            tts_cli("Hello", language="en", voice="ssra_eng_0001")
+    assert tts_cli.circuit_state == "open"
+    before_open = hit_count
+    with pytest.raises(RuntimeError, match="local_speech_circuit_open"):
+        tts_cli("Hello", language="en", voice="ssra_eng_0001")
+    assert hit_count == before_open
+    fake_now[0] += 11.0
+    ok_audio = tts_cli("Hello", language="en", voice="ssra_eng_0001")
+    assert ok_audio.backend == LOCAL_ORPHEUS_TTS_BACKEND
+    assert tts_cli.circuit_state == "closed"
+    tts_cli.close()
+
+    # Transport exceptions on /healthz and /synthesize fail safely and trip the circuit breaker.
+    def tts_boom(request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError("connection refused", request=request)
+
+    err_tts = LocalOrpheusTtsClient(
+        "http://127.0.0.1:8004",
+        transport=httpx.MockTransport(tts_boom),
+        failure_threshold=2,
+        cooldown_seconds=10.0,
+    )
+    assert err_tts.health_status()["ready"] is False
+    for _ in range(2):
+        with pytest.raises(httpx.ConnectError):
+            err_tts("Hello", language="en", voice="ssra_eng_0001")
+    assert err_tts.circuit_state == "open"
+    err_tts.close()
