@@ -48,6 +48,7 @@ from ssra_testing import make_conversation_event
 from ssra_voice import (
     APPROVED_VOICE_WER_EVIDENCE,
     MAX_TTS_SYNTHESIS_CHARS,
+    TTS_CHAIN_DEADLINE_BUDGET_SECONDS,
     LocalOrpheusTtsClient,
     LocalSpeechT5TtsClient,
     LocalWhisperAsrClient,
@@ -1013,6 +1014,9 @@ def create_runtime_app(
                 "engine": describe_speech_engine("none", "tts"),
             }
         elif body.synthesize_tts and spoken_reply:
+            remaining_turn_budget = TTS_CHAIN_DEADLINE_BUDGET_SECONDS - (
+                time.monotonic() - turn_started
+            )
             tts_res = synthesize_with_cloudflare_fallback(
                 spoken_reply,
                 locale=body.locale,
@@ -1020,6 +1024,7 @@ def create_runtime_app(
                 local_synthesizer=local_tts_synthesizer,
                 local_tier2_synthesizer=local_tier2_tts_synthesizer,
                 phrase_cache=active_tts_cache,
+                chain_budget_seconds=remaining_turn_budget,
             )
             record_voice_tts(
                 backend=tts_res.backend,

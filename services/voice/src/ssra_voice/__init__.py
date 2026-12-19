@@ -4974,6 +4974,7 @@ def synthesize_with_cloudflare_fallback(
     local_synthesizer: TtsSynthesizer | None = None,
     local_tier2_synthesizer: TtsSynthesizer | None = None,
     phrase_cache: TtsPhraseCache | None = None,
+    chain_budget_seconds: float | None = None,
     env: Mapping[str, str] | None = None,
 ) -> TtsCachedAudio:
     """Synthesize speech preferring fixed-phrase cache + local sovereign Tier-1/Tier-2 TTS first, falling back to Cloudflare Workers AI."""
@@ -4996,6 +4997,7 @@ def synthesize_with_cloudflare_fallback(
             resolved_voice=voice,
             local_synthesizer=local_synthesizer,
             local_tier2_synthesizer=local_tier2_synthesizer,
+            chain_budget_seconds=chain_budget_seconds,
             env=env,
         )
 
@@ -5012,6 +5014,7 @@ def synthesize_with_cloudflare_fallback(
         resolved_voice=resolved_voice,
         local_synthesizer=local_synthesizer,
         local_tier2_synthesizer=local_tier2_synthesizer,
+        chain_budget_seconds=chain_budget_seconds,
         env=env,
     )
 
@@ -5023,12 +5026,28 @@ def _synthesize_uncached_chain(
     resolved_voice: str,
     local_synthesizer: TtsSynthesizer | None,
     local_tier2_synthesizer: TtsSynthesizer | None = None,
+    chain_budget_seconds: float | None = None,
     env: Mapping[str, str] | None = None,
 ) -> TtsCachedAudio:
     import httpx
 
     # Shared deadline budget across Tier-1/Tier-2 local TTS + Cloudflare + Gemini inside the 45 s BFF cap.
-    chain_deadline = time.monotonic() + TTS_CHAIN_DEADLINE_BUDGET_SECONDS
+    raw_budget = (
+        TTS_CHAIN_DEADLINE_BUDGET_SECONDS
+        if chain_budget_seconds is None
+        else float(chain_budget_seconds)
+    )
+    if raw_budget <= 1.0:
+        return TtsCachedAudio(
+            audio=b"",
+            backend="error",
+            voice=resolved_voice,
+            language=locale.value,
+            latency_ms=0.0,
+            error="TTS chain deadline exhausted before synthesis",
+        )
+    effective_budget = min(TTS_CHAIN_DEADLINE_BUDGET_SECONDS, raw_budget)
+    chain_deadline = time.monotonic() + effective_budget
 
     # 1. Try local Tier-1 (Orpheus-3B GGUF) then local Tier-2 (SpeechT5 ONNX) before any cloud egress.
     last_err: str | None = None
@@ -5250,7 +5269,7 @@ MIN_VALID_TTS_WAV_RMS = 0.01
 SPEECHT5_TTS_ONNX_REPO = "Xenova/speecht5_tts"
 SPEECHT5_TTS_ONNX_REVISION = "1723781b8ce2d02f0400c8337be04ae8ee3d6d56"
 LOCAL_SPEECHT5_TTS_BACKEND = "local_speecht5_onnx"
-DEFAULT_LOCAL_TTS_TIER2_TIMEOUT_SECONDS = 18.0
+DEFAULT_LOCAL_TTS_TIER2_TIMEOUT_SECONDS = 34.0
 
 
 def _wav_pcm16_rms(audio_bytes: bytes) -> float | None:
@@ -5519,9 +5538,14 @@ class LocalOrpheusTtsClient:
             try:
                 resp = self._get_client().post(
                     self.endpoint,
-                    json={"text": text, "language": language, "voice": voice},
+                    json={
+                        "text": text,
+                        "language": language,
+                        "voice": voice,
+                        "timeout_seconds": round(effective_timeout, 2),
+                    },
                     headers={"Content-Type": "application/json"},
-                    timeout=httpx.Timeout(effective_timeout, connect=2.0),
+                    timeout=httpx.Timeout(effective_timeout, connect=min(2.0, effective_timeout)),
                 )
             except Exception:
                 self._breaker.record_transient_failure(token)

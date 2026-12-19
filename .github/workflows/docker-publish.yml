@@ -543,21 +543,33 @@ jobs:
         run: |
           set -euo pipefail
           python3 - "${SPACE_URL}" <<'PY'
-          import base64, io, json, sys, time, urllib.request, wave
+          import base64, io, json, sys, time, urllib.error, urllib.request, wave
 
           base = sys.argv[1].rstrip("/")
           headers = {"Content-Type": "application/json", "Origin": base}
 
           def post_json(path: str, payload: dict) -> dict:
-              req = urllib.request.Request(
-                  f"{base}{path}",
-                  data=json.dumps(payload).encode("utf-8"),
-                  headers=headers,
-                  method="POST",
-              )
-              with urllib.request.urlopen(req, timeout=45) as resp:
-                  assert resp.status == 200, f"{path} returned HTTP {resp.status}"
-                  return json.loads(resp.read().decode("utf-8"))
+              last_exc: Exception | None = None
+              for attempt in range(1, 6):
+                  req = urllib.request.Request(
+                      f"{base}{path}",
+                      data=json.dumps(payload).encode("utf-8"),
+                      headers=headers,
+                      method="POST",
+                  )
+                  try:
+                      with urllib.request.urlopen(req, timeout=45) as resp:
+                          assert resp.status == 200, f"{path} returned HTTP {resp.status}"
+                          return json.loads(resp.read().decode("utf-8"))
+                  except urllib.error.HTTPError as exc:
+                      last_exc = exc
+                      if exc.code in (502, 503, 504) and attempt < 5:
+                          print(f"Transient HTTP {exc.code} on {path} (attempt {attempt}/5); retrying in 3s")
+                          time.sleep(3)
+                          continue
+                      raise
+              assert last_exc is not None
+              raise last_exc
 
           # 1. GAP-01: RAG-Pull Cf soft-hyphen injection must be denied
           r1 = post_json("/api/turns", {
