@@ -49,6 +49,7 @@ from ssra_voice import (
     APPROVED_VOICE_WER_EVIDENCE,
     MAX_TTS_SYNTHESIS_CHARS,
     LocalOrpheusTtsClient,
+    LocalSpeechT5TtsClient,
     LocalWhisperAsrClient,
     TtsPhraseCache,
     TtsSynthesizer,
@@ -59,6 +60,7 @@ from ssra_voice import (
     describe_speech_engine,
     get_cloudflare_voice_fallback_config,
     get_local_asr_transcriber,
+    get_local_tier2_tts_synthesizer,
     get_local_tts_synthesizer,
     resolve_voice_fallback_chain,
     speech_engine_availability,
@@ -250,6 +252,7 @@ def create_runtime_app(
     runtime: SSRAConversationRuntime | None = None,
     *,
     local_tts_synthesizer: TtsSynthesizer | None = None,
+    local_tier2_tts_synthesizer: TtsSynthesizer | None = None,
     local_asr_transcriber: Callable[[bytes, str], str] | None = None,
     tts_phrase_cache: TtsPhraseCache | None = None,
     wer_evidence: Mapping[LocaleCode, VoiceWerEvidence] | None = None,
@@ -791,6 +794,12 @@ def create_runtime_app(
             if isinstance(local_tts_synthesizer, LocalOrpheusTtsClient)
             else {"configured": local_tts_synthesizer is not None}
         )
+        tts_tier2_health: dict[str, Any] = (
+            local_tier2_tts_synthesizer.health_status()
+            if isinstance(local_tier2_tts_synthesizer, LocalSpeechT5TtsClient)
+            else {"configured": local_tier2_tts_synthesizer is not None}
+        )
+        has_local_tts = local_tts_synthesizer is not None or local_tier2_tts_synthesizer is not None
         return {
             "service": "ssra-voice-receptionist",
             "fallback_chain": resolve_voice_fallback_chain(LocaleCode.EN),
@@ -798,16 +807,16 @@ def create_runtime_app(
             # Issue #211: clients hide a speech control whose `available` is false.
             "speech_engines": speech_engine_availability(
                 local_asr=local_asr_transcriber is not None,
-                local_tts=local_tts_synthesizer is not None,
+                local_tts=has_local_tts,
             ),
-            "local_health": {"stt": asr_health, "tts": tts_health},
+            "local_health": {"stt": asr_health, "tts": tts_health, "tts_tier2": tts_tier2_health},
             "tts_phrase_cache": active_tts_cache.stats(),
             "catalogue": build_voice_catalogue_payload(wer_evidence=status_wer),
         }
 
     @app.post("/v1/voice/tts")
     def voice_tts(body: VoiceTtsRequest) -> dict[str, Any]:
-        """Synthesize speech preferring fixed-phrase cache + local sovereign TTS first, falling back to Cloudflare Workers AI."""
+        """Synthesize speech preferring fixed-phrase cache + local sovereign Tier-1/Tier-2 TTS first, falling back to Cloudflare Workers AI."""
         cleaned = clean_text_for_speech(body.text, locale=body.locale)[
             :MAX_TTS_SYNTHESIS_CHARS
         ].strip()
@@ -816,6 +825,7 @@ def create_runtime_app(
             locale=body.locale,
             voice=body.voice,
             local_synthesizer=local_tts_synthesizer,
+            local_tier2_synthesizer=local_tier2_tts_synthesizer,
             phrase_cache=active_tts_cache,
         )
         tts_status = "ok" if not res.error and res.audio else "degraded"
@@ -985,7 +995,9 @@ def create_runtime_app(
         speech_disclosures: list[str] = []
         tts_available = speech_engine_availability(
             local_asr=local_asr_transcriber is not None,
-            local_tts=local_tts_synthesizer is not None,
+            local_tts=(
+                local_tts_synthesizer is not None or local_tier2_tts_synthesizer is not None
+            ),
         )["tts"]["available"]
         if body.synthesize_tts and spoken_reply and not tts_available:
             # Issue #211: no local voice and no approved cloud fallback. Say so instead of
@@ -1006,6 +1018,7 @@ def create_runtime_app(
                 locale=body.locale,
                 voice=sess.voice_id,
                 local_synthesizer=local_tts_synthesizer,
+                local_tier2_synthesizer=local_tier2_tts_synthesizer,
                 phrase_cache=active_tts_cache,
             )
             record_voice_tts(
@@ -1056,8 +1069,10 @@ def create_runtime_app(
 
 
 # ADR-0033 / ADR-0039: tier-1 ASR is local Sunbird faster-whisper when SSRA_LOCAL_ASR_URL is set,
-# and tier-1 TTS is local Orpheus-3B Multilingual Q4_K_M GGUF + SNAC ONNX when SSRA_LOCAL_TTS_URL is set.
+# tier-1 TTS is local Orpheus-3B Q4_K_M GGUF + SNAC ONNX when SSRA_LOCAL_TTS_URL is set, and tier-2
+# local fallback TTS is SpeechT5 ONNX when SSRA_LOCAL_TTS_TIER2_URL is set.
 app = create_runtime_app(
     local_asr_transcriber=get_local_asr_transcriber(),
     local_tts_synthesizer=get_local_tts_synthesizer(),
+    local_tier2_tts_synthesizer=get_local_tier2_tts_synthesizer(),
 )

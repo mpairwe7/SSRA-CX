@@ -121,11 +121,25 @@ def _resolve_chunk_max_chars(raw: str | None, max_tokens_cap: int) -> int:
     return max(48, min(MAX_TTS_CHARS, int(val)))
 
 
+def _resolve_cpu_max_chars(raw: str | None, cpu_threads: int) -> int:
+    """Optional 2-vCPU fast-handoff length cap ('auto' -> 8 chars on <=2 threads, 0/off otherwise)."""
+    val = (raw or "").strip().lower()
+    if not val or val in {"0", "off", "false", "none"}:
+        return 0
+    if val == "auto":
+        return 8 if cpu_threads <= 2 else 0
+    return max(0, min(MAX_TTS_CHARS, int(val)))
+
+
 CPU_THREADS = _resolve_cpu_threads(os.environ.get("SSRA_TTS_CPU_THREADS"))
 MAX_TOKENS_CAP = _resolve_max_tokens(os.environ.get("SSRA_TTS_MAX_TOKENS"), CPU_THREADS)
 CHUNK_MAX_CHARS = _resolve_chunk_max_chars(
     os.environ.get("SSRA_TTS_CHUNK_MAX_CHARS"), MAX_TOKENS_CAP
 )
+ORPHEUS_CPU_MAX_CHARS = _resolve_cpu_max_chars(
+    os.environ.get("SSRA_ORPHEUS_2VCPU_MAX_CHARS"), CPU_THREADS
+)
+MIN_OUTPUT_RMS = max(0.0, float(os.environ.get("SSRA_TTS_MIN_RMS", "0.015")))
 
 # Exact speaker IDs verified from Sunbird/orpheus-3b-tts-multilingual model card.
 # Stored as a static dict mapping to constant strings so HTTP response headers never carry tainted input.
@@ -650,6 +664,21 @@ def _call_llama_with_timeout(
     return requester(method, path, payload)
 
 
+def _compute_pcm_rms(samples: Any) -> float:
+    """Compute float32 PCM RMS energy (0.0..1.0) to reject near-silent Orpheus generations."""
+    if hasattr(samples, "size"):
+        if int(samples.size) == 0:
+            return 0.0
+        import numpy as np
+
+        arr = np.asarray(samples, dtype=np.float64).reshape(-1)
+        return float(np.sqrt(np.mean(arr * arr)))
+    vals = _flatten_floats(samples)
+    if not vals:
+        return 0.0
+    return math.sqrt(sum(v * v for v in vals) / len(vals))
+
+
 def synthesize_speech_with_metrics(
     text: str,
     *,
@@ -659,6 +688,7 @@ def synthesize_speech_with_metrics(
     max_tokens_cap: int = MAX_TOKENS_CAP,
     chunk_max_chars: int = CHUNK_MAX_CHARS,
     request_timeout_seconds: float = LLAMA_TIMEOUT_SECONDS,
+    min_output_rms: float = MIN_OUTPUT_RMS,
 ) -> tuple[bytes, int, int, float]:
     """Run punctuation-chunked Orpheus-3B GGUF + SNAC 24 kHz ONNX synthesis with shared deadline."""
     session = snac_session if snac_session is not None else _state["snac"]
@@ -729,15 +759,21 @@ def synthesize_speech_with_metrics(
         t_voc = time.monotonic()
         chunk_pcm, frame_count = decode_snac_codes_to_pcm(audio_codes, snac_session=session)
         vocoder_ms += (time.monotonic() - t_voc) * 1000.0
-        pcm_chunks.append(chunk_pcm)
+        polished_chunk = _polish_pcm_chunk(chunk_pcm, sample_rate=SNAC_SAMPLE_RATE)
+        chunk_rms = _compute_pcm_rms(polished_chunk)
+        if not math.isfinite(chunk_rms) or chunk_rms < min_output_rms:
+            raise RuntimeError(f"orpheus_silent_audio_output:chunk_rms={chunk_rms:.5f}")
+        pcm_chunks.append(polished_chunk)
         total_frames += frame_count
 
     if len(pcm_chunks) == 1:
-        polished = _polish_pcm_chunk(pcm_chunks[0], sample_rate=SNAC_SAMPLE_RATE)
-        wav_bytes = pcm_float32_to_wav_bytes(polished, sample_rate=SNAC_SAMPLE_RATE)
+        final_pcm = pcm_chunks[0]
     else:
-        combined = concat_pcm_chunks_with_crossfade(pcm_chunks, sample_rate=SNAC_SAMPLE_RATE)
-        wav_bytes = pcm_float32_to_wav_bytes(combined, sample_rate=SNAC_SAMPLE_RATE)
+        final_pcm = concat_pcm_chunks_with_crossfade(pcm_chunks, sample_rate=SNAC_SAMPLE_RATE)
+    rms = _compute_pcm_rms(final_pcm)
+    if not math.isfinite(rms) or rms < min_output_rms:
+        raise RuntimeError(f"orpheus_silent_audio_output:rms={rms:.5f}")
+    wav_bytes = pcm_float32_to_wav_bytes(final_pcm, sample_rate=SNAC_SAMPLE_RATE)
     return wav_bytes, total_frames, len(pcm_chunks), round(vocoder_ms, 1)
 
 
@@ -865,6 +901,8 @@ class Handler(BaseHTTPRequestHandler):
                     "cpu_threads": CPU_THREADS,
                     "max_tokens_cap": MAX_TOKENS_CAP,
                     "chunk_max_chars": CHUNK_MAX_CHARS,
+                    "cpu_max_chars": ORPHEUS_CPU_MAX_CHARS,
+                    "min_output_rms": MIN_OUTPUT_RMS,
                     "snac_warmup_ms": snac_warmup_ms,
                     "completed_requests": completed,
                     "failed_requests": failed,
@@ -923,6 +961,12 @@ class Handler(BaseHTTPRequestHandler):
         speaker_id = resolve_orpheus_speaker(language, str(voice) if voice is not None else None)
         if speaker_id is None:
             self._json(422, {"error": "unsupported_language_for_orpheus"})
+            return
+        if ORPHEUS_CPU_MAX_CHARS > 0 and len(text) > ORPHEUS_CPU_MAX_CHARS:
+            self._json(
+                503,
+                {"error": "orpheus_cpu_budget_exceeded", "max_chars": ORPHEUS_CPU_MAX_CHARS},
+            )
             return
 
         if not _synth_lock.acquire(blocking=False):

@@ -363,6 +363,51 @@ def test_asr_server_digital_silence_fast_bypass() -> None:
     assert server._is_near_digital_silence(memoryview(b"\x00\x01" * 100)) == (False, 0.0)
 
 
+def test_asr_healthz_splits_speech_decode_and_silence_bypass_metrics() -> None:
+    import threading
+    from types import SimpleNamespace
+
+    server = _server_module()
+
+    class StubModel:
+        def transcribe(self, audio: Any, **kwargs: Any) -> tuple[list[Any], Any]:
+            seg = SimpleNamespace(
+                text="PAYE returns.",
+                no_speech_prob=0.01,
+                avg_logprob=-0.2,
+                compression_ratio=1.1,
+            )
+            return [seg], SimpleNamespace(duration=1.2)
+
+    def fake_decode(audio: bytes, max_seconds: float = 240.0) -> list[float]:
+        if audio == b"RIFF_SILENT":
+            return [0.0] * 16000
+        return [0.25] * 16000
+
+    server._state["model"] = StubModel()
+    server._state["language_map"] = {"eng": "en"}
+    server.decode_audio_bounded = fake_decode
+    httpd = server.ThreadingHTTPServer(("127.0.0.1", 0), server.Handler)
+    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    base = f"http://127.0.0.1:{httpd.server_address[1]}"
+    try:
+        with httpx.Client(trust_env=False, timeout=5) as http:
+            r_speech = http.post(f"{base}/v1/transcribe?language=en", content=_WAV)
+            assert r_speech.status_code == 200 and r_speech.json()["text"] == "PAYE returns."
+            r_silent = http.post(f"{base}/v1/transcribe?language=en", content=b"RIFF_SILENT")
+            assert r_silent.status_code == 200 and r_silent.json()["fast_silence_bypass"] is True
+
+            h = http.get(f"{base}/healthz").json()
+            assert h["completed_requests"] == 2
+            assert h["speech_decode_requests"] == 1
+            assert h["silence_fast_bypasses"] == 1
+            assert isinstance(h["avg_speech_decode_ms"], float)
+            assert isinstance(h["avg_bypass_ms"], float)
+            assert isinstance(h["avg_decode_ms"], float)
+    finally:
+        httpd.shutdown()
+
+
 def test_local_whisper_circuit_breaker_health_and_deadline(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

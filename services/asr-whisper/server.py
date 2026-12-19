@@ -114,8 +114,11 @@ _state: dict[str, Any] = {
     "language_map": {},
     "warmup_ms": None,
     "completed_requests": 0,
+    "speech_decode_requests": 0,
     "silence_fast_bypasses": 0,
     "total_decode_ms": 0.0,
+    "total_speech_decode_ms": 0.0,
+    "total_bypass_ms": 0.0,
 }
 _lock = threading.Lock()
 _busy = threading.BoundedSemaphore(1)  # CPU inference is serial; never queue work behind a stall
@@ -297,6 +300,7 @@ def transcribe(audio: bytes, language: str) -> dict[str, Any]:
             _state["completed_requests"] = int(_state["completed_requests"]) + 1
             _state["silence_fast_bypasses"] = int(_state["silence_fast_bypasses"]) + 1
             _state["total_decode_ms"] = float(_state["total_decode_ms"]) + decode_ms
+            _state["total_bypass_ms"] = float(_state["total_bypass_ms"]) + decode_ms
         return {
             "text": "",
             "language": language,
@@ -347,7 +351,9 @@ def transcribe(audio: bytes, language: str) -> dict[str, Any]:
     decode_ms = round((time.monotonic() - started) * 1000.0, 1)
     with _lock:
         _state["completed_requests"] = int(_state["completed_requests"]) + 1
+        _state["speech_decode_requests"] = int(_state["speech_decode_requests"]) + 1
         _state["total_decode_ms"] = float(_state["total_decode_ms"]) + decode_ms
+        _state["total_speech_decode_ms"] = float(_state["total_speech_decode_ms"]) + decode_ms
     return {
         "text": " ".join(str(s["text"]) for s in seg_signals if s["text"]),
         "language": language,
@@ -391,11 +397,20 @@ class Handler(BaseHTTPRequestHandler):
         with _lock:
             model_loaded = _state["model"] is not None
             completed = int(_state["completed_requests"])
+            speech_requests = int(_state["speech_decode_requests"])
             total_decode_ms = float(_state["total_decode_ms"])
+            total_speech_ms = float(_state["total_speech_decode_ms"])
             silence_bypasses = int(_state["silence_fast_bypasses"])
+            total_bypass_ms = float(_state["total_bypass_ms"])
             warmup_ms = _state["warmup_ms"]
         if model_loaded:
             avg_decode_ms = round(total_decode_ms / completed, 1) if completed > 0 else 0.0
+            avg_speech_decode_ms = (
+                round(total_speech_ms / speech_requests, 1) if speech_requests > 0 else 0.0
+            )
+            avg_bypass_ms = (
+                round(total_bypass_ms / silence_bypasses, 1) if silence_bypasses > 0 else 0.0
+            )
             self._json(
                 200,
                 {
@@ -407,7 +422,10 @@ class Handler(BaseHTTPRequestHandler):
                     "cpu_threads": CPU_THREADS,
                     "warmup_ms": warmup_ms,
                     "completed_requests": completed,
+                    "speech_decode_requests": speech_requests,
                     "silence_fast_bypasses": silence_bypasses,
+                    "avg_speech_decode_ms": avg_speech_decode_ms,
+                    "avg_bypass_ms": avg_bypass_ms,
                     "avg_decode_ms": avg_decode_ms,
                 },
             )

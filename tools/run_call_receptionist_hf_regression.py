@@ -4,8 +4,11 @@
 from __future__ import annotations
 
 import argparse
+import base64
 import json
+import math
 import os
+import struct
 import sys
 import time
 import uuid
@@ -18,6 +21,34 @@ PRIMARY_ASR_MODEL = "Sunbird/faster-whisper-51-african-languages"
 PRIMARY_ASR_BACKEND = "local_faster_whisper_cpu_int8"
 PRIMARY_TTS_MODEL = "mradermacher/orpheus-3b-tts-multilingual-GGUF"
 PRIMARY_TTS_BACKEND = "local_orpheus_gguf_q4_k_m"
+TIER2_TTS_MODEL = "Xenova/speecht5_tts"
+TIER2_TTS_BACKEND = "local_speecht5_onnx"
+FIXED_CACHE_PROMPT = "One moment while I check the official SSRA records."
+MIN_AUDIBLE_WAV_RMS = 0.015
+
+
+def _wav_pcm16_rms(raw: bytes) -> float | None:
+    if len(raw) < 44 or raw[:4] != b"RIFF" or raw[8:12] != b"WAVE":
+        return None
+    pos = 12
+    is_pcm16 = False
+    data: bytes | None = None
+    while pos + 8 <= len(raw):
+        cid = raw[pos : pos + 4]
+        sz = struct.unpack_from("<I", raw, pos + 4)[0]
+        start = pos + 8
+        end = min(len(raw), start + sz)
+        if cid == b"fmt " and end - start >= 16:
+            fmt, _ch, _sr, _br, _al, bits = struct.unpack_from("<HHIIHH", raw, start)
+            is_pcm16 = fmt == 1 and bits == 16
+        elif cid == b"data":
+            data = raw[start:end]
+        pos = start + sz + (sz & 1)
+    if not is_pcm16 or data is None or len(data) < 32:
+        return None
+    n = len(data) // 2
+    samples = struct.unpack_from(f"<{n}h", data, 0)
+    return round(math.sqrt(sum((s / 32768.0) ** 2 for s in samples) / n), 5)
 
 
 def _post_json(
@@ -74,8 +105,9 @@ def run_regression_suite(
     require_primary_asr: bool = True,
     require_primary_tts: bool = True,
 ) -> dict[str, Any]:
-    """Run the suite. By default English ASR is answered by primary CPU faster-whisper (ADR-033)
-    and English TTS by primary CPU Orpheus-3B Q4_K_M GGUF (ADR-039)."""
+    """Run the suite. By default English ASR is answered by primary CPU faster-whisper (ADR-033),
+    short English TTS by primary CPU Orpheus-3B Q4_K_M GGUF, and full sentences by local sovereign
+    TTS (Orpheus Tier-1 or SpeechT5 ONNX Tier-2 on 2-vCPU free tier, ADR-039)."""
     base = base_url.rstrip("/")
     results: list[dict[str, Any]] = []
     started_at = time.perf_counter()
@@ -85,6 +117,7 @@ def run_regression_suite(
     assert status_code == 200, f"/api/voice/status returned {status_code}: {status_body}"
     chain = status_body.get("fallback_chain") or {}
     cf_cfg = status_body.get("cloudflare_fallback") or {}
+    local_health = status_body.get("local_health") or {}
     asr_chain = chain.get("asr_chain") or []
     tts_chain = chain.get("tts_chain") or []
     assert len(asr_chain) >= 3 and asr_chain[0].get("provider") == "local_hf_cache", (
@@ -123,10 +156,55 @@ def run_regression_suite(
             "stt_primary": cf_cfg.get("stt_model_primary"),
             "tts_primary": cf_cfg.get("tts_model_primary"),
             "tts_secondary": cf_cfg.get("tts_model_secondary"),
+            "tts_tier1_ready": (local_health.get("tts") or {}).get("ready"),
+            "tts_tier2_ready": (local_health.get("tts_tier2") or {}).get("ready"),
+            "asr_avg_speech_decode_ms": ((local_health.get("stt") or {}).get("details") or {}).get(
+                "avg_speech_decode_ms"
+            ),
         }
     )
 
-    # 2. Direct TTS synthesis (primary local Orpheus-3B Q4_K_M GGUF unless fallback is allowed)
+    # 2a. Short English TTS (exercises primary local Orpheus-3B Q4_K_M GGUF even on 2-vCPU tier)
+    short_code, short_body = _post_json(
+        f"{base}/api/voice/tts",
+        {"text": "Hello.", "locale": "en"},
+        timeout=50.0,
+    )
+    assert short_code == 200, f"/api/voice/tts (short) returned {short_code}: {short_body}"
+    assert short_body.get("status") == "ok", f"Short TTS synthesis failed: {short_body}"
+    assert int(short_body.get("audio_bytes_len") or 0) > 1000, (
+        f"Short TTS audio too short: {short_body}"
+    )
+    short_b64 = str(short_body.get("audio_base64") or "")
+    short_rms = _wav_pcm16_rms(base64.b64decode(short_b64)) if short_b64 else None
+    assert short_rms is None or short_rms >= MIN_AUDIBLE_WAV_RMS, (
+        f"Short TTS audio failed RMS audibility guard ({short_rms} < {MIN_AUDIBLE_WAV_RMS})"
+    )
+    short_engine = _assert_engine_disclosed(short_body, "/api/voice/tts (short)")
+    if require_primary_tts:
+        assert short_body.get("backend") in (
+            PRIMARY_TTS_BACKEND,
+            f"{PRIMARY_TTS_BACKEND}+cache",
+        ), (
+            f"Short TTS was not answered by primary local Orpheus GGUF ({PRIMARY_TTS_BACKEND}): "
+            f"{short_body}"
+        )
+        assert short_engine.get("tier") == "local" and short_engine.get("fallback_used") is False, (
+            f"Expected local primary TTS engine metadata: {short_engine}"
+        )
+    results.append(
+        {
+            "check": "2a_primary_orpheus_short_tts",
+            "status": "PASS",
+            "backend": short_body.get("backend"),
+            "engine_tier": short_engine.get("tier"),
+            "audio_bytes_len": short_body.get("audio_bytes_len"),
+            "rms": short_rms,
+            "latency_ms": short_body.get("latency_ms"),
+        }
+    )
+
+    # 2b. Full sentence local sovereign TTS (Tier-1 Orpheus or Tier-2 SpeechT5 ONNX on 2-vCPU tier)
     tts_prompt = "PAYE monthly returns are due on the fifteenth."
     tts_code, tts_body = _post_json(
         f"{base}/api/voice/tts",
@@ -137,24 +215,78 @@ def run_regression_suite(
     assert tts_body.get("status") == "ok", f"TTS synthesis failed: {tts_body}"
     assert int(tts_body.get("audio_bytes_len") or 0) > 1000, f"TTS audio too short: {tts_body}"
     audio_b64 = str(tts_body.get("audio_base64") or "")
+    assert len(audio_b64) > 1000, "Missing audio_base64 in TTS response"
+    sent_rms = _wav_pcm16_rms(base64.b64decode(audio_b64))
+    assert sent_rms is None or sent_rms >= MIN_AUDIBLE_WAV_RMS, (
+        f"Sentence TTS audio failed RMS audibility guard ({sent_rms} < {MIN_AUDIBLE_WAV_RMS})"
+    )
     tts_engine = _assert_engine_disclosed(tts_body, "/api/voice/tts")
     if require_primary_tts:
-        assert tts_body.get("backend") in (PRIMARY_TTS_BACKEND, f"{PRIMARY_TTS_BACKEND}+cache"), (
-            f"TTS was not answered by primary local Orpheus GGUF ({PRIMARY_TTS_BACKEND}): {tts_body}"
+        local_tts_backends = (
+            PRIMARY_TTS_BACKEND,
+            f"{PRIMARY_TTS_BACKEND}+cache",
+            TIER2_TTS_BACKEND,
+            f"{TIER2_TTS_BACKEND}+cache",
+        )
+        assert tts_body.get("backend") in local_tts_backends, (
+            f"Sentence TTS was not answered by local sovereign TTS ({local_tts_backends}): "
+            f"{tts_body}"
         )
         assert tts_engine.get("tier") == "local" and tts_engine.get("fallback_used") is False, (
-            f"Expected local primary TTS engine metadata: {tts_engine}"
+            f"Expected local sovereign TTS engine metadata: {tts_engine}"
         )
-    assert len(audio_b64) > 1000, "Missing audio_base64 in TTS response"
     results.append(
         {
-            "check": "2_cloudflare_tts_synthesis",
+            "check": "2b_sovereign_sentence_tts_synthesis",
             "status": "PASS",
             "backend": tts_body.get("backend"),
             "engine_tier": tts_engine.get("tier"),
             "voice": tts_body.get("voice"),
             "audio_bytes_len": tts_body.get("audio_bytes_len"),
+            "rms": sent_rms,
             "latency_ms": tts_body.get("latency_ms"),
+        }
+    )
+
+    # 2c. Fixed non-personal prompt TtsPhraseCache hit check
+    c_first_code, c_first = _post_json(
+        f"{base}/api/voice/tts",
+        {"text": FIXED_CACHE_PROMPT, "locale": "en", "voice": "ssra_eng_0001"},
+        timeout=50.0,
+    )
+    c_second_code, c_second = _post_json(
+        f"{base}/api/voice/tts",
+        {"text": FIXED_CACHE_PROMPT, "locale": "en", "voice": "ssra_eng_0001"},
+        timeout=50.0,
+    )
+    assert c_first_code == 200 and c_first.get("status") == "ok", f"Cache fill failed: {c_first}"
+    assert c_second_code == 200 and c_second.get("status") == "ok", f"Cache hit failed: {c_second}"
+    c_first_engine = _assert_engine_disclosed(c_first, "/api/voice/tts (cache fill)")
+    c_second_engine = _assert_engine_disclosed(c_second, "/api/voice/tts (cache hit)")
+    cache_b64 = str(c_second.get("audio_base64") or "")
+    cache_rms = _wav_pcm16_rms(base64.b64decode(cache_b64)) if cache_b64 else None
+    assert cache_rms is None or cache_rms >= MIN_AUDIBLE_WAV_RMS, (
+        f"Cached TTS audio failed RMS audibility guard ({cache_rms} < {MIN_AUDIBLE_WAV_RMS})"
+    )
+    if require_primary_tts:
+        assert c_first_engine.get("tier") == "local" and c_second_engine.get("tier") == "local", (
+            f"Expected local sovereign TTS for fixed prompt cache: {c_first_engine}, {c_second_engine}"
+        )
+        assert str(c_second.get("backend") or "").endswith("+cache"), (
+            f"Expected second fixed-prompt call to hit TtsPhraseCache (+cache): {c_second}"
+        )
+        assert float(c_second.get("latency_ms") or 0.0) == 0.0, (
+            f"Expected 0.0 ms server latency on TtsPhraseCache hit: {c_second}"
+        )
+    results.append(
+        {
+            "check": "2c_tts_phrase_cache_hit",
+            "status": "PASS",
+            "first_backend": c_first.get("backend"),
+            "second_backend": c_second.get("backend"),
+            "first_latency_ms": c_first.get("latency_ms"),
+            "second_latency_ms": c_second.get("latency_ms"),
+            "rms": cache_rms,
         }
     )
 
@@ -236,6 +368,15 @@ def run_regression_suite(
             f"Cloud TTS disclosure missing from speech_disclosures: {c2}"
         )
     assert int(tts_turn.get("audio_bytes_len") or 0) > 1000, f"Missing turn TTS audio: {tts_turn}"
+    turn_b64 = str(tts_turn.get("audio_base64") or "")
+    turn_rms = _wav_pcm16_rms(base64.b64decode(turn_b64)) if turn_b64 else None
+    assert turn_rms is None or turn_rms >= MIN_AUDIBLE_WAV_RMS, (
+        f"Receptionist turn TTS failed RMS audibility guard ({turn_rms} < {MIN_AUDIBLE_WAV_RMS})"
+    )
+    if require_primary_tts:
+        assert turn_engine.get("tier") == "local" and turn_engine.get("fallback_used") is False, (
+            f"Expected local sovereign TTS on receptionist turn: {turn_engine}"
+        )
     results.append(
         {
             "check": "4b_receptionist_grounded_paye_qna_with_tts",
@@ -245,6 +386,7 @@ def run_regression_suite(
             "tts_backend": tts_turn.get("backend"),
             "tts_voice": tts_turn.get("voice"),
             "tts_audio_bytes": tts_turn.get("audio_bytes_len"),
+            "tts_rms": turn_rms,
         }
     )
 

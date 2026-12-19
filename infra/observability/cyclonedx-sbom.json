@@ -517,6 +517,34 @@
       "version": "f317cdff7efb7b2a63148c9e68bbb0320fe629a1"
     },
     {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "6366361cf39da790286a7fe96ab2af7bcbe9b6dc39aaa6b53c9f8e90e5f13fa0"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "modelCard": {
+        "modelParameters": {
+          "approach": {
+            "type": "supervised"
+          },
+          "architectureFamily": "onnxruntime-cpu",
+          "task": "tts_speecht5_onnx"
+        }
+      },
+      "name": "Xenova/speecht5_tts",
+      "purl": "pkg:huggingface/Xenova/speecht5_tts@1723781b8ce2d02f0400c8337be04ae8ee3d6d56",
+      "type": "machine-learning-model",
+      "version": "1723781b8ce2d02f0400c8337be04ae8ee3d6d56"
+    },
+    {
       "data": [
         {
           "classification": "PUBLIC_STATUTORY",
