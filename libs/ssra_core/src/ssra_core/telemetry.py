@@ -11,7 +11,8 @@ import re
 import secrets
 import threading
 import time
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Generator, Mapping
+from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import Any, Literal
 from urllib.parse import urlparse
@@ -263,9 +264,27 @@ class OtlpHttpTelemetryExporter:
         self._transport = transport
         self._synchronous = synchronous
         self._pending = threading.BoundedSemaphore(self._MAX_PENDING)
+        self._capture_lock = threading.Lock()
+        self._capture_sinks: dict[object, tuple[list[dict[str, Any]], list[dict[str, Any]]]] = {}
         self._pool = concurrent.futures.ThreadPoolExecutor(
             max_workers=1, thread_name_prefix="ssra-otlp"
         )
+
+    @contextmanager
+    def capture_events(
+        self,
+    ) -> Generator[tuple[list[dict[str, Any]], list[dict[str, Any]]], None, None]:
+        """Capture emitted OTLP spans and log events in-process without monkey-patching methods."""
+        spans: list[dict[str, Any]] = []
+        logs: list[dict[str, Any]] = []
+        token = object()
+        with self._capture_lock:
+            self._capture_sinks[token] = (spans, logs)
+        try:
+            yield spans, logs
+        finally:
+            with self._capture_lock:
+                self._capture_sinks.pop(token, None)
 
     def close(self) -> None:
         """Wait for queued background OTLP exports to drain and shut down the worker thread."""
@@ -350,6 +369,16 @@ class OtlpHttpTelemetryExporter:
         service_name: str | None = None,
     ) -> bool:
         """Export one OTLP/HTTP JSON span to `{endpoint}/v1/traces`; no-op when endpoint is unset."""
+        if self._capture_sinks:
+            with self._capture_lock:
+                for span_sink, _ in self._capture_sinks.values():
+                    span_sink.append(
+                        {
+                            "name": name,
+                            "attributes": dict(attributes),
+                            "traceparent": traceparent or "",
+                        }
+                    )
         endpoint = self._resolve_endpoint()
         if not endpoint:
             return False
@@ -400,6 +429,16 @@ class OtlpHttpTelemetryExporter:
         service_name: str | None = None,
     ) -> bool:
         """Export one OTLP/HTTP JSON log event (e.g. `gen_ai.evaluation.result`) to `{endpoint}/v1/logs`."""
+        if self._capture_sinks:
+            with self._capture_lock:
+                for _, log_sink in self._capture_sinks.values():
+                    log_sink.append(
+                        {
+                            "event_name": event_name,
+                            "attributes": dict(attributes),
+                            "traceparent": traceparent or "",
+                        }
+                    )
         endpoint = self._resolve_endpoint()
         if not endpoint:
             return False

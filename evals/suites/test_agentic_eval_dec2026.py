@@ -177,6 +177,8 @@ def test_dec2026_voice_silence_shortcircuit_and_dynamic_launch_gate_fail_closed(
             "language_parity_gap_pga_points": 0.0,
             "pass_at_k_consistency": 1.0,
             "trajectory_completion": 1.0,
+            "tool_call_f1": 1.0,
+            "otel_trace_path_accuracy": 1.0,
             "tier_c_national_language_coverage": 5,
             "voice_silence_shortcircuit_pass": 1.0,
         },

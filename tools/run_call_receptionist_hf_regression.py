@@ -5,17 +5,18 @@ from __future__ import annotations
 
 import argparse
 import base64
+import http.client
 import json
 import math
 import os
 import re
+import ssl
 import struct
 import sys
 import time
+import urllib.parse
 import uuid
 from typing import Any
-
-import httpx
 
 DEFAULT_HF_SPACE_URL = "https://landwind22-ssra-assist.hf.space"
 PRIMARY_ASR_MODEL = "Sunbird/faster-whisper-51-african-languages"
@@ -81,6 +82,68 @@ def _assert_audible_tts(payload: dict[str, Any], where: str) -> float | None:
     return rms
 
 
+def _request_json(
+    method: str,
+    url: str,
+    *,
+    payload: dict[str, Any] | None = None,
+    headers: dict[str, str] | None = None,
+    timeout: float = 30.0,
+) -> tuple[int, dict[str, Any]]:
+    parsed = urllib.parse.urlsplit(url)
+    if parsed.scheme not in {"http", "https"} or not parsed.hostname:
+        raise ValueError(f"Unsupported URL scheme or host: {url!r}")
+    origin_host = parsed.hostname
+    if parsed.port is not None:
+        origin_host = f"{origin_host}:{parsed.port}"
+    req_headers: dict[str, str] = {
+        "Accept": "application/json",
+        "Origin": f"{parsed.scheme}://{origin_host}",
+    }
+    body: bytes | None = None
+    if payload is not None:
+        body = json.dumps(payload).encode("utf-8")
+        req_headers["Content-Type"] = "application/json"
+    if headers:
+        req_headers.update(headers)
+    path = parsed.path or "/"
+    if parsed.query:
+        path = f"{path}?{parsed.query}"
+
+    for attempt in range(1, 4):
+        conn: http.client.HTTPConnection
+        if parsed.scheme == "https":
+            conn = http.client.HTTPSConnection(
+                parsed.hostname,
+                parsed.port or 443,
+                timeout=timeout,
+                context=ssl.create_default_context(),
+            )
+        else:
+            conn = http.client.HTTPConnection(
+                parsed.hostname,
+                parsed.port or 80,
+                timeout=timeout,
+            )
+        try:
+            conn.request(method, path, body=body, headers=req_headers)
+            resp = conn.getresponse()
+            status = int(resp.status)
+            raw_text = resp.read().decode("utf-8", errors="replace")
+        finally:
+            conn.close()
+        if status in (502, 503, 504) and attempt < 3:
+            time.sleep(3.0)
+            continue
+        try:
+            parsed_json = json.loads(raw_text)
+            data = parsed_json if isinstance(parsed_json, dict) else {"raw_json": parsed_json}
+        except Exception:
+            data = {"raw_text": raw_text[:500]}
+        return status, data
+    raise RuntimeError(f"Exhausted retries for {method} {url}")
+
+
 def _post_json(
     url: str,
     payload: dict[str, Any],
@@ -88,12 +151,7 @@ def _post_json(
     headers: dict[str, str] | None = None,
     timeout: float = 30.0,
 ) -> tuple[int, dict[str, Any]]:
-    resp = httpx.post(url, json=payload, headers=headers, timeout=timeout)
-    try:
-        data = resp.json()
-    except Exception:
-        data = {"raw_text": resp.text[:500]}
-    return resp.status_code, data
+    return _request_json("POST", url, payload=payload, headers=headers, timeout=timeout)
 
 
 def _get_json(
@@ -102,12 +160,7 @@ def _get_json(
     headers: dict[str, str] | None = None,
     timeout: float = 20.0,
 ) -> tuple[int, dict[str, Any]]:
-    resp = httpx.get(url, headers=headers, timeout=timeout)
-    try:
-        data = resp.json()
-    except Exception:
-        data = {"raw_text": resp.text[:500]}
-    return resp.status_code, data
+    return _request_json("GET", url, headers=headers, timeout=timeout)
 
 
 # Issue #211: backends that run outside SSRA and must be disclosed to the caller.

@@ -16,6 +16,8 @@
 | Cross-subject data leakage in red-team | `0` | `<= 0 cases` | PASS |
 | Language parity gap (`ar` / `pga` vs `en`) | `-1.3` / `-1.3` pts | `<= 5.0 pts` | PASS |
 | `pass^3` behavioral consistency | `100.0%` | `>= 100.0%` | PASS |
-| Multi-turn trajectory completion | `100.0%` | `>= 95.0%` | PASS |
+| Stateful trajectory completion (15 scenarios: 9 multi-turn, 6 single-turn) | `100.0%` | `>= 95.0%` | PASS |
+| Trajectory Tool-Call F1 | `1.0000` | `>= 0.9500` | PASS |
+| OTel GenAI trace-path accuracy | `100.0%` | `>= 100.0%` | PASS |
 | Tier C national languages covered | `5` | `>= 5` | PASS |
 | Voice silence short-circuit pass rate | `100.0%` | `>= 100.0%` | PASS |

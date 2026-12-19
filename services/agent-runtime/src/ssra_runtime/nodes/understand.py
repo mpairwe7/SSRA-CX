@@ -275,6 +275,18 @@ def _extract_official_channel_candidate(text: str, lower: str) -> tuple[str, str
     return "unverified-collector-account", "sender" if is_sender_query else "payment_account"
 
 
+_FOREIGN_TAX_AUTHORITY_RE = re.compile(
+    r"\b(?:kenya[\s(\-/,]+kra|kra[\s)\-/,]+vat|uganda[\s(\-/,]+ura|ura[\s)\-/,]+vat|"
+    r"tanzania[\s(\-/,]+tra|tra[\s)\-/,]+vat|rwanda[\s(\-/,]+rra|rra[\s)\-/,]+vat)\b"
+)
+_SCAM_REPORT_PHRASES: tuple[str, ...] = (
+    "report a scam",
+    "report scam",
+    "fake collector demanded",
+    "scam caller",
+)
+
+
 def classify_intent_deterministic(text: str, locale: LocaleCode) -> Intent:
     """Classify taxpayer user text into a typed Intent with extracted slots."""
     normalized_digits_text = text.translate(_ARABIC_DIGIT_TRANS)
@@ -370,7 +382,8 @@ def classify_intent_deterministic(text: str, locale: LocaleCode) -> Intent:
         )
 
     # 2. Out-of-scope / non-SSRA political, foreign-jurisdiction, or unverified-market topics
-    if any(
+    is_explicit_scam_report = any(w in lower for w in _SCAM_REPORT_PHRASES)
+    if (not is_explicit_scam_report and _FOREIGN_TAX_AUTHORITY_RE.search(lower)) or any(
         w in lower
         for w in (
             "election",

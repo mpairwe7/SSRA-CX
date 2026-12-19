@@ -103,6 +103,7 @@ def execute_with_idempotent_retry[T](
     *,
     is_idempotent: bool,
     max_attempts: int = 3,
+    should_retry: Callable[[Exception], bool] | None = None,
 ) -> tuple[T, int]:
     """Section 8.3, 10.1, 13: Retries are permitted ONLY when `is_idempotent` is True."""
     effective_max = max_attempts if is_idempotent else 1
@@ -114,7 +115,8 @@ def execute_with_idempotent_retry[T](
             return fn(), attempts
         except Exception as exc:
             last_exc = exc
-            if not is_idempotent or attempts >= effective_max:
+            retry_allowed = should_retry(exc) if should_retry is not None else True
+            if not is_idempotent or not retry_allowed or attempts >= effective_max:
                 raise
     assert last_exc is not None
     raise last_exc

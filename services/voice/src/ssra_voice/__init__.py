@@ -6057,6 +6057,8 @@ def transcribe_with_cloudflare_fallback(
             mime_type = "audio/ogg"
         elif audio_bytes.startswith(b"fLaC"):
             mime_type = "audio/flac"
+        elif audio_bytes.startswith(b"\x1a\x45\xdf\xa3"):
+            mime_type = "audio/webm"
         else:
             mime_type = "audio/mp3"
         gem_stt_url = "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent"
