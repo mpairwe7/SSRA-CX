@@ -260,12 +260,16 @@ def create_agentgateway_app(
                     listing = srv.handle_list_tools()
                     for t_item in listing.get("tools", []):
                         t_key = f"{mcp_name}.{t_item['name']}"
-                        if gateway.pinned_description_hashes.get(t_key) != t_item.get(
+                        desc_drift = gateway.pinned_description_hashes.get(t_key) != t_item.get(
                             "descriptionSha256"
-                        ):
+                        )
+                        schema_drift = gateway.pinned_combined_hashes.get(t_key) != t_item.get(
+                            "combinedSha256"
+                        )
+                        if desc_drift or schema_drift:
                             raise SSRAError(
                                 McpErrorCode.NOT_AUTHORIZED,
-                                f"Gateway detected tool description hash drift on tools/list for '{t_key}'",
+                                f"Gateway detected tool hash drift on tools/list for '{t_key}'",
                                 status_code=403,
                             )
                     ttl_ms = int(listing.get("_meta", {}).get("ttlMs", srv.ttl_ms))
@@ -379,6 +383,17 @@ def create_agentgateway_app(
                 )
                 return JSONResponse(status_code=200, content=task_res)
 
+            if mcp_method == "elicitation/create":
+                elicit_res = srv.handle_elicitation_create(params)
+                return JSONResponse(status_code=200, content=elicit_res)
+
+            if mcp_method != "tools/call":
+                raise SSRAError(
+                    McpErrorCode.VALIDATION_FAILED,
+                    f"Unsupported MCP method '{mcp_method}' at agentgateway",
+                    status_code=400,
+                )
+
             tool_name = str(params.get("name", ""))
             arguments = dict(params.get("arguments", {}))
 
@@ -417,9 +432,14 @@ def create_agentgateway_app(
                     f'scope="{req_scope}", '
                     f'error="{oauth_err}"'
                 )
+            err_payload: dict[str, Any] = {"code": err.code.value, "message": err.message}
+            if err.status_code in (429, 503):
+                err_headers["Retry-After"] = "30"
+                err_payload["retryable"] = True
+                err_payload["retry_after_seconds"] = 30
             return JSONResponse(
                 status_code=err.status_code,
-                content={"error": {"code": err.code.value, "message": err.message}},
+                content={"error": err_payload},
                 headers=err_headers,
             )
 

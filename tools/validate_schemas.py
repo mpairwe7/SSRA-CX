@@ -38,6 +38,9 @@ def main() -> None:
             f"{srv_name} server/discover missing resultType"
         )
         assert MCP_PROTOCOL_VERSION in discover["supportedProtocolVersions"]
+        assert "form" in discover.get("capabilities", {}).get("elicitation", {}), (
+            f"{srv_name} server/discover missing MCP 2026 Form-Mode elicitation capability"
+        )
 
         listing = srv.handle_list_tools()
         assert listing["resultType"] == "complete", f"{srv_name} tools/list missing resultType"

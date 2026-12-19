@@ -1,0 +1,377 @@
+{
+  "schema_version": "1.0.0",
+  "mcp_protocol_version": "2026-07-28",
+  "server_count": 11,
+  "tool_count": 41,
+  "tools": {
+    "appointments.book_appointment": {
+      "server": "appointments",
+      "tool": "book_appointment",
+      "tier": "T2",
+      "description_sha256": "d702faccbe75d83539b1f53e7f351f8a6f5016a65eafc2246b427981c253b800",
+      "input_schema_sha256": "cb0d4bda6a4b8da5b095443e5dcda11dd73c997cbde9c4c02878002c632525b5",
+      "output_schema_sha256": "2c9b94621a17cf6c0caebead6a3598515da61b8e17d3af6953a32400d6c91567",
+      "combined_sha256": "818b36f6eac58ea42a20b65e65eafe26d13a96fc621776f20cdcd458ae983f38"
+    },
+    "appointments.cancel_appointment": {
+      "server": "appointments",
+      "tool": "cancel_appointment",
+      "tier": "T2",
+      "description_sha256": "96ef9ee0caf133e37e3443780c8caf521dfde4b4b46c6652ddc12bd694b81006",
+      "input_schema_sha256": "c99b137ea74ad21996471e72a6d4dbf435407fa6972d8926a1b960c3c5ad8158",
+      "output_schema_sha256": "cef78269b2c3c535e1f56f9a57bef714ec05544eccd1d8bd1a6dec3237f169e9",
+      "combined_sha256": "74a0cd11d428b8762708e62afb84bc2b8de139a499a2471040a4bc06d83bd1d9"
+    },
+    "appointments.list_slots": {
+      "server": "appointments",
+      "tool": "list_slots",
+      "tier": "T0",
+      "description_sha256": "6687de18045f7d05dcc97c107c1c25e3ae8e5aae677128d359b9e02c9e8a4310",
+      "input_schema_sha256": "0abe8722c6ef51923f00ea188518333af2597c6c4c576874276aff27864d802d",
+      "output_schema_sha256": "0d8caa6ea801eceddf9b76723f977a5f4008699bd1e0e3970c4f9bfd8fcd2dc3",
+      "combined_sha256": "229f4de205f5fda9caef906f3cf5bbfb9f7dc2bd4cdcd752a8b26a5669888b9d"
+    },
+    "cases.add_case_note": {
+      "server": "cases",
+      "tool": "add_case_note",
+      "tier": "T2",
+      "description_sha256": "8f6fd78f7748e9585a555216302b60bcc5d8076c9b5d142c1a4c8a2e02a041d7",
+      "input_schema_sha256": "db47a352ad47a29ef3effeb7f42a4653e72085acd96b4db61cfe80fe565b2651",
+      "output_schema_sha256": "ccdd2f3337a9e41aa51ef587f65651316a30a73446bbb4306aaf6d189c4ada25",
+      "combined_sha256": "f5f94c83273703593900021a18186eed4b4ee79024b650772919e27fc5e3d106"
+    },
+    "cases.create_case": {
+      "server": "cases",
+      "tool": "create_case",
+      "tier": "T2",
+      "description_sha256": "f94cc9bce593202917ee4b400486a72c1eebd862509b9fa0ac2e1773547cd0b8",
+      "input_schema_sha256": "e8ed59b2dda4d672e4f61f51f64e7f6fdd02a12585a52d6ae43b0dc2f0bb5c9a",
+      "output_schema_sha256": "b8ba89f5e7c74246129c12183f3c2c53cefb73f4541cbfc3c5e7ccbf41b91063",
+      "combined_sha256": "1623736aab2cd3b5c48bcd0f16fd4b16af248603f142d566b9beaa8c33995db1"
+    },
+    "cases.get_case_status": {
+      "server": "cases",
+      "tool": "get_case_status",
+      "tier": "T1",
+      "description_sha256": "6a660b84f0ad3dd54c6cc91da2f4d7778737111ccbeb27f8a6f928aafb3de474",
+      "input_schema_sha256": "d25f40934cffeebff5399935516f1baca2e4d0f5324b3922a215148d97cc2dae",
+      "output_schema_sha256": "b8ba89f5e7c74246129c12183f3c2c53cefb73f4541cbfc3c5e7ccbf41b91063",
+      "combined_sha256": "0beaeb6b9f16de75cf0a71e558e8042bcbe382569c29758131a843dc9dcf10cb"
+    },
+    "customs.estimate_duties": {
+      "server": "customs",
+      "tool": "estimate_duties",
+      "tier": "T0",
+      "description_sha256": "3ee24c8add6007e769b933ca6ff0ed32649bc7869f7d56368c04f5b24463fc98",
+      "input_schema_sha256": "caf15e19e525c1e9b4aaa88c942b7a7327b150f7d736128b73d3b7140d05c759",
+      "output_schema_sha256": "2b48f367ad38c9474ed4c5f82cca34ec4b61c506967bed0151940e56cb12444c",
+      "combined_sha256": "8ddb23d6c05bc9ec930fcf6bc223d755a5cde6580a375408d67f0c28c1ca2551"
+    },
+    "customs.get_declaration_status": {
+      "server": "customs",
+      "tool": "get_declaration_status",
+      "tier": "T1",
+      "description_sha256": "62751a49c5f991adae1b02f5b2b10c2f8afec8c94de24641301bff470805591b",
+      "input_schema_sha256": "71fc596a20f27da3dec80050e5d1f553eba34aea24c2853b853488a811e6b892",
+      "output_schema_sha256": "efe35735024f5e30f37e0fef6f34d3f963a78d2d744bcb189754b159b104c17b",
+      "combined_sha256": "d1d79cf5e998c40a1155ff89c12327c69e050229e31dda613d8d270429073dcd"
+    },
+    "customs.lookup_tariff": {
+      "server": "customs",
+      "tool": "lookup_tariff",
+      "tier": "T0",
+      "description_sha256": "0a27bf4d8bcc9c930e8b4f80197ac2a4f0d09dd1186296a925658788b12dcf75",
+      "input_schema_sha256": "e7ab465b28d77298b30900cbc9c6c5e923b85d7c7451d26401e055a02d6c6bb2",
+      "output_schema_sha256": "3dd3cc24a72523a69abca613022c82795f3fff69b03c15993051e517ed1819de",
+      "combined_sha256": "62bf2d88100d4e96df9835f6678e8792b620f2bceff09eb03f07b76cd438d935"
+    },
+    "customs.verify_epermit": {
+      "server": "customs",
+      "tool": "verify_epermit",
+      "tier": "T0",
+      "description_sha256": "948c014b285fedb8c781462d9a1d17ba0703609c70f400a43271eeab429ae79c",
+      "input_schema_sha256": "b608ff0fcc51828e1d6a8e242bc93753e7613ec99dd4833a5a07a6f3dee110cf",
+      "output_schema_sha256": "2c65f759850c2cdd05efd30c2ed79d9b89488041d96eebb1ba04866c7fb1388d",
+      "combined_sha256": "b6ddc0a557abad71c21fe9436facad532379a3fa03764dca76566df178ac4c8d"
+    },
+    "customs.verify_exemption_no_objection": {
+      "server": "customs",
+      "tool": "verify_exemption_no_objection",
+      "tier": "T0",
+      "description_sha256": "e24a9bff1dbb49f91bfd8cbeacb58553aad072bca72857fd284d9bb864f3fb96",
+      "input_schema_sha256": "77a5100ad92388ec16c4eb1ce94ff65e8dc41eb529046be12afe7de4af30c938",
+      "output_schema_sha256": "fa816b4dd51e3ef10ec77188fdf12e4b930102020f21cbabe28c357b8df008a4",
+      "combined_sha256": "f388f52785f0375df995e675e3c12e3b9089a786d86d534fb59a97af4381e5a0"
+    },
+    "knowledge.get_office_info": {
+      "server": "knowledge",
+      "tool": "get_office_info",
+      "tier": "T0",
+      "description_sha256": "5fe57eba39cb0e19c734057b646520ef6404abe260e789494ce2a5c42370eefe",
+      "input_schema_sha256": "0abe8722c6ef51923f00ea188518333af2597c6c4c576874276aff27864d802d",
+      "output_schema_sha256": "e141bf959eecb9c287a1071ee53f1ed980159d11ee5e9c688e51637c1068a2dd",
+      "combined_sha256": "92f3ddacc8df955aa2ccf34156a34fe137f6a7022f3d3161e17cf4e86f322b26"
+    },
+    "knowledge.get_section": {
+      "server": "knowledge",
+      "tool": "get_section",
+      "tier": "T0",
+      "description_sha256": "58b851267c0317e2731b92981636d20ae836508ecbdd52edae1e8b8988f7f91a",
+      "input_schema_sha256": "9ba3975aac178506ba0d4ff95f3671651a98de0f668093ceb8002f360edddb1a",
+      "output_schema_sha256": "234f4b4d58ab6381588d2573ec0cb2d1609205a2bee691d35ce9baed862c54e2",
+      "combined_sha256": "4e247be685f6580c8b328b76c4c8b9ef662d7172c5ad3abf0c79cb03740c1580"
+    },
+    "knowledge.list_forms": {
+      "server": "knowledge",
+      "tool": "list_forms",
+      "tier": "T0",
+      "description_sha256": "6b4a2c28d757a93e50e6416a0746027eddb4a11d04f103840f477d4579953aa6",
+      "input_schema_sha256": "71fc596a20f27da3dec80050e5d1f553eba34aea24c2853b853488a811e6b892",
+      "output_schema_sha256": "9fdce29d48fefa17ce4474f63a6093f2a8c79825a89014f979ba5bf11478f27b",
+      "combined_sha256": "d4f1ca0b8516fb444b9e49359d7fef742b43c2b5bc46aa5f1ec7ea7ccf3f96d5"
+    },
+    "knowledge.search_knowledge": {
+      "server": "knowledge",
+      "tool": "search_knowledge",
+      "tier": "T0",
+      "description_sha256": "539f197a5bbdf674e17a8407861c8805862489dcbe3504dd6e45c4503f8d7215",
+      "input_schema_sha256": "680e16c66fc455bc6668506be1450b028dc4e302d94853f07d679e6326e3bb6f",
+      "output_schema_sha256": "7992d2c118990cac255c1ff0f7a7ccefa1f019db93d2be7d8d7896d4f58dd8c5",
+      "combined_sha256": "10fb8dc54670590baed9c21bf2210438243f1368218e600ae27dd000f48692c9"
+    },
+    "ledger.get_balance": {
+      "server": "ledger",
+      "tool": "get_balance",
+      "tier": "T1",
+      "description_sha256": "0bcd84554d788df36135532e10034058bd70d24020d822fac75f5cfe007464a5",
+      "input_schema_sha256": "71fc596a20f27da3dec80050e5d1f553eba34aea24c2853b853488a811e6b892",
+      "output_schema_sha256": "b466477abdcd527e61ed7a258633c118d354cc45705ed44275ecd99e176cef9a",
+      "combined_sha256": "ad685f684f6abb3866505d5f4eeda196444e1cc430317992cbd1afc12b330955"
+    },
+    "ledger.get_filing_status": {
+      "server": "ledger",
+      "tool": "get_filing_status",
+      "tier": "T1",
+      "description_sha256": "679520666cc0e3ec405e6d21fb0a191e2e184dc1047f97e10efdf6b5666ccdbb",
+      "input_schema_sha256": "71fc596a20f27da3dec80050e5d1f553eba34aea24c2853b853488a811e6b892",
+      "output_schema_sha256": "2f572634237d4c7e76174d4df3086de684ce7c880c43d8819b7d10915d6a5478",
+      "combined_sha256": "cdd57a9c7f5eee8eb2031a7986b09f5f63c6c59438e84a505e5d48c305f6d843"
+    },
+    "ledger.list_assessments": {
+      "server": "ledger",
+      "tool": "list_assessments",
+      "tier": "T1",
+      "description_sha256": "05af78f86e1612255e95bad0cd3a268ad8a2cf4d6369d28ecf47feed0f154e52",
+      "input_schema_sha256": "71fc596a20f27da3dec80050e5d1f553eba34aea24c2853b853488a811e6b892",
+      "output_schema_sha256": "6b4f52ecd3d783bb0f2503a0b31de971a85a1b5b093c0c5ccbc8bfec824a6e47",
+      "combined_sha256": "481e3469b852e5b327e6d2827a5b1567abb233e820def3daf64635c04b22199f"
+    },
+    "ledger.list_payments": {
+      "server": "ledger",
+      "tool": "list_payments",
+      "tier": "T1",
+      "description_sha256": "e8ba34c955aca623d8511261dc880c2356ef59bde70e596ff31912f0ff18b44e",
+      "input_schema_sha256": "71fc596a20f27da3dec80050e5d1f553eba34aea24c2853b853488a811e6b892",
+      "output_schema_sha256": "d5ebe3b34ddc1c224066d9443a113f445aa1e1c2c8f66d152725f02b0a98668a",
+      "combined_sha256": "92c432ff3478a86027cda837de711d84f1cf835d265aad9fd15bf619a0680598"
+    },
+    "notifications.send_template_message": {
+      "server": "notifications",
+      "tool": "send_template_message",
+      "tier": "T2",
+      "description_sha256": "2b3faab031e9e20f3ef485faab3166fc03e5f18d2c3f686913253a28cd9f83b9",
+      "input_schema_sha256": "15dcaf5b1d3d5380da9d41463bc4b5e0bf8094bf78240eb44d95d53f954d26c8",
+      "output_schema_sha256": "aad7e8d75f60f62c39f45b0709c605ac2a8c8556a20f2e848e213519178144b8",
+      "combined_sha256": "3a9dd584b257d6534c22bef8faa192e7f41e6361c8ce68993fa9e90e8b79ea9f"
+    },
+    "official-channels.report_illegal_checkpoint": {
+      "server": "official-channels",
+      "tool": "report_illegal_checkpoint",
+      "tier": "T2",
+      "description_sha256": "da0ef7f03fd31dd24b55c70b3de7d5acaae7e47b4808d43607d38acafc2ef8d2",
+      "input_schema_sha256": "15ac2359005594fadff2808273e27a6cd93740392c3d5bc47d872d5a37ef627b",
+      "output_schema_sha256": "15b0b846fcafce9a2016c9927187ba4bbd8003fcd9cf1aada69354a534a6721c",
+      "combined_sha256": "6fbb825fc8eeb3a95b975414953a3c475ab345d60224efa840631d9b6a1b826a"
+    },
+    "official-channels.report_scam": {
+      "server": "official-channels",
+      "tool": "report_scam",
+      "tier": "T2",
+      "description_sha256": "0470b665b43d68f94e6610953757c127985ac0cabaaa66f91f1577cd13ca19a2",
+      "input_schema_sha256": "8c5309acb0a39342a6a2f3f691d76014490ffbccc114d221fc91706f297fedaf",
+      "output_schema_sha256": "249396512e1fd532e3b512bacae9913ba947ecdc9aeb091d1535bf89530f83d7",
+      "combined_sha256": "588f2b30c22ab4674e1d6e32105b59d620a3f9f5f901a8ac71d96bef738febc2"
+    },
+    "official-channels.verify_payment_account": {
+      "server": "official-channels",
+      "tool": "verify_payment_account",
+      "tier": "T0",
+      "description_sha256": "bc2bb73fbc1a0f8c2804c6a45ef1d01d1c210f61955d12e97289c1ce93d99c36",
+      "input_schema_sha256": "9f5c33899f8769ae4529f66e8b44efdc8c2574adb1dcac2c013a13c5edd59123",
+      "output_schema_sha256": "35a036c4dcc978813a70634c98ca26f0b2f2e2fd7a27f646a7d8e6a62d0219ee",
+      "combined_sha256": "48fe21f06d3051810fa9fd268039df2821444aa36e2e1013bbcef706c4299480"
+    },
+    "official-channels.verify_sender": {
+      "server": "official-channels",
+      "tool": "verify_sender",
+      "tier": "T0",
+      "description_sha256": "72728feaeed34c37b133d039b22a8a8d61f8a5b8b225c4a45befb7daecb52f0b",
+      "input_schema_sha256": "b9903a5284a9386ce8272a96cd91b817660f560de8af85ddc6ba1a528923c67a",
+      "output_schema_sha256": "35a036c4dcc978813a70634c98ca26f0b2f2e2fd7a27f646a7d8e6a62d0219ee",
+      "combined_sha256": "6c4a37c3a494521a24fb2d37def8a9bd04684020d4f2e27f1bb43ac5e334f49b"
+    },
+    "payments-info.generate_payment_reference": {
+      "server": "payments-info",
+      "tool": "generate_payment_reference",
+      "tier": "T3",
+      "description_sha256": "8be02e74fbb80c9b44d19d53a2d1f92c1a1a416d8f75d3c13abca422f65a93f7",
+      "input_schema_sha256": "dc87fb872a01825610ed18373ab3e85513850d833d511aa4574745f770ed9d56",
+      "output_schema_sha256": "6fb2461d627f17c4a1a9f316a04e2c074a647ef68bfd97f03ed7c9e8633ed685",
+      "combined_sha256": "741d8b35e17bf9cafdafa8c95d966e91d6c6ebd32e0f1f4cb6cfcc678f3ba883"
+    },
+    "payments-info.get_payment_instructions": {
+      "server": "payments-info",
+      "tool": "get_payment_instructions",
+      "tier": "T0",
+      "description_sha256": "b28b8bf61f0c7d83114c10860744aba44ee1a2580ef3d507ec585081ee88d291",
+      "input_schema_sha256": "71fc596a20f27da3dec80050e5d1f553eba34aea24c2853b853488a811e6b892",
+      "output_schema_sha256": "285f7c144ddd812238ce117e1cb3f563d74089603fc97a15474c5bd9ae622989",
+      "combined_sha256": "ae07d703b3cdba7cf29816e1e5bcfed4946401b8d1d8ae4573f850e2639f5cc0"
+    },
+    "payments-info.list_payment_channels": {
+      "server": "payments-info",
+      "tool": "list_payment_channels",
+      "tier": "T0",
+      "description_sha256": "7784d4a7097ef428aa974bd8ccc552d6006eae3c029ee914a999ca5dd3444133",
+      "input_schema_sha256": "71fc596a20f27da3dec80050e5d1f553eba34aea24c2853b853488a811e6b892",
+      "output_schema_sha256": "285f7c144ddd812238ce117e1cb3f563d74089603fc97a15474c5bd9ae622989",
+      "combined_sha256": "b9f6b5e87adf4bec4522f9fc2e429c02f852b10b8fe2fc82f71729796e3862b0"
+    },
+    "payments-info.reconcile_payment_receipt": {
+      "server": "payments-info",
+      "tool": "reconcile_payment_receipt",
+      "tier": "T1",
+      "description_sha256": "f8b9b26d2ca046ce47ff981ec3b2343185057baa10029e5b29a5d8b83d914291",
+      "input_schema_sha256": "89252296db19e5148296db4745a68be55a5dc936f60e12de4b1d05ee73055be9",
+      "output_schema_sha256": "a261fac65208d804e710dfd9ba5287a733a18fbf9284aeefbf5fc33708205fc0",
+      "combined_sha256": "741e53a5f7112c8f4caeee7b89b557429e7d668e655feb2f3b69d95553345b3d"
+    },
+    "tax-facts.calculate_paye_estimate": {
+      "server": "tax-facts",
+      "tool": "calculate_paye_estimate",
+      "tier": "T0",
+      "description_sha256": "51dedb5a289394865d041c326cf167ac0e23db9b67a70f09024e217588b4ebcc",
+      "input_schema_sha256": "c21f57529e47435c53faa99e657ff4e233e55b3d9940457437a7079241193c9e",
+      "output_schema_sha256": "212224fdfb3c377bb7b6c4a009116faff0222dec0e02f141ae98babc455357e0",
+      "combined_sha256": "03c9d563ff90c232630608d4697fc56bec642e80075390011be813f60dff7bfd"
+    },
+    "tax-facts.calculate_withholding_estimate": {
+      "server": "tax-facts",
+      "tool": "calculate_withholding_estimate",
+      "tier": "T0",
+      "description_sha256": "8905d38ea5880a9cc6d66e37c727422567bc20c0749307ada13dcab9143156e3",
+      "input_schema_sha256": "e2608daf78ea8bda7d278e33304a4f3d6a48339b9d6e613c2e6a125dd5ea2c37",
+      "output_schema_sha256": "26fe35fefc3226352c051d24eceabf800de6d6d5bd69b076c28f0feb75d949c7",
+      "combined_sha256": "3fc7d3ade1f2ceb21fe19be0c93b13a4f74c128a6f220c3d10afe1f4daa15c98"
+    },
+    "tax-facts.get_eaudit_case_status": {
+      "server": "tax-facts",
+      "tool": "get_eaudit_case_status",
+      "tier": "T1",
+      "description_sha256": "cf3a9da5f072105ff96b0e48c2042c148eba7fed97607fc697a265f0e9aa5403",
+      "input_schema_sha256": "71fc596a20f27da3dec80050e5d1f553eba34aea24c2853b853488a811e6b892",
+      "output_schema_sha256": "34e70059c819a74fde4037fe13fbb5283f1a38ce95666a2595b74e6e65e0c03b",
+      "combined_sha256": "43bdbf6a84f6122f2f718df82453fc07bbbda1565c5e9da749497b1e29e08d01"
+    },
+    "tax-facts.get_tax_fact": {
+      "server": "tax-facts",
+      "tool": "get_tax_fact",
+      "tier": "T0",
+      "description_sha256": "ed8af2d99dbd2675984f0cf8a37e3a6c7e1b9d234274cbc152fadbc8dd1adf4d",
+      "input_schema_sha256": "a94b221d1275822e566edf4c880c0ddd35edabeac463e3ad31a78175a7ed17ed",
+      "output_schema_sha256": "3305e298984262a72555aa84e46340b24cceda5f3b9ee862f0763095db0d9929",
+      "combined_sha256": "5619bd69744a20dc676619413ba868c9a470a812f28e60f0356481363c9dc9b0"
+    },
+    "tax-facts.list_tax_facts": {
+      "server": "tax-facts",
+      "tool": "list_tax_facts",
+      "tier": "T0",
+      "description_sha256": "e72701bd29980b3b7499827629e05f2d9173e06c7b8d83833ff47ae58f84924f",
+      "input_schema_sha256": "c25fa1dc663206e4836285be685b85d0e5effe1c642e266262b6930c54740ca7",
+      "output_schema_sha256": "4c2966d8b0ae4405ba5da1d864f0a8205eda0772ac0d61dc7467a29596ee724a",
+      "combined_sha256": "5912988ee674ff41b67ebe55c2ac6c73dc74fbf6af8dd5b4133a38a128795eef"
+    },
+    "tax-facts.validate_b2b_einvoice": {
+      "server": "tax-facts",
+      "tool": "validate_b2b_einvoice",
+      "tier": "T0",
+      "description_sha256": "8f424e6d4eeb949aa3e735f05617907533e158d50b43cfb4d8c3d7efa91c8d87",
+      "input_schema_sha256": "e0ebd0f8b5205baa37404fd7ceced14d9663d1c37a31e994fe83d391b5adb23f",
+      "output_schema_sha256": "d0c52b216fd34251a2bf7c11eef554ca50967f42122a7ff2bb2bd6e57f327669",
+      "combined_sha256": "7a0d97285885389c9d6ab99d2357b76216f8c3c0433afd720eddb1601ef8e336"
+    },
+    "taxpayer.get_profile_masked": {
+      "server": "taxpayer",
+      "tool": "get_profile_masked",
+      "tier": "T1",
+      "description_sha256": "99a15558c194e4525395d1025da2c2ce02b66fca30c2a933e235511234b16b53",
+      "input_schema_sha256": "71fc596a20f27da3dec80050e5d1f553eba34aea24c2853b853488a811e6b892",
+      "output_schema_sha256": "c89baa0a312d83c29b2e2e7b1b3bd9814f6e5354ef5005abe444e06a6268578b",
+      "combined_sha256": "3a5ab275e7f509ef87ae2a9a33de47a9a99998d33a98a701ed278bc6d24b4754"
+    },
+    "taxpayer.get_registration_status": {
+      "server": "taxpayer",
+      "tool": "get_registration_status",
+      "tier": "T1",
+      "description_sha256": "34639c3aaa0547163c6d1f694123432637bf330b25244e0c6c9153052777b8b2",
+      "input_schema_sha256": "71fc596a20f27da3dec80050e5d1f553eba34aea24c2853b853488a811e6b892",
+      "output_schema_sha256": "c89baa0a312d83c29b2e2e7b1b3bd9814f6e5354ef5005abe444e06a6268578b",
+      "combined_sha256": "647104d7036b55bfe41b25aad14dd3d0396070f04655ceae4cf8f0c1db3a82c6"
+    },
+    "taxpayer.verify_tin": {
+      "server": "taxpayer",
+      "tool": "verify_tin",
+      "tier": "T1",
+      "description_sha256": "a9ff581e515724e136a6741e4721291105fc4727e136a353649d53cca7da3e70",
+      "input_schema_sha256": "71fc596a20f27da3dec80050e5d1f553eba34aea24c2853b853488a811e6b892",
+      "output_schema_sha256": "c89baa0a312d83c29b2e2e7b1b3bd9814f6e5354ef5005abe444e06a6268578b",
+      "combined_sha256": "b7ad36ec6b4ba83480b59ae21ad3b84182b8ac2a836f4c0e766f0dd5c2184586"
+    },
+    "tcc.get_tcc_status": {
+      "server": "tcc",
+      "tool": "get_tcc_status",
+      "tier": "T1",
+      "description_sha256": "091cf2248a7ac548fc3b6a264fca6f4f7d18ed162771cd45fedf637b3555aedd",
+      "input_schema_sha256": "71fc596a20f27da3dec80050e5d1f553eba34aea24c2853b853488a811e6b892",
+      "output_schema_sha256": "a284df9bfea3591b3b729a43d16ff518d4645b7a85acfe345f3020e8ec3b57e7",
+      "combined_sha256": "6dd1de452e75c0747e91f57dc456ade3b72c04879a505ce0dd253e3cfcc22a48"
+    },
+    "tcc.get_vc_revocation_status": {
+      "server": "tcc",
+      "tool": "get_vc_revocation_status",
+      "tier": "T0",
+      "description_sha256": "3a9251056cf2754f3ad48eb5a9bbb81da206497b3cbb5f68de65c65a7498b5ca",
+      "input_schema_sha256": "c3bc521f0fc5cdc84eefbc9d83602860e40455e83070473a4193f4bb96afd621",
+      "output_schema_sha256": "7f7a5a5ed71be542c8be10c3307f6edb70a8506251605b42e2e28e024e8fbb7e",
+      "combined_sha256": "1fe4f15996e37ee0838c738f7dbc5a61b220a15aeaeca8636dea14a7382781e0"
+    },
+    "tcc.request_tcc": {
+      "server": "tcc",
+      "tool": "request_tcc",
+      "tier": "T3",
+      "description_sha256": "aca29df74a1c6424aaf579c7c895f98e0ad168d2dd6ea264455ca046cbb21427",
+      "input_schema_sha256": "af679ea38dd5dfb4901337f0c42ce063d0d2ef50be196c0363dc1ab2a823e59c",
+      "output_schema_sha256": "03c400b5e0aedd99dbcf4ace271036a5e96549c8cbb1f4506089f943c986e858",
+      "combined_sha256": "b4224071d104a2045707d3d48fa00ae2575dd23b806cdf3b90be8f2deb39482b"
+    },
+    "tcc.verify_offline_vc_qr": {
+      "server": "tcc",
+      "tool": "verify_offline_vc_qr",
+      "tier": "T0",
+      "description_sha256": "477c1f598877b7feb0e94a1ba285eb602a6e382f0099be9710ab08fc63d64048",
+      "input_schema_sha256": "2a6477cdf0ce4cd6825199aeddb49a9629e186adbfa079fef8a14816b50b3127",
+      "output_schema_sha256": "5a9967acf0bf8fb7c73ec61499c49b7ae7fbdce22940d60d31da9c4b9817dfff",
+      "combined_sha256": "547b333388f871347092e87db1066d51138931e364d0d4be743f80f4dd4f747b"
+    }
+  }
+}

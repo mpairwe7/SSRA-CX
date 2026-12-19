@@ -27,7 +27,7 @@ from urllib.parse import urlparse
 import jsonschema
 from fastapi import FastAPI, Header, Request
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from ssra_core import (
     AuthLevel,
     McpErrorCode,
@@ -599,6 +599,12 @@ class StatelessMcpServer:
                 status_code=400,
             )
         ui_comp_raw = str(params.get("ui_component", "ConfirmActionSheet"))
+        if ui_comp_raw not in ("ConfirmActionSheet", "CalculatorForm"):
+            raise SSRAError(
+                McpErrorCode.VALIDATION_FAILED,
+                f"Unsupported ui_component '{ui_comp_raw}'; must be ConfirmActionSheet or CalculatorForm.",
+                status_code=400,
+            )
         ui_comp: ElicitationUiComponent = (
             "CalculatorForm" if ui_comp_raw == "CalculatorForm" else "ConfirmActionSheet"
         )
@@ -614,7 +620,14 @@ class StatelessMcpServer:
         }
         raw_resp = params.get("response")
         if isinstance(raw_resp, dict):
-            resp_obj = ElicitationResponse.model_validate(raw_resp)
+            try:
+                resp_obj = ElicitationResponse.model_validate(raw_resp)
+            except ValidationError as exc:
+                raise SSRAError(
+                    McpErrorCode.VALIDATION_FAILED,
+                    f"Malformed elicitation response payload: {exc.errors()[0]['msg']}",
+                    status_code=400,
+                ) from exc
             verdict = validate_elicitation_response(req_obj, resp_obj)
             out["verdict"] = verdict.model_dump(mode="json")
         return out

@@ -49,6 +49,9 @@ from ssra_runtime.guardrails.injection import check_prompt_injection
 from ssra_runtime.schemas import ToolArtifact, TurnBudget
 
 _RISK_TIERS_FILE = Path(__file__).resolve().parents[5] / "ai" / "policies" / "risk-tiers.yaml"
+_TOOL_LOCK_FILE = (
+    Path(__file__).resolve().parents[5] / "infra" / "gateway" / "mcp-tool-hashes.lock.json"
+)
 MAX_TOOL_LIST_ITEMS: int = 25
 
 
@@ -73,6 +76,36 @@ def _load_canonical_tool_tiers() -> dict[str, str]:
     return {str(k): str(v) for k, v in raw.get("tool_tiers", {}).items()}
 
 
+def load_mcp_tool_hash_lock(lock_path: Path = _TOOL_LOCK_FILE) -> dict[str, dict[str, str]]:
+    """Load the OWASP MCP02/03/09 tool-hash supply-chain lockfile or fail closed (403)."""
+    if not lock_path.is_file():
+        raise SSRAError(
+            McpErrorCode.NOT_AUTHORIZED,
+            f"Missing MCP tool-hash lockfile '{lock_path}' (OWASP MCP02/03/09)",
+            status_code=403,
+        )
+    try:
+        raw = json.loads(lock_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        raise SSRAError(
+            McpErrorCode.NOT_AUTHORIZED,
+            f"Malformed MCP tool-hash lockfile '{lock_path}' (OWASP MCP02/03/09)",
+            status_code=403,
+        ) from exc
+    tools_raw = raw.get("tools") if isinstance(raw, dict) else None
+    if not isinstance(tools_raw, dict) or not tools_raw:
+        raise SSRAError(
+            McpErrorCode.NOT_AUTHORIZED,
+            f"Invalid MCP tool-hash lockfile schema at '{lock_path}'",
+            status_code=403,
+        )
+    return {
+        str(k): {str(ek): str(ev) for ek, ev in v.items()}
+        for k, v in tools_raw.items()
+        if isinstance(v, dict)
+    }
+
+
 class GovernedMcpGatewayClient:
     """Routes runtime tool calls through agentgateway policy, token exchange, circuit breakers, and hash-pin checks."""
 
@@ -83,6 +116,7 @@ class GovernedMcpGatewayClient:
         confirmation_manager: ConfirmationTokenManager | None = None,
         allow_open_world: bool = False,
         write_tools_enabled: bool = True,
+        tool_lock_path: Path | None = None,
     ) -> None:
         self.token_service = token_service or TokenExchangeService()
         self.confirmation_manager = confirmation_manager or ConfirmationTokenManager()
@@ -117,8 +151,9 @@ class GovernedMcpGatewayClient:
             srv.token_service = self.token_service
             srv.confirmation_manager = self.confirmation_manager
 
-        # Pin tool description SHA-256 hashes & scan for MCP03:2025 tool poisoning, shadowing, and tier drift at startup
+        # Pin tool description & combined schema SHA-256 hashes & scan for MCP03:2025 tool poisoning, shadowing, and tier drift at startup
         self._pinned_description_hashes: dict[str, str] = {}
+        self._pinned_combined_hashes: dict[str, str] = {}
         self.verify_no_cross_server_tool_shadowing()
         for srv_name, srv in self._servers.items():
             for tool_name, tool in srv.tools.items():
@@ -139,6 +174,31 @@ class GovernedMcpGatewayClient:
                             status_code=403,
                         )
                 self._pinned_description_hashes[tool_key] = tool.description_sha256
+                self._pinned_combined_hashes[tool_key] = tool.combined_sha256
+        self.verify_tool_hash_lockfile(lock_path=tool_lock_path or _TOOL_LOCK_FILE)
+
+    def verify_tool_hash_lockfile(self, *, lock_path: Path = _TOOL_LOCK_FILE) -> None:
+        """Fail closed if mounted MCP servers drift from `infra/gateway/mcp-tool-hashes.lock.json`."""
+        locked = load_mcp_tool_hash_lock(lock_path)
+        mounted_keys = set(self._pinned_combined_hashes)
+        locked_keys = set(locked)
+        if mounted_keys != locked_keys:
+            extra = sorted(mounted_keys - locked_keys)
+            missing = sorted(locked_keys - mounted_keys)
+            raise SSRAError(
+                McpErrorCode.NOT_AUTHORIZED,
+                f"MCP tool-hash lockfile parity failure (extra={extra}, missing={missing})",
+                status_code=403,
+            )
+        for srv_name, srv in self._servers.items():
+            for tool_name, tool in srv.tools.items():
+                tool_key = f"{srv_name}.{tool_name}"
+                if locked[tool_key] != tool.manifest_entry(srv_name):
+                    raise SSRAError(
+                        McpErrorCode.NOT_AUTHORIZED,
+                        f"OWASP MCP02/03/09 tool-hash lock mismatch for '{tool_key}'",
+                        status_code=403,
+                    )
 
     def get_active_knowledge_snapshot_version(self) -> str:
         """Return the authoritative active snapshot_version from the mounted knowledge MCP server."""
@@ -199,8 +259,15 @@ class GovernedMcpGatewayClient:
     def pinned_description_hashes(self) -> dict[str, str]:
         return dict(self._pinned_description_hashes)
 
+    @property
+    def pinned_combined_hashes(self) -> dict[str, str]:
+        return dict(self._pinned_combined_hashes)
+
     def override_pinned_hash_for_testing(self, tool_key: str, new_hash: str) -> None:
         self._pinned_description_hashes[tool_key] = new_hash
+
+    def override_pinned_combined_hash_for_testing(self, tool_key: str, new_hash: str) -> None:
+        self._pinned_combined_hashes[tool_key] = new_hash
 
     @property
     def disabled_tools(self) -> set[str]:
@@ -257,12 +324,13 @@ class GovernedMcpGatewayClient:
                 status_code=503,
             )
 
-        # Verify tool description hash has not drifted (Section 8.3)
+        # Verify tool description & schema hashes have not drifted (Section 8.3 & OWASP MCP02/03/09)
         expected_hash = self._pinned_description_hashes.get(tool_key)
-        if expected_hash != tool.description_sha256:
+        expected_combined = self._pinned_combined_hashes.get(tool_key)
+        if expected_hash != tool.description_sha256 or expected_combined != tool.combined_sha256:
             raise SSRAError(
                 McpErrorCode.NOT_AUTHORIZED,
-                f"Tool description hash drift detected for '{tool_key}'",
+                f"Tool description or schema hash drift detected for '{tool_key}'",
                 status_code=403,
             )
 
