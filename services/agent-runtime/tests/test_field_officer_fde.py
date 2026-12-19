@@ -59,7 +59,7 @@ def test_field_officer_offline_vc_epermit_exemption_and_bank_reconciliation() ->
     assert "REFERENCE TRUST ROOT" in vc_resp.cited_guidance
     assert vc_resp.audit_event_hash
 
-    # 2. Offline VC verification fails closed when no trust root is configured
+    # 2. Offline VC verification fails closed when no trust root is configured, with distinct audit hashes
     vc_unconf = execute_field_officer_assist(
         FieldOfficerAssistRequest(
             officer_id="off_nimule_01",
@@ -71,6 +71,21 @@ def test_field_officer_offline_vc_epermit_exemption_and_bank_reconciliation() ->
         audit_ledger=audit,
     )
     assert "TRUST_ROOT_UNCONFIGURED" in vc_unconf.cited_guidance
+    vc_other = execute_field_officer_assist(
+        FieldOfficerAssistRequest(
+            officer_id="off_nimule_01",
+            office_code="NIMULE_CUSTOMS",
+            task_type="VERIFY_OFFLINE_VC",
+            vc_qr_payload="SSRAVC2:invalid_other",
+        ),
+        gateway=gateway,
+        audit_ledger=audit,
+    )
+    assert vc_unconf.audit_event_hash != vc_resp.audit_event_hash
+    assert vc_other.audit_event_hash != vc_unconf.audit_event_hash
+    # Distinct payload digests bind both the scanned VC input and returned verdict
+    assert audit.events[0].digest != audit.events[1].digest
+    assert audit.events[1].digest != audit.events[2].digest
 
     # 3. Border E-Permit verification
     ep_resp = execute_field_officer_assist(

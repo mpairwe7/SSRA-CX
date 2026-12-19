@@ -8,6 +8,8 @@ reconciliation, and on-the-spot compliance checklists with strict staff RBAC and
 
 from __future__ import annotations
 
+import hashlib
+
 from pydantic import BaseModel, ConfigDict, Field
 from ssra_adapters import (
     BankPaymentReconciliationPort,
@@ -170,6 +172,12 @@ def execute_field_officer_assist(
         )
         legal_ref = "SSRA Act 2016 (as amended 2023) & Taxation Act 2009"
 
+    vc_input_digest = (
+        hashlib.sha256((req.vc_qr_payload or "").encode("utf-8")).hexdigest()
+        if req.task_type == "VERIFY_OFFLINE_VC"
+        else None
+    )
+    result_digest = hashlib.sha256(f"{legal_ref}|{guidance}".encode()).hexdigest()
     aud = audit_ledger.append(
         actor=req.officer_id,
         action=f"field_officer.assist.{req.task_type.lower()}",
@@ -180,6 +188,8 @@ def execute_field_officer_assist(
             "epermit_ref": req.epermit_ref,
             "mofp_certificate_ref": req.mofp_certificate_ref,
             "payment_receipt_ref": req.payment_receipt_ref,
+            "vc_input_digest": vc_input_digest,
+            "result_digest": result_digest,
         },
     )
     return FieldOfficerAssistResponse(

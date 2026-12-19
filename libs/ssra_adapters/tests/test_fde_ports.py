@@ -159,14 +159,36 @@ def test_tax_admin_30_einvoice_validation_and_subject_bound_eaudit(
     assert neg_vals.valid is False
     assert neg_vals.syntax_ok is False
 
-    # 3. Electronic tax-audit case lookup (subject_ref-bound & fail-closed in prod)
+    # Non-finite, overflow, and excess-magnitude/precision values are rejected cleanly
+    for inv_id, sub_s, tax_s, tot_s in (
+        ("INV-INF", "Infinity", "0", "Infinity"),
+        ("INV-OVF", "1e999999999", "1e999999999", "2e999999999"),
+        ("INV-BIG", "1000000000000000000000000000", "0.01", "1000000000000000000000000000"),
+    ):
+        edge_res = adapter.validate_b2b_einvoice(
+            B2BEInvoiceValidationRequest(
+                invoice_id=inv_id,
+                supplier_tin_masked="••••••1234",
+                buyer_tin_masked="••••••5678",
+                currency="SSP",
+                subtotal_amount=sub_s,
+                tax_amount=tax_s,
+                total_amount=tot_s,
+                tax_treatment="STANDARD",
+            )
+        )
+        assert edge_res.valid is False
+        assert edge_res.syntax_ok is False
+
+    # 3. Electronic tax-audit case lookup: repeated 404s must NOT trip the circuit breaker
+    for idx in range(4):
+        with pytest.raises(SSRAError) as exc_not_found:
+            adapter.get_eaudit_case_status(subject_ref=f"sub_unknown_{idx}")
+        assert exc_not_found.value.status_code == 404
+
     audit_ok = adapter.get_eaudit_case_status(subject_ref="sub_taxpayer_deng_02")
     assert audit_ok.stage == "OPEN_DOCUMENT_REQUEST"
     assert audit_ok.is_reference_fixture is True
-
-    with pytest.raises(SSRAError) as exc_not_found:
-        adapter.get_eaudit_case_status(subject_ref="sub_unknown")
-    assert exc_not_found.value.status_code == 404
 
     monkeypatch.delenv("SSRA_RUNTIME_MODE", raising=False)
     with pytest.raises(SSRAError) as exc_prod:
@@ -234,3 +256,14 @@ def test_fde_deployment_readiness_matrix_is_truthful_and_fail_closed() -> None:
     assert oq019.ready is True
     assert oq019.status == "READY"
     assert prod_vc_report.production_go_live_ready is False
+
+
+def test_fde_readiness_uses_process_environ_when_env_omitted(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("SSRA_RUNTIME_MODE", "reference")
+    monkeypatch.setenv("SSRA_SOVEREIGN_MODE", "true")
+    monkeypatch.setenv("OPENAI_API_KEY", "dummy-violates-sovereign")
+    report = evaluate_fde_deployment_readiness()
+    assert report.runtime_mode == "reference"
+    assert any("OPENAI_API_KEY" in err for err in report.sovereign_errors)

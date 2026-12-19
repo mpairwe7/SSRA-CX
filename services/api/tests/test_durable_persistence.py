@@ -272,6 +272,36 @@ def test_rls_transaction_scope_blocks_auditor_writes_and_validates_migration_000
             allow_writes=False,
         )
     assert exc_flush.value.status_code == 403
+
+    # Auditor attempting direct SQL write on SQLite is ALSO blocked by PRAGMA query_only = ON
+    from sqlalchemy import text
+
+    def _illegal_auditor_raw_sql(sess: Session) -> None:
+        sess.execute(text("DELETE FROM vc_revocations"))
+
+    with pytest.raises(SSRAError) as exc_sql:
+        execute_in_rls_transaction(
+            engine,
+            auditor_ctx,
+            _illegal_auditor_raw_sql,
+            allow_writes=False,
+        )
+    assert exc_sql.value.status_code == 403
+
+    # Connection read-only pragma was restored cleanly so normal agent writes still work
+    def _valid_agent_insert(sess: Session) -> str:
+        sess.add(
+            VcRevocationORM(
+                credential_id="urn:ssra:vc:agent-ok",
+                issuer="did:web:ssra.gov.ss",
+                reason="confirmed revocation",
+                revoked_by="staff_juba_01",
+                revoked_at=datetime.now(UTC),
+            )
+        )
+        return "ok"
+
+    assert execute_in_rls_transaction(engine, agent_ctx, _valid_agent_insert) == "ok"
     engine.dispose()
 
     from ssra_api.durable_persistence import apply_rls_statements_to_session
@@ -303,3 +333,69 @@ def test_rls_transaction_scope_blocks_auditor_writes_and_validates_migration_000
     assert "runtime_checkpoints" in joined_sql
     assert "vc_revocations" in joined_sql
     assert "idempotency_key" in joined_sql
+
+
+def test_idempotent_outbox_and_revocation_recover_from_concurrent_integrity_error(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Verify IntegrityError recovery when concurrent workers race on identical idempotency/credential keys."""
+    db_file = tmp_path / "ssra_race.sqlite3"
+    engine = create_engine(f"sqlite:///{db_file}")
+    Base.metadata.create_all(engine)
+
+    outbox = SqlAlchemyDurableOutboxStore(engine)
+    ev_first = outbox.stage_domain_event(
+        context_name="cases",
+        event_type="ssra.case.created.v1",
+        subject="case_race",
+        data={"note": "first"},
+        idempotency_key="idem-race-01",
+    )
+
+    # Simulate a TOCTOU race where the existence check returns None right before insert hits UNIQUE constraint
+    orig_scalar = Session.scalar
+    skip_once = {"skip": True}
+
+    def _racy_scalar(self: Session, statement: Any, *args: Any, **kwargs: Any) -> Any:
+        if skip_once["skip"]:
+            skip_once["skip"] = False
+            return None
+        return orig_scalar(self, statement, *args, **kwargs)
+
+    monkeypatch.setattr(Session, "scalar", _racy_scalar)
+    ev_raced = outbox.stage_domain_event(
+        context_name="cases",
+        event_type="ssra.case.created.v1",
+        subject="case_race",
+        data={"note": "second"},
+        idempotency_key="idem-race-01",
+    )
+    assert ev_raced.id == ev_first.id
+
+    # Same TOCTOU race recovery for revoke_credential
+    rev_store = SqlAlchemyVcRevocationStore(engine)
+    rev_store.revoke_credential(
+        credential_id="urn:ssra:vc:race-01",
+        issuer="did:web:ssra.gov.ss",
+        reason="first",
+        revoked_by="secops_01",
+    )
+    orig_get = Session.get
+    skip_get = {"skip": True}
+
+    def _racy_get(self: Session, entity: Any, ident: Any, *args: Any, **kwargs: Any) -> Any:
+        if skip_get["skip"]:
+            skip_get["skip"] = False
+            return None
+        return orig_get(self, entity, ident, *args, **kwargs)
+
+    monkeypatch.setattr(Session, "get", _racy_get)
+    rev_store.revoke_credential(
+        credential_id="urn:ssra:vc:race-01",
+        issuer="did:web:ssra.gov.ss",
+        reason="raced duplicate",
+        revoked_by="secops_02",
+    )
+    assert "urn:ssra:vc:race-01" in rev_store.list_revoked_ids()
+    engine.dispose()

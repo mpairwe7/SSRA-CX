@@ -18,9 +18,10 @@ Governance invariants:
 
 from __future__ import annotations
 
+import os
 from collections.abc import Mapping
 from datetime import UTC, date, datetime
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal, Inexact, InvalidOperation, Overflow, localcontext
 from typing import Literal, Protocol
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -362,31 +363,47 @@ class MockTaxAdmin30Adapter:
     def validate_b2b_einvoice(
         self, req: B2BEInvoiceValidationRequest
     ) -> B2BEInvoiceValidationResult:
-        """Deterministically validate B2B e-Invoice numeric syntax, arithmetic, and exemption proof linkage."""
+        """Deterministically validate B2B e-Invoice numeric syntax, exact arithmetic, and exemption proof linkage."""
         issues: list[str] = []
         syntax_ok = True
         arithmetic_ok = False
         computed_total_str: str | None = None
+        max_supported = Decimal("1e18")
 
         try:
-            subtotal = Decimal(req.subtotal_amount.strip())
-            tax = Decimal(req.tax_amount.strip())
-            total = Decimal(req.total_amount.strip())
-            if subtotal < 0 or tax < 0 or total < 0:
-                syntax_ok = False
-                issues.append("Invoice monetary fields must be non-negative decimal values.")
-            else:
-                computed = subtotal + tax
-                computed_total_str = str(computed.normalize())
-                if computed == total:
-                    arithmetic_ok = True
-                else:
+            with localcontext() as ctx:
+                ctx.prec = 38
+                ctx.traps[Overflow] = True
+                ctx.traps[Inexact] = True
+                subtotal = Decimal(req.subtotal_amount.strip())
+                tax = Decimal(req.tax_amount.strip())
+                total = Decimal(req.total_amount.strip())
+                vals = (subtotal, tax, total)
+                if not all(v.is_finite() for v in vals):
+                    syntax_ok = False
+                    issues.append("Invoice monetary fields must be finite decimal values.")
+                elif any(v < 0 for v in vals):
+                    syntax_ok = False
+                    issues.append("Invoice monetary fields must be non-negative decimal values.")
+                elif any(v > max_supported for v in vals):
+                    syntax_ok = False
                     issues.append(
-                        f"Arithmetic mismatch: subtotal ({subtotal}) + tax ({tax}) = {computed} != total ({total})."
+                        "Invoice monetary fields exceed maximum supported magnitude (1e18)."
                     )
-        except InvalidOperation:
+                else:
+                    computed = subtotal + tax
+                    computed_total_str = str(computed.normalize())
+                    if computed == total:
+                        arithmetic_ok = True
+                    else:
+                        issues.append(
+                            f"Arithmetic mismatch: subtotal ({subtotal}) + tax ({tax}) = {computed} != total ({total})."
+                        )
+        except (InvalidOperation, Overflow, Inexact):
             syntax_ok = False
-            issues.append("Invalid decimal syntax in subtotal_amount, tax_amount, or total_amount.")
+            issues.append(
+                "Invalid, overflowed, or excess-precision decimal value in subtotal_amount, tax_amount, or total_amount."
+            )
 
         exemption_ref_ok = True
         if req.tax_treatment == "EXEMPT_WITH_LNO" and not (req.exemption_lno_ref or "").strip():
@@ -409,17 +426,17 @@ class MockTaxAdmin30Adapter:
     def get_eaudit_case_status(self, *, subject_ref: str) -> EAuditCaseStatusRecord:
         _require_reference_fixture_mode("OQ-025", "Electronic tax-audit case status")
 
-        def _lookup() -> EAuditCaseStatusRecord:
-            rec = self._eaudit_cases.get(subject_ref)
-            if rec is None:
-                raise SSRAError(
-                    McpErrorCode.NOT_FOUND,
-                    f"No electronic tax-audit case found for subject_ref '{subject_ref}'",
-                    status_code=404,
-                )
-            return rec
+        def _lookup() -> EAuditCaseStatusRecord | None:
+            return self._eaudit_cases.get(subject_ref)
 
-        return self.circuit_breaker.call(_lookup)
+        rec = self.circuit_breaker.call(_lookup)
+        if rec is None:
+            raise SSRAError(
+                McpErrorCode.NOT_FOUND,
+                f"No electronic tax-audit case found for subject_ref '{subject_ref}'",
+                status_code=404,
+            )
+        return rec
 
 
 def evaluate_fde_deployment_readiness(
@@ -431,7 +448,7 @@ def evaluate_fde_deployment_readiness(
     now: datetime | None = None,
 ) -> FdeReadinessReport:
     """Compute a truthful, fail-closed FDE go-live readiness matrix across SSRA open questions."""
-    active_env = env if env is not None else {}
+    active_env: Mapping[str, str] = env if env is not None else os.environ
     mode_raw = (active_env.get("SSRA_RUNTIME_MODE") or "production").strip().lower()
     runtime_mode: Literal["production", "reference"] = (
         "reference" if mode_raw == "reference" else "production"

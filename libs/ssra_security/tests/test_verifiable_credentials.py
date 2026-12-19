@@ -238,3 +238,108 @@ def test_malformed_and_oversized_qr_payloads_and_offline_snapshot_vc() -> None:
     assert snap_res.valid is True
     assert snap_res.credential_type == VcCredentialType.OFFLINE_STATUTORY_SNAPSHOT
     assert snap_res.claims["snapshot_version"] == "2026.10.1"
+
+
+def test_w3c_eddsa_jcs_2022_conformance_encoder_bounds_and_timestamp_overflow() -> None:
+    import hashlib
+    import json
+    import secrets
+
+    import pytest
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+    from ssra_security import W3C_VC_V2_CONTEXT, VerifiableCredentialEnvelope
+
+    kp = generate_ed25519_issuer_keypair(
+        issuer="did:web:reference.ssra.local",
+        key_id="did:web:reference.ssra.local#key-jcs",
+    )
+    reg = IssuerTrustRegistry.from_public_keys(
+        {(kp.issuer, kp.key_id): kp.public_key_bytes},
+        is_reference_trust_root=True,
+    )
+    now = _now()
+    vf = now - timedelta(hours=1)
+    vu = now + timedelta(days=10)
+
+    # 1. Independently compute W3C Data Integrity eddsa-jcs-2022 SHA256(proofConfig) || SHA256(document)
+    proof_cfg = {
+        "@context": [W3C_VC_V2_CONTEXT],
+        "cryptosuite": "eddsa-jcs-2022",
+        "proofPurpose": "assertionMethod",
+        "type": "DataIntegrityProof",
+        "verificationMethod": kp.key_id,
+    }
+    doc = {
+        "@context": [W3C_VC_V2_CONTEXT],
+        "credentialSubject": {"tin_masked": "••••••9999"},
+        "id": "urn:ssra:vc:independent-jcs-1",
+        "issuer": kp.issuer,
+        "type": ["VerifiableCredential", "TCC"],
+        "validFrom": vf.isoformat(),
+        "validUntil": vu.isoformat(),
+    }
+    signing_bytes = (
+        hashlib.sha256(
+            json.dumps(
+                proof_cfg, sort_keys=True, separators=(",", ":"), ensure_ascii=False
+            ).encode()
+        ).digest()
+        + hashlib.sha256(
+            json.dumps(doc, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode()
+        ).digest()
+    )
+    raw_sig = Ed25519PrivateKey.from_private_bytes(kp.private_key_bytes).sign(signing_bytes)
+    sig_b64 = base64.urlsafe_b64encode(raw_sig).decode("ascii").rstrip("=")
+    independent_env = VerifiableCredentialEnvelope(
+        id="urn:ssra:vc:independent-jcs-1",
+        credential_type=VcCredentialType.TCC,
+        issuer=kp.issuer,
+        key_id=kp.key_id,
+        valid_from=vf,
+        valid_until=vu,
+        credential_subject={"tin_masked": "••••••9999"},
+        proof_value=sig_b64,
+    )
+    assert verify_verifiable_credential(independent_env, trust_registry=reg, now=now).valid is True
+
+    # 2. Encoder enforces both serialized (>16 KiB) and encoded (>4096 chars) decoder bounds
+    oversized_raw = issue_verifiable_credential(
+        credential_id="urn:ssra:vc:huge-raw",
+        credential_type=VcCredentialType.TCC,
+        issuer=kp.issuer,
+        key_id=kp.key_id,
+        private_key_bytes=kp.private_key_bytes,
+        valid_from=vf,
+        valid_until=vu,
+        credential_subject={"blob": "A" * 17000},
+    )
+    with pytest.raises(ValueError, match="16384"):
+        encode_vc_qr_payload(oversized_raw)
+
+    incompressible = issue_verifiable_credential(
+        credential_id="urn:ssra:vc:huge-qr",
+        credential_type=VcCredentialType.TCC,
+        issuer=kp.issuer,
+        key_id=kp.key_id,
+        private_key_bytes=kp.private_key_bytes,
+        valid_from=vf,
+        valid_until=vu,
+        credential_subject={"blob": secrets.token_hex(4500)},
+    )
+    with pytest.raises(ValueError, match="4096"):
+        encode_vc_qr_payload(incompressible)
+
+    # 3. Out-of-range valid_until (9999-12-31T23:59:59Z -> OverflowError in UTC+2) returns INVALID_FORMAT cleanly
+    max_dt_env = VerifiableCredentialEnvelope(
+        id="urn:ssra:vc:overflow-ts",
+        credential_type=VcCredentialType.TCC,
+        issuer=kp.issuer,
+        key_id=kp.key_id,
+        valid_from=vf,
+        valid_until=datetime(9999, 12, 31, 23, 59, 59, tzinfo=UTC),
+        credential_subject={"tin_masked": "••••••1234"},
+        proof_value=sig_b64,
+    )
+    ov_res = verify_verifiable_credential(max_dt_env, trust_registry=IssuerTrustRegistry(), now=now)
+    assert ov_res.valid is False
+    assert ov_res.status == VcVerificationStatus.INVALID_FORMAT

@@ -8,13 +8,14 @@ offline statutory snapshots.
 Security invariants:
 1. Fails closed (`TRUST_ROOT_UNCONFIGURED` / `UNTRUSTED_ISSUER`) unless the issuer's Ed25519
    public key is explicitly provisioned in `IssuerTrustRegistry`. Never trusts embedded keys.
-2. Enforces domain separation (`SSRA-VC-2.0\\x00`), canonical JSON serialization, zip-bomb
-   decompression limits, revocation checks, and `Africa/Juba` (`UTC+02:00`) validity windows.
+2. Enforces W3C Data Integrity `eddsa-jcs-2022` (`SHA256(proofConfig) || SHA256(document)`),
+   zip-bomb decompression limits, revocation checks, and `Africa/Juba` (`UTC+02:00`) validity windows.
 """
 
 from __future__ import annotations
 
 import base64
+import hashlib
 import json
 import zlib
 from collections.abc import Mapping
@@ -39,7 +40,6 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 W3C_VC_V2_CONTEXT = "https://www.w3.org/ns/credentials/v2"
 SSRA_VC_QR_PREFIX = "SSRAVC2:"
-_DOMAIN_SEPARATOR = b"SSRA-VC-2.0\x00"
 _MAX_QR_PAYLOAD_CHARS = 4096
 _MAX_DECOMPRESSED_BYTES = 16384
 _MAX_CLOCK_SKEW = timedelta(seconds=60)
@@ -167,18 +167,29 @@ def _canonical_signing_input(
     valid_until: datetime,
     credential_subject: Mapping[str, str],
 ) -> bytes:
-    payload = {
-        "context": list(context),
-        "credential_subject": dict(sorted(credential_subject.items())),
-        "credential_type": credential_type.value,
+    """Compute W3C Data Integrity `eddsa-jcs-2022` hash concatenation: SHA256(proofConfig) || SHA256(doc)."""
+    proof_config = {
+        "@context": list(context),
+        "cryptosuite": "eddsa-jcs-2022",
+        "proofPurpose": "assertionMethod",
+        "type": "DataIntegrityProof",
+        "verificationMethod": key_id,
+    }
+    document = {
+        "@context": list(context),
+        "credentialSubject": dict(sorted(credential_subject.items())),
         "id": credential_id,
         "issuer": issuer,
-        "key_id": key_id,
-        "valid_from": valid_from.astimezone(UTC).isoformat(),
-        "valid_until": valid_until.astimezone(UTC).isoformat(),
+        "type": ["VerifiableCredential", credential_type.value],
+        "validFrom": valid_from.astimezone(UTC).isoformat(),
+        "validUntil": valid_until.astimezone(UTC).isoformat(),
     }
-    canonical = json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
-    return _DOMAIN_SEPARATOR + canonical.encode("utf-8")
+    proof_jcs = json.dumps(proof_config, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+    doc_jcs = json.dumps(document, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+    return (
+        hashlib.sha256(proof_jcs.encode("utf-8")).digest()
+        + hashlib.sha256(doc_jcs.encode("utf-8")).digest()
+    )
 
 
 def generate_ed25519_issuer_keypair(*, issuer: str, key_id: str) -> Ed25519IssuerKeyPair:
@@ -239,10 +250,19 @@ def issue_verifiable_credential(
 
 
 def encode_vc_qr_payload(envelope: VerifiableCredentialEnvelope) -> str:
-    """Encode a signed VC envelope into the compact `SSRAVC2:` QR wire format."""
+    """Encode a signed VC envelope into the compact `SSRAVC2:` QR wire format enforcing decoder bounds."""
     raw = envelope.model_dump_json().encode("utf-8")
+    if len(raw) > _MAX_DECOMPRESSED_BYTES:
+        raise ValueError(
+            f"Serialized VC envelope ({len(raw)} bytes) exceeds max limit ({_MAX_DECOMPRESSED_BYTES} bytes)"
+        )
     compressed = zlib.compress(raw, level=9)
-    return f"{SSRA_VC_QR_PREFIX}{_b64url_encode(compressed)}"
+    encoded = f"{SSRA_VC_QR_PREFIX}{_b64url_encode(compressed)}"
+    if len(encoded) > _MAX_QR_PAYLOAD_CHARS:
+        raise ValueError(
+            f"Encoded SSRAVC2 QR payload ({len(encoded)} chars) exceeds max limit ({_MAX_QR_PAYLOAD_CHARS} chars)"
+        )
+    return encoded
 
 
 def decode_vc_qr_payload(qr_payload: str) -> VerifiableCredentialEnvelope:
@@ -267,7 +287,22 @@ def verify_verifiable_credential(
 ) -> VcVerificationResult:
     """Deterministically verify a W3C VC 2.0 envelope offline against a trust registry."""
     check_time = (now or datetime.now(UTC)).astimezone(UTC)
-    juba_until = envelope.valid_until.astimezone(_JUBA_TZ).isoformat()
+    try:
+        vf_utc = envelope.valid_from.astimezone(UTC)
+        vu_utc = envelope.valid_until.astimezone(UTC)
+        juba_until = vu_utc.astimezone(_JUBA_TZ).isoformat()
+    except (OverflowError, OSError, ValueError):
+        return VcVerificationResult(
+            valid=False,
+            status=VcVerificationStatus.INVALID_FORMAT,
+            reason="Credential timestamp is outside valid Africa/Juba conversion bounds.",
+            credential_id=envelope.id,
+            credential_type=envelope.credential_type,
+            issuer=envelope.issuer,
+            key_id=envelope.key_id,
+            is_reference_trust_root=trust_registry.is_reference_trust_root,
+            verified_at=check_time,
+        )
 
     def _fail(status: VcVerificationStatus, reason: str) -> VcVerificationResult:
         return VcVerificationResult(
@@ -302,8 +337,6 @@ def verify_verifiable_credential(
             f"Credential '{envelope.id}' has been revoked in the SSRA revocation registry.",
         )
 
-    vf_utc = envelope.valid_from.astimezone(UTC)
-    vu_utc = envelope.valid_until.astimezone(UTC)
     if vu_utc <= vf_utc:
         return _fail(
             VcVerificationStatus.INVALID_VALIDITY_WINDOW,

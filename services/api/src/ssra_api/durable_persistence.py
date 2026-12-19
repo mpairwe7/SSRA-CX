@@ -11,6 +11,7 @@ from datetime import UTC
 from typing import Any, Protocol
 
 from sqlalchemy import Engine, event, select, text
+from sqlalchemy.exc import IntegrityError, OperationalError
 from sqlalchemy.orm import Session, sessionmaker
 from ssra_core import McpErrorCode, SSRAError, new_id, utc_now
 
@@ -65,27 +66,40 @@ class SqlAlchemyDurableOutboxStore:
     ) -> OutboxCloudEvent:
         """Persist a PII-redacted CloudEvents 1.0 outbox row transactionally, deduplicating on idempotency_key."""
         redacted = redact_outbox_data(data)
-        with self._session_factory() as session, session.begin():
-            if idempotency_key is not None:
-                existing = session.scalar(
+        try:
+            with self._session_factory() as session, session.begin():
+                if idempotency_key is not None:
+                    existing = session.scalar(
+                        select(OutboxEventORM).where(
+                            OutboxEventORM.idempotency_key == idempotency_key
+                        )
+                    )
+                    if existing is not None:
+                        return _orm_to_cloud_event(existing)
+                row = OutboxEventORM(
+                    id=new_id("outbox"),
+                    source=f"urn:ssra:api:{context_name}",
+                    event_type=event_type,
+                    subject=subject,
+                    idempotency_key=idempotency_key,
+                    payload=redacted,
+                    published_to_nats=0,
+                    attempt_count=0,
+                    created_at=utc_now(),
+                )
+                session.add(row)
+                session.flush()
+                return _orm_to_cloud_event(row)
+        except IntegrityError:
+            if idempotency_key is None:
+                raise
+            with self._session_factory() as session:
+                concurrent = session.scalar(
                     select(OutboxEventORM).where(OutboxEventORM.idempotency_key == idempotency_key)
                 )
-                if existing is not None:
-                    return _orm_to_cloud_event(existing)
-            row = OutboxEventORM(
-                id=new_id("outbox"),
-                source=f"urn:ssra:api:{context_name}",
-                event_type=event_type,
-                subject=subject,
-                idempotency_key=idempotency_key,
-                payload=redacted,
-                published_to_nats=0,
-                attempt_count=0,
-                created_at=utc_now(),
-            )
-            session.add(row)
-            session.flush()
-            return _orm_to_cloud_event(row)
+                if concurrent is None:
+                    raise
+                return _orm_to_cloud_event(concurrent)
 
     def flush_to_broker(
         self,
@@ -216,19 +230,25 @@ class SqlAlchemyVcRevocationStore:
         reason: str,
         revoked_by: str,
     ) -> None:
-        """Idempotently record a revoked credential ID."""
-        with self._session_factory() as session, session.begin():
-            if session.get(VcRevocationORM, credential_id) is not None:
-                return
-            session.add(
-                VcRevocationORM(
-                    credential_id=credential_id,
-                    issuer=issuer,
-                    reason=reason,
-                    revoked_by=revoked_by,
-                    revoked_at=utc_now(),
+        """Idempotently record a revoked credential ID (safe under concurrent duplicate calls)."""
+        try:
+            with self._session_factory() as session, session.begin():
+                if session.get(VcRevocationORM, credential_id) is not None:
+                    return
+                session.add(
+                    VcRevocationORM(
+                        credential_id=credential_id,
+                        issuer=issuer,
+                        reason=reason,
+                        revoked_by=revoked_by,
+                        revoked_at=utc_now(),
+                    )
                 )
-            )
+                session.flush()
+        except IntegrityError:
+            with self._session_factory() as session:
+                if session.get(VcRevocationORM, credential_id) is None:
+                    raise
 
     def list_revoked_ids(self) -> frozenset[str]:
         """Return all persisted revoked credential IDs for offline `IssuerTrustRegistry` snapshots."""
@@ -277,10 +297,26 @@ def execute_in_rls_transaction[T](
                 )
 
         event.listen(session, "before_flush", _guard_auditor_flush)
+        sqlite_readonly_applied = False
         try:
             with session.begin():
                 if engine.dialect.name == "postgresql":
                     apply_rls_statements_to_session(session, rls_sql)
-                return fn(session)
+                elif engine.dialect.name == "sqlite" and rls_ctx.staff_role == "auditor":
+                    session.execute(text("PRAGMA query_only = ON"))
+                    sqlite_readonly_applied = True
+                try:
+                    return fn(session)
+                except OperationalError as exc:
+                    if sqlite_readonly_applied:
+                        raise SSRAError(
+                            McpErrorCode.NOT_AUTHORIZED,
+                            "Auditor read-only SoD violated: direct SQL write blocked.",
+                            status_code=403,
+                        ) from exc
+                    raise
         finally:
             event.remove(session, "before_flush", _guard_auditor_flush)
+            if sqlite_readonly_applied:
+                with session.begin():
+                    session.execute(text("PRAGMA query_only = OFF"))
