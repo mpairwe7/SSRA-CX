@@ -782,16 +782,19 @@ def main() -> None:
         stderr=subprocess.DEVNULL,
     )
     try:
-        for _ in range(30):
+        console_ready = False
+        for _ in range(100):
             try:
-                conn = http.client.HTTPConnection("127.0.0.1", 39124, timeout=0.2)
+                conn = http.client.HTTPConnection("127.0.0.1", 39124, timeout=0.5)
                 conn.request("GET", "/healthz")
                 if conn.getresponse().status == 200:
                     conn.close()
+                    console_ready = True
                     break
                 conn.close()
             except Exception:
                 time.sleep(0.1)
+        assert console_ready, "apps/console/server.js did not become ready on :39124 within 10s"
 
         conn = http.client.HTTPConnection("127.0.0.1", 39124, timeout=2.0)
         conn.request("GET", "/admin", headers={"Accept-Encoding": "identity"})

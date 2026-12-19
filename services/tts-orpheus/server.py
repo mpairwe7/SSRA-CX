@@ -113,9 +113,11 @@ def _resolve_max_tokens(raw: str | None, cpu_threads: int) -> int:
 CPU_THREADS = _resolve_cpu_threads(os.environ.get("SSRA_TTS_CPU_THREADS"))
 MAX_TOKENS_CAP = _resolve_max_tokens(os.environ.get("SSRA_TTS_MAX_TOKENS"), CPU_THREADS)
 
-# Exact speaker IDs verified from Sunbird/orpheus-3b-tts-multilingual model card
-ALLOWED_CHECKPOINT_SPEAKERS: frozenset[str] = frozenset(
-    {
+# Exact speaker IDs verified from Sunbird/orpheus-3b-tts-multilingual model card.
+# Stored as a static dict mapping to constant strings so HTTP response headers never carry tainted input.
+ALLOWED_CHECKPOINT_SPEAKERS: dict[str, str] = {
+    speaker: speaker
+    for speaker in (
         "salt_eng_0001",
         "salt_eng_0002",
         "salt_eng_0003",
@@ -131,8 +133,8 @@ ALLOWED_CHECKPOINT_SPEAKERS: frozenset[str] = frozenset(
         "salt_teo_0001",
         "slr129_lin_0001",
         "waxal_luo_0001",
-    }
-)
+    )
+}
 
 SSRA_VOICE_TO_ORPHEUS_SPEAKER: dict[str, str] = {
     "ssra_eng_0001": "salt_eng_0001",
@@ -150,10 +152,10 @@ DEFAULT_SPEAKER_BY_LOCALE: dict[str, str] = {
 
 
 def resolve_orpheus_speaker(language: str, voice: str | None = None) -> str | None:
-    """Resolve an SSRA locale/voice pair to a verified Orpheus checkpoint speaker_id, or None if unmapped."""
+    """Resolve an SSRA locale/voice pair to a verified constant Orpheus speaker_id, or None if unmapped."""
     raw_voice = (voice or "").strip()
     if raw_voice in ALLOWED_CHECKPOINT_SPEAKERS:
-        return raw_voice
+        return ALLOWED_CHECKPOINT_SPEAKERS[raw_voice]
     if raw_voice in SSRA_VOICE_TO_ORPHEUS_SPEAKER:
         return SSRA_VOICE_TO_ORPHEUS_SPEAKER[raw_voice]
     lang = (language or "").strip().lower().split("-", 1)[0]
@@ -225,8 +227,8 @@ def redistribute_snac_codes(audio_codes: list[int]) -> tuple[list[int], list[int
 
 
 def compute_max_predict_tokens(text: str, *, max_tokens_cap: int = MAX_TOKENS_CAP) -> int:
-    """Scale Orpheus n_predict cleanly to text length (multiple of 7) within the CPU latency budget."""
-    estimated = max(168, min(max_tokens_cap, len(text) * 8 + 168))
+    """Scale Orpheus n_predict cleanly to text length (multiple of 7) within the configured cap."""
+    estimated = min(max_tokens_cap, max(168, len(text) * 8 + 168))
     return max(7, (estimated // 7) * 7)
 
 
@@ -411,8 +413,33 @@ def synthesize_speech(
     if comp_status != 200:
         raise RuntimeError(f"orpheus_completion_failed:{comp_status}")
 
+    if _completion_hit_token_limit(comp_body):
+        raise RuntimeError("orpheus_completion_truncated")
+
     audio_codes = extract_audio_tokens(comp_body)
     return decode_snac_codes_to_wav(audio_codes, snac_session=session)
+
+
+def _completion_hit_token_limit(completion_payload: dict[str, Any]) -> bool:
+    """Return True when llama-server exhausted n_predict before emitting a speech terminator."""
+    hit_limit = (
+        completion_payload.get("stopped_limit") is True
+        or str(completion_payload.get("stop_type") or "").strip().lower() == "limit"
+    )
+    if not hit_limit:
+        return False
+    if (
+        completion_payload.get("stopped_eos") is True
+        or completion_payload.get("stopped_word") is True
+    ):
+        return False
+    tokens_field = completion_payload.get("tokens")
+    if isinstance(tokens_field, list) and any(
+        tok in (END_OF_SPEECH, END_OF_AI) for tok in tokens_field
+    ):
+        return False
+    content = str(completion_payload.get("content") or "")
+    return "<custom_token_2>" not in content and "<custom_token_6>" not in content
 
 
 def _llama_is_ready() -> bool:
@@ -442,13 +469,14 @@ class Handler(BaseHTTPRequestHandler):
             log.info("client disconnected before TTS JSON status=%d", status)
 
     def _wav(self, wav_bytes: bytes, *, speaker_id: str, frames: int, elapsed_ms: float) -> None:
+        safe_speaker = ALLOWED_CHECKPOINT_SPEAKERS.get(speaker_id, "unknown")
         try:
             self.send_response(200)
             self.send_header("Content-Type", "audio/wav")
             self.send_header("Content-Length", str(len(wav_bytes)))
-            self.send_header("X-SSRA-TTS-Speaker", speaker_id)
-            self.send_header("X-SSRA-TTS-Frames", str(frames))
-            self.send_header("X-SSRA-TTS-Latency-Ms", f"{elapsed_ms:.1f}")
+            self.send_header("X-SSRA-TTS-Speaker", safe_speaker)
+            self.send_header("X-SSRA-TTS-Frames", str(int(frames)))
+            self.send_header("X-SSRA-TTS-Latency-Ms", f"{float(elapsed_ms):.1f}")
             self.end_headers()
             self.wfile.write(wav_bytes)
         except (BrokenPipeError, ConnectionResetError):
@@ -513,9 +541,12 @@ class Handler(BaseHTTPRequestHandler):
             return
 
         raw_text = str(payload.get("text") or "").replace("\x00", "")
-        text = raw_text.encode("utf-8", errors="ignore").decode("utf-8").strip()[:MAX_TTS_CHARS]
+        text = raw_text.encode("utf-8", errors="ignore").decode("utf-8").strip()
         if not text:
             self._json(400, {"error": "empty_text"})
+            return
+        if len(text) > MAX_TTS_CHARS:
+            self._json(422, {"error": "text_too_long_for_orpheus"})
             return
         language = str(payload.get("language") or "en")
         voice = payload.get("voice")

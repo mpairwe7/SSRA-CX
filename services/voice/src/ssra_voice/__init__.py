@@ -4942,11 +4942,27 @@ def synthesize_with_cloudflare_fallback(
             error="Empty TTS text",
         )
 
+    # Shared deadline budget across Tier-1 local TTS + Cloudflare + Gemini inside the 45 s BFF cap.
+    chain_deadline = time.monotonic() + TTS_CHAIN_DEADLINE_BUDGET_SECONDS
+
     # 1. Try local synthesizer first
     last_err: str | None = None
     if local_synthesizer is not None:
         try:
-            local_res = local_synthesizer(cleaned_text, language=locale.value, voice=resolved_voice)
+            local_remaining = chain_deadline - time.monotonic()
+            if isinstance(local_synthesizer, LocalOrpheusTtsClient):
+                local_res = local_synthesizer.synthesize(
+                    cleaned_text,
+                    language=locale.value,
+                    voice=resolved_voice,
+                    timeout_seconds=max(
+                        1.0, min(local_synthesizer.timeout_seconds, local_remaining)
+                    ),
+                )
+            else:
+                local_res = local_synthesizer(
+                    cleaned_text, language=locale.value, voice=resolved_voice
+                )
             if not local_res.error and looks_like_valid_audio_bytes(local_res.audio):
                 return local_res
         except Exception as exc:
@@ -4987,8 +5003,16 @@ def synthesize_with_cloudflare_fallback(
             is_aura = "aura" in model.lower()
             if is_aura and locale != LocaleCode.EN:
                 continue
+            if chain_deadline - time.monotonic() <= 1.0:
+                last_err = last_err or "TimeoutException"
+                break
             t0 = time.perf_counter()
             for url, headers in build_cf_workers_ai_targets(model, env=env):
+                remaining = chain_deadline - time.monotonic()
+                if remaining <= 1.0:
+                    last_err = last_err or "TimeoutException"
+                    break
+                stage_timeout = min(cf_timeout, remaining)
                 try:
                     payload: dict[str, Any] = (
                         {"text": cleaned_text}
@@ -4999,7 +5023,7 @@ def synthesize_with_cloudflare_fallback(
                         }
                     )
                     with _prefer_ipv4_getaddrinfo():
-                        resp = httpx.post(url, headers=headers, json=payload, timeout=cf_timeout)
+                        resp = httpx.post(url, headers=headers, json=payload, timeout=stage_timeout)
                     if resp.status_code != 200:
                         continue
                     cl_hdr = resp.headers.get("content-length")
@@ -5033,7 +5057,8 @@ def synthesize_with_cloudflare_fallback(
                     if isinstance(exc, httpx.TransportError):
                         cf_transport_failed = True
 
-    if gem_key:
+    gem_remaining = chain_deadline - time.monotonic()
+    if gem_key and gem_remaining > 1.0:
         if cf_transport_failed:
             _CF_TRANSPORT_COOLDOWN["until"] = time.monotonic() + 180.0
         t0_gem = time.perf_counter()
@@ -5050,7 +5075,7 @@ def synthesize_with_cloudflare_fallback(
                 gem_url,
                 headers={"x-goog-api-key": gem_key, "Content-Type": "application/json"},
                 json=gem_payload,
-                timeout=18.0,
+                timeout=min(18.0, gem_remaining),
             )
             if r_gem.status_code == 200:
                 cands = r_gem.json().get("candidates") or []
@@ -5096,7 +5121,9 @@ SNAC_24KHZ_ONNX_REPO = "onnx-community/snac_24khz-ONNX"
 SNAC_24KHZ_ONNX_REVISION = "f317cdff7efb7b2a63148c9e68bbb0320fe629a1"
 SNAC_24KHZ_ONNX_SHA256 = "9e2991fce96c3b49c508304e656052f4f6b860fe8432164fcd976eee195fd4f0"
 LOCAL_ORPHEUS_TTS_BACKEND = "local_orpheus_gguf_q4_k_m"
-# Local TTS share of the 45 s BFF voice budget, leaving headroom for fallback when loading or busy.
+# Shared TTS fallback-chain deadline inside the 45 s BFF voice proxy cap (`apps/web/server.js`).
+TTS_CHAIN_DEADLINE_BUDGET_SECONDS = 40.0
+# Local TTS share of the 40 s TTS chain budget, leaving >= 15 s headroom for fallback when loading/busy.
 DEFAULT_LOCAL_TTS_TIMEOUT_SECONDS = 25.0
 
 
@@ -5124,12 +5151,24 @@ class LocalOrpheusTtsClient:
         self.timeout_seconds = timeout_seconds
         self._transport = transport
 
-    def __call__(self, text: str, *, language: str, voice: str) -> TtsCachedAudio:
+    def synthesize(
+        self,
+        text: str,
+        *,
+        language: str,
+        voice: str,
+        timeout_seconds: float | None = None,
+    ) -> TtsCachedAudio:
         import httpx
 
+        effective_timeout = (
+            self.timeout_seconds
+            if timeout_seconds is None
+            else max(1.0, min(self.timeout_seconds, timeout_seconds))
+        )
         t0 = time.perf_counter()
         with httpx.Client(
-            timeout=httpx.Timeout(self.timeout_seconds, connect=2.0),
+            timeout=httpx.Timeout(effective_timeout, connect=2.0),
             transport=self._transport,
             trust_env=False,
         ) as client:
@@ -5153,6 +5192,9 @@ class LocalOrpheusTtsClient:
             language=language,
             latency_ms=elapsed_ms,
         )
+
+    def __call__(self, text: str, *, language: str, voice: str) -> TtsCachedAudio:
+        return self.synthesize(text, language=language, voice=voice)
 
 
 def get_local_tts_synthesizer(
@@ -5571,6 +5613,7 @@ __all__ = [
     "SNAC_24KHZ_ONNX_SHA256",
     "SUNBIRD_FASTER_WHISPER_REPO",
     "SUNBIRD_FASTER_WHISPER_REVISION",
+    "TTS_CHAIN_DEADLINE_BUDGET_SECONDS",
     "TTS_DEFAULT_VOICE",
     "TTS_MODEL_BY_LOCALE",
     "TTS_SPEAKER_PROFILES",

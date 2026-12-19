@@ -75,12 +75,12 @@ case "${SSRA_LOCAL_TTS_ENABLED:-0}" in
       TTS_PID=$!
     else
       echo "Local Orpheus TTS assets missing; falling back to next TTS tier" >&2
-      unset SSRA_LOCAL_TTS_URL
+      unset SSRA_LOCAL_TTS_URL ORPHEUS_TTS_URL
     fi
     ;;
   *)
     echo "Local Orpheus TTS disabled (SSRA_LOCAL_TTS_ENABLED=${SSRA_LOCAL_TTS_ENABLED:-0}); using fallback TTS" >&2
-    unset SSRA_LOCAL_TTS_URL
+    unset SSRA_LOCAL_TTS_URL ORPHEUS_TTS_URL
     ;;
 esac
 

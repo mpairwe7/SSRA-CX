@@ -113,7 +113,7 @@ STOPSIGNAL SIGTERM
 HEALTHCHECK --interval=15s --timeout=5s --start-period=180s --retries=5 \
   CMD ["python", "-c", "import os,sys,urllib.request;sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:%s/healthz' % os.environ.get('SSRA_TTS_PORT','8100'), timeout=4).status == 200 else 1)"]
 USER 10001:10001
-CMD ["/bin/sh", "-c", "/usr/local/bin/orpheus-llama-serve & LP=$!; /opt/tts-venv/bin/python /srv/server.py & SP=$!; trap 'kill -TERM $SP $LP 2>/dev/null || true; wait $SP $LP 2>/dev/null || true; exit 0' TERM INT; wait $SP; EC=$?; kill -TERM $LP 2>/dev/null || true; wait $LP 2>/dev/null || true; exit $EC"]
+CMD ["/bin/sh", "-c", "/usr/local/bin/orpheus-llama-serve & LP=$!; /opt/tts-venv/bin/python /srv/server.py & SP=$!; trap 'kill -TERM $SP $LP 2>/dev/null || true; wait $SP $LP 2>/dev/null || true; exit 0' TERM INT; while kill -0 $LP 2>/dev/null && kill -0 $SP 2>/dev/null; do sleep 1; done; EC=1; if ! kill -0 $SP 2>/dev/null; then wait $SP; EC=$?; fi; if ! kill -0 $LP 2>/dev/null; then wait $LP; LP_EC=$?; if [ $EC -eq 0 ]; then EC=$LP_EC; fi; fi; kill -TERM $SP $LP 2>/dev/null || true; wait $SP $LP 2>/dev/null || true; exit $EC"]
 
 FROM base AS embedded
 COPY --link --from=orpheus_model --chown=10001:10001 /orpheus-3b-tts-multilingual.Q4_K_M.gguf /opt/models/orpheus-3b-tts-multilingual.Q4_K_M.gguf

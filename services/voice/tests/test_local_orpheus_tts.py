@@ -24,9 +24,11 @@ from ssra_voice import (
     ORPHEUS_TTS_GGUF_REPO,
     ORPHEUS_TTS_GGUF_REVISION,
     SNAC_24KHZ_ONNX_REPO,
+    TTS_CHAIN_DEADLINE_BUDGET_SECONDS,
     LocalOrpheusTtsClient,
     describe_speech_engine,
     get_local_tts_synthesizer,
+    reset_cloudflare_neuron_usage_for_tests,
     resolve_voice_fallback_chain,
     synthesize_with_cloudflare_fallback,
 )
@@ -174,6 +176,16 @@ def test_orpheus_server_token_prompt_and_snac_math() -> None:
     assert server._resolve_max_tokens("auto", 4) == 1200
     assert server._resolve_max_tokens("500", 2) == 500
     assert server.compute_max_predict_tokens("Hi", max_tokens_cap=700) % 7 == 0
+    assert server.compute_max_predict_tokens("Hi", max_tokens_cap=140) == 140
+    assert server._completion_hit_token_limit({"stopped_limit": True, "tokens": [128266]}) is True
+    assert (
+        server._completion_hit_token_limit(
+            {"stopped_limit": True, "tokens": [128266, server.END_OF_SPEECH]}
+        )
+        is False
+    )
+    assert server._completion_hit_token_limit({"stopped_limit": True, "stopped_eos": True}) is False
+    assert server._completion_hit_token_limit({"stop_type": "eos"}) is False
 
     assert server.resolve_orpheus_speaker("en") == "salt_eng_0001"
     assert server.resolve_orpheus_speaker("en-US", "ssra_eng_0002") == "salt_eng_0002"
@@ -318,6 +330,26 @@ def test_orpheus_server_http_contract_with_stubs() -> None:
             llama_requester=fail_completion,
         )
 
+    def fail_truncated(
+        _method: str, path: str, _payload: dict[str, Any] | None = None
+    ) -> tuple[int, dict[str, Any]]:
+        if path == "/tokenize":
+            return 200, {"tokens": [1]}
+        return 200, {
+            "stopped_limit": True,
+            "stopped_eos": False,
+            "stopped_word": False,
+            "tokens": [server.START_OF_SPEECH, *[server.AUDIO_TOKEN_LO + c for c in frame_codes]],
+        }
+
+    with pytest.raises(RuntimeError, match="orpheus_completion_truncated"):
+        server.synthesize_speech(
+            "Hello",
+            speaker_id="salt_eng_0001",
+            snac_session=StubSnac(),
+            llama_requester=fail_truncated,
+        )
+
     server._llama_request_json = fake_llama
     server._llama_is_ready = lambda: True
     httpd = server.ThreadingHTTPServer(("127.0.0.1", 0), server.Handler)
@@ -357,6 +389,12 @@ def test_orpheus_server_http_contract_with_stubs() -> None:
                 ).status_code
                 == 422
             )
+            overlong = http.post(
+                f"{base}/v1/synthesize",
+                json={"text": "A" * (server.MAX_TTS_CHARS + 5), "language": "en"},
+            )
+            assert overlong.status_code == 422
+            assert overlong.json()["error"] == "text_too_long_for_orpheus"
 
             # Single-flight lock busy path -> 503.
             assert server._synth_lock.acquire(blocking=False)
@@ -390,3 +428,51 @@ def test_orpheus_server_http_contract_with_stubs() -> None:
             assert cached.audio.startswith(b"RIFF")
     finally:
         httpd.shutdown()
+
+
+def test_tts_chain_shares_deadline_budget_across_local_and_cloud(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import ssra_voice
+
+    reset_cloudflare_neuron_usage_for_tests()
+    seen_timeouts: list[float] = []
+    fake_now = [1000.0]
+
+    def fake_monotonic() -> float:
+        return fake_now[0]
+
+    def failing_local(request: httpx.Request) -> httpx.Response:
+        fake_now[0] += 36.0  # local burns 36 s of the 40 s chain budget
+        return httpx.Response(503, json={"error": "timeout"})
+
+    def fake_post(url: str, **kwargs: Any) -> httpx.Response:
+        timeout = float(kwargs.get("timeout", 0.0))
+        seen_timeouts.append(timeout)
+        fake_now[0] += 3.5  # exhaust remaining budget before next target
+        return httpx.Response(502, content=b"bad gateway")
+
+    monkeypatch.setattr(ssra_voice.time, "monotonic", fake_monotonic)
+    monkeypatch.setattr(httpx, "post", fake_post)
+    local_client = LocalOrpheusTtsClient(
+        "http://127.0.0.1:8004", transport=httpx.MockTransport(failing_local)
+    )
+    res = synthesize_with_cloudflare_fallback(
+        "PAYE is due monthly.",
+        locale=LocaleCode.EN,
+        local_synthesizer=local_client,
+        env={
+            "FLAG_CLOUDFLARE_FALLBACK": "true",
+            "CLOUDFLARE_ACCOUNT_ID": "acct-test",
+            "CLOUDFLARE_API_TOKEN": "tok-test",
+            "CF_AIG_GATEWAY": "gw-test",
+            "CF_AIG_TOKEN": "aig-test",
+            "CF_ALLOW_DIRECT_REST_FALLBACK": "true",
+            "GEMINI_API_KEY": "gem-test",
+        },
+    )
+    assert TTS_CHAIN_DEADLINE_BUDGET_SECONDS == 40.0
+    assert res.backend == "error"
+    assert len(seen_timeouts) == 1
+    assert 0.0 < seen_timeouts[0] <= 4.0  # capped to remaining chain deadline, skipping Gemini
+    reset_cloudflare_neuron_usage_for_tests()

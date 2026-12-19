@@ -107,12 +107,15 @@ def run_regression_suite(
     assert tts_chain[2].get("provider") == "cloudflare_workers_ai", (
         f"Expected Cloudflare Workers AI at TTS tier 3: {tts_chain}"
     )
-    assert cf_cfg.get("stt_fallback_active") is True, (
-        f"Expected stt_fallback_active=True on target {base}: {cf_cfg}"
-    )
-    assert cf_cfg.get("tts_fallback_active") is True, (
-        f"Expected tts_fallback_active=True on target {base}: {cf_cfg}"
-    )
+    engines = status_body.get("speech_engines") or {}
+    if not require_primary_asr or not (engines.get("stt") or {}).get("local"):
+        assert cf_cfg.get("stt_fallback_active") is True, (
+            f"Expected stt_fallback_active=True on target {base}: {cf_cfg}"
+        )
+    if not require_primary_tts or not (engines.get("tts") or {}).get("local"):
+        assert cf_cfg.get("tts_fallback_active") is True, (
+            f"Expected tts_fallback_active=True on target {base}: {cf_cfg}"
+        )
     results.append(
         {
             "check": "1_voice_status_and_fallback_chain",
