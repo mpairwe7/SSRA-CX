@@ -380,7 +380,9 @@ def test_local_whisper_circuit_breaker_health_and_deadline(
         if calls == 1:
             return httpx.Response(422, json={"error": "unsupported"})  # must NOT trip breaker
         if calls <= 3:
-            return httpx.Response(503, json={"error": "busy"})  # 2 transient failures open breaker
+            return httpx.Response(503, json={"error": "busy"})  # slot contention must NOT trip
+        if calls <= 5:
+            return httpx.Response(503, json={"error": "loading"})  # 2 unhealthy 503s open breaker
         return httpx.Response(200, json={"text": "PAYE due date", "no_speech_prob": 0.01})
 
     client = LocalWhisperAsrClient(
@@ -395,6 +397,10 @@ def test_local_whisper_circuit_breaker_health_and_deadline(
 
     with pytest.raises(RuntimeError, match="HTTP 422"):
         client(_WAV, "din")
+    assert client.circuit_state == "closed"
+    for _ in range(2):
+        with pytest.raises(RuntimeError, match="HTTP 503"):
+            client(_WAV, "en")
     assert client.circuit_state == "closed"
 
     with pytest.raises(RuntimeError, match="HTTP 503"):
@@ -452,6 +458,34 @@ def test_local_whisper_circuit_breaker_health_and_deadline(
     assert asr_res["status"] == "degraded"
     assert len(seen_timeouts) == 1 and 0.0 < seen_timeouts[0] <= 4.0
     slow_client.close()
+
+    # Expired ASR deadline must skip cloud dispatch AND avoid debiting Cloudflare daily neurons.
+    reset_cloudflare_neuron_usage_for_tests()
+    cf_env = {
+        "FLAG_CLOUDFLARE_FALLBACK": "true",
+        "CLOUDFLARE_ACCOUNT_ID": "acct-test",
+        "CLOUDFLARE_API_TOKEN": "tok-test",
+        "CF_AIG_GATEWAY": "gw-test",
+        "CF_AIG_TOKEN": "aig-test",
+        "CF_ALLOW_DIRECT_REST_FALLBACK": "true",
+        "GEMINI_API_KEY": "gem-test",
+    }
+
+    def expired_local(request: httpx.Request) -> httpx.Response:
+        fake_now[0] += 41.0  # exhausts full 40 s chain deadline
+        return httpx.Response(503, json={"error": "timeout"})
+
+    expired_cli = LocalWhisperAsrClient(
+        "http://127.0.0.1:8003", transport=httpx.MockTransport(expired_local)
+    )
+    seen_before = len(seen_timeouts)
+    expired_res = transcribe_with_cloudflare_fallback(
+        _WAV, locale=LocaleCode.EN, local_transcriber=expired_cli, env=cf_env
+    )
+    assert expired_res["status"] == "degraded"
+    assert len(seen_timeouts) == seen_before
+    assert ssra_voice.get_cloudflare_voice_fallback_config(cf_env).neurons_used_today == 0
+    expired_cli.close()
 
     # Transport exceptions, non-JSON /healthz, and malformed /transcribe JSON trip the breaker safely.
     bad_calls = 0

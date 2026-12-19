@@ -5047,17 +5047,19 @@ def _synthesize_uncached_chain(
             latency_ms=0.0,
             error=f"Local TTS unavailable ({last_err or 'none'}) and Cloudflare fallback not active",
         )
-    if not consume_cloudflare_neurons(
-        CF_NEURONS_PER_SPEECH_REQUEST, budget=cf_cfg.neuron_daily_budget
-    ):
-        return TtsCachedAudio(
-            audio=b"",
-            backend="error",
-            voice=resolved_voice,
-            language=locale.value,
-            latency_ms=0.0,
-            error="Cloudflare daily neuron budget exhausted",
-        )
+
+    quota_reserved = False
+
+    def _reserve_tts_quota() -> bool:
+        nonlocal quota_reserved
+        if quota_reserved:
+            return True
+        if consume_cloudflare_neurons(
+            CF_NEURONS_PER_SPEECH_REQUEST, budget=cf_cfg.neuron_daily_budget
+        ):
+            quota_reserved = True
+            return True
+        return False
 
     src = os.environ if env is None else env
     gem_key = src.get("GEMINI_API_KEY", "").strip()
@@ -5080,6 +5082,15 @@ def _synthesize_uncached_chain(
                 if remaining <= 1.0:
                     last_err = last_err or "TimeoutException"
                     break
+                if not _reserve_tts_quota():
+                    return TtsCachedAudio(
+                        audio=b"",
+                        backend="error",
+                        voice=resolved_voice,
+                        language=locale.value,
+                        latency_ms=0.0,
+                        error="Cloudflare daily neuron budget exhausted",
+                    )
                 stage_timeout = min(cf_timeout, remaining)
                 try:
                     payload: dict[str, Any] = (
@@ -5127,6 +5138,15 @@ def _synthesize_uncached_chain(
 
     gem_remaining = chain_deadline - time.monotonic()
     if gem_key and gem_remaining > 1.0:
+        if not _reserve_tts_quota():
+            return TtsCachedAudio(
+                audio=b"",
+                backend="error",
+                voice=resolved_voice,
+                language=locale.value,
+                latency_ms=0.0,
+                error="Cloudflare daily neuron budget exhausted",
+            )
         if cf_transport_failed:
             _CF_TRANSPORT_COOLDOWN["until"] = time.monotonic() + 180.0
         t0_gem = time.perf_counter()
@@ -5198,12 +5218,25 @@ DEFAULT_LOCAL_TTS_TIMEOUT_SECONDS = 34.0
 ASR_CHAIN_DEADLINE_BUDGET_SECONDS = 40.0
 
 
+def _is_busy_response(resp: Any) -> bool:
+    """Return True when a local speech server returns HTTP 503 solely because its single slot is busy."""
+    if getattr(resp, "status_code", None) != 503:
+        return False
+    try:
+        body = resp.json()
+    except ValueError:
+        return False
+    return isinstance(body, dict) and body.get("error") == "busy"
+
+
 class LocalSpeechCircuitBreaker:
-    """Thread-safe half-open circuit breaker for co-located CPU speech servers (ASR & TTS).
+    """Thread-safe generation-fenced half-open circuit breaker for co-located CPU speech servers.
 
     Opens after ``failure_threshold`` consecutive transient failures (5xx, timeouts, transport errors)
     so subsequent callers fail fast (< 1 ms) to fallback instead of stalling behind a loading or
-    saturated local model. Client capability rejections (HTTP 422) never trip the breaker.
+    saturated local model. Client capability rejections (HTTP 422) and transient single-slot ``503 busy``
+    contention responses never trip the breaker, and generation tokens prevent late responses from an
+    earlier epoch from settling another caller's active half-open probe.
     """
 
     def __init__(self, *, failure_threshold: int = 2, cooldown_seconds: float = 15.0) -> None:
@@ -5213,6 +5246,9 @@ class LocalSpeechCircuitBreaker:
         self._failures = 0
         self._open_until = 0.0
         self._half_open_probe_in_flight = False
+        self._epoch = 0
+        self._probe_seq = 0
+        self._active_probe_id = 0
 
     def state(self) -> Literal["closed", "open", "half_open"]:
         with self._lock:
@@ -5222,38 +5258,67 @@ class LocalSpeechCircuitBreaker:
                 return "open"
             return "half_open"
 
-    def allow_request(self) -> bool:
+    def acquire(self) -> tuple[int, int] | None:
+        """Admit a request and return a generation-fenced `(epoch, probe_id)` token, or None if open."""
         with self._lock:
             if self._open_until <= 0.0:
-                return True
+                return (self._epoch, 0)
             if time.monotonic() < self._open_until:
-                return False
+                return None
             if self._half_open_probe_in_flight:
-                return False
+                return None
             self._half_open_probe_in_flight = True
-            return True
+            self._probe_seq += 1
+            self._active_probe_id = self._probe_seq
+            return (self._epoch, self._active_probe_id)
 
-    def record_success(self) -> None:
+    def allow_request(self) -> bool:
+        return self.acquire() is not None
+
+    def record_success(self, token: tuple[int, int] | None = None) -> None:
         with self._lock:
+            if token is not None:
+                epoch, probe_id = token
+                if epoch != self._epoch:
+                    return
+                if self._half_open_probe_in_flight and probe_id != self._active_probe_id:
+                    return
+            was_open = self._open_until > 0.0
             self._failures = 0
             self._open_until = 0.0
             self._half_open_probe_in_flight = False
+            self._active_probe_id = 0
+            if was_open:
+                self._epoch += 1
 
-    def record_transient_failure(self) -> None:
+    def record_transient_failure(self, token: tuple[int, int] | None = None) -> None:
         with self._lock:
+            if token is not None:
+                epoch, probe_id = token
+                if epoch != self._epoch:
+                    return
+                if self._half_open_probe_in_flight and probe_id != self._active_probe_id:
+                    return
             self._failures += 1
             self._half_open_probe_in_flight = False
+            self._active_probe_id = 0
             if self._failures >= self.failure_threshold:
                 self._open_until = time.monotonic() + self.cooldown_seconds
+                self._epoch += 1
 
-    def release_probe_without_failure(self) -> None:
-        """Release a half-open probe slot on non-transient responses (e.g. HTTP 422) or cancellation.
+    def release_probe_without_failure(self, token: tuple[int, int] | None = None) -> None:
+        """Release a half-open probe slot on non-transient responses (422, 503 busy) or cancellation.
 
-        Preserves existing ``_failures`` and ``_open_until`` so an interleaved 422 never resets an
-        open/half-open circuit breaker or wipes consecutive transient failure counts.
+        Preserves existing ``_failures`` and ``_open_until`` and verifies token ownership so an
+        interleaved or stale response never releases another request's half-open probe slot.
         """
         with self._lock:
+            if token is not None:
+                epoch, probe_id = token
+                if epoch != self._epoch or probe_id == 0 or probe_id != self._active_probe_id:
+                    return
             self._half_open_probe_in_flight = False
+            self._active_probe_id = 0
 
 
 class LocalOrpheusTtsClient:
@@ -5289,6 +5354,7 @@ class LocalOrpheusTtsClient:
         )
         self._client_lock = threading.Lock()
         self._http_client: Any | None = None
+        self._health_lock = threading.Lock()
         self._health_cache: tuple[float, dict[str, Any]] | None = None
 
     @property
@@ -5318,37 +5384,38 @@ class LocalOrpheusTtsClient:
             self._http_client = None
 
     def health_status(self, *, cache_ttl_seconds: float = 5.0) -> dict[str, Any]:
-        """Non-blocking cached /healthz snapshot for truthful /v1/voice/status telemetry."""
+        """TTL-cached `/healthz` snapshot (synchronous and coalesced on refresh)."""
         import httpx
 
-        now = time.monotonic()
-        if self._health_cache is not None and (now - self._health_cache[0]) < cache_ttl_seconds:
-            snap = dict(self._health_cache[1])
-            snap["circuit_state"] = self._breaker.state()
-            return snap
-        ready = False
-        details: dict[str, Any] = {}
-        try:
-            resp = self._get_client().get(
-                self.health_endpoint, timeout=httpx.Timeout(1.0, connect=0.5)
-            )
-            ready = resp.status_code == 200
-            try:
-                body = resp.json()
-                if isinstance(body, dict):
-                    details = body
-            except ValueError:
-                details = {}
-        except Exception:
+        with self._health_lock:
+            now = time.monotonic()
+            if self._health_cache is not None and (now - self._health_cache[0]) < cache_ttl_seconds:
+                snap = dict(self._health_cache[1])
+                snap["circuit_state"] = self._breaker.state()
+                return snap
             ready = False
-        result: dict[str, Any] = {
-            "configured": True,
-            "ready": ready,
-            "circuit_state": self._breaker.state(),
-            "details": details,
-        }
-        self._health_cache = (now, result)
-        return dict(result)
+            details: dict[str, Any] = {}
+            try:
+                resp = self._get_client().get(
+                    self.health_endpoint, timeout=httpx.Timeout(1.0, connect=0.5)
+                )
+                ready = resp.status_code == 200
+                try:
+                    body = resp.json()
+                    if isinstance(body, dict):
+                        details = body
+                except ValueError:
+                    details = {}
+            except Exception:
+                ready = False
+            result: dict[str, Any] = {
+                "configured": True,
+                "ready": ready,
+                "circuit_state": self._breaker.state(),
+                "details": details,
+            }
+            self._health_cache = (time.monotonic(), result)
+            return dict(result)
 
     def synthesize(
         self,
@@ -5360,7 +5427,8 @@ class LocalOrpheusTtsClient:
     ) -> TtsCachedAudio:
         import httpx
 
-        if not self._breaker.allow_request():
+        token = self._breaker.acquire()
+        if token is None:
             raise RuntimeError("local_speech_circuit_open")
         effective_timeout = (
             self.timeout_seconds
@@ -5378,28 +5446,28 @@ class LocalOrpheusTtsClient:
                     timeout=httpx.Timeout(effective_timeout, connect=2.0),
                 )
             except Exception:
-                self._breaker.record_transient_failure()
+                self._breaker.record_transient_failure(token)
                 settled = True
                 raise
             if resp.status_code != 200:
-                if resp.status_code in {400, 413, 422}:
-                    self._breaker.release_probe_without_failure()
+                if resp.status_code in {400, 413, 422} or _is_busy_response(resp):
+                    self._breaker.release_probe_without_failure(token)
                 else:
-                    self._breaker.record_transient_failure()
+                    self._breaker.record_transient_failure(token)
                 settled = True
                 raise RuntimeError(f"local Orpheus GGUF TTS returned HTTP {resp.status_code}")
             audio_bytes = resp.content
             if len(audio_bytes) > MAX_COMPRESSED_AUDIO_BYTES or not looks_like_valid_audio_bytes(
                 audio_bytes
             ):
-                self._breaker.record_transient_failure()
+                self._breaker.record_transient_failure(token)
                 settled = True
                 raise RuntimeError("local Orpheus GGUF TTS returned invalid or oversized audio")
-            self._breaker.record_success()
+            self._breaker.record_success(token)
             settled = True
         finally:
             if not settled:
-                self._breaker.release_probe_without_failure()
+                self._breaker.release_probe_without_failure(token)
         elapsed_ms = round((time.perf_counter() - t0) * 1000.0, 2)
         return TtsCachedAudio(
             audio=audio_bytes,
@@ -5473,6 +5541,7 @@ class LocalWhisperAsrClient:
         )
         self._client_lock = threading.Lock()
         self._http_client: Any | None = None
+        self._health_lock = threading.Lock()
         self._health_cache: tuple[float, dict[str, Any]] | None = None
 
     @property
@@ -5502,37 +5571,38 @@ class LocalWhisperAsrClient:
             self._http_client = None
 
     def health_status(self, *, cache_ttl_seconds: float = 5.0) -> dict[str, Any]:
-        """Non-blocking cached /healthz snapshot for truthful /v1/voice/status telemetry."""
+        """TTL-cached `/healthz` snapshot (synchronous and coalesced on refresh)."""
         import httpx
 
-        now = time.monotonic()
-        if self._health_cache is not None and (now - self._health_cache[0]) < cache_ttl_seconds:
-            snap = dict(self._health_cache[1])
-            snap["circuit_state"] = self._breaker.state()
-            return snap
-        ready = False
-        details: dict[str, Any] = {}
-        try:
-            resp = self._get_client().get(
-                self.health_endpoint, timeout=httpx.Timeout(1.0, connect=0.5)
-            )
-            ready = resp.status_code == 200
-            try:
-                body = resp.json()
-                if isinstance(body, dict):
-                    details = body
-            except ValueError:
-                details = {}
-        except Exception:
+        with self._health_lock:
+            now = time.monotonic()
+            if self._health_cache is not None and (now - self._health_cache[0]) < cache_ttl_seconds:
+                snap = dict(self._health_cache[1])
+                snap["circuit_state"] = self._breaker.state()
+                return snap
             ready = False
-        result: dict[str, Any] = {
-            "configured": True,
-            "ready": ready,
-            "circuit_state": self._breaker.state(),
-            "details": details,
-        }
-        self._health_cache = (now, result)
-        return dict(result)
+            details: dict[str, Any] = {}
+            try:
+                resp = self._get_client().get(
+                    self.health_endpoint, timeout=httpx.Timeout(1.0, connect=0.5)
+                )
+                ready = resp.status_code == 200
+                try:
+                    body = resp.json()
+                    if isinstance(body, dict):
+                        details = body
+                except ValueError:
+                    details = {}
+            except Exception:
+                ready = False
+            result: dict[str, Any] = {
+                "configured": True,
+                "ready": ready,
+                "circuit_state": self._breaker.state(),
+                "details": details,
+            }
+            self._health_cache = (time.monotonic(), result)
+            return dict(result)
 
     def transcribe_with_outcome(
         self,
@@ -5544,7 +5614,8 @@ class LocalWhisperAsrClient:
         """Transcribe audio and return a request-local (text, outcome) tuple safe for concurrent callers."""
         import httpx
 
-        if not self._breaker.allow_request():
+        token = self._breaker.acquire()
+        if token is None:
             raise RuntimeError("local_speech_circuit_open")
         effective_timeout = (
             self.timeout_seconds
@@ -5562,29 +5633,29 @@ class LocalWhisperAsrClient:
                     timeout=httpx.Timeout(effective_timeout, connect=2.0),
                 )
             except Exception:
-                self._breaker.record_transient_failure()
+                self._breaker.record_transient_failure(token)
                 settled = True
                 raise
             if resp.status_code != 200:
-                if resp.status_code in {400, 413, 422}:
-                    self._breaker.release_probe_without_failure()
+                if resp.status_code in {400, 413, 422} or _is_busy_response(resp):
+                    self._breaker.release_probe_without_failure(token)
                 else:
-                    self._breaker.record_transient_failure()
+                    self._breaker.record_transient_failure(token)
                 settled = True
                 raise RuntimeError(f"local faster-whisper ASR returned HTTP {resp.status_code}")
             try:
                 payload = resp.json()
                 result = _evaluate_local_transcript(payload)
             except Exception:
-                self._breaker.record_transient_failure()
+                self._breaker.record_transient_failure(token)
                 settled = True
                 raise
-            self._breaker.record_success()
+            self._breaker.record_success(token)
             settled = True
             return result
         finally:
             if not settled:
-                self._breaker.release_probe_without_failure()
+                self._breaker.release_probe_without_failure(token)
 
     def __call__(self, audio_bytes: bytes, locale: str) -> str:
         text, _ = self.transcribe_with_outcome(audio_bytes, locale)
@@ -5722,17 +5793,19 @@ def transcribe_with_cloudflare_fallback(
             "locale": locale.value,
             "error": f"Local ASR unavailable ({last_err or 'none'}) and Cloudflare STT fallback not active",
         }
-    if not consume_cloudflare_neurons(
-        CF_NEURONS_PER_SPEECH_REQUEST, budget=cf_cfg.neuron_daily_budget
-    ):
-        return {
-            "status": "degraded",
-            "text": "",
-            "backend": "unavailable",
-            "model": ASR_MODEL_BY_LOCALE[locale],
-            "locale": locale.value,
-            "error": "Cloudflare daily neuron budget exhausted",
-        }
+
+    quota_reserved = False
+
+    def _reserve_asr_quota() -> bool:
+        nonlocal quota_reserved
+        if quota_reserved:
+            return True
+        if consume_cloudflare_neurons(
+            CF_NEURONS_PER_SPEECH_REQUEST, budget=cf_cfg.neuron_daily_budget
+        ):
+            quota_reserved = True
+            return True
+        return False
 
     src = os.environ if env is None else env
     gem_key = src.get("GEMINI_API_KEY", "").strip()
@@ -5751,6 +5824,15 @@ def transcribe_with_cloudflare_fallback(
                 if remaining <= 1.0:
                     last_err = last_err or "TimeoutException"
                     break
+                if not _reserve_asr_quota():
+                    return {
+                        "status": "degraded",
+                        "text": "",
+                        "backend": "unavailable",
+                        "model": ASR_MODEL_BY_LOCALE[locale],
+                        "locale": locale.value,
+                        "error": "Cloudflare daily neuron budget exhausted",
+                    }
                 stage_timeout = min(cf_timeout, remaining)
                 try:
                     with _prefer_ipv4_getaddrinfo():
@@ -5786,6 +5868,15 @@ def transcribe_with_cloudflare_fallback(
 
     gem_remaining = chain_deadline - time.monotonic()
     if gem_key and gem_remaining > 1.0:
+        if not _reserve_asr_quota():
+            return {
+                "status": "degraded",
+                "text": "",
+                "backend": "unavailable",
+                "model": ASR_MODEL_BY_LOCALE[locale],
+                "locale": locale.value,
+                "error": "Cloudflare daily neuron budget exhausted",
+            }
         if cf_transport_failed:
             _CF_TRANSPORT_COOLDOWN["until"] = time.monotonic() + 180.0
         if audio_bytes.startswith(b"RIFF"):

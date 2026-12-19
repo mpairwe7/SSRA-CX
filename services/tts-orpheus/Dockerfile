@@ -102,7 +102,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     SSRA_TTS_LLAMA_HOST="127.0.0.1" \
     SSRA_TTS_LLAMA_PORT=8005 \
     SSRA_TTS_LLAMA_TIMEOUT_SECONDS=32 \
-    SSRA_TTS_CHUNK_MAX_CHARS=180 \
+    SSRA_TTS_CHUNK_MAX_CHARS=auto \
     SSRA_TTS_SNAC_ONNX_PATH="/models/snac_24khz_decoder.onnx"
 
 RUN LD_LIBRARY_PATH=/opt/llama-cpp:/opt/native-libs:/usr/local/lib ldd /opt/llama-cpp/llama-server > /tmp/llama-ldd.txt && \

@@ -91,7 +91,8 @@ def _resolve_beam_size(raw: str | None, cpu_threads: int) -> int:
 
 
 BEAM_SIZE = _resolve_beam_size(os.environ.get("SSRA_ASR_BEAM_SIZE"), CPU_THREADS)
-MAX_NEW_TOKENS = max(32, min(448, int(os.environ.get("SSRA_ASR_MAX_NEW_TOKENS", "224"))))
+# Reserve 4 tokens for faster-whisper's multilingual timestamp-free prompt within Whisper's 448 cap.
+MAX_NEW_TOKENS = max(32, min(444, int(os.environ.get("SSRA_ASR_MAX_NEW_TOKENS", "224"))))
 VAD_MIN_SILENCE_MS = max(100, int(os.environ.get("SSRA_ASR_VAD_MIN_SILENCE_MS", "350")))
 VAD_SPEECH_PAD_MS = max(50, int(os.environ.get("SSRA_ASR_VAD_SPEECH_PAD_MS", "200")))
 SILENCE_PEAK_THRESHOLD = 1e-4
@@ -387,11 +388,14 @@ class Handler(BaseHTTPRequestHandler):
         if urlparse(self.path).path != "/healthz":
             self._json(404, {"error": "not_found"})
             return
-        if _state["model"] is not None:
+        with _lock:
+            model_loaded = _state["model"] is not None
             completed = int(_state["completed_requests"])
-            avg_decode_ms = (
-                round(float(_state["total_decode_ms"]) / completed, 1) if completed > 0 else 0.0
-            )
+            total_decode_ms = float(_state["total_decode_ms"])
+            silence_bypasses = int(_state["silence_fast_bypasses"])
+            warmup_ms = _state["warmup_ms"]
+        if model_loaded:
+            avg_decode_ms = round(total_decode_ms / completed, 1) if completed > 0 else 0.0
             self._json(
                 200,
                 {
@@ -401,9 +405,9 @@ class Handler(BaseHTTPRequestHandler):
                     "beam_size": BEAM_SIZE,
                     "max_new_tokens": MAX_NEW_TOKENS,
                     "cpu_threads": CPU_THREADS,
-                    "warmup_ms": _state["warmup_ms"],
+                    "warmup_ms": warmup_ms,
                     "completed_requests": completed,
-                    "silence_fast_bypasses": int(_state["silence_fast_bypasses"]),
+                    "silence_fast_bypasses": silence_bypasses,
                     "avg_decode_ms": avg_decode_ms,
                 },
             )

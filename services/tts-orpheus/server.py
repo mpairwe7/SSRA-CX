@@ -93,7 +93,7 @@ LLAMA_HOST = os.environ.get("SSRA_TTS_LLAMA_HOST", "127.0.0.1")
 LLAMA_PORT = int(os.environ.get("SSRA_TTS_LLAMA_PORT", "8005"))
 MAX_BODY_BYTES = max(1024, int(os.environ.get("SSRA_TTS_MAX_BODY_BYTES", "65536")))
 MAX_TTS_CHARS = max(32, int(os.environ.get("SSRA_TTS_MAX_CHARS", "480")))
-LLAMA_TIMEOUT_SECONDS = max(2.0, float(os.environ.get("SSRA_TTS_LLAMA_TIMEOUT_SECONDS", "32.0")))
+LLAMA_TIMEOUT_SECONDS = max(3.0, float(os.environ.get("SSRA_TTS_LLAMA_TIMEOUT_SECONDS", "32.0")))
 _SENTENCE_SPLIT_RE = re.compile(r"(?<=[.!?;])\s+")
 _CLAUSE_SPLIT_RE = re.compile(r"(?<=,)\s+")
 
@@ -259,13 +259,20 @@ def _flatten_floats(obj: Any) -> list[float]:
 
 
 def _split_long_unit_on_words(unit: str, max_chars: int) -> list[str]:
-    """Word-boundary fallback so unpunctuated text > max_chars still fits the per-chunk token cap."""
+    """Word-boundary fallback (with hard-limit slicing for oversized single words)."""
     words = unit.split()
     if not words:
         return []
     out: list[str] = []
     buf = ""
     for word in words:
+        if len(word) > max_chars:
+            if buf:
+                out.append(buf)
+                buf = ""
+            for idx in range(0, len(word), max_chars):
+                out.append(word[idx : idx + max_chars])
+            continue
         if not buf:
             buf = word
         elif len(buf) + 1 + len(word) <= max_chars:
@@ -663,14 +670,15 @@ def synthesize_speech_with_metrics(
     if not chunks:
         raise ValueError("empty_text")
 
-    deadline = time.monotonic() + max(2.0, request_timeout_seconds)
+    deadline = time.monotonic() + max(3.0, request_timeout_seconds)
     pcm_chunks: list[Any] = []
     total_frames = 0
     vocoder_ms = 0.0
 
-    for chunk in chunks:
+    for idx, chunk in enumerate(chunks):
         remaining = deadline - time.monotonic()
-        if remaining < 2.0:
+        min_budget = 0.5 if idx == 0 else 2.0
+        if remaining < min_budget:
             raise TimeoutError("orpheus_chunk_deadline_exceeded")
 
         tagged = f"{speaker_id}: {chunk}"
@@ -685,13 +693,13 @@ def synthesize_speech_with_metrics(
             raise RuntimeError(f"orpheus_tokenize_failed:{tok_status}")
 
         remaining = deadline - time.monotonic()
-        if remaining < 2.0:
+        if remaining < min_budget:
             raise TimeoutError("orpheus_chunk_deadline_exceeded")
 
         prompt_ids = build_prompt_token_ids(tok_body["tokens"])
         n_predict = compute_max_predict_tokens(chunk, max_tokens_cap=max_tokens_cap)
         # Reserve 1.5 s headroom for SNAC ONNX decode & WAV encoding inside the request budget.
-        completion_timeout = max(1.0, remaining - 1.5)
+        completion_timeout = max(0.5, remaining - 1.5)
         comp_status, comp_body = _call_llama_with_timeout(
             requester,
             "POST",
@@ -714,6 +722,8 @@ def synthesize_speech_with_metrics(
             raise RuntimeError(f"orpheus_completion_failed:{comp_status}")
         if _completion_hit_token_limit(comp_body):
             raise RuntimeError("orpheus_completion_truncated")
+        if time.monotonic() >= deadline:
+            raise TimeoutError("orpheus_chunk_deadline_exceeded")
 
         audio_codes = extract_audio_tokens(comp_body)
         t_voc = time.monotonic()
@@ -835,10 +845,14 @@ class Handler(BaseHTTPRequestHandler):
         if urlparse(self.path).path != "/healthz":
             self._json(404, {"error": "not_found"})
             return
-        snac_ok = _state["snac"] is not None
+        with _lock:
+            snac_ok = _state["snac"] is not None
+            completed = int(_state["completed_requests"])
+            total_ms = float(_state["total_latency_ms"])
+            failed = int(_state["failed_requests"])
+            snac_warmup_ms = _state["snac_warmup_ms"]
         llama_ok = _llama_is_ready() if snac_ok else False
-        completed = int(_state["completed_requests"])
-        avg_ms = round(float(_state["total_latency_ms"]) / completed, 1) if completed > 0 else 0.0
+        avg_ms = round(total_ms / completed, 1) if completed > 0 else 0.0
         if snac_ok and llama_ok:
             self._json(
                 200,
@@ -851,9 +865,9 @@ class Handler(BaseHTTPRequestHandler):
                     "cpu_threads": CPU_THREADS,
                     "max_tokens_cap": MAX_TOKENS_CAP,
                     "chunk_max_chars": CHUNK_MAX_CHARS,
-                    "snac_warmup_ms": _state["snac_warmup_ms"],
+                    "snac_warmup_ms": snac_warmup_ms,
                     "completed_requests": completed,
-                    "failed_requests": int(_state["failed_requests"]),
+                    "failed_requests": failed,
                     "avg_latency_ms": avg_ms,
                 },
             )

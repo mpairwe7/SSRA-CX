@@ -533,13 +533,17 @@ def test_orpheus_chunking_crossfade_warmup_and_circuit_breaker(
     # Sentence chunking keeps short inputs single-chunk and splits long multi-sentence inputs cleanly.
     assert server.split_tts_chunks("   ") == []
     assert server.split_tts_chunks("PAYE is due monthly.", max_chars=80) == ["PAYE is due monthly."]
+    chunk_cap = 65
     chunks = server.split_tts_chunks(
         "PAYE monthly returns are due on the 15th. Business Profit Tax is due annually; "
         "contact SSRA Juba office, or visit the e-Tax portal for assistance.",
-        max_chars=65,
+        max_chars=chunk_cap,
     )
     assert len(chunks) >= 3
-    assert all(len(c) <= 80 for c in chunks)
+    assert all(len(c) <= chunk_cap for c in chunks)
+    # Oversized single words (> max_chars) are split at the hard limit rather than bypassing it.
+    long_word_chunks = server.split_tts_chunks("a" * 181, max_chars=110)
+    assert len(long_word_chunks) == 2 and all(len(c) <= 110 for c in long_word_chunks)
 
     # Audio polish removes DC offset and cross-fades multi-chunk waveforms cleanly.
     dc_chunk = [0.5] * 400
@@ -614,21 +618,35 @@ def test_orpheus_chunking_crossfade_warmup_and_circuit_breaker(
     fake_now = [3000.0]
     monkeypatch.setattr(ssra_voice.time, "monotonic", lambda: fake_now[0])
     breaker = LocalSpeechCircuitBreaker(failure_threshold=2, cooldown_seconds=10.0)
-    assert breaker.state() == "closed" and breaker.allow_request() is True
-    breaker.record_transient_failure()
     assert breaker.state() == "closed"
-    breaker.record_transient_failure()
-    assert breaker.state() == "open" and breaker.allow_request() is False
+    tok_a = breaker.acquire()
+    tok_b = breaker.acquire()
+    tok_c = breaker.acquire()
+    assert tok_a is not None and tok_b is not None and tok_c is not None
+    breaker.record_transient_failure(tok_b)
+    assert breaker.state() == "closed"
+    breaker.record_transient_failure(tok_c)
+    assert breaker.state() == "open" and breaker.acquire() is None
     fake_now[0] += 11.0
     assert breaker.state() == "half_open"
-    assert breaker.allow_request() is True
-    assert breaker.allow_request() is False  # single probe in flight
-    # Interleaved HTTP 422 releases only the probe slot without closing/resetting the breaker.
-    breaker.release_probe_without_failure()
+    tok_d = breaker.acquire()
+    assert tok_d is not None
+    assert breaker.acquire() is None  # single probe in flight
+    # Late stale response from closed epoch (A) and wrong probe id must NOT settle D's active probe.
+    breaker.release_probe_without_failure(tok_a)
+    breaker.record_success(tok_a)
+    breaker.record_transient_failure(tok_a)
+    breaker.record_success((tok_d[0], 999))
+    breaker.record_transient_failure((tok_d[0], 999))
+    assert breaker.allow_request() is False
+    # Active probe D returning HTTP 422 releases only its own slot without resetting the breaker.
+    breaker.release_probe_without_failure(tok_d)
     assert breaker.state() == "half_open"
-    assert breaker.allow_request() is True
-    breaker.record_success()
+    tok_e = breaker.acquire()
+    assert tok_e is not None
+    breaker.record_success(tok_e)
     assert breaker.state() == "closed"
+    assert breaker.allow_request() is True
 
     # Risk 2 regression: TtsPhraseCache must NEVER pin cloud fallback audio across cold boot.
     from ssra_voice import TtsCachedAudio, TtsPhraseCache
@@ -666,7 +684,7 @@ def test_orpheus_chunking_crossfade_warmup_and_circuit_breaker(
     word_chunks = server.split_tts_chunks(unpunctuated, max_chars=110)
     assert len(word_chunks) >= 3 and all(len(c) <= 110 for c in word_chunks)
 
-    # LocalOrpheusTtsClient honors circuit breaker + non-JSON health_status fallback.
+    # LocalOrpheusTtsClient ignores 503 busy for breaker state, opens on unhealthy 503, + health.
     hit_count = 0
 
     def tts_flaky(request: httpx.Request) -> httpx.Response:
@@ -675,7 +693,11 @@ def test_orpheus_chunking_crossfade_warmup_and_circuit_breaker(
             return httpx.Response(200, content=b"ok-plain")
         hit_count += 1
         if hit_count <= 2:
-            return httpx.Response(503, json={"error": "busy"})
+            return httpx.Response(503, json={"error": "busy"})  # slot contention must NOT trip
+        if hit_count == 3:
+            return httpx.Response(503, content=b"plain-unavailable")
+        if hit_count == 4:
+            return httpx.Response(503, json={"error": "llama_unavailable"})
         return httpx.Response(200, content=_WAV, headers={"Content-Type": "audio/wav"})
 
     tts_cli = LocalOrpheusTtsClient(
@@ -685,6 +707,10 @@ def test_orpheus_chunking_crossfade_warmup_and_circuit_breaker(
         cooldown_seconds=10.0,
     )
     assert tts_cli.health_status()["ready"] is True
+    for _ in range(2):
+        with pytest.raises(RuntimeError, match="HTTP 503"):
+            tts_cli("Hello", language="en", voice="ssra_eng_0001")
+    assert tts_cli.circuit_state == "closed"
     for _ in range(2):
         with pytest.raises(RuntimeError, match="HTTP 503"):
             tts_cli("Hello", language="en", voice="ssra_eng_0001")
