@@ -80,6 +80,7 @@ exclude = [
     "services/llm-sunflower",  # container-only (hash-locked requirements.txt), not a Python workspace member
     "services/asr-whisper",  # container-only CPU ASR server (hash-locked requirements.txt, ADR-0033)
     "services/tts-orpheus",  # container-only CPU Orpheus GGUF + SNAC ONNX TTS server (ADR-0039)
+    "services/tts-speecht5",  # container-only CPU SpeechT5 ONNX Tier-2 TTS fallback server (ADR-0039)
 ]
 
 [tool.uv.sources]
@@ -130,8 +131,8 @@ pythonVersion = "3.12"
 venvPath = "."
 venv = ".venv"
 include = ["libs", "services", "mcp-servers", "evals", "tools"]
-# services/asr-whisper and services/tts-orpheus run in their own hash-locked CPU venv (onnxruntime/numpy), checked by their tests instead.
-exclude = ["**/node_modules", "**/.venv", "**/__pycache__", "services/asr-whisper", "services/tts-orpheus"]
+# services/asr-whisper, services/tts-orpheus, and services/tts-speecht5 run in their own hash-locked CPU venv (onnxruntime/numpy), checked by their tests instead.
+exclude = ["**/node_modules", "**/.venv", "**/__pycache__", "services/asr-whisper", "services/tts-orpheus", "services/tts-speecht5"]
 reportMissingTypeStubs = false
 reportUnknownMemberType = false
 reportUnknownVariableType = false

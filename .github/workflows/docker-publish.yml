@@ -47,6 +47,7 @@ on:
       - "infra/space/**"
       - "services/llm-sunflower/**"
       - "services/tts-orpheus/**"
+      - "services/tts-speecht5/**"
       - ".github/workflows/docker-publish.yml"
   workflow_dispatch:
     inputs:

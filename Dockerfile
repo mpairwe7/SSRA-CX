@@ -23,6 +23,8 @@ ARG ORPHEUS_SHA256=e72b7bbabfab1fe19772b54e805aab902d92e080d7dc3a4a46c7161eb95d7
 ARG SNAC_ONNX_REPO=onnx-community/snac_24khz-ONNX
 ARG SNAC_ONNX_REVISION=f317cdff7efb7b2a63148c9e68bbb0320fe629a1
 ARG SNAC_ONNX_SHA256=9e2991fce96c3b49c508304e656052f4f6b860fe8432164fcd976eee195fd4f0
+# Local Tier-2 CPU TTS fallback (ADR-039 Amendment): MIT SpeechT5 ONNX (pure 81-char vocab,
+# zero GPL espeak-ng, zero new deps) pinned inline and embedded exclusively in `space-rd` while OQ-018 is open.
 
 FROM node:24.23.0-trixie-slim@sha256:83079001d4ca6bf276035aa1c7b819b9542fc87a858a4fdc52ccc014bbf92143 AS node_runtime
 RUN mkdir -p /opt/node-libs && cp -a /usr/lib/*/libstdc++.so.6* /opt/node-libs/
@@ -56,6 +58,23 @@ FROM scratch AS snac_model
 ADD --checksum=sha256:9e2991fce96c3b49c508304e656052f4f6b860fe8432164fcd976eee195fd4f0 \
     https://huggingface.co/onnx-community/snac_24khz-ONNX/resolve/f317cdff7efb7b2a63148c9e68bbb0320fe629a1/onnx/decoder_model.onnx \
     /snac_24khz_decoder.onnx
+
+FROM scratch AS speecht5_model
+ADD --checksum=sha256:ebeeed288a988c958c48b454c97305c38e0d10cbd4caaa54954759a988ec6967 \
+    https://huggingface.co/Xenova/speecht5_tts/resolve/1723781b8ce2d02f0400c8337be04ae8ee3d6d56/onnx/encoder_model_int8.onnx \
+    /encoder_model_int8.onnx
+ADD --checksum=sha256:6366361cf39da790286a7fe96ab2af7bcbe9b6dc39aaa6b53c9f8e90e5f13fa0 \
+    https://huggingface.co/Xenova/speecht5_tts/resolve/1723781b8ce2d02f0400c8337be04ae8ee3d6d56/onnx/decoder_model_merged_fp16.onnx \
+    /decoder_model_merged_fp16.onnx
+ADD --checksum=sha256:26408d9b8b3e83e66a3ef614a5621b84cacdcabd81b3a6a2fa984eb788566e6c \
+    https://huggingface.co/Xenova/speecht5_tts/resolve/1723781b8ce2d02f0400c8337be04ae8ee3d6d56/onnx/decoder_postnet_and_vocoder.onnx \
+    /decoder_postnet_and_vocoder.onnx
+ADD --checksum=sha256:1381e2dfcd93595198d95641e3d39a949a2e4182b9861e4af4f48a7169eff630 \
+    https://huggingface.co/Xenova/speecht5_tts/resolve/1723781b8ce2d02f0400c8337be04ae8ee3d6d56/tokenizer.json \
+    /tokenizer.json
+ADD --checksum=sha256:7384027325428d6eda21f47213572541443f5864044295a2e5c07fbaaf372bb3 \
+    https://huggingface.co/datasets/Xenova/transformers.js-docs/resolve/542437c29cc5273cfd29e25c77696f2b349badd7/speaker_embeddings.bin \
+    /speaker_embeddings.bin
 
 # Hash-locked CPU ASR virtualenv (faster-whisper + CTranslate2; no torch/CUDA), isolated like the LLM.
 FROM ${PYTHON_IMAGE} AS asr_deps
@@ -129,6 +148,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     INTERNAL_RUNTIME_URL="http://127.0.0.1:8001" \
     SSRA_SUNFLOWER_ENABLED=0 \
     SSRA_LOCAL_TTS_ENABLED=0 \
+    SSRA_LOCAL_TTS_TIER2_ENABLED=0 \
     SSRA_LLM_COMPOSE_MODE=off \
     SSRA_ASR_ENABLED=1 \
     SSRA_ASR_MODEL="${ASR_REPO}" \
@@ -241,6 +261,8 @@ ENV SUNFLOWER_REPO="${SUNFLOWER_REPO}" \
     SSRA_TTS_CPU_THREADS=auto \
     SSRA_TTS_MAX_TOKENS=auto \
     SSRA_TTS_CHUNK_MAX_CHARS=auto \
+    SSRA_ORPHEUS_2VCPU_MAX_CHARS=auto \
+    SSRA_TTS_MIN_RMS=0.015 \
     SSRA_TTS_LLAMA_TIMEOUT_SECONDS=32 \
     SSRA_LOCAL_TTS_TIMEOUT_SECONDS=34 \
     LLM_MODEL="ssra-sovereign/sunflower-qwen3.5-9b" \
@@ -254,9 +276,10 @@ ENV SUNFLOWER_REPO="${SUNFLOWER_REPO}" \
     SSRA_LLM_MAX_TOKENS=160 \
     SSRA_LLM_MAX_TOKENS_CAP=512 \
     SSRA_SUNFLOWER_ENABLED=0 \
-    SSRA_LOCAL_TTS_ENABLED=0
+    SSRA_LOCAL_TTS_ENABLED=0 \
+    SSRA_LOCAL_TTS_TIER2_ENABLED=0
 USER 0:0
-RUN install -d /opt/llama-cpp /usr/share/licenses/sunflower /usr/share/licenses/orpheus-tts /usr/share/licenses/snac-24khz
+RUN install -d /opt/llama-cpp /opt/models /usr/share/licenses/sunflower /usr/share/licenses/orpheus-tts /usr/share/licenses/snac-24khz
 COPY --chown=10001:10001 LICENSE /usr/share/licenses/sunflower/LICENSE
 COPY --chown=10001:10001 LICENSE /usr/share/licenses/orpheus-tts/LICENSE
 COPY --chown=10001:10001 services/tts-orpheus/LICENSE.snac-mit /usr/share/licenses/snac-24khz/LICENSE
@@ -275,24 +298,46 @@ COPY --link --from=snac_model --chown=10001:10001 /snac_24khz_decoder.onnx /opt/
 USER 10001:10001
 
 # Stable target name used by the R&D-only publisher and Space deploy workflow.
+# SpeechT5 ONNX Tier-2 fallback assets and non-overridable pins live exclusively in `space-rd`.
 FROM space-with-sunflower AS space-rd
+LABEL ai.ssra.tts.tier2.model.repo="Xenova/speecht5_tts" \
+      ai.ssra.tts.tier2.model.revision="1723781b8ce2d02f0400c8337be04ae8ee3d6d56" \
+      ai.ssra.tts.tier2.model.sha256="6366361cf39da790286a7fe96ab2af7bcbe9b6dc39aaa6b53c9f8e90e5f13fa0" \
+      ai.ssra.tts.tier2.model.license="MIT"
 ENV SSRA_RUNTIME_MODE=reference \
     SSRA_DEPLOYMENT_STAGE=r-and-d \
     SSRA_SUNFLOWER_ENABLED=1 \
     SSRA_LLM_COMPOSE_MODE=rephrase \
     SSRA_LOCAL_TTS_ENABLED=1 \
-    SSRA_LOCAL_TTS_URL="http://127.0.0.1:8004"
+    SSRA_LOCAL_TTS_URL="http://127.0.0.1:8004" \
+    SPEECHT5_REPO="Xenova/speecht5_tts" \
+    SPEECHT5_REVISION="1723781b8ce2d02f0400c8337be04ae8ee3d6d56" \
+    SSRA_SPEECHT5_MODEL_DIR="/opt/models/speecht5" \
+    SSRA_SPEECHT5_HOST=127.0.0.1 \
+    SSRA_SPEECHT5_PORT=8006 \
+    SSRA_SPEECHT5_CPU_THREADS=auto \
+    SSRA_SPEECHT5_TIMEOUT_SECONDS=18 \
+    SSRA_LOCAL_TTS_TIER2_TIMEOUT_SECONDS=18 \
+    SSRA_LOCAL_TTS_TIER2_ENABLED=1 \
+    SSRA_LOCAL_TTS_TIER2_URL="http://127.0.0.1:8006"
+USER 0:0
+RUN install -d /opt/models/speecht5 /usr/share/licenses/speecht5-tts
+COPY --chown=10001:10001 services/tts-speecht5/LICENSE.speecht5-mit /usr/share/licenses/speecht5-tts/LICENSE
+COPY --link --from=speecht5_model --chown=10001:10001 / /opt/models/speecht5/
+USER 10001:10001
 
 # Sunflower/Orpheus-free rollback for the public R&D Space. Keep reference mode and the disclosure
 # active; the production `runtime` target remains fail-closed and is never used as a demo rollback.
 FROM runtime AS space-rd-weightless
 LABEL ai.ssra.deployment.stage="r-and-d" \
       ai.ssra.sunflower.enabled="false" \
-      ai.ssra.tts.enabled="false"
+      ai.ssra.tts.enabled="false" \
+      ai.ssra.tts.tier2.enabled="false"
 ENV SSRA_RUNTIME_MODE=reference \
     SSRA_DEPLOYMENT_STAGE=r-and-d \
     SSRA_SUNFLOWER_ENABLED=0 \
     SSRA_LOCAL_TTS_ENABLED=0 \
+    SSRA_LOCAL_TTS_TIER2_ENABLED=0 \
     SSRA_LLM_COMPOSE_MODE=off
 
 # Keep the default target last so production builds stay weightless while OQ-018 is open.

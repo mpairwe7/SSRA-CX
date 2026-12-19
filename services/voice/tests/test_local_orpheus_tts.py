@@ -100,11 +100,11 @@ def test_local_orpheus_errors_and_invalid_audio_fall_through() -> None:
         assert result.error is not None and "RuntimeError" in result.error
 
     invalid = _client(b"not-valid-audio")
-    with pytest.raises(RuntimeError, match="invalid or oversized"):
+    with pytest.raises(RuntimeError, match="invalid, silent, or oversized"):
         invalid("Hello", language="en", voice="ssra_eng_0001")
 
     oversized = _client(b"RIFF" + b"\x00" * (MAX_COMPRESSED_AUDIO_BYTES + 16))
-    with pytest.raises(RuntimeError, match="invalid or oversized"):
+    with pytest.raises(RuntimeError, match="invalid, silent, or oversized"):
         oversized("Hello", language="en", voice="ssra_eng_0001")
 
 
@@ -741,3 +741,215 @@ def test_orpheus_chunking_crossfade_warmup_and_circuit_breaker(
             err_tts("Hello", language="en", voice="ssra_eng_0001")
     assert err_tts.circuit_state == "open"
     err_tts.close()
+
+
+def test_orpheus_min_rms_guard_2vcpu_budget_handoff_and_wav_audibility() -> None:
+    import struct
+
+    from ssra_voice import TtsCachedAudio, TtsPhraseCache, has_audible_tts_audio
+
+    server = _server_module()
+
+    # 2-vCPU length budget resolver stays disabled (0) on >2 threads and defaults off unless configured.
+    assert server._resolve_cpu_max_chars("", 2) == 0
+    assert server._resolve_cpu_max_chars("0", 2) == 0
+    assert server._resolve_cpu_max_chars("auto", 2) == 8
+    assert server._resolve_cpu_max_chars("auto", 4) == 0
+    assert server._resolve_cpu_max_chars("32", 2) == 32
+
+    frame_codes = [
+        10,
+        4096 + 20,
+        2 * 4096 + 30,
+        3 * 4096 + 40,
+        4 * 4096 + 50,
+        5 * 4096 + 60,
+        6 * 4096 + 70,
+    ]
+
+    def fake_llama(
+        _method: str, path: str, _payload: dict[str, Any] | None = None, **_: Any
+    ) -> tuple[int, dict[str, Any]]:
+        if path == "/tokenize":
+            return 200, {"tokens": [1, 2, 3]}
+        return 200, {
+            "tokens": [
+                server.START_OF_SPEECH,
+                *[server.AUDIO_TOKEN_LO + c for c in frame_codes],
+                server.END_OF_SPEECH,
+            ]
+        }
+
+    class SilentSnac:
+        def __init__(self) -> None:
+            self.calls = 0
+
+        def run(self, _out: list[str], _feeds: dict[str, Any]) -> list[Any]:
+            self.calls += 1
+            return [[[[0.001, -0.001, 0.0005, -0.0005] * 32]]]
+
+    with pytest.raises(RuntimeError, match="orpheus_silent_audio_output"):
+        server.synthesize_speech_with_metrics(
+            "Hello.",
+            speaker_id="salt_eng_0001",
+            snac_session=SilentSnac(),
+            llama_requester=fake_llama,
+            min_output_rms=0.015,
+        )
+
+    # P2 regression: audible chunk 1 must NOT mask a silent chunk 2 on multi-chunk hosts.
+    class MixedSnac:
+        def __init__(self) -> None:
+            self.n = 0
+
+        def run(self, _out: list[str], _feeds: dict[str, Any]) -> list[Any]:
+            self.n += 1
+            if self.n == 1:
+                return [[[[0.3, -0.3, 0.25, -0.25] * 32]]]
+            return [[[[0.001, -0.001, 0.0005, -0.0005] * 32]]]
+
+    with pytest.raises(RuntimeError, match="orpheus_silent_audio_output:chunk_rms"):
+        server.synthesize_speech_with_metrics(
+            "First sentence for SSRA. Second sentence for PAYE filing deadlines.",
+            speaker_id="salt_eng_0001",
+            snac_session=MixedSnac(),
+            llama_requester=fake_llama,
+            chunk_max_chars=48,
+            min_output_rms=0.015,
+        )
+
+    # HTTP handler returns non-breaker-tripping 503 on ORPHEUS_CPU_MAX_CHARS exceedance and on silent audio.
+    silent_snac = SilentSnac()
+    server._state["snac"] = silent_snac
+    server._llama_request_json = fake_llama
+    server._llama_is_ready = lambda: True
+    orig_cap = server.ORPHEUS_CPU_MAX_CHARS
+    server.ORPHEUS_CPU_MAX_CHARS = 24
+    httpd = server.ThreadingHTTPServer(("127.0.0.1", 0), server.Handler)
+    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    base = f"http://127.0.0.1:{httpd.server_address[1]}"
+    try:
+        with httpx.Client(trust_env=False, timeout=5) as http:
+            health = http.get(f"{base}/healthz").json()
+            assert health["cpu_max_chars"] == 24
+            assert health["min_output_rms"] == server.MIN_OUTPUT_RMS
+
+            over_budget = http.post(
+                f"{base}/v1/synthesize",
+                json={
+                    "text": "PAYE monthly returns are due on the fifteenth.",
+                    "language": "en",
+                },
+            )
+            assert over_budget.status_code == 503
+            assert over_budget.json()["error"] == "orpheus_cpu_budget_exceeded"
+            assert over_budget.json()["max_chars"] == 24
+
+            # Short text passes budget check; SNAC runs and RMS guard triggers HTTP 503 RuntimeError.
+            silent_resp = http.post(
+                f"{base}/v1/synthesize", json={"text": "Hello.", "language": "en"}
+            )
+            assert silent_resp.status_code == 503
+            assert silent_resp.json()["error"] == "RuntimeError"
+            assert silent_snac.calls >= 1
+    finally:
+        server.ORPHEUS_CPU_MAX_CHARS = orig_cap
+        httpd.shutdown()
+
+    # Client-side WAV PCM-16 RMS validator & TtsPhraseCache poisoning guard.
+    def _make_wav(amp: float) -> bytes:
+        vals = [int(amp * 32767.0 * math.sin(2 * math.pi * i / 32.0)) for i in range(400)]
+        pcm = struct.pack(f"<{len(vals)}h", *vals)
+        return (
+            struct.pack(
+                "<4sI4s4sIHHIIHH4sI",
+                b"RIFF",
+                36 + len(pcm),
+                b"WAVE",
+                b"fmt ",
+                16,
+                1,
+                1,
+                24000,
+                48000,
+                2,
+                16,
+                b"data",
+                len(pcm),
+            )
+            + pcm
+        )
+
+    loud_wav = _make_wav(0.3)
+    silent_wav = _make_wav(0.002)
+    short_silent_pcm = b"\x00\x00" * 15  # 30 bytes (< 32 bytes): must still be rejected as silent
+    short_silent_wav = (
+        struct.pack(
+            "<4sI4s4sIHHIIHH4sI",
+            b"RIFF",
+            36 + len(short_silent_pcm),
+            b"WAVE",
+            b"fmt ",
+            16,
+            1,
+            1,
+            24000,
+            48000,
+            2,
+            16,
+            b"data",
+            len(short_silent_pcm),
+        )
+        + short_silent_pcm
+    )
+    empty_pcm_wav = struct.pack(
+        "<4sI4s4sIHHIIHH4sI",
+        b"RIFF",
+        36,
+        b"WAVE",
+        b"fmt ",
+        16,
+        1,
+        1,
+        24000,
+        48000,
+        2,
+        16,
+        b"data",
+        0,
+    )
+    assert has_audible_tts_audio(loud_wav) is True
+    assert has_audible_tts_audio(silent_wav) is False
+    assert has_audible_tts_audio(short_silent_wav) is False
+    assert has_audible_tts_audio(empty_pcm_wav) is False
+    assert has_audible_tts_audio(_WAV) is True  # header-only synthetic test stub stays allowed
+    assert has_audible_tts_audio(b"ID3" + b"\x00" * 64) is True  # non-WAV audio stays allowed
+
+    cache = TtsPhraseCache(max_entries=4)
+    phrase = sorted(fixed_voice_prompts())[0]
+    synth_calls = 0
+
+    def flaky_silent_then_loud(_t: str, *, language: str, voice: str) -> TtsCachedAudio:
+        nonlocal synth_calls
+        synth_calls += 1
+        return TtsCachedAudio(
+            audio=silent_wav if synth_calls == 1 else loud_wav,
+            backend=LOCAL_ORPHEUS_TTS_BACKEND,
+            voice=voice,
+            language=language,
+            latency_ms=10.0,
+        )
+
+    first = cache.get_or_synthesize(
+        phrase, language="en", voice="ssra_eng_0001", synthesizer=flaky_silent_then_loud
+    )
+    second = cache.get_or_synthesize(
+        phrase, language="en", voice="ssra_eng_0001", synthesizer=flaky_silent_then_loud
+    )
+    third = cache.get_or_synthesize(
+        phrase, language="en", voice="ssra_eng_0001", synthesizer=flaky_silent_then_loud
+    )
+    assert first.audio == silent_wav
+    assert second.audio == loud_wav and second.backend == LOCAL_ORPHEUS_TTS_BACKEND
+    assert third.audio == loud_wav and third.backend == f"{LOCAL_ORPHEUS_TTS_BACKEND}+cache"
+    assert synth_calls == 2

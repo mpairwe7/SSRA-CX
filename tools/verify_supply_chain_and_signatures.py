@@ -667,9 +667,24 @@ def main() -> None:
         ), (
             f"{dockerfile_name} must pin the Orpheus GGUF and SNAC ONNX revisions and SHA-256 digests"
         )
-    assert "llama-server" in sunflower_df and "llama-server" in (ROOT / "Dockerfile").read_text(
-        encoding="utf-8"
-    ), "CPU model Dockerfiles must use the native llama.cpp server"
+    speecht5_tts = routing["hf_cache"]["models"]["tts_speecht5_onnx"]
+    space_df_text = (ROOT / "Dockerfile").read_text(encoding="utf-8")
+    assert (
+        f'ai.ssra.tts.tier2.model.repo="{speecht5_tts["repo_id"]}"' in space_df_text
+        and f'ai.ssra.tts.tier2.model.revision="{speecht5_tts["revision"]}"' in space_df_text
+        and f'ai.ssra.tts.tier2.model.sha256="{speecht5_tts["sha256"]}"' in space_df_text
+        and f'SPEECHT5_REPO="{speecht5_tts["repo_id"]}"' in space_df_text
+        and f'SPEECHT5_REVISION="{speecht5_tts["revision"]}"' in space_df_text
+        and f"--checksum=sha256:{speecht5_tts['sha256']}" in space_df_text
+        and f"--checksum=sha256:{speecht5_tts['encoder_sha256']}" in space_df_text
+        and f"--checksum=sha256:{speecht5_tts['vocoder_sha256']}" in space_df_text
+        and f"--checksum=sha256:{speecht5_tts['tokenizer_sha256']}" in space_df_text
+        and f"--checksum=sha256:{speecht5_tts['speaker_sha256']}" in space_df_text
+        and f"resolve/{speecht5_tts['revision']}/{speecht5_tts['model_file']}" in space_df_text
+    ), "Dockerfile must pin SpeechT5 ONNX Tier-2 TTS revisions, labels, and SHA-256 digests"
+    assert "llama-server" in sunflower_df and "llama-server" in space_df_text, (
+        "CPU model Dockerfiles must use the native llama.cpp server"
+    )
     assert not (ROOT / "services" / "llm-sunflower" / "requirements.txt").exists(), (
         "services/llm-sunflower must not retain the retired Python/Torch model requirements"
     )
@@ -695,12 +710,16 @@ def main() -> None:
             "SSRA_LLM_COMPOSE_MODE=rephrase",
             "SSRA_LOCAL_TTS_ENABLED=1",
             'SSRA_LOCAL_TTS_URL="http://127.0.0.1:8004"',
+            "SSRA_LOCAL_TTS_TIER2_ENABLED=1",
+            'SSRA_LOCAL_TTS_TIER2_URL="http://127.0.0.1:8006"',
             'ai.ssra.model.license="Apache-2.0"',
             'ai.ssra.tts.model.license="Apache-2.0"',
             'ai.ssra.tts.vocoder.license="MIT"',
+            'ai.ssra.tts.tier2.model.license="MIT"',
             "/usr/share/licenses/sunflower/LICENSE",
             "/usr/share/licenses/orpheus-tts/LICENSE",
             "/usr/share/licenses/snac-24khz/LICENSE",
+            "/usr/share/licenses/speecht5-tts/LICENSE",
         )
     ), (
         "the R&D target must use reference mode, enable primary LLM & Orpheus TTS models, and retain their licenses"
@@ -711,10 +730,13 @@ def main() -> None:
     assert (
         "SSRA_SUNFLOWER_ENABLED=0" in space_package
         and "SSRA_LOCAL_TTS_ENABLED=0" in space_package
+        and "SSRA_LOCAL_TTS_TIER2_ENABLED=0" in space_package
         and (
             "SSRA_RUNTIME_MODE=reference" not in space_package
             and "SSRA_LLM_COMPOSE_MODE=rephrase" not in space_package
             and "SSRA_LOCAL_TTS_ENABLED=1" not in space_package
+            and "SSRA_LOCAL_TTS_TIER2_ENABLED=1" not in space_package
+            and "speecht5_model" not in space_package
         )
     ), "the packaging-only target must stay disabled; only space-rd opts into model serving"
     space_runtime = space_df.split("FROM ${PYTHON_IMAGE} AS runtime", 1)[1].split(
@@ -723,7 +745,9 @@ def main() -> None:
     assert (
         "llama-server" not in space_runtime
         and "/opt/llama-cpp" not in space_runtime
+        and "speecht5_model" not in space_runtime
         and "SSRA_LOCAL_TTS_ENABLED=0" in space_runtime
+        and "SSRA_LOCAL_TTS_TIER2_ENABLED=0" in space_runtime
     ), (
         "default Space runtime must stay weightless and not carry llama.cpp or enabled local GGUF TTS"
     )
@@ -737,6 +761,7 @@ def main() -> None:
             "SSRA_DEPLOYMENT_STAGE=r-and-d",
             "SSRA_SUNFLOWER_ENABLED=0",
             "SSRA_LOCAL_TTS_ENABLED=0",
+            "SSRA_LOCAL_TTS_TIER2_ENABLED=0",
             "SSRA_LLM_COMPOSE_MODE=off",
         )
     ), "the Space rollback must stay a disclosed, Sunflower/Orpheus-free reference deployment"
@@ -806,7 +831,7 @@ def main() -> None:
     assert primary_repo in model_cards_txt and primary_rev in model_cards_txt and sbom_ok, (
         f"Primary LLM '{primary_repo}@{primary_rev}' out of sync between model-routing.yaml, model-cards-and-datasheet.md, and cyclonedx-sbom.json"
     )
-    for tts_key in ("tts_orpheus_multilingual", "tts_snac_vocoder"):
+    for tts_key in ("tts_orpheus_multilingual", "tts_snac_vocoder", "tts_speecht5_onnx"):
         tts_cfg = routing["hf_cache"]["models"][tts_key]
         tts_repo = str(tts_cfg["repo_id"])
         tts_rev = str(tts_cfg["revision"])

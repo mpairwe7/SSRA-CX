@@ -1487,6 +1487,7 @@ class TtsPhraseCache:
             not fresh.error
             and base_backend not in CLOUD_SPEECH_BACKENDS
             and looks_like_valid_audio_bytes(fresh.audio)
+            and has_audible_tts_audio(fresh.audio)
         ):
             with self._lock:
                 if key not in self._store and len(self._store) >= self.max_entries:
@@ -4866,12 +4867,24 @@ def resolve_voice_fallback_chain(
                     "model": local_desc.tts_repo_id,
                 }
             ),
-            {
-                "tier": 2,
-                "provider": "local_hf_cache",
-                "backend": "mms_tts",
-                "model": local_desc.tts_repo_id,
-            },
+            (
+                {
+                    "tier": 2,
+                    "provider": "local_hf_cache",
+                    "backend": LOCAL_SPEECHT5_TTS_BACKEND,
+                    "model": SPEECHT5_TTS_ONNX_REPO,
+                    "revision": SPEECHT5_TTS_ONNX_REVISION,
+                    "engine": "onnxruntime-cpu",
+                    "enabled": bool(src.get("SSRA_LOCAL_TTS_TIER2_URL", "").strip()),
+                }
+                if locale == LocaleCode.EN and src.get("SSRA_LOCAL_TTS_TIER2_URL", "").strip()
+                else {
+                    "tier": 2,
+                    "provider": "local_hf_cache",
+                    "backend": "mms_tts",
+                    "model": local_desc.tts_repo_id,
+                }
+            ),
             {
                 "tier": 3,
                 "provider": "cloudflare_workers_ai",
@@ -4959,10 +4972,11 @@ def synthesize_with_cloudflare_fallback(
     locale: LocaleCode = LocaleCode.EN,
     voice: str | None = None,
     local_synthesizer: TtsSynthesizer | None = None,
+    local_tier2_synthesizer: TtsSynthesizer | None = None,
     phrase_cache: TtsPhraseCache | None = None,
     env: Mapping[str, str] | None = None,
 ) -> TtsCachedAudio:
-    """Synthesize speech preferring fixed-phrase cache + local sovereign TTS first, falling back to Cloudflare Workers AI."""
+    """Synthesize speech preferring fixed-phrase cache + local sovereign Tier-1/Tier-2 TTS first, falling back to Cloudflare Workers AI."""
     resolved_voice = resolve_tts_voice(locale.value, voice) or TTS_DEFAULT_VOICE["en"]
     cleaned_text = clean_text_for_speech(text, locale=locale)[:MAX_TTS_SYNTHESIS_CHARS].strip()
     if not cleaned_text:
@@ -4981,6 +4995,7 @@ def synthesize_with_cloudflare_fallback(
             locale=locale,
             resolved_voice=voice,
             local_synthesizer=local_synthesizer,
+            local_tier2_synthesizer=local_tier2_synthesizer,
             env=env,
         )
 
@@ -4996,6 +5011,7 @@ def synthesize_with_cloudflare_fallback(
         locale=locale,
         resolved_voice=resolved_voice,
         local_synthesizer=local_synthesizer,
+        local_tier2_synthesizer=local_tier2_synthesizer,
         env=env,
     )
 
@@ -5006,32 +5022,40 @@ def _synthesize_uncached_chain(
     locale: LocaleCode,
     resolved_voice: str,
     local_synthesizer: TtsSynthesizer | None,
-    env: Mapping[str, str] | None,
+    local_tier2_synthesizer: TtsSynthesizer | None = None,
+    env: Mapping[str, str] | None = None,
 ) -> TtsCachedAudio:
     import httpx
 
-    # Shared deadline budget across Tier-1 local TTS + Cloudflare + Gemini inside the 45 s BFF cap.
+    # Shared deadline budget across Tier-1/Tier-2 local TTS + Cloudflare + Gemini inside the 45 s BFF cap.
     chain_deadline = time.monotonic() + TTS_CHAIN_DEADLINE_BUDGET_SECONDS
 
-    # 1. Try local synthesizer first
+    # 1. Try local Tier-1 (Orpheus-3B GGUF) then local Tier-2 (SpeechT5 ONNX) before any cloud egress.
     last_err: str | None = None
-    if local_synthesizer is not None:
+    for candidate_synth in (local_synthesizer, local_tier2_synthesizer):
+        if candidate_synth is None:
+            continue
+        local_remaining = chain_deadline - time.monotonic()
+        if local_remaining <= 1.0:
+            last_err = last_err or "TimeoutException"
+            break
         try:
-            local_remaining = chain_deadline - time.monotonic()
-            if isinstance(local_synthesizer, LocalOrpheusTtsClient):
-                local_res = local_synthesizer.synthesize(
+            if isinstance(candidate_synth, (LocalOrpheusTtsClient, LocalSpeechT5TtsClient)):
+                local_res = candidate_synth.synthesize(
                     cleaned_text,
                     language=locale.value,
                     voice=resolved_voice,
-                    timeout_seconds=max(
-                        1.0, min(local_synthesizer.timeout_seconds, local_remaining)
-                    ),
+                    timeout_seconds=max(1.0, min(candidate_synth.timeout_seconds, local_remaining)),
                 )
             else:
-                local_res = local_synthesizer(
+                local_res = candidate_synth(
                     cleaned_text, language=locale.value, voice=resolved_voice
                 )
-            if not local_res.error and looks_like_valid_audio_bytes(local_res.audio):
+            if (
+                not local_res.error
+                and looks_like_valid_audio_bytes(local_res.audio)
+                and has_audible_tts_audio(local_res.audio)
+            ):
                 return local_res
         except Exception as exc:
             last_err = type(exc).__name__
@@ -5120,9 +5144,11 @@ def _synthesize_uncached_chain(
                         if not b64_str or len(b64_str) > max_b64_len:
                             continue
                         audio_bytes = base64.b64decode(b64_str)
-                    if len(
-                        audio_bytes
-                    ) <= MAX_COMPRESSED_AUDIO_BYTES and looks_like_valid_audio_bytes(audio_bytes):
+                    if (
+                        len(audio_bytes) <= MAX_COMPRESSED_AUDIO_BYTES
+                        and looks_like_valid_audio_bytes(audio_bytes)
+                        and has_audible_tts_audio(audio_bytes)
+                    ):
                         elapsed_ms = round((time.perf_counter() - t0) * 1000.0, 2)
                         return TtsCachedAudio(
                             audio=audio_bytes,
@@ -5177,7 +5203,9 @@ def _synthesize_uncached_chain(
                         if looks_like_valid_audio_bytes(raw_gem)
                         else _pcm16_to_wav_bytes(raw_gem, 24000)
                     )
-                    if len(wav_gem) <= MAX_COMPRESSED_AUDIO_BYTES:
+                    if len(wav_gem) <= MAX_COMPRESSED_AUDIO_BYTES and has_audible_tts_audio(
+                        wav_gem
+                    ):
                         return TtsCachedAudio(
                             audio=wav_gem,
                             backend="gemini_tts",
@@ -5218,15 +5246,62 @@ DEFAULT_LOCAL_TTS_TIMEOUT_SECONDS = 34.0
 ASR_CHAIN_DEADLINE_BUDGET_SECONDS = 40.0
 
 
-def _is_busy_response(resp: Any) -> bool:
-    """Return True when a local speech server returns HTTP 503 solely because its single slot is busy."""
+MIN_VALID_TTS_WAV_RMS = 0.01
+SPEECHT5_TTS_ONNX_REPO = "Xenova/speecht5_tts"
+SPEECHT5_TTS_ONNX_REVISION = "1723781b8ce2d02f0400c8337be04ae8ee3d6d56"
+LOCAL_SPEECHT5_TTS_BACKEND = "local_speecht5_onnx"
+DEFAULT_LOCAL_TTS_TIER2_TIMEOUT_SECONDS = 18.0
+
+
+def _wav_pcm16_rms(audio_bytes: bytes) -> float | None:
+    """Return normalized RMS (0.0..1.0) for a PCM-16 RIFF/WAVE payload, or None for non-PCM/header-only stubs."""
+    if len(audio_bytes) < 44 or audio_bytes[:4] != b"RIFF" or audio_bytes[8:12] != b"WAVE":
+        return None
+    pos = 12
+    is_pcm16 = False
+    data_payload: bytes | None = None
+    while pos + 8 <= len(audio_bytes):
+        chunk_id = audio_bytes[pos : pos + 4]
+        chunk_size = struct.unpack_from("<I", audio_bytes, pos + 4)[0]
+        body_start = pos + 8
+        body_end = min(len(audio_bytes), body_start + chunk_size)
+        if chunk_id == b"fmt " and body_end - body_start >= 16:
+            audio_fmt, _channels, _sr, _br, _align, bits = struct.unpack_from(
+                "<HHIIHH", audio_bytes, body_start
+            )
+            is_pcm16 = audio_fmt == 1 and bits == 16
+        elif chunk_id == b"data":
+            data_payload = audio_bytes[body_start:body_end]
+        pos = body_start + chunk_size + (chunk_size & 1)
+    if not is_pcm16 or data_payload is None:
+        return None
+    n_samples = len(data_payload) // 2
+    if n_samples == 0:
+        return 0.0
+    samples = struct.unpack_from(f"<{n_samples}h", data_payload, 0)
+    mean_sq = sum((s / 32768.0) ** 2 for s in samples) / n_samples
+    return math.sqrt(mean_sq)
+
+
+def has_audible_tts_audio(audio_bytes: bytes, *, min_rms: float = MIN_VALID_TTS_WAV_RMS) -> bool:
+    """Return False when a real PCM-16 WAV has near-silent RMS below min_rms (prevents silent TTS poisoning cache)."""
+    rms = _wav_pcm16_rms(audio_bytes)
+    return rms is None or rms >= min_rms
+
+
+def _is_busy_response(
+    resp: Any,
+    *,
+    allowed_errors: frozenset[str] = frozenset({"busy", "orpheus_cpu_budget_exceeded"}),
+) -> bool:
+    """Return True when a local speech server returns a non-unhealthy 503 that must not trip the breaker."""
     if getattr(resp, "status_code", None) != 503:
         return False
     try:
         body = resp.json()
     except ValueError:
         return False
-    return isinstance(body, dict) and body.get("error") == "busy"
+    return isinstance(body, dict) and body.get("error") in allowed_errors
 
 
 class LocalSpeechCircuitBreaker:
@@ -5326,6 +5401,9 @@ class LocalOrpheusTtsClient:
 
     backend_name = LOCAL_ORPHEUS_TTS_BACKEND
     model_id = ORPHEUS_TTS_GGUF_REPO
+    display_name = "local Orpheus GGUF TTS"
+    env_var_name = "SSRA_LOCAL_TTS_URL"
+    _non_counting_503_errors: frozenset[str] = frozenset({"busy", "orpheus_cpu_budget_exceeded"})
 
     def __init__(
         self,
@@ -5342,7 +5420,7 @@ class LocalOrpheusTtsClient:
 
         parsed = urlparse(base_url)
         if parsed.scheme not in {"http", "https"} or not is_allowed_sovereign_host(parsed.hostname):
-            raise ValueError("SSRA_LOCAL_TTS_URL must point at a local/private TTS server")
+            raise ValueError(f"{self.env_var_name} must point at a local/private TTS server")
         self._base_url = base_url.rstrip("/")
         self.endpoint = self._base_url + "/v1/synthesize"
         self.health_endpoint = self._base_url + "/healthz"
@@ -5450,32 +5528,43 @@ class LocalOrpheusTtsClient:
                 settled = True
                 raise
             if resp.status_code != 200:
-                if resp.status_code in {400, 413, 422} or _is_busy_response(resp):
+                if resp.status_code in {400, 413, 422} or _is_busy_response(
+                    resp, allowed_errors=self._non_counting_503_errors
+                ):
                     self._breaker.release_probe_without_failure(token)
                 else:
                     self._breaker.record_transient_failure(token)
                 settled = True
-                raise RuntimeError(f"local Orpheus GGUF TTS returned HTTP {resp.status_code}")
+                raise RuntimeError(f"{self.display_name} returned HTTP {resp.status_code}")
             audio_bytes = resp.content
-            if len(audio_bytes) > MAX_COMPRESSED_AUDIO_BYTES or not looks_like_valid_audio_bytes(
-                audio_bytes
+            if (
+                len(audio_bytes) > MAX_COMPRESSED_AUDIO_BYTES
+                or not looks_like_valid_audio_bytes(audio_bytes)
+                or not has_audible_tts_audio(audio_bytes)
             ):
                 self._breaker.record_transient_failure(token)
                 settled = True
-                raise RuntimeError("local Orpheus GGUF TTS returned invalid or oversized audio")
+                raise RuntimeError(
+                    f"{self.display_name} returned invalid, silent, or oversized audio"
+                )
             self._breaker.record_success(token)
             settled = True
         finally:
             if not settled:
                 self._breaker.release_probe_without_failure(token)
         elapsed_ms = round((time.perf_counter() - t0) * 1000.0, 2)
+        reported_voice = self._resolve_response_voice(resp, voice)
         return TtsCachedAudio(
             audio=audio_bytes,
             backend=self.backend_name,
-            voice=voice,
+            voice=reported_voice,
             language=language,
             latency_ms=elapsed_ms,
         )
+
+    @staticmethod
+    def _resolve_response_voice(resp: Any, requested_voice: str) -> str:
+        return requested_voice
 
     def __call__(self, text: str, *, language: str, voice: str) -> TtsCachedAudio:
         return self.synthesize(text, language=language, voice=voice)
@@ -5495,6 +5584,58 @@ def get_local_tts_synthesizer(
         timeout = 0.0
     capped = min(timeout, DEFAULT_LOCAL_TTS_TIMEOUT_SECONDS) if timeout > 0 else 0.0
     return LocalOrpheusTtsClient(url, timeout_seconds=capped or DEFAULT_LOCAL_TTS_TIMEOUT_SECONDS)
+
+
+class LocalSpeechT5TtsClient(LocalOrpheusTtsClient):
+    """Tier-2 CPU TTS: pooled loopback client + half-open breaker for local SpeechT5 ONNX fallback."""
+
+    backend_name = LOCAL_SPEECHT5_TTS_BACKEND
+    model_id = SPEECHT5_TTS_ONNX_REPO
+    display_name = "local SpeechT5 ONNX TTS"
+    env_var_name = "SSRA_LOCAL_TTS_TIER2_URL"
+    _non_counting_503_errors: frozenset[str] = frozenset(
+        {"busy", "orpheus_cpu_budget_exceeded", "loading"}
+    )
+
+    @staticmethod
+    def _resolve_response_voice(resp: Any, requested_voice: str) -> str:
+        hdr = str(getattr(resp, "headers", {}).get("X-SSRA-TTS-Speaker") or "").strip()
+        return hdr or "speecht5_cmu_arctic_slt"
+
+    def __init__(
+        self,
+        base_url: str,
+        *,
+        timeout_seconds: float = DEFAULT_LOCAL_TTS_TIER2_TIMEOUT_SECONDS,
+        transport: Any | None = None,
+        failure_threshold: int = 2,
+        cooldown_seconds: float = 15.0,
+    ) -> None:
+        super().__init__(
+            base_url,
+            timeout_seconds=timeout_seconds,
+            transport=transport,
+            failure_threshold=failure_threshold,
+            cooldown_seconds=cooldown_seconds,
+        )
+
+
+def get_local_tier2_tts_synthesizer(
+    env: Mapping[str, str] | None = None,
+) -> LocalSpeechT5TtsClient | None:
+    """Build the tier-2 local SpeechT5 ONNX TTS client from `SSRA_LOCAL_TTS_TIER2_URL`, or None."""
+    src = os.environ if env is None else env
+    url = src.get("SSRA_LOCAL_TTS_TIER2_URL", "").strip()
+    if not url:
+        return None
+    try:
+        timeout = float(src.get("SSRA_LOCAL_TTS_TIER2_TIMEOUT_SECONDS", "") or 0)
+    except ValueError:
+        timeout = 0.0
+    capped = min(timeout, DEFAULT_LOCAL_TTS_TIER2_TIMEOUT_SECONDS) if timeout > 0 else 0.0
+    return LocalSpeechT5TtsClient(
+        url, timeout_seconds=capped or DEFAULT_LOCAL_TTS_TIER2_TIMEOUT_SECONDS
+    )
 
 
 # Primary (tier-1) speech-to-text on the Hugging Face Space (ADR-0033): Sunbird's CTranslate2
@@ -6022,10 +6163,12 @@ __all__ = [
     "DEFAULT_CF_TTS_MODEL",
     "DEFAULT_CF_TTS_MODEL_2",
     "DEFAULT_LOCAL_ASR_TIMEOUT_SECONDS",
+    "DEFAULT_LOCAL_TTS_TIER2_TIMEOUT_SECONDS",
     "DEFAULT_LOCAL_TTS_TIMEOUT_SECONDS",
     "LOBBY_EVENT_TYPES",
     "LOCAL_FASTER_WHISPER_BACKEND",
     "LOCAL_ORPHEUS_TTS_BACKEND",
+    "LOCAL_SPEECHT5_TTS_BACKEND",
     "MAX_CARRYOVER_CONTEXT_CHARS",
     "MAX_COMPRESSED_AUDIO_BYTES",
     "MAX_DECODED_PCM_BYTES",
@@ -6033,6 +6176,7 @@ __all__ = [
     "MAX_SMS_CONTINUATION_CHARS",
     "MAX_TTS_SYNTHESIS_CHARS",
     "MAX_VOICE_WER_GATE",
+    "MIN_VALID_TTS_WAV_RMS",
     "ORPHEUS_TTS_GGUF_FILE",
     "ORPHEUS_TTS_GGUF_REPO",
     "ORPHEUS_TTS_GGUF_REVISION",
@@ -6042,6 +6186,8 @@ __all__ = [
     "SNAC_24KHZ_ONNX_REPO",
     "SNAC_24KHZ_ONNX_REVISION",
     "SNAC_24KHZ_ONNX_SHA256",
+    "SPEECHT5_TTS_ONNX_REPO",
+    "SPEECHT5_TTS_ONNX_REVISION",
     "SUNBIRD_FASTER_WHISPER_REPO",
     "SUNBIRD_FASTER_WHISPER_REVISION",
     "TTS_CHAIN_DEADLINE_BUDGET_SECONDS",
@@ -6070,6 +6216,7 @@ __all__ = [
     "LobbyCallEntry",
     "LocalOrpheusTtsClient",
     "LocalSpeechCircuitBreaker",
+    "LocalSpeechT5TtsClient",
     "LocalWhisperAsrClient",
     "LowBandwidthVoiceProfile",
     "OfficerCallBrief",
@@ -6118,8 +6265,10 @@ __all__ = [
     "get_cloudflare_neurons_used_today",
     "get_cloudflare_voice_fallback_config",
     "get_local_asr_transcriber",
+    "get_local_tier2_tts_synthesizer",
     "get_local_tts_synthesizer",
     "get_localized_tool_wait_filler",
+    "has_audible_tts_audio",
     "is_backchannel_utterance",
     "is_callback_request",
     "is_goodbye_request",
