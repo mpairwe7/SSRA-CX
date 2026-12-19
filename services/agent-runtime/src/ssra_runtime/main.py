@@ -76,6 +76,7 @@ from ssra_runtime.field_officer import (
 )
 from ssra_runtime.graphs import (
     SSRAConversationRuntime,
+    compute_turn_faithfulness,
     validate_safe_subject_ref,
     validate_safe_thread_id,
 )
@@ -278,6 +279,7 @@ def create_runtime_app(
     voice_call_session_tokens: dict[str, str] = {}
     voice_call_opening_prompts: dict[str, list[str]] = {}
     voice_call_last_activity_ts: dict[str, float] = {}
+    voice_call_session_locks: dict[str, threading.RLock] = {}
     voice_call_lock = threading.RLock()
     if voice_call_session_ttl_seconds is not None:
         voice_session_idle_ttl = max(0.01, float(voice_call_session_ttl_seconds))
@@ -522,12 +524,7 @@ def create_runtime_app(
         else:
             retrieval_mode = "keyword"
 
-        # Score the final accepted answer, not historical draft-failure flags retained across regeneration.
-        faithfulness: float | None = None
-        if not turn_resp.answer.abstained:
-            faithfulness = (
-                1.0 if (turn_resp.answer.citations and turn_resp.outcome_verified) else 0.5
-            )
+        faithfulness = compute_turn_faithfulness(turn_resp).prometheus_score
 
         locale_source = (
             "client_explicit"
@@ -902,6 +899,7 @@ def create_runtime_app(
                     voice_call_session_tokens.pop(sid, None)
                     voice_call_opening_prompts.pop(sid, None)
                     voice_call_last_activity_ts.pop(sid, None)
+                    voice_call_session_locks.pop(sid, None)
             sess = voice_call_sessions.get(body.session_id)
             if sess is not None:
                 expected_tok = voice_call_session_tokens.get(body.session_id, "")
@@ -915,6 +913,7 @@ def create_runtime_app(
                 session_token = expected_tok
                 opening_prompts = voice_call_opening_prompts.get(body.session_id, [])
                 voice_call_last_activity_ts[body.session_id] = now_ts
+                sess_lock = voice_call_session_locks.setdefault(body.session_id, threading.RLock())
             else:
                 if len(voice_call_sessions) >= max_voice_call_sessions:
                     raise SSRAError(
@@ -939,58 +938,62 @@ def create_runtime_app(
                 )
                 opening_prompts = [p.text for p in sess.start_call()]
                 session_token = secrets.token_urlsafe(24)
+                sess_lock = threading.RLock()
                 voice_call_sessions[body.session_id] = sess
                 voice_call_session_tokens[body.session_id] = session_token
                 voice_call_opening_prompts[body.session_id] = opening_prompts
                 voice_call_last_activity_ts[body.session_id] = now_ts
+                voice_call_session_locks[body.session_id] = sess_lock
 
-        if body.disclosure_finished and sess.disclosure_playing:
-            sess.mark_disclosure_finished()
-
-        outcome = sess.process_caller_turn(
-            transcript=body.transcript,
-            dtmf_digit=body.dtmf_digit,
-            assistant_speaking=body.assistant_speaking,
-            elapsed_since_tts_end_ms=body.elapsed_since_tts_end_ms,
-        )
-        spoken_reply = outcome.spoken_response_text or ""
+        rt_turn: RuntimeTurnResponse | None = None
         intent_name: str | None = None
-        if (
-            not spoken_reply
-            and outcome.decision is not None
-            and outcome.decision.action == "STREAM_ASR"
-            and body.transcript.strip()
-        ):
-            ev = make_conversation_event(
-                body.transcript.strip(),
-                locale=body.locale,
-                channel=ChannelName.VOICE,
-                thread_id=f"thr_call_{body.session_id}",
-                rich_ui=False,
+        with sess_lock:
+            if body.disclosure_finished and sess.disclosure_playing:
+                sess.mark_disclosure_finished()
+
+            outcome = sess.process_caller_turn(
+                transcript=body.transcript,
+                dtmf_digit=body.dtmf_digit,
+                assistant_speaking=body.assistant_speaking,
+                elapsed_since_tts_end_ms=body.elapsed_since_tts_end_ms,
             )
-            rt_turn = active_runtime.run_turn(ev)
-            _record_runtime_turn_metrics(
-                rt_turn,
-                elapsed_ms=(time.monotonic() - turn_started) * 1000.0,
-                channel="voice",
-                requested_locale=body.locale,
-            )
-            intent_name = rt_turn.intent.intent.value if rt_turn.intent else None
-            raw_answer = " ".join(s.text for s in rt_turn.answer.segments).strip()
-            spoken_reply = sess.prepare_spoken_answer(
-                raw_answer,
-                offer_officer=rt_turn.handoff_ticket is not None,
-            )
-        elif (
-            not spoken_reply
-            and outcome.decision is not None
-            and outcome.decision.action == "WARM_TRANSFER_TO_OFFICER"
-        ):
-            spoken_reply = (
-                "Connecting you to an SSRA tax officer now. "
-                "Please hold, or say call me back to schedule a callback."
-            )
-            sess.record_assistant_reply(spoken_reply)
+            spoken_reply = outcome.spoken_response_text or ""
+            if (
+                not spoken_reply
+                and outcome.decision is not None
+                and outcome.decision.action == "STREAM_ASR"
+                and body.transcript.strip()
+            ):
+                ev = make_conversation_event(
+                    body.transcript.strip(),
+                    locale=body.locale,
+                    channel=ChannelName.VOICE,
+                    thread_id=f"thr_call_{body.session_id}",
+                    rich_ui=False,
+                )
+                rt_turn = active_runtime.run_turn(ev)
+                intent_name = rt_turn.intent.intent.value if rt_turn.intent else None
+                raw_answer = " ".join(s.text for s in rt_turn.answer.segments).strip()
+                spoken_reply = sess.prepare_spoken_answer(
+                    raw_answer,
+                    offer_officer=rt_turn.handoff_ticket is not None,
+                )
+            elif (
+                not spoken_reply
+                and outcome.decision is not None
+                and outcome.decision.action == "WARM_TRANSFER_TO_OFFICER"
+            ):
+                spoken_reply = (
+                    "Connecting you to an SSRA tax officer now. "
+                    "Please hold, or say call me back to schedule a callback."
+                )
+                sess.record_assistant_reply(spoken_reply)
+            voice_id_snapshot = sess.voice_id
+            disclosure_playing_snapshot = sess.disclosure_playing
+            recording_consent_snapshot = sess.recording_consent_granted
+            needs_callback_snapshot = sess.needs_callback
+            last_spoken_snapshot = sess.last_assistant_spoken_text
+            call_state_snapshot = sess.build_call_state_frame()
 
         tts_payload: dict[str, Any] | None = None
         speech_disclosures: list[str] = []
@@ -1006,7 +1009,7 @@ def create_runtime_app(
             tts_payload = {
                 "status": "unavailable",
                 "backend": "none",
-                "voice": sess.voice_id,
+                "voice": voice_id_snapshot,
                 "audio_bytes_len": 0,
                 "audio_base64": "",
                 "latency_ms": 0.0,
@@ -1020,7 +1023,7 @@ def create_runtime_app(
             tts_res = synthesize_with_cloudflare_fallback(
                 spoken_reply,
                 locale=body.locale,
-                voice=sess.voice_id,
+                voice=voice_id_snapshot,
                 local_synthesizer=local_tts_synthesizer,
                 local_tier2_synthesizer=local_tier2_tts_synthesizer,
                 phrase_cache=active_tts_cache,
@@ -1045,25 +1048,33 @@ def create_runtime_app(
             if tts_payload["engine"]["disclosure"]:
                 speech_disclosures.append(tts_payload["engine"]["disclosure"])
 
+        if rt_turn is not None:
+            _record_runtime_turn_metrics(
+                rt_turn,
+                elapsed_ms=(time.monotonic() - turn_started) * 1000.0,
+                channel="voice",
+                requested_locale=body.locale,
+            )
+
         return {
             "session_id": sess.session_id,
             "session_token": session_token,
             "opening_prompts": opening_prompts,
-            "disclosure_playing": sess.disclosure_playing,
+            "disclosure_playing": disclosure_playing_snapshot,
             "phase": outcome.phase,
             "turn_index": outcome.turn_index,
-            "recording_consent_granted": sess.recording_consent_granted,
+            "recording_consent_granted": recording_consent_snapshot,
             "ignored_as_echo": outcome.ignored_as_echo,
             "ignored_as_backchannel": outcome.ignored_as_backchannel,
             "control_action_applied": outcome.control_action_applied,
             "speech_rate_slow": outcome.speech_rate_slow,
             "pending_offer": outcome.pending_offer,
-            "needs_callback": sess.needs_callback,
+            "needs_callback": needs_callback_snapshot,
             "decision_action": outcome.decision.action if outcome.decision else None,
             "intent": intent_name,
             "spoken_response_text": spoken_reply,
-            "heard_assistant_context": sess.last_assistant_spoken_text,
-            "call_state": sess.build_call_state_frame(),
+            "heard_assistant_context": last_spoken_snapshot,
+            "call_state": call_state_snapshot,
             "tts": tts_payload,
             "tts_available": tts_available,
             "speech_disclosures": speech_disclosures,

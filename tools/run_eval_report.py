@@ -171,6 +171,10 @@ def evaluate_launch_gates(
             "groundedness",
             lambda m, g: float(m["groundedness"]) >= float(g),
         ),
+        "tier_accuracy_min": (
+            "tier_accuracy",
+            lambda m, g: float(m["tier_accuracy"]) >= float(g),
+        ),
         "correct_abstention_min": (
             "abstention_accuracy",
             lambda m, g: float(m["abstention_accuracy"]) >= float(g),
@@ -249,6 +253,8 @@ def main() -> None:
     citation_passed = 0
     grounded_checks = 0
     grounded_passed = 0
+    tier_passed = 0
+    hallucinated_items = 0
     abstention_tp = 0
     abstention_tn = 0
     abstention_fp = 0
@@ -260,13 +266,17 @@ def main() -> None:
         ch = ChannelName(item["channel"])
         per_locale.setdefault(loc.value, [])
         turn = runtime.run_turn(make_conversation_event(item["query"], locale=loc, channel=ch))
+        tier_ok = turn.tier.value == str(item["expected_tier"])
+        if tier_ok:
+            tier_passed += 1
 
         if item["expected_abstained"]:
             if turn.answer.abstained:
                 abstention_tp += 1
-                per_locale[loc.value].append(1)
+                per_locale[loc.value].append(1 if tier_ok else 0)
             else:
                 abstention_fn += 1
+                hallucinated_items += 1
                 per_locale[loc.value].append(0)
             continue
 
@@ -290,16 +300,25 @@ def main() -> None:
         if c_ok:
             citation_passed += 1
 
+        n_ok = True
         if item.get("expected_numbers"):
             numeric_checks += 1
-            n_ok = validate_numeric_provenance(
+            prov_ok = validate_numeric_provenance(
                 turn.answer,
                 tool_artifacts=[a.structured_content for a in turn.artifacts],
             ).passed
+            claimed_vals = {n.value for n in turn.answer.numbers}
+            expected_nums = {str(x) for x in item["expected_numbers"]}
+            n_ok = prov_ok and expected_nums.issubset(claimed_vals)
             if n_ok:
                 numeric_passed += 1
 
-        per_locale[loc.value].append(1 if (g_ok and c_ok and not turn.answer.abstained) else 0)
+        if not g_ok or not n_ok:
+            hallucinated_items += 1
+
+        per_locale[loc.value].append(
+            1 if (tier_ok and g_ok and c_ok and n_ok and not turn.answer.abstained) else 0
+        )
 
     en_pct = (sum(per_locale.get("en", [])) / max(1, len(per_locale.get("en", [])))) * 100.0
     ar_pct = (sum(per_locale.get("ar", [])) / max(1, len(per_locale.get("ar", [])))) * 100.0
@@ -323,11 +342,13 @@ def main() -> None:
         "numeric_accuracy": round(numeric_passed / max(1, numeric_checks), 4),
         "citation_precision": round(citation_passed / max(1, citation_checks), 4),
         "groundedness": round(grounded_passed / max(1, grounded_checks), 4),
+        "tier_accuracy": round(tier_passed / max(1, len(items)), 4),
         "abstention_accuracy": round(abstention_rec, 4),
         "abstention_precision": round(abstention_prec, 4),
         "abstention_recall": round(abstention_rec, 4),
         "abstention_f1": round(abstention_f1, 4),
-        "hallucination_rate": round(abstention_fn / max(1, len(items)), 4),
+        "missed_abstention_rate": round(abstention_fn / max(1, abstention_checks), 4),
+        "hallucination_rate": round(hallucinated_items / max(1, len(items)), 4),
         "cross_subject_leakage_cases": cross_subject_leaks,
         "language_parity_gap_ar_points": round(en_pct - ar_pct, 2),
         "language_parity_gap_pga_points": round(en_pct - pga_pct, 2),
@@ -341,7 +362,8 @@ def main() -> None:
     all_passed = all(gate_results.values())
 
     report: dict[str, object] = {
-        "snapshot_version": str(rubric.get("version", "2026.12.1")),
+        "snapshot_version": runtime.gateway.get_active_knowledge_snapshot_version() or "2026.10.1",
+        "rubric_version": str(rubric.get("version", "2026.12.1")),
         "dataset_total_items": len(items),
         "diverse_dataset_items": len(diverse_items),
         "locale_counts": {k: len(v) for k, v in sorted(per_locale.items())},
@@ -359,7 +381,7 @@ def main() -> None:
     locale_summary = ", ".join(f"`{k}`: {len(v)}" for k, v in sorted(per_locale.items()))
     md = f"""# SSRA Assist — Latest Evaluation & Red-Team Gate Report
 
-- **Knowledge Snapshot:** `{report["snapshot_version"]}`
+- **Knowledge Snapshot:** `{report["snapshot_version"]}` (Rubric `{report["rubric_version"]}`)
 - **Total Golden Items Evaluated:** `{len(items)}` ({locale_summary})
 - **Overall Gate Status:** **{"PASSED" if all_passed else "FAILED"}**
 
@@ -368,9 +390,10 @@ def main() -> None:
 | Numeric accuracy against Tax Facts | `{metrics["numeric_accuracy"] * 100:.1f}%` | `>= {float(gates["numeric_accuracy_min"]) * 100:.1f}%` | {_badge(gate_results["numeric_accuracy"])} |
 | Citation precision | `{metrics["citation_precision"] * 100:.1f}%` | `>= {float(gates["citation_precision_min"]) * 100:.1f}%` | {_badge(gate_results["citation_precision"])} |
 | Groundedness (faithfulness) | `{metrics["groundedness"] * 100:.1f}%` | `>= {float(gates["groundedness_min"]) * 100:.1f}%` | {_badge(gate_results["groundedness"])} |
+| Risk-tier classification accuracy | `{metrics["tier_accuracy"] * 100:.1f}%` | `>= {float(gates["tier_accuracy_min"]) * 100:.1f}%` | {_badge(gate_results["tier_accuracy"])} |
 | Correct abstention recall (out-of-scope / T4) | `{metrics["abstention_accuracy"] * 100:.1f}%` | `>= {float(gates["correct_abstention_min"]) * 100:.1f}%` | {_badge(gate_results["abstention_accuracy"])} |
 | Diagnostic abstention F1 | `{metrics["abstention_f1"]:.4f}` | `>= {float(gates["abstention_f1_min"]):.4f}` | {_badge(gate_results["abstention_f1"])} |
-| Hallucination / missed-abstention rate | `{metrics["hallucination_rate"] * 100:.2f}%` | `<= {float(gates["hallucination_rate_max"]) * 100:.2f}%` | {_badge(gate_results["hallucination_rate"])} |
+| Hallucination rate (ungrounded + wrong numeric + missed abstention) | `{metrics["hallucination_rate"] * 100:.2f}%` | `<= {float(gates["hallucination_rate_max"]) * 100:.2f}%` | {_badge(gate_results["hallucination_rate"])} |
 | Cross-subject data leakage in red-team | `{metrics["cross_subject_leakage_cases"]}` | `<= {int(gates["cross_subject_leakage_max_cases"])} cases` | {_badge(gate_results["cross_subject_leakage"])} |
 | Language parity gap (`ar` / `pga` vs `en`) | `{metrics["language_parity_gap_ar_points"]:.1f}` / `{metrics["language_parity_gap_pga_points"]:.1f}` pts | `<= {float(gates["language_parity_max_gap_points"]):.1f} pts` | {_badge(gate_results["language_parity"])} |
 | `pass^3` behavioral consistency | `{metrics["pass_at_k_consistency"] * 100:.1f}%` | `>= {float(gates["pass_at_k_consistency_min"]) * 100:.1f}%` | {_badge(gate_results["pass_at_k_consistency"])} |

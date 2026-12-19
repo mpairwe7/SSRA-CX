@@ -399,3 +399,39 @@ def test_idempotent_outbox_and_revocation_recover_from_concurrent_integrity_erro
     )
     assert "urn:ssra:vc:race-01" in rev_store.list_revoked_ids()
     engine.dispose()
+
+
+def test_outbox_flush_applies_skip_locked_on_postgresql_dialect(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from sqlalchemy.dialects import postgresql
+
+    db_file = tmp_path / "ssra_pg_lock.sqlite3"
+    engine = create_engine(f"sqlite:///{db_file}")
+    Base.metadata.create_all(engine)
+    outbox = SqlAlchemyDurableOutboxStore(engine)
+    outbox.stage_domain_event(
+        context_name="cases",
+        event_type="ssra.case.created.v1",
+        subject="case_pg_01",
+        data={"note": "ok"},
+    )
+
+    compiled_sql: list[str] = []
+
+    def _spy_scalars(self: Session, statement: Any, *args: Any, **kwargs: Any) -> Any:
+        compiled_sql.append(str(statement.compile(dialect=postgresql.dialect())))
+        return iter(())
+
+    class _NoopPub:
+        def publish(self, event: Any) -> None:
+            _ = event
+            return None
+
+    monkeypatch.setattr(engine.dialect, "name", "postgresql")
+    monkeypatch.setattr(Session, "scalars", _spy_scalars)
+    pub_cnt, dlq_cnt = outbox.flush_to_broker(publisher=_NoopPub())
+    assert (pub_cnt, dlq_cnt) == (0, 0)
+    assert len(compiled_sql) == 1
+    assert "FOR UPDATE SKIP LOCKED" in compiled_sql[0].upper()
+    engine.dispose()

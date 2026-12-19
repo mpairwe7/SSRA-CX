@@ -261,10 +261,9 @@ def test_speecht5_server_normalization_chunking_and_audio_math() -> None:
     assert server._resolve_cpu_threads("auto") >= 1
     assert server._resolve_cpu_threads("2") == 2
 
-    # Number, ordinal, percent, phone, attached-digit, and symbol verbalization (vocab omits 0-9).
     assert (
-        server.normalize_speecht5_text("PAYE tax is 25,000 SSP due on the 15th at 10%.")
-        == "PAYE tax is twenty five thousand SSP due on the fifteenth at ten percent."
+        server.normalize_speecht5_text("PAYE tax is 25,000 SSP due on the 15th (10%).")
+        == "pay as you earn tax is twenty five thousand South Sudanese pounds due on the fifteenth (ten percent)."
     )
     assert server.normalize_speecht5_text("Rate 12.5% & $100") == (
         "Rate twelve point five percent and dollars one hundred"
@@ -276,10 +275,17 @@ def test_speecht5_server_normalization_chunking_and_audio_math() -> None:
         "Call plus two one one nine one two or code zero zero seven"
     )
     assert server.normalize_speecht5_text("1000000000000000") == ("one " + " ".join(["zero"] * 15))
-    # P2 regression: digits adjacent to letters or '+' never leak raw digits to <unk>,
-    # while grouped currency amounts preserve natural spoken words.
-    assert server.normalize_speecht5_text("25,000SSP") == "twenty five thousand SSP"
-    assert server.normalize_speecht5_text("25000SSP") == "twenty five thousand SSP"
+    assert (
+        server.normalize_speecht5_text("25,000SSP") == "twenty five thousand South Sudanese pounds"
+    )
+    assert (
+        server.normalize_speecht5_text("25000SSP") == "twenty five thousand South Sudanese pounds"
+    )
+    assert server.normalize_speecht5_text("500USD") == "five hundred United States dollars"
+    assert (
+        server.normalize_speecht5_text("Visit customs dot eservices dot gov dot s s")
+        == "Visit customs dot eservices dot gov dot south sudan"
+    )
     assert server.normalize_speecht5_text("HS8703") == "HS eight seven zero three"
     for attached in ("25000SSP", "25,000SSP", "T4", "2G", "3G", "HS8703", "2+2=4"):
         normalized = server.normalize_speecht5_text(attached)
@@ -288,7 +294,8 @@ def test_speecht5_server_normalization_chunking_and_audio_math() -> None:
         )
     assert server.normalize_speecht5_text("2+2=4") == "two plus two equals four"
     assert (
-        server.normalize_speecht5_text("“Hello”—SSRA’s portal…") == '"Hello"\u2014SSRA\'s portal...'
+        server.normalize_speecht5_text("“Hello”—SSRA’s e-Tax portal (Africa/Juba)…")
+        == '"Hello", South Sudan Revenue Authority\'s e tax portal (Africa Juba)...'
     )
 
     assert server.split_tts_chunks("   ") == []

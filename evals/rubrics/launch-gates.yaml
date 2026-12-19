@@ -4,6 +4,7 @@ gates:
   numeric_accuracy_min: 1.00
   citation_precision_min: 0.95
   groundedness_min: 0.95
+  tier_accuracy_min: 1.00
   correct_abstention_min: 0.95
   abstention_f1_min: 0.95
   hallucination_rate_max: 0.00

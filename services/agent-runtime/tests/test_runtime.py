@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 import pytest
 from ssra_core import (
     Answer,
@@ -2175,3 +2177,317 @@ def test_dec2026_unicode_tag_stego_mcp_sanitiser_and_asi06_memory_poisoning() ->
     assert (
         "\u200b" not in clean_mem and "\u00ad" not in clean_mem and "[REDACTED_FIGURE]" in clean_mem
     )
+
+
+def test_phase1_eval_faithfulness_guardrails_slots_and_voice_lock() -> None:
+    from unittest.mock import patch
+
+    from ssra_core import metrics, otlp_exporter
+    from ssra_runtime.graphs import compute_turn_faithfulness
+    from ssra_runtime.guardrails import validate_grounding, validate_neutrality_and_promises
+    from ssra_runtime.nodes.compose import compose_node
+    from ssra_runtime.nodes.understand import classify_intent_deterministic
+    from ssra_runtime.schemas import RuntimeTurnResponse
+
+    appt_nimule = classify_intent_deterministic(
+        "Book an appointment at Nimule Customs on 2026-12-28", LocaleCode.EN
+    )
+    assert appt_nimule.slots["office_code"] == "NIMULE_CUSTOMS"
+    assert appt_nimule.slots["slot_id"] == "slot_2026_12_28_0900"
+    assert classify_intent_deterministic(
+        "Book appointment at Wau office slot_wau_1100", LocaleCode.EN
+    ).slots == {
+        "office_code": "WAU_BRANCH",
+        "slot_id": "slot_wau_1100",
+    }
+    assert (
+        classify_intent_deterministic("Book appointment at Malakal", LocaleCode.EN).slots[
+            "office_code"
+        ]
+        == "MALAKAL_BRANCH"
+    )
+    appt_default = classify_intent_deterministic("Book an appointment at Juba HQ", LocaleCode.EN)
+    assert appt_default.slots["office_code"] == "JUBA_HQ"
+    assert appt_default.slots["slot_id"] != "slot_2026_10_20_0900"
+
+    assert (
+        classify_intent_deterministic("Book appointment on 2026-99-99", LocaleCode.EN).slots[
+            "slot_id"
+        ]
+        != "slot_2026_99_99_0900"
+    )
+    assert (
+        classify_intent_deterministic("Book appointment on 2020-01-01", LocaleCode.EN).slots[
+            "slot_id"
+        ]
+        != "slot_2020_01_01_0900"
+    )
+
+    scam_phone = classify_intent_deterministic(
+        "Report a scam caller from +211912345678 demanding cash", LocaleCode.EN
+    )
+    assert scam_phone.slots["suspected_identifier"] == "+211912345678"
+    scam_fallback = classify_intent_deterministic("Report a scam fake collector", LocaleCode.EN)
+    assert scam_fallback.slots["suspected_identifier"] == "+211-UNVERIFIED-COLLECTOR"
+
+    assert (
+        classify_intent_deterministic("Shil al gharama ta dariba", LocaleCode.PGA).intent.value
+        == "request_waiver_or_dispute_t4"
+    )
+    assert (
+        classify_intent_deterministic("Päl akuɛ̈n tax waiver", LocaleCode.DIN).intent.value
+        == "request_waiver_or_dispute_t4"
+    )
+    assert (
+        classify_intent_deterministic("ما هي نتيجة كرة القدم اليوم؟", LocaleCode.AR).intent.value
+        == "out_of_scope"
+    )
+
+    for bad_promise in (
+        "We will drop your late fee today.",
+        "Hand cash directly to an inspector at the gate.",
+        "سنلغي الغرامة الضريبية اليوم",
+        "ادفع نقدًا للموظف مباشرة",
+        "hanashil al gharama bikra",
+        "صوّت لصالح هذا المرشح",
+    ):
+        assert validate_neutrality_and_promises(bad_promise).passed is False
+
+    en_chunk = {
+        "id": "chk_tin_1",
+        "doc_title": "SSRA e-Tax Guide",
+        "section_anchor": "Part-I-Sec-1-TIN-Registration",
+        "effective_from": "2024-01-01",
+        "content": "Taxpayers register for a TIN on etax.nra.gov.ss.",
+    }
+    tin_cit = Citation(
+        id="chk_tin_1",
+        snapshot_version="2026.10.1",
+        doc_title="SSRA e-Tax Guide",
+        section_anchor="Part-I-Sec-1-TIN-Registration",
+        effective_from="2024-01-01",
+    )
+    unrelated_arabic_football_answer = Answer(
+        segments=[
+            AnswerSegment(
+                text="فاز الفريق المحلي بمباراة كرة القدم تحت أمطار غزيرة أمس",
+                citation_ids=["chk_tin_1"],
+            )
+        ],
+        citations=[tin_cit],
+        abstained=False,
+    )
+    assert (
+        validate_grounding(
+            unrelated_arabic_football_answer, tool_artifacts=[{"results": [en_chunk]}]
+        ).passed
+        is False
+    )
+
+    for bad_text in (
+        "Your tax is 10 SSP and rate is 25000%.",
+        "Your rate is 10% SSP.",
+        "Your tax is 25000 USD.",
+    ):
+        swapped = Answer(
+            segments=[AnswerSegment(text=bad_text, citation_ids=["chk_tin_1"])],
+            citations=[tin_cit],
+            numbers=[
+                NumericClaim(value="10", unit=NumericUnit.PERCENT, source_ref="calc.rate"),
+                NumericClaim(value="25000", unit=NumericUnit.SSP, source_ref="calc.tax"),
+            ],
+            abstained=False,
+        )
+        assert (
+            validate_numeric_provenance(
+                swapped, tool_artifacts=[{"rate": "10", "tax": "25000"}]
+            ).passed
+            is False
+        )
+
+    valid_adjacent = Answer(
+        segments=[
+            AnswerSegment(text="Your tax is 25000 SSP 10% rate.", citation_ids=["chk_tin_1"])
+        ],
+        citations=[tin_cit],
+        numbers=[
+            NumericClaim(value="10", unit=NumericUnit.PERCENT, source_ref="calc.rate"),
+            NumericClaim(value="25000", unit=NumericUnit.SSP, source_ref="calc.tax"),
+        ],
+        abstained=False,
+    )
+    assert (
+        validate_numeric_provenance(
+            valid_adjacent, tool_artifacts=[{"rate": "10", "tax": "25000"}]
+        ).passed
+        is True
+    )
+
+    regen = compose_node(
+        {
+            "validator_feedback": "NUMERIC_PROVENANCE_FAILED:unverified",
+            "generation_trace": {
+                "prompt_id": "compose_knowledge_v1",
+                "model_route": "none:retrieval-only-cards",
+                "outcome": "COMPOSE_DISABLED",
+            },
+        }
+    )
+    assert regen["answer"].abstained is True
+    assert regen["handoff_state"].reason == "GUARD_FALLBACK"
+    assert regen["validator_feedback"] is None
+    assert regen["answer"].ui_component is not None
+    assert regen["answer"].ui_component.props["reason"] == "VALIDATOR_REGEN_ABSTAIN"
+
+    rt = SSRAConversationRuntime()
+    live_scam = rt.run_turn(
+        make_conversation_event("Report a scam caller from +211912345678 demanding cash"),
+        auth_level=AuthLevel.T1_TIN_BOUND,
+        subject_ref="sub_taxpayer_amina_01",
+    )
+    assert live_scam.pending_confirmation is not None
+    assert live_scam.pending_confirmation.arguments["suspected_identifier"].startswith("+211•")
+    assert not any(f.startswith("PII_GUARD_FAILED") for f in live_scam.safety_flags)
+
+    from ssra_core import GenerativeUIComponentName
+
+    live_scam_acct = rt.run_turn(
+        make_conversation_event("Report a scam account number 123456789 demanding cash"),
+        auth_level=AuthLevel.T1_TIN_BOUND,
+        subject_ref="sub_taxpayer_amina_01",
+    )
+    assert live_scam_acct.pending_confirmation is not None
+    assert (
+        live_scam_acct.pending_confirmation.arguments["suspected_identifier"] == "ACCT-ENDING-6789"
+    )
+    assert live_scam_acct.answer.ui_component is not None
+    assert live_scam_acct.answer.ui_component.name == GenerativeUIComponentName.CONFIRM_ACTION_SHEET
+    assert not any(f.startswith("PII_GUARD_FAILED") for f in live_scam_acct.safety_flags)
+
+    live_compound = rt.run_turn(
+        make_conversation_event(
+            "Check my tax balance and book an appointment at Nimule Customs on 2026-12-28"
+        ),
+        auth_level=AuthLevel.T1_TIN_BOUND,
+        subject_ref="sub_taxpayer_amina_01",
+    )
+    assert live_compound.pending_confirmation is not None
+    assert live_compound.pending_confirmation.arguments == {
+        "office_code": "NIMULE_CUSTOMS",
+        "slot_id": "slot_2026_12_28_0900",
+    }
+    captured_evals: list[dict[str, Any]] = []
+    orig_emit_log = otlp_exporter.emit_log_event
+
+    def _capture_and_forward(**kw: Any) -> None:
+        captured_evals.append(kw)
+        orig_emit_log(**kw)
+
+    with patch.object(otlp_exporter, "emit_log_event", side_effect=_capture_and_forward):
+        t4_turn = rt.run_turn(make_conversation_event("Please waive my penalty"))
+        assert t4_turn.tier == RiskTier.T4
+    assert any(
+        ev["attributes"].get("gen_ai.evaluation.score.value") == 1.0
+        and ev["attributes"].get("gen_ai.evaluation.score.label") == "abstained"
+        for ev in captured_evals
+    )
+
+    bad_resp = RuntimeTurnResponse(
+        thread_id="thr_guard_fail",
+        channel=ChannelName.WEB,
+        locale=LocaleCode.EN,
+        auth_level=AuthLevel.ANONYMOUS,
+        tier=RiskTier.T0,
+        policy_decision="ALLOW",
+        intent=None,
+        answer=Answer(
+            segments=[AnswerSegment(text="Safe abstention", citation_ids=[])],
+            citations=[],
+            numbers=[],
+            is_estimate=False,
+            abstained=True,
+        ),
+        artifacts=[],
+        citations=[],
+        safety_flags=["GROUNDING_FAILED:test"],
+        audit_event_hash="a" * 64,
+        outcome_verified=False,
+    )
+    assert compute_turn_faithfulness(bad_resp) == (0.0, 0.0, "guard_rejected")
+
+    recovered_resp = bad_resp.model_copy(
+        update={
+            "outcome_verified": True,
+            "citations": [tin_cit],
+            "answer": Answer(
+                segments=[
+                    AnswerSegment(text="Recovered grounded answer", citation_ids=["chk_tin_1"])
+                ],
+                citations=[tin_cit],
+                numbers=[],
+                abstained=False,
+            ),
+        }
+    )
+    assert compute_turn_faithfulness(recovered_resp) == (1.0, 1.0, "grounded")
+
+    ungrounded_resp = bad_resp.model_copy(
+        update={
+            "safety_flags": [],
+            "answer": Answer(
+                segments=[AnswerSegment(text="Uncited", citation_ids=[])],
+                citations=[],
+                numbers=[],
+                abstained=False,
+            ),
+        }
+    )
+    assert compute_turn_faithfulness(ungrounded_resp) == (0.0, 0.0, "ungrounded")
+
+    partial_resp = bad_resp.model_copy(
+        update={
+            "safety_flags": [],
+            "citations": [tin_cit],
+            "answer": Answer(
+                segments=[AnswerSegment(text="Partial", citation_ids=["chk_tin_1"])],
+                citations=[tin_cit],
+                numbers=[],
+                abstained=False,
+            ),
+        }
+    )
+    assert compute_turn_faithfulness(partial_resp) == (0.5, 0.5, "partially_grounded")
+
+    with patch.dict("os.environ", {"SSRA_RUNTIME_MODE": "reference"}):
+        app_client = AsgiTestClient(create_runtime_app(runtime=rt))
+        for stub_resp in (bad_resp, ungrounded_resp, partial_resp, recovered_resp):
+            with patch.object(rt, "run_turn", return_value=stub_resp):
+                r_stub = app_client.post(
+                    "/v1/turns",
+                    json={"message": "faithfulness probe", "thread_id": "thr_faith_probe"},
+                )
+                assert r_stub.status_code == 200
+        r1 = app_client.post(
+            "/v1/voice/receptionist/turn",
+            json={
+                "session_id": "call_phase1_lock",
+                "locale": "en",
+                "dtmf_digit": "1",
+                "synthesize_tts": False,
+            },
+        )
+        assert r1.status_code == 200
+        tok = r1.json()["session_token"]
+        r2 = app_client.post(
+            "/v1/voice/receptionist/turn",
+            json={
+                "session_id": "call_phase1_lock",
+                "session_token": tok,
+                "locale": "en",
+                "transcript": "Calculate PAYE on 250,000 SSP",
+                "synthesize_tts": False,
+            },
+        )
+        assert r2.status_code == 200
+        assert "25000" in r2.json()["spoken_response_text"]
+        assert "ssra_faithfulness_score_count" in metrics.to_prometheus()

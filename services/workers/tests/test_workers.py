@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 
 from ssra_workers import (
     KnowledgeReleaseJob,
@@ -306,3 +306,65 @@ def test_dec2026_ingestion_steganography_hidden_css_homoglyph_and_pii_defense() 
         "Section 1:\u200b PAYE is due on day 15. <!-- note --> <!-- unclosed", doc_id="doc_ok"
     )
     assert "\u200b" not in clean and "note" not in clean and "day 15" in clean
+
+
+def test_juba_business_hours_sla_pauses_overnight_weekends_and_holidays() -> None:
+    fri_late_utc = datetime(2026, 10, 16, 14, 30, tzinfo=UTC)
+    sat_check_utc = datetime(2026, 10, 17, 10, 0, tzinfo=UTC)
+    sla_sat = evaluate_case_sla(
+        case_id="case_wknd",
+        priority="CRITICAL",
+        created_at_utc=fri_late_utc,
+        now_utc=sat_check_utc,
+    )
+    assert sla_sat.is_breached is False
+    assert sla_sat.sla_due_eat.date() == date(2026, 10, 19)
+    assert (sla_sat.sla_due_eat.hour, sla_sat.sla_due_eat.minute) == (9, 30)
+
+    sla_hol = evaluate_case_sla(
+        case_id="case_hol",
+        priority="CRITICAL",
+        created_at_utc=fri_late_utc,
+        now_utc=datetime(2026, 10, 19, 10, 0, tzinfo=UTC),
+        public_holidays={date(2026, 10, 19)},
+    )
+    assert sla_hol.is_breached is False
+    assert sla_hol.sla_due_eat.date() == date(2026, 10, 20)
+
+    sun_utc = datetime(2026, 10, 18, 9, 0, tzinfo=UTC)
+    sla_sun = evaluate_case_sla(
+        case_id="case_sun",
+        priority="CRITICAL",
+        created_at_utc=sun_utc,
+        now_utc=datetime(2026, 10, 19, 7, 30, tzinfo=UTC),
+    )
+    assert sla_sun.is_breached is False
+    assert (sla_sun.sla_due_eat.hour, sla_sun.sla_due_eat.minute) == (10, 0)
+
+    early_utc = datetime(2026, 10, 19, 4, 0, tzinfo=UTC)
+    sla_early = evaluate_case_sla(
+        case_id="case_early",
+        priority="CRITICAL",
+        created_at_utc=early_utc,
+        now_utc=datetime(2026, 10, 19, 8, 30, tzinfo=UTC),
+    )
+    assert sla_early.is_breached is True
+
+    after_close_utc = datetime(2026, 10, 19, 16, 0, tzinfo=UTC)
+    sla_after = evaluate_case_sla(
+        case_id="case_after",
+        priority="CRITICAL",
+        created_at_utc=after_close_utc,
+        now_utc=datetime(2026, 10, 20, 7, 0, tzinfo=UTC),
+    )
+    assert sla_after.is_breached is False
+    assert sla_after.sla_due_eat.date() == date(2026, 10, 20)
+
+    sla_wall = evaluate_case_sla(
+        case_id="case_wall",
+        priority="CRITICAL",
+        created_at_utc=fri_late_utc,
+        now_utc=sat_check_utc,
+        business_hours_only=False,
+    )
+    assert sla_wall.is_breached is True

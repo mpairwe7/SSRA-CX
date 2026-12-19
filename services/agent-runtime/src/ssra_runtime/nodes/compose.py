@@ -11,6 +11,7 @@ from ssra_core import (
     Citation,
     GenerativeUIComponent,
     GenerativeUIComponentName,
+    HandoffTicket,
     IntentName,
     LocaleCode,
     NumericClaim,
@@ -38,12 +39,50 @@ def compose_node(state: ConversationGraphState) -> dict[str, Any]:
     if state.get("answer") is not None:
         return {}
 
+    capabilities = state.get("capabilities", ChannelCapabilities())
+    validator_fb = state.get("validator_feedback")
+    prev_gen_outcome = (state.get("generation_trace") or {}).get("outcome")
+    if validator_fb and prev_gen_outcome != "ACCEPTED":
+        ticket = HandoffTicket(
+            conversation_id=state.get("thread_id", "thr_default"),
+            reason="GUARD_FALLBACK",
+            queue="DOMESTIC_TAX",
+            summary=f"Output guard intercepted unverified claim: {validator_fb}",
+            citations=[],
+            priority="HIGH",
+        )
+        return {
+            "answer": Answer(
+                segments=[
+                    AnswerSegment(
+                        text=fit_and_structure_answer_text(
+                            "I could not verify that answer against published SSRA sources. "
+                            "Please check https://etax.nra.gov.ss/ or speak with an SSRA officer.",
+                            capabilities.max_len,
+                        ),
+                        citation_ids=[],
+                    )
+                ],
+                citations=[],
+                numbers=[],
+                ui_component=GenerativeUIComponent(
+                    name=GenerativeUIComponentName.HANDOFF_CARD,
+                    props={"reason": "VALIDATOR_REGEN_ABSTAIN"},
+                )
+                if capabilities.rich_ui
+                else None,
+                is_estimate=False,
+                abstained=True,
+            ),
+            "validator_feedback": None,
+            "handoff_state": ticket,
+        }
+
     intent = state.get("intent")
     intent_name = intent.intent if intent else IntentName.KNOWLEDGE_QA
     locale = state.get("locale", LocaleCode.EN)
     artifacts = list(state.get("artifacts", []))
     citations = list(state.get("citations", []))
-    capabilities = state.get("capabilities", ChannelCapabilities())
 
     # Build L0-L5 spotlighted prompt envelope for audit/trace reconstructability
     registry = PromptRegistry.load_default()

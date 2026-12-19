@@ -6,6 +6,7 @@ from typing import Any
 
 from ssra_core import AuthLevel, IntentName, SSRAError
 
+from ssra_runtime.nodes.understand import default_appointment_slot_id
 from ssra_runtime.nodes.verifier import verify_plan_outcomes
 from ssra_runtime.schemas import PendingConfirmation, ToolArtifact
 from ssra_runtime.state import ConversationGraphState
@@ -105,7 +106,7 @@ def execute_self_service_subgraph(
         elif "appointments.book_appointment" in planned_steps:
             appt_args = {
                 "office_code": str(slots.get("office_code", "JUBA_HQ")),
-                "slot_id": str(slots.get("slot_id", "slot_2026_10_20_0900")),
+                "slot_id": str(slots.get("slot_id") or default_appointment_slot_id()),
             }
             rec = gateway.confirmation_manager.issue_token(
                 conversation_id=thread_id,
@@ -159,7 +160,7 @@ def execute_self_service_subgraph(
     if intent_name == IntentName.BOOK_APPOINTMENT:
         args = {
             "office_code": str(slots.get("office_code", "JUBA_HQ")),
-            "slot_id": str(slots.get("slot_id", "slot_2026_10_20_0900")),
+            "slot_id": str(slots.get("slot_id") or default_appointment_slot_id()),
         }
         rec = gateway.confirmation_manager.issue_token(
             conversation_id=thread_id,

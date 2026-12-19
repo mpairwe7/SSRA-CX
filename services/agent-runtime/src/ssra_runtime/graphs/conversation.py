@@ -12,7 +12,7 @@ import re
 import threading
 import time
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 
 from langgraph.checkpoint.memory import InMemorySaver
 from pydantic import BaseModel
@@ -124,6 +124,37 @@ def verify_checkpoint_primitives_only(value: Any) -> bool:
             isinstance(k, str) and verify_checkpoint_primitives_only(v) for k, v in value.items()
         )
     return False
+
+
+class TurnFaithfulness(NamedTuple):
+    prometheus_score: float | None
+    otel_score: float
+    otel_label: str
+
+
+def compute_turn_faithfulness(resp: RuntimeTurnResponse) -> TurnFaithfulness:
+    """Compute grounding faithfulness metrics shared by Prometheus and OTel."""
+    has_guard_failure = any(
+        flag.startswith(("GROUNDING_FAILED:", "NUMERIC_PROVENANCE_FAILED:"))
+        for flag in resp.safety_flags
+    )
+    if resp.answer.abstained:
+        if has_guard_failure:
+            return TurnFaithfulness(0.0, 0.0, "guard_rejected")
+        return TurnFaithfulness(None, 1.0, "abstained")
+    segs = resp.answer.segments
+    cited_segs = sum(1 for seg in segs if seg.citation_ids)
+    seg_ratio = cited_segs / len(segs) if segs else 0.0
+    has_citations = bool(resp.citations or resp.answer.citations)
+    if not has_citations or seg_ratio == 0.0:
+        return TurnFaithfulness(0.0, 0.0, "ungrounded")
+    if resp.outcome_verified:
+        score = round(seg_ratio, 4)
+        return TurnFaithfulness(
+            score, score, ("grounded" if score >= 1.0 else "partially_grounded")
+        )
+    score = round(0.5 * seg_ratio, 4)
+    return TurnFaithfulness(score, score, "partially_grounded")
 
 
 class SSRAConversationRuntime:
@@ -243,10 +274,11 @@ class SSRAConversationRuntime:
             attributes={**gen_span.to_otel_dict(), **cx_span.to_otel_dict()},
             traceparent=active_tp,
         )
+        faithfulness = compute_turn_faithfulness(resp)
         eval_ev = build_genai_evaluation_event(
             evaluation_name="ssra.grounding_faithfulness",
-            score_value=0.0 if resp.answer.abstained else (1.0 if resp.citations else 0.5),
-            score_label="abstained" if resp.answer.abstained else "grounded",
+            score_value=faithfulness.otel_score,
+            score_label=faithfulness.otel_label,
             conversation_id=resp.thread_id,
             traceparent=active_tp,
         )

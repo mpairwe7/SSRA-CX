@@ -2,15 +2,14 @@
 
 Serves SHA-256-pinned `Xenova/speecht5_tts` (base `microsoft/speecht5_tts`, MIT):
 - `encoder_model_int8.onnx` (87.8 MB)
-- `decoder_model_merged_q4.onnx` (42.8 MB native MatMulNBits Q4 CPU decoder - 3.4x faster than fp16 on x86_64 CPU)
+- `decoder_model_merged_q4.onnx` (42.8 MB native MatMulNBits Q4 CPU decoder)
 - `decoder_postnet_and_vocoder.onnx` (55.4 MB FP32 HiFi-GAN vocoder)
 - `tokenizer.json` (81-token pure character vocabulary — zero GPL `espeak-ng`)
 - `speaker_embeddings.bin` (2 KB CMU Arctic float32 x-vector)
 
-Runs inside the existing isolated CPU `/opt/asr-venv` (`onnxruntime==1.32.0`, `numpy==2.5.5`, zero
-PyTorch/CUDA) on loopback (`127.0.0.1:8006` on Space), synthesizing full English sentences in ~2-6 s
-on 2-vCPU `cpu-basic` whenever Tier-1 Orpheus-3B GGUF is saturated, exceeds the 2-vCPU physical
-budget, fails the minimum-RMS audio guard, or trips its circuit breaker.
+Runs inside `/opt/asr-venv` (`onnxruntime`, `numpy`, zero PyTorch/CUDA) on loopback
+(`127.0.0.1:8006`) whenever Tier-1 Orpheus-3B GGUF is saturated, exceeds the 2-vCPU budget,
+fails the minimum-RMS audio guard, or trips its circuit breaker.
 """
 
 from __future__ import annotations
@@ -81,7 +80,7 @@ _CLAUSE_SPLIT_RE = re.compile(r"(?<=,)\s+")
 _SUPPORTED_LOCALES = frozenset({"en", "en-us", "en-gb", "en-ss", "eng"})
 _MAX_CHUNKS_PER_REQUEST = 8
 
-# Map common typographic punctuation outside the 81-char LibriTTS vocab to clean ASCII equivalents.
+# Map typographic punctuation outside/rare in SpeechT5's 81-char LibriTTS vocab to clean ASCII.
 _CHAR_TRANS = str.maketrans(
     {
         "\u2018": "'",
@@ -89,6 +88,7 @@ _CHAR_TRANS = str.maketrans(
         "\u201c": '"',
         "\u201d": '"',
         "\u2013": "-",
+        "\u2014": ", ",
         "\u2026": "...",
     }
 )
@@ -143,7 +143,26 @@ _PLUS_DIGITS_RE = re.compile(r"\+(\d+)")
 _CURRENCY_AMOUNT_RE = re.compile(r"\b(\d+(?:,\d{3})*(?:\.\d+)?)(SSP|USD|EUR|GBP|KES|UGX)\b")
 _NUMBER_RE = re.compile(r"\b\d+(?:,\d{3})*(?:\.\d+)?\b")
 _STRAY_DIGITS_RE = re.compile(r"\d+")
-_SPACE_BEFORE_PUNCT_RE = re.compile(r"\s+([.,!?;:])")
+_SPACE_BEFORE_PUNCT_RE = re.compile(r"\s+([.,!?;:\)\]])")
+_SPACE_AFTER_OPEN_PUNCT_RE = re.compile(r"([(\[])\s+")
+
+# Expand uppercase SSRA/statutory acronyms into plain English words because SpeechT5's
+# LibriTTS-trained character decoder mispronounces all-caps abbreviations and single letters.
+_ACRONYM_WORD_RULES: tuple[tuple[re.Pattern[str], str], ...] = (
+    (re.compile(r"\bSSP\b"), "South Sudanese pounds"),
+    (re.compile(r"\bUSD\b"), "United States dollars"),
+    (re.compile(r"\bPAYE\b"), "pay as you earn"),
+    (re.compile(r"\bSSRA\b"), "South Sudan Revenue Authority"),
+    (re.compile(r"\bNRA\b"), "National Revenue Authority"),
+    (re.compile(r"\bTIN\b"), "tax identification number"),
+    (re.compile(r"\bTCC\b"), "tax compliance certificate"),
+    (re.compile(r"\bWHT\b"), "withholding tax"),
+    (re.compile(r"\bCIF\b"), "cost insurance and freight"),
+    (re.compile(r"\bBoSS\b"), "Bank of South Sudan"),
+    (re.compile(r"\be-tax\b", re.IGNORECASE), "e tax"),
+    (re.compile(r"\bAfrica/Juba\b"), "Africa Juba"),
+    (re.compile(r"\bdot gov dot s s\b", re.IGNORECASE), "dot gov dot south sudan"),
+)
 
 
 class _InputValidationError(ValueError):
@@ -220,7 +239,7 @@ def _expand_numeric_token(raw: str) -> str:
 
 
 def normalize_speecht5_text(text: str) -> str:
-    """Normalize English numbers and symbols into words because SpeechT5's vocab omits digits 0-9."""
+    """Normalize numbers, symbols, and SSRA acronyms into words SpeechT5 pronounces cleanly."""
     cleaned = _strip_surrogates(text).translate(_CHAR_TRANS)
     cleaned = _PLUS_DIGITS_RE.sub(lambda m: f" plus {_digits_to_words(m.group(1))} ", cleaned)
     cleaned = _PERCENT_RE.sub(lambda m: f" {_expand_numeric_token(m.group(1))} percent ", cleaned)
@@ -236,12 +255,14 @@ def normalize_speecht5_text(text: str) -> str:
         lambda m: f"{_expand_numeric_token(m.group(1))} {m.group(2)}", cleaned
     )
     cleaned = _NUMBER_RE.sub(lambda m: _expand_numeric_token(m.group(0)), cleaned)
+    for rx, repl in _ACRONYM_WORD_RULES:
+        cleaned = rx.sub(repl, cleaned)
     for sym, repl in _SYMBOL_REPLACEMENTS:
         if sym in cleaned:
             cleaned = cleaned.replace(sym, repl)
-    # Catch any remaining digits attached to letters (e.g. "25000SSP", "T4", "HS8703").
     cleaned = _STRAY_DIGITS_RE.sub(lambda m: f" {_digits_to_words(m.group(0))} ", cleaned)
-    return _SPACE_BEFORE_PUNCT_RE.sub(r"\1", " ".join(cleaned.split()))
+    cleaned = _SPACE_BEFORE_PUNCT_RE.sub(r"\1", " ".join(cleaned.split()))
+    return _SPACE_AFTER_OPEN_PUNCT_RE.sub(r"\1", cleaned)
 
 
 def _resolve_cpu_threads(raw: str | None) -> int:
