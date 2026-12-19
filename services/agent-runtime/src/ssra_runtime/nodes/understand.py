@@ -287,10 +287,27 @@ _SCAM_REPORT_PHRASES: tuple[str, ...] = (
 )
 
 
+_SPACED_ACRONYM_MAP: tuple[tuple[re.Pattern[str], str], ...] = (
+    (re.compile(r"\bp[\s.]+a[\s.]+y[\s.]+e\b", flags=re.IGNORECASE), "PAYE"),
+    (re.compile(r"\bt[\s.]+i[\s.]+n\b", flags=re.IGNORECASE), "TIN"),
+    (re.compile(r"\bt[\s.]+c[\s.]+c\b", flags=re.IGNORECASE), "TCC"),
+    (re.compile(r"\bw[\s.]+h[\s.]+t\b", flags=re.IGNORECASE), "WHT"),
+    (re.compile(r"\bb[\s.]+p[\s.]+t\b", flags=re.IGNORECASE), "BPT"),
+    (re.compile(r"\bs[\s.]+s[\s.]+r[\s.]+a\b", flags=re.IGNORECASE), "SSRA"),
+    (re.compile(r"\bs[\s.]+s[\s.]+p\b", flags=re.IGNORECASE), "SSP"),
+)
+
+
+def collapse_spaced_tax_acronyms(text: str) -> str:
+    for pattern, canonical in _SPACED_ACRONYM_MAP:
+        text = pattern.sub(canonical, text)
+    return text
+
+
 def classify_intent_deterministic(text: str, locale: LocaleCode) -> Intent:
     """Classify taxpayer user text into a typed Intent with extracted slots."""
     normalized_digits_text = text.translate(_ARABIC_DIGIT_TRANS)
-    lower = " ".join(normalized_digits_text.lower().split())
+    lower = collapse_spaced_tax_acronyms(" ".join(normalized_digits_text.lower().split())).lower()
     slots: dict[str, str | int | float | bool] = {}
 
     has_hs_cue = _HS_CUE_RE.search(lower) is not None
@@ -1013,8 +1030,9 @@ def understand_node(state: ConversationGraphState) -> dict[str, Any]:
         if raw_lang_state in ("LOCKED", "CODE_SWITCHING", "CANDIDATE_SHIFT", "FALLBACK_EN")
         else "LOCKED"
     )
+    normalized_text = collapse_spaced_tax_acronyms(text)
     router_env = build_english_router_envelope(
-        text,
+        normalized_text,
         source_locale=locale,
         language_state=lang_state,
     )
@@ -1026,7 +1044,7 @@ def understand_node(state: ConversationGraphState) -> dict[str, Any]:
             channel=channel_str,
             locale=locale.value,
         )
-        else text
+        else normalized_text
     )
     raw_intent = classify_intent_deterministic(routing_text, locale)
     resolved_intent, updated_wf_stack = _resolve_multiturn_followup(

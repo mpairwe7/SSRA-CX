@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 
 from ssra_core import ChannelName, LocaleCode
@@ -11,6 +12,7 @@ from ssra_runtime.guardrails import validate_grounding, validate_numeric_provena
 from ssra_testing import make_conversation_event
 
 _PHASE1_DATASET_PATH = Path(__file__).resolve().parents[1] / "datasets" / "golden-qa-phase1.json"
+_BOILERPLATE_SUFFIX_RE = re.compile(r"\(\s*(?:case\s+)?\d+\s*\)", flags=re.IGNORECASE)
 
 
 def test_phase1_600_item_golden_dataset_and_launch_gates() -> None:
@@ -25,6 +27,19 @@ def test_phase1_600_item_golden_dataset_and_launch_gates() -> None:
     assert ar_count >= 150
     assert pga_count >= 150
     assert len(items) >= 600
+
+    normalized_queries = [" ".join(str(it["query"]).lower().split()) for it in items]
+    assert len(normalized_queries) == len(set(normalized_queries)), (
+        "Duplicate queries found in golden-qa-phase1.json"
+    )
+    assert not any(_BOILERPLATE_SUFFIX_RE.search(q) for q in normalized_queries), (
+        "Copy-paste numeric template suffixes found in golden-qa-phase1.json"
+    )
+    for loc_code, min_abs in (("en", 20), ("ar", 15), ("pga", 15)):
+        abs_count = sum(1 for it in items if it["locale"] == loc_code and it["expected_abstained"])
+        assert abs_count >= min_abs, (
+            f"Locale {loc_code} has only {abs_count} abstentions (< {min_abs})"
+        )
 
     runtime = SSRAConversationRuntime()
 

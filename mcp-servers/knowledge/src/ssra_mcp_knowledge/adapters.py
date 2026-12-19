@@ -303,6 +303,8 @@ def _compute_anchor_domain_boost(norm_query: str, anchor: str) -> float:
             "confidential",
             "cancel",
             "deregistration",
+            "tin validity",
+            "validity lapse",
             "two tins",
             "legal status",
             "status change",
@@ -313,6 +315,9 @@ def _compute_anchor_domain_boost(norm_query: str, anchor: str) -> float:
             "الغاء",
             "bikhlas",
             "sirri",
+            "ilgha",
+            "alghi",
+            "salahiyat",
         )
     )
     is_etr_ict_query = re.search(r"\betrs?\b", norm_query) is not None or any(
@@ -373,7 +378,9 @@ def _compute_anchor_domain_boost(norm_query: str, anchor: str) -> float:
             "boss",
             "جمارك",
             "جمرك",
+            "التقييم الجمركي",
             "الامتعه",
+            "امتعه",
             "سعر الصرف",
             "gamarik",
             "accreditation permit",
@@ -525,6 +532,11 @@ def _compute_anchor_domain_boost(norm_query: str, anchor: str) -> float:
             "penalty",
             "downpayment",
             "غرامه التاخير",
+            "غرامات التاخير",
+            "الغرامه الشهريه",
+            "اتفاقيه التقسيط",
+            "تمديد تقديم",
+            "تمديد شهرين",
             "gharama",
         )
     )

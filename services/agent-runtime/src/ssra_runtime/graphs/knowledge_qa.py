@@ -350,21 +350,25 @@ def execute_knowledge_qa_subgraph(
         anchor_limit = min(len(decomposed), 3) if allow_multi_anchor else 1
         seen_anchors: set[str] = set()
         seen_fact_keys: set[str] = set()
-        # `top_results` uses U-shaped Lost-in-the-Middle ordering ([1st, 3rd, ..., 2nd]);
-        # fetch TaxFacts in exact rank order matching compose.py ([1st, 2nd, 3rd, ...]).
-        ranked_results = (
-            [top_results[0], top_results[-1], *top_results[1:-1]]
-            if len(top_results) >= 3
-            else top_results
-        )
-        for res_chk in ranked_results:
+        hydrated_anchors: list[str] = []
+        for res_chk in top_results:
             anchor = str(res_chk.get("section_anchor", ""))
             if not anchor or anchor in seen_anchors:
                 continue
+            needed_keys = [
+                fkey
+                for fkey in _ANCHOR_TO_TAX_FACT_KEYS.get(anchor, ())
+                if fkey not in seen_fact_keys
+            ]
+            if (
+                budget is not None
+                and seen_anchors
+                and (budget.tool_calls_used + len(needed_keys) > budget.max_tool_calls)
+            ):
+                continue
             seen_anchors.add(anchor)
-            for fkey in _ANCHOR_TO_TAX_FACT_KEYS.get(anchor, ()):
-                if fkey in seen_fact_keys:
-                    continue
+            hydrated_anchors.append(anchor)
+            for fkey in needed_keys:
                 seen_fact_keys.add(fkey)
                 tf_art = gateway.invoke_tool(
                     server_name="tax-facts",
@@ -377,6 +381,7 @@ def execute_knowledge_qa_subgraph(
                 artifacts.append(tf_art)
             if len(seen_anchors) >= anchor_limit:
                 break
+        retrieval_diagnostics["hydrated_anchors"] = hydrated_anchors
 
     return {
         "artifacts": artifacts,

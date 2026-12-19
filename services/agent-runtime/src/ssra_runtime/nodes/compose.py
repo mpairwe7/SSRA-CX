@@ -1008,13 +1008,14 @@ def compose_node(state: ConversationGraphState) -> dict[str, Any]:
             and intent_name == IntentName.KNOWLEDGE_QA
         ):
             max_compound = min(len(decomposed_subqueries), 3)
+            raw_hydrated = (state.get("retrieval_diagnostics") or {}).get("hydrated_anchors") or ()
+            hydrated_anchors: set[str] = {str(a) for a in raw_hydrated if a}
             seen_anchors = {str(top.get("section_anchor", ""))}
-            # `results` uses U-shaped Lost-in-the-Middle ordering ([1st, 3rd, ..., 2nd]),
-            # so prioritize the tail (2nd highest-ranked) before middle items when selecting top-N.
-            ranked_extras = [results[-1], *results[1:-1]] if len(results) >= 3 else results[1:]
-            for extra in ranked_extras:
+            for extra in results[1:]:
                 extra_anchor = str(extra.get("section_anchor", ""))
                 if extra_anchor and extra_anchor in seen_anchors:
+                    continue
+                if hydrated_anchors and extra_anchor and extra_anchor not in hydrated_anchors:
                     continue
                 if extra_anchor:
                     seen_anchors.add(extra_anchor)
