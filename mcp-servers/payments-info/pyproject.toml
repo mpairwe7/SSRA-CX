@@ -1,9 +1,9 @@
 [project]
 name = "ssra-mcp-payments-info"
 version = "0.1.0"
-description = "SSRA Assist MCP Server: payments-info (list_payment_channels, get_payment_instructions)"
+description = "SSRA Assist MCP Server: payments-info (list_payment_channels, get_payment_instructions, generate_payment_reference, reconcile_payment_receipt)"
 requires-python = ">=3.12,<3.16"
-dependencies = ["fastapi==0.139.2", "pydantic==2.14.0", "pydantic-settings==2.15.0", "ssra-core", "ssra-security", "ssra-mcp"]
+dependencies = ["fastapi==0.139.2", "pydantic==2.14.0", "pydantic-settings==2.15.0", "ssra-core", "ssra-security", "ssra-adapters", "ssra-mcp"]
 
 [build-system]
 requires = ["hatchling"]
@@ -15,4 +15,5 @@ packages = ["src/ssra_mcp_payments_info"]
 [tool.uv.sources]
 ssra-core = { workspace = true }
 ssra-security = { workspace = true }
+ssra-adapters = { workspace = true }
 ssra-mcp = { workspace = true }

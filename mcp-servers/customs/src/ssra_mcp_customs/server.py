@@ -1,4 +1,4 @@
-"""Stateless MCP 2026-07-28 server for SSRA customs (get_declaration_status, lookup_tariff, estimate_duties — OQ-002)."""
+"""Stateless MCP 2026-07-28 server for SSRA customs (tariff, duties, declarations, Nimule E-Permit & MoFP LNO — OQ-002/OQ-023)."""
 
 from __future__ import annotations
 
@@ -6,7 +6,7 @@ import re
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
 
-from ssra_adapters import MockECustomsAdapter
+from ssra_adapters import MockEBorderAndExemptionAdapter, MockECustomsAdapter
 from ssra_core import McpErrorCode, RiskTier, SSRAError
 from ssra_mcp import (
     JSON_SCHEMA_2020_12,
@@ -23,8 +23,9 @@ _PLAIN_CIF_RE = re.compile(r"^\d+(?:\.\d{1,6})?$")
 
 
 def create_customs_mcp_server() -> StatelessMcpServer:
-    """Create the stateless MCP 2026-07-28 server for SSRA customs tariffs, duties, and declarations."""
+    """Create the stateless MCP 2026-07-28 server for SSRA customs tariffs, duties, declarations, E-Permits, and MoFP LNOs."""
     adapter = MockECustomsAdapter()
+    eborder_adapter = MockEBorderAndExemptionAdapter()
     server = StatelessMcpServer(server_name="customs")
 
     def _lookup_tariff(args: dict[str, Any], _ctx: ToolContext) -> dict[str, Any]:
@@ -196,6 +197,46 @@ def create_customs_mcp_server() -> StatelessMcpServer:
         )
     )
 
+    def _verify_epermit(args: dict[str, Any], _ctx: ToolContext) -> dict[str, Any]:
+        """Verify a Nimule/border electronic clearance E-Permit (OQ-023; fails closed in production)."""
+        rec = eborder_adapter.verify_epermit(permit_ref=str(args["permit_ref"]))
+        return {
+            "permit_ref": rec.permit_ref,
+            "port_of_entry": rec.port_of_entry,
+            "status": rec.status,
+            "issued_for_tin_masked": rec.issued_for_tin_masked,
+            "is_free_of_charge": rec.is_free_of_charge,
+            "is_reference_fixture": rec.is_reference_fixture,
+            "guidance": rec.guidance,
+            "record_id": f"eborder:epermit:{rec.permit_ref}",
+            "as_of": rec.as_of.date().isoformat(),
+            "_provenance": {
+                "degraded_mode": "REFERENCE_FIXTURE" if rec.is_reference_fixture else "NONE"
+            },
+        }
+
+    def _verify_exemption_no_objection(args: dict[str, Any], _ctx: ToolContext) -> dict[str, Any]:
+        """Verify a Ministry of Finance and Planning exemption certificate and SSRA 3-month Letter of No Objection (OQ-023)."""
+        rec = eborder_adapter.verify_exemption_no_objection(
+            mofp_certificate_ref=str(args["mofp_certificate_ref"])
+        )
+        return {
+            "mofp_certificate_ref": rec.mofp_certificate_ref,
+            "issuing_authority": rec.issuing_authority,
+            "letter_of_no_objection_ref": rec.letter_of_no_objection_ref,
+            "status": rec.status,
+            "valid_from": rec.valid_from.isoformat() if rec.valid_from else None,
+            "valid_until": rec.valid_until.isoformat() if rec.valid_until else None,
+            "validity_days": rec.validity_days,
+            "is_reference_fixture": rec.is_reference_fixture,
+            "guidance": rec.guidance,
+            "record_id": f"mofp:lno:{rec.mofp_certificate_ref}",
+            "as_of": rec.as_of.date().isoformat(),
+            "_provenance": {
+                "degraded_mode": "REFERENCE_FIXTURE" if rec.is_reference_fixture else "NONE"
+            },
+        }
+
     server.register_tool(
         RegisteredTool(
             name="get_declaration_status",
@@ -234,6 +275,106 @@ def create_customs_mcp_server() -> StatelessMcpServer:
             data_classification="CONFIDENTIAL_TAXPAYER",
             upstream_system="ssra-ecustoms-adapter",
             handler=_get_declaration_status,
+        )
+    )
+
+    server.register_tool(
+        RegisteredTool(
+            name="verify_epermit",
+            description="Verify a Nimule or border station electronic E-Permit clearance reference (OQ-023; fails closed in production).",
+            tier=RiskTier.T0,
+            annotations=ToolAnnotations(readOnlyHint=True, idempotentHint=True),
+            input_schema={
+                "$schema": JSON_SCHEMA_2020_12,
+                "type": "object",
+                "additionalProperties": False,
+                "required": ["permit_ref"],
+                "properties": {
+                    "permit_ref": {"type": "string", "minLength": 4, "maxLength": 64},
+                },
+            },
+            output_schema={
+                "$schema": JSON_SCHEMA_2020_12,
+                "type": "object",
+                "additionalProperties": False,
+                "required": [
+                    "permit_ref",
+                    "port_of_entry",
+                    "status",
+                    "issued_for_tin_masked",
+                    "is_free_of_charge",
+                    "is_reference_fixture",
+                    "guidance",
+                    "record_id",
+                    "as_of",
+                ],
+                "properties": {
+                    "permit_ref": {"type": "string"},
+                    "port_of_entry": {"type": "string"},
+                    "status": {"type": "string"},
+                    "issued_for_tin_masked": {"type": ["string", "null"]},
+                    "is_free_of_charge": {"type": "boolean", "const": True},
+                    "is_reference_fixture": {"type": "boolean"},
+                    "guidance": {"type": "string"},
+                    "record_id": {"type": "string"},
+                    "as_of": {"type": "string"},
+                },
+            },
+            data_classification="PUBLIC",
+            upstream_system="ssra-epermit-mofp-adapter",
+            handler=_verify_epermit,
+        )
+    )
+
+    server.register_tool(
+        RegisteredTool(
+            name="verify_exemption_no_objection",
+            description="Verify a Ministry of Finance and Planning (MoFP) tax exemption certificate and its SSRA 3-month Letter of No Objection (OQ-023).",
+            tier=RiskTier.T0,
+            annotations=ToolAnnotations(readOnlyHint=True, idempotentHint=True),
+            input_schema={
+                "$schema": JSON_SCHEMA_2020_12,
+                "type": "object",
+                "additionalProperties": False,
+                "required": ["mofp_certificate_ref"],
+                "properties": {
+                    "mofp_certificate_ref": {"type": "string", "minLength": 4, "maxLength": 64},
+                },
+            },
+            output_schema={
+                "$schema": JSON_SCHEMA_2020_12,
+                "type": "object",
+                "additionalProperties": False,
+                "required": [
+                    "mofp_certificate_ref",
+                    "issuing_authority",
+                    "letter_of_no_objection_ref",
+                    "status",
+                    "valid_from",
+                    "valid_until",
+                    "validity_days",
+                    "is_reference_fixture",
+                    "guidance",
+                    "record_id",
+                    "as_of",
+                ],
+                "properties": {
+                    "mofp_certificate_ref": {"type": "string"},
+                    "issuing_authority": {"type": "string"},
+                    "letter_of_no_objection_ref": {"type": ["string", "null"]},
+                    "status": {"type": "string"},
+                    "valid_from": {"type": ["string", "null"]},
+                    "valid_until": {"type": ["string", "null"]},
+                    "validity_days": {"type": "integer"},
+                    "is_reference_fixture": {"type": "boolean"},
+                    "guidance": {"type": "string"},
+                    "record_id": {"type": "string"},
+                    "as_of": {"type": "string"},
+                },
+            },
+            data_classification="PUBLIC",
+            upstream_system="ssra-epermit-mofp-adapter",
+            handler=_verify_exemption_no_objection,
         )
     )
     return server

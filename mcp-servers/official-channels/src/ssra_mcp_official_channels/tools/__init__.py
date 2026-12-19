@@ -1,12 +1,19 @@
-"""Tools for ssra_mcp_official_channels (verify_payment_account, verify_sender, report_scam)."""
+"""Tools for ssra_mcp_official_channels (verify_payment_account, verify_sender, report_scam, report_illegal_checkpoint)."""
 
 from __future__ import annotations
 
 from typing import Any
 
 from ssra_adapters import MockOfficialChannelsAdapter
-from ssra_core import RiskTier, juba_today, new_id
-from ssra_mcp import JSON_SCHEMA_2020_12, RegisteredTool, ToolAnnotations, ToolContext
+from ssra_core import McpErrorCode, RiskTier, SSRAError, juba_today, new_id
+from ssra_core.deployment import is_reference_mode
+from ssra_mcp import (
+    JSON_SCHEMA_2020_12,
+    RegisteredTool,
+    ToolAnnotations,
+    ToolContext,
+    require_subject_ref,
+)
 
 
 def build_official_channels_tools(adapter: MockOfficialChannelsAdapter) -> list[RegisteredTool]:
@@ -38,6 +45,38 @@ def build_official_channels_tools(adapter: MockOfficialChannelsAdapter) -> list[
             "suspected_identifier": str(args["suspected_identifier"]),
             "record_id": report_id,
             "as_of": juba_today().isoformat(),
+        }
+
+    def _report_illegal_checkpoint(args: dict[str, Any], ctx: ToolContext) -> dict[str, Any]:
+        sub = require_subject_ref(ctx)
+        if not is_reference_mode():
+            raise SSRAError(
+                McpErrorCode.UPSTREAM_UNAVAILABLE,
+                "report_illegal_checkpoint is unavailable in production until SSRA approves the live SecOps and Internal Affairs intake API (OQ-010/OQ-024).",
+                status_code=503,
+            )
+        location_detail = str(args["location_detail"]).strip()
+        if len(location_detail) < 3:
+            raise SSRAError(
+                McpErrorCode.VALIDATION_FAILED,
+                "location_detail must contain at least 3 non-whitespace characters",
+                status_code=400,
+            )
+        intake_id = new_id("chkpt")
+        return {
+            "intake_id": intake_id,
+            "status": "REFERENCE_INTAKE_LOGGED_PENDING_SECOPS_ROUTING",
+            "corridor": str(args["corridor"]),
+            "location_detail": location_detail,
+            "is_reference_fixture": True,
+            "guidance": (
+                "Reference mode intake logged. Under Presidential Order No. 35/2025, unauthorized "
+                "roadblock or cash tax collection is strictly prohibited; escalate live incidents "
+                "to SSRA SecOps & Internal Affairs."
+            ),
+            "record_id": f"checkpoint:{sub}:{intake_id}",
+            "as_of": juba_today().isoformat(),
+            "_provenance": {"degraded_mode": "REFERENCE_FIXTURE"},
         }
 
     return [
@@ -142,5 +181,55 @@ def build_official_channels_tools(adapter: MockOfficialChannelsAdapter) -> list[
             data_classification="CONFIDENTIAL_TAXPAYER",
             upstream_system="ssra-case-service",
             handler=_report_scam,
+        ),
+        RegisteredTool(
+            name="report_illegal_checkpoint",
+            description="Submit a confirmed report of an illegal roadblock, unauthorized state tax checkpoint, or prohibited cash demand to SSRA SecOps & Internal Affairs (Tier T2, OQ-010/OQ-024).",
+            tier=RiskTier.T2,
+            annotations=ToolAnnotations(
+                readOnlyHint=False, destructiveHint=False, idempotentHint=True
+            ),
+            input_schema={
+                "$schema": JSON_SCHEMA_2020_12,
+                "type": "object",
+                "additionalProperties": False,
+                "required": ["corridor", "location_detail", "summary"],
+                "properties": {
+                    "corridor": {
+                        "type": "string",
+                        "enum": ["JUBA_NIMULE", "JUBA_KAYA", "STATE_TAX_DISPUTE", "OTHER"],
+                    },
+                    "location_detail": {"type": "string", "minLength": 3, "maxLength": 200},
+                    "summary": {"type": "string", "minLength": 5, "maxLength": 1000},
+                },
+            },
+            output_schema={
+                "$schema": JSON_SCHEMA_2020_12,
+                "type": "object",
+                "additionalProperties": False,
+                "required": [
+                    "intake_id",
+                    "status",
+                    "corridor",
+                    "location_detail",
+                    "is_reference_fixture",
+                    "guidance",
+                    "record_id",
+                    "as_of",
+                ],
+                "properties": {
+                    "intake_id": {"type": "string"},
+                    "status": {"type": "string"},
+                    "corridor": {"type": "string"},
+                    "location_detail": {"type": "string"},
+                    "is_reference_fixture": {"type": "boolean"},
+                    "guidance": {"type": "string"},
+                    "record_id": {"type": "string"},
+                    "as_of": {"type": "string"},
+                },
+            },
+            data_classification="CONFIDENTIAL_TAXPAYER",
+            upstream_system="ssra-case-service",
+            handler=_report_illegal_checkpoint,
         ),
     ]

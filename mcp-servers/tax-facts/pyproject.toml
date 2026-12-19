@@ -1,7 +1,7 @@
 [project]
 name = "ssra-mcp-tax-facts"
 version = "0.1.0"
-description = "SSRA Assist MCP Server: tax-facts (get_tax_fact, list_tax_facts, calculate_paye_estimate, calculate_withholding_estimate)"
+description = "SSRA Assist MCP Server: tax-facts (get_tax_fact, list_tax_facts, calculate_paye_estimate, calculate_withholding_estimate, validate_b2b_einvoice, get_eaudit_case_status)"
 requires-python = ">=3.12,<3.16"
 dependencies = [
     "fastapi==0.139.2",
@@ -9,6 +9,7 @@ dependencies = [
     "pydantic-settings==2.15.0",
     "ssra-core",
     "ssra-security",
+    "ssra-adapters",
     "ssra-rules",
     "ssra-mcp",
 ]
@@ -23,5 +24,6 @@ packages = ["src/ssra_mcp_tax_facts"]
 [tool.uv.sources]
 ssra-core = { workspace = true }
 ssra-security = { workspace = true }
+ssra-adapters = { workspace = true }
 ssra-rules = { workspace = true }
 ssra-mcp = { workspace = true }

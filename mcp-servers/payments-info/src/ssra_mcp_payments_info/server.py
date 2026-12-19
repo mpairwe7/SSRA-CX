@@ -1,4 +1,4 @@
-"""Stateless MCP 2026-07-28 server for SSRA payments-info (T0 + feature-flagged T3 generate_payment_reference)."""
+"""Stateless MCP 2026-07-28 server for SSRA payments-info (T0 channels, T1 BoSS reconciliation & T3 payment ref)."""
 
 from __future__ import annotations
 
@@ -6,6 +6,7 @@ import os
 from decimal import Decimal, InvalidOperation
 from typing import Any
 
+from ssra_adapters import MockBankPaymentReconciliationAdapter
 from ssra_core import McpErrorCode, RiskTier, SSRAError, juba_today, new_id
 from ssra_mcp import (
     JSON_SCHEMA_2020_12,
@@ -20,12 +21,13 @@ from ssra_mcp import (
 def create_payments_info_mcp_server(
     *, enable_t3_payment_ref: bool | None = None
 ) -> StatelessMcpServer:
-    """Create the stateless MCP 2026-07-28 server for SSRA payments-info and feature-flagged T3 references."""
+    """Create the stateless MCP 2026-07-28 server for SSRA payments-info, BoSS receipt reconciliation, and T3 references."""
     t3_enabled = (
         enable_t3_payment_ref
         if enable_t3_payment_ref is not None
         else os.getenv("SSRA_ENABLE_UPSTREAM_T3_PAYMENT_REF") == "1"
     )
+    reconcile_adapter = MockBankPaymentReconciliationAdapter()
     server = StatelessMcpServer(server_name="payments-info")
     empty_in = {
         "$schema": JSON_SCHEMA_2020_12,
@@ -137,6 +139,73 @@ def create_payments_info_mcp_server(
                 handler=handler_fn,
             )
         )
+
+    def _reconcile_payment_receipt(args: dict[str, Any], ctx: ToolContext) -> dict[str, Any]:
+        """Reconcile a BoSS / commercial-bank TSA receipt reference and reject prohibited manual cash (OQ-024)."""
+        sub = require_subject_ref(ctx)
+        rec = reconcile_adapter.reconcile_payment_receipt(receipt_ref=str(args["receipt_ref"]))
+        return {
+            "receipt_ref": rec.receipt_ref,
+            "channel_type": rec.channel_type,
+            "reconciliation_status": rec.reconciliation_status,
+            "amount_ssp": rec.amount_ssp,
+            "bank_name": rec.bank_name,
+            "is_reference_fixture": rec.is_reference_fixture,
+            "guidance": rec.guidance,
+            "record_id": f"boss:receipt:{sub}:{rec.receipt_ref}",
+            "as_of": rec.as_of.date().isoformat(),
+            "_provenance": {
+                "degraded_mode": "REFERENCE_FIXTURE" if rec.is_reference_fixture else "NONE"
+            },
+        }
+
+    server.register_tool(
+        RegisteredTool(
+            name="reconcile_payment_receipt",
+            description="Reconcile a Bank of South Sudan (BoSS) or designated TSA bank receipt reference for an authenticated taxpayer and flag prohibited cash receipts (OQ-024).",
+            tier=RiskTier.T1,
+            annotations=ToolAnnotations(readOnlyHint=True, idempotentHint=True),
+            input_schema={
+                "$schema": JSON_SCHEMA_2020_12,
+                "type": "object",
+                "additionalProperties": False,
+                "required": ["receipt_ref"],
+                "properties": {
+                    "receipt_ref": {"type": "string", "minLength": 4, "maxLength": 64},
+                },
+            },
+            output_schema={
+                "$schema": JSON_SCHEMA_2020_12,
+                "type": "object",
+                "additionalProperties": False,
+                "required": [
+                    "receipt_ref",
+                    "channel_type",
+                    "reconciliation_status",
+                    "amount_ssp",
+                    "bank_name",
+                    "is_reference_fixture",
+                    "guidance",
+                    "record_id",
+                    "as_of",
+                ],
+                "properties": {
+                    "receipt_ref": {"type": "string"},
+                    "channel_type": {"type": "string"},
+                    "reconciliation_status": {"type": "string"},
+                    "amount_ssp": {"type": ["string", "null"]},
+                    "bank_name": {"type": ["string", "null"]},
+                    "is_reference_fixture": {"type": "boolean"},
+                    "guidance": {"type": "string"},
+                    "record_id": {"type": "string"},
+                    "as_of": {"type": "string"},
+                },
+            },
+            data_classification="CONFIDENTIAL_TAXPAYER",
+            upstream_system="ssra-boss-reconciliation-adapter",
+            handler=_reconcile_payment_receipt,
+        )
+    )
 
     server.register_tool(
         RegisteredTool(
