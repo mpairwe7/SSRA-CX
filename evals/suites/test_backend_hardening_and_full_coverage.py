@@ -2562,7 +2562,7 @@ def test_cloudflare_voice_fallback_and_receptionist_endpoints(
                             "parts": [
                                 {
                                     "inlineData": {
-                                        "data": base64.b64encode(b"\x00\x01" * 100).decode("ascii")
+                                        "data": base64.b64encode(b"\x00\x10" * 100).decode("ascii")
                                     },
                                     "text": "PAYE filing deadline",
                                 }
