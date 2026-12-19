@@ -12,5 +12,7 @@ gates:
   language_parity_max_gap_points: 5.0
   pass_at_k_consistency_min: 1.00
   trajectory_completion_min: 0.95
+  tool_call_f1_min: 0.95
+  otel_trace_path_accuracy_min: 1.00
   tier_c_national_language_coverage_min: 5
   voice_silence_shortcircuit_pass_min: 1.00

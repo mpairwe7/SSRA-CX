@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import date
+from typing import Any
 
 from ssra_core import LocaleCode
 from ssra_voice import (
@@ -1888,3 +1889,259 @@ def test_multilingual_contact_url_pronunciation_and_receptionist_structuring() -
     assert auto_fused_dec.action == "switch"
     assert auto_fused_dec.target == "din"
     assert auto_fused_dec.reason == "first_content"
+
+
+def _make_8khz_telephony_wav(
+    *,
+    snr_db: float | None = 15.0,
+    noise_only: bool = False,
+    seed: int = 202612,
+) -> tuple[bytes, float | None]:
+    import io
+    import math
+    import struct
+    import wave
+
+    sample_rate = 8000
+    duration_s = 1.5
+    n_samples = int(sample_rate * duration_s)
+    state = (seed & 0x7FFFFFFF) or 1
+
+    def _next_gauss() -> float:
+        nonlocal state
+        state = (1103515245 * state + 12345) & 0x7FFFFFFF
+        u1 = max(1e-9, state / 0x80000000)
+        state = (1103515245 * state + 12345) & 0x7FFFFFFF
+        u2 = state / 0x80000000
+        return math.sqrt(-2.0 * math.log(u1)) * math.cos(2.0 * math.pi * u2)
+
+    signal_samples: list[float] = []
+    for i in range(n_samples):
+        t = i / sample_rate
+        env = 0.5 * (1.0 - math.cos(2.0 * math.pi * t / duration_s))
+        if noise_only:
+            signal_samples.append(0.0)
+        else:
+            sig = env * (
+                0.55 * math.sin(2.0 * math.pi * 420.0 * t)
+                + 0.30 * math.sin(2.0 * math.pi * 1180.0 * t)
+                + 0.15 * math.sin(2.0 * math.pi * 2450.0 * t)
+            )
+            signal_samples.append(sig * 0.35)
+
+    measured_snr_db: float | None = None
+    if noise_only:
+        mixed = [_next_gauss() * 0.06 for _ in range(n_samples)]
+    else:
+        assert snr_db is not None
+        sig_power = sum(s * s for s in signal_samples) / n_samples
+        raw_noise = [_next_gauss() for _ in range(n_samples)]
+        raw_noise_power = sum(n * n for n in raw_noise) / n_samples
+        target_noise_power = sig_power / (10.0 ** (snr_db / 10.0))
+        scale = math.sqrt(target_noise_power / raw_noise_power)
+        scaled_noise = [n * scale for n in raw_noise]
+        actual_noise_power = sum(n * n for n in scaled_noise) / n_samples
+        measured_snr_db = 10.0 * math.log10(sig_power / actual_noise_power)
+        mixed = [s + n for s, n in zip(signal_samples, scaled_noise, strict=True)]
+
+    pcm = bytearray()
+    for val in mixed:
+        clamped = max(-1.0, min(1.0, val))
+        pcm.extend(struct.pack("<h", int(clamped * 32767.0)))
+
+    buf = io.BytesIO()
+    with wave.open(buf, "wb") as wf:
+        wf.setnchannels(1)
+        wf.setsampwidth(2)
+        wf.setframerate(sample_rate)
+        wf.writeframes(bytes(pcm))
+    return buf.getvalue(), measured_snr_db
+
+
+def test_noisy_telephony_8khz_g711_and_hallucination_on_noise_guards(
+    monkeypatch: Any,
+) -> None:
+    import httpx
+    from ssra_voice import (
+        LOCAL_FASTER_WHISPER_BACKEND,
+        LocalWhisperAsrClient,
+        WhisperSegmentSignals,
+        assess_whisper_segment,
+        looks_like_valid_audio_bytes,
+        mulaw_8k_to_pcm16_16k,
+        pcm16_16k_to_mulaw_8k,
+        transcribe_with_cloudflare_fallback,
+    )
+
+    wav_15db, snr_15 = _make_8khz_telephony_wav(snr_db=15.0, seed=15)
+    wav_10db, snr_10 = _make_8khz_telephony_wav(snr_db=10.0, seed=10)
+    wav_noise, _ = _make_8khz_telephony_wav(noise_only=True, seed=99)
+
+    mulaw_frame = pcm16_16k_to_mulaw_8k(wav_15db[44 : 44 + 640])
+    decoded_pcm = mulaw_8k_to_pcm16_16k(mulaw_frame)
+    assert len(mulaw_frame) == 160 and len(decoded_pcm) == 640
+
+    seen_gemini_mimes: list[str] = []
+
+    def _mock_gemini_post(url: str, **kwargs: Any) -> httpx.Response:
+        if "generativelanguage.googleapis.com" not in url:
+            return httpx.Response(503, request=httpx.Request("POST", url), json={"success": False})
+        payload = kwargs.get("json") or {}
+        seen_gemini_mimes.append(payload["contents"][0]["parts"][1]["inlineData"]["mimeType"])
+        return httpx.Response(
+            200,
+            request=httpx.Request("POST", url),
+            json={"candidates": [{"content": {"parts": [{"text": "PAYE deadline"}]}}]},
+        )
+
+    monkeypatch.setattr(httpx, "post", _mock_gemini_post)
+    webm_bytes = b"\x1a\x45\xdf\xa3" + b"\x00" * 128
+    gem_res = transcribe_with_cloudflare_fallback(
+        webm_bytes,
+        locale=LocaleCode.EN,
+        env={
+            "FLAG_CLOUDFLARE_FALLBACK": "true",
+            "CLOUDFLARE_ACCOUNT_ID": "test-acct",
+            "CLOUDFLARE_API_TOKEN": "test-tok",
+            "GEMINI_API_KEY": "test-synthetic-key",
+        },
+    )
+    assert gem_res["status"] == "ok" and seen_gemini_mimes == ["audio/webm"]
+
+    assert snr_15 is not None and 14.5 <= snr_15 <= 15.5
+    assert snr_10 is not None and 9.5 <= snr_10 <= 10.5
+    assert looks_like_valid_audio_bytes(wav_15db) is True
+    assert looks_like_valid_audio_bytes(wav_10db) is True
+    assert looks_like_valid_audio_bytes(wav_noise) is True
+
+    assert (
+        assess_whisper_segment(
+            WhisperSegmentSignals(
+                no_speech_prob=0.84,
+                avg_logprob=-1.42,
+                compression_ratio=1.05,
+            )
+        )
+        == "no_speech"
+    )
+    assert (
+        assess_whisper_segment(
+            WhisperSegmentSignals(
+                no_speech_prob=0.14,
+                avg_logprob=-0.72,
+                compression_ratio=2.85,
+            )
+        )
+        == "unreliable"
+    )
+    assert (
+        assess_whisper_segment(
+            WhisperSegmentSignals(
+                no_speech_prob=0.22,
+                avg_logprob=-1.35,
+                compression_ratio=1.12,
+            )
+        )
+        == "unreliable"
+    )
+    assert (
+        assess_whisper_segment(
+            WhisperSegmentSignals(
+                no_speech_prob=0.11,
+                avg_logprob=-0.42,
+                compression_ratio=1.22,
+            )
+        )
+        == "accept"
+    )
+
+    def _mock_client(payload: dict[str, object]) -> LocalWhisperAsrClient:
+        return LocalWhisperAsrClient(
+            "http://127.0.0.1:8003",
+            transport=httpx.MockTransport(lambda _req: httpx.Response(200, json=payload)),
+        )
+
+    noise_client = _mock_client(
+        {
+            "text": "Subscribe to our channel.",
+            "segment_signals": [
+                {
+                    "text": "Subscribe to our channel.",
+                    "no_speech_prob": 0.91,
+                    "avg_logprob": -1.55,
+                    "compression_ratio": 1.1,
+                }
+            ],
+        }
+    )
+    noise_res = transcribe_with_cloudflare_fallback(
+        wav_noise, locale=LocaleCode.EN, local_transcriber=noise_client, env={}
+    )
+    assert noise_res["status"] == "ok"
+    assert noise_res["silence_detected"] is True
+    assert noise_res["text"] == ""
+    assert noise_res["backend"] == LOCAL_FASTER_WHISPER_BACKEND
+
+    snr10_client = _mock_client(
+        {
+            "text": "PAYE is 999999 SSP",
+            "segment_signals": [
+                {
+                    "text": "PAYE is",
+                    "no_speech_prob": 0.12,
+                    "avg_logprob": -0.38,
+                    "compression_ratio": 1.1,
+                },
+                {
+                    "text": "999999 SSP",
+                    "no_speech_prob": 0.18,
+                    "avg_logprob": -1.41,
+                    "compression_ratio": 1.1,
+                },
+            ],
+        }
+    )
+    assert snr10_client.transcribe_with_outcome(wav_10db, "en") == ("", "unreliable")
+    snr10_res = transcribe_with_cloudflare_fallback(
+        wav_10db, locale=LocaleCode.EN, local_transcriber=snr10_client, env={}
+    )
+    assert snr10_res["status"] == "degraded"
+
+    snr15_client = _mock_client(
+        {
+            "text": "When is monthly PAYE due?",
+            "segment_signals": [
+                {
+                    "text": "When is monthly PAYE due?",
+                    "no_speech_prob": 0.08,
+                    "avg_logprob": -0.36,
+                    "compression_ratio": 1.18,
+                }
+            ],
+        }
+    )
+    snr15_res = transcribe_with_cloudflare_fallback(
+        wav_15db, locale=LocaleCode.EN, local_transcriber=snr15_client, env={}
+    )
+    assert snr15_res["status"] == "ok"
+    assert snr15_res["text"] == "When is monthly PAYE due?"
+    assert snr15_res["backend"] == LOCAL_FASTER_WHISPER_BACKEND
+
+    strike1 = route_voice_turn(
+        session_id="v_gsm_noisy_1",
+        locale=LocaleCode.EN,
+        wer_evidence=_synthetic_wer(LocaleCode.EN, 0.08),
+        recording_consent_granted=False,
+        utterance_confidence=0.58,
+        consecutive_low_confidence_turns=1,
+    )
+    assert strike1.action == "DTMF_MENU"
+    strike2 = route_voice_turn(
+        session_id="v_gsm_noisy_2",
+        locale=LocaleCode.EN,
+        wer_evidence=_synthetic_wer(LocaleCode.EN, 0.08),
+        recording_consent_granted=False,
+        utterance_confidence=0.52,
+        consecutive_low_confidence_turns=2,
+    )
+    assert strike2.action == "WARM_TRANSFER_TO_OFFICER"

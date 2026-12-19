@@ -58,14 +58,32 @@ def _module_key(path: Path) -> str:
 def main() -> None:
     executed_by_mod: dict[str, set[int]] = {}
     mon = sys.monitoring
+    speech_files = [
+        ROOT / "services" / "asr-whisper" / "server.py",
+        ROOT / "services" / "tts-orpheus" / "server.py",
+        ROOT / "services" / "tts-speecht5" / "server.py",
+    ]
+    speech_file_map = {
+        str(p.resolve()): str(p.relative_to(ROOT)) for p in speech_files if p.exists()
+    }
+    key_cache: dict[str, str | None] = {}
 
     def _on_line(code: CodeType, line_number: int) -> Any:
         filename = code.co_filename
-        if "ssra_" not in filename or "test_" in filename:
-            return mon.DISABLE
-        key = _module_key(Path(filename))
+        key = key_cache.get(filename)
+        if key is None:
+            if filename in key_cache:
+                return mon.DISABLE
+            p = Path(filename)
+            if p.name == "server.py":
+                key = speech_file_map.get(str(p.resolve()))
+            if key is None and "test_" not in p.name and "ssra_" in filename:
+                key = _module_key(p)
+            key_cache[filename] = key
+            if key is None:
+                return mon.DISABLE
         executed_by_mod.setdefault(key, set()).add(line_number)
-        return None
+        return mon.DISABLE
 
     mon.use_tool_id(TOOL_ID, "ssra_coverage_gate")
     mon.register_callback(TOOL_ID, mon.events.LINE, _on_line)
@@ -123,6 +141,19 @@ def main() -> None:
     dom_pct = (dom_hit / max(1, dom_total)) * 100.0
     ov_pct = (ov_hit / max(1, ov_total)) * 100.0
 
+    sp_total = 0
+    sp_hit = 0
+    sp_per_file: list[tuple[str, float]] = []
+    for f in speech_files:
+        assert f.exists(), f"Expected speech microservice missing: {f.relative_to(ROOT)}"
+        rel = str(f.relative_to(ROOT))
+        exec_set = _executable_lines(f)
+        hits = exec_set & executed_by_mod.get(rel, set())
+        sp_total += len(exec_set)
+        sp_hit += len(hits)
+        sp_per_file.append((rel, (len(hits) / max(1, len(exec_set))) * 100.0))
+    sp_pct = (sp_hit / max(1, sp_total)) * 100.0
+
     if dom_pct < 98.0 or ov_pct < 98.0:
         for f in domain_files:
             missing = _executable_lines(f) - executed_by_mod.get(_module_key(f), set())
@@ -133,10 +164,20 @@ def main() -> None:
             if missing:
                 print(f"Uncovered Python lines in {f.relative_to(ROOT)}: {sorted(missing)}")
 
+    if sp_pct < 75.0 or any(pct < 70.0 for _, pct in sp_per_file):
+        for rel, pct in sp_per_file:
+            print(f"Speech server coverage {rel}: {pct:.1f}%")
+
     assert dom_pct >= 98.0, f"Domain layer coverage {dom_pct:.1f}% < 98.0% gate"
     assert ov_pct >= 98.0, f"Overall Python coverage {ov_pct:.1f}% < 98.0% gate"
+    assert sp_pct >= 75.0, f"Speech servers combined coverage {sp_pct:.1f}% < 75.0% gate"
+    for rel, pct in sp_per_file:
+        assert pct >= 70.0, f"Speech server {rel} coverage {pct:.1f}% < 70.0% gate"
+    per_file_summary = ", ".join(f"{rel.split('/')[1]}={pct:.1f}%" for rel, pct in sp_per_file)
     print(
-        f"Coverage gates passed: domain={dom_pct:.1f}% (>= 98.0%), overall={ov_pct:.1f}% (>= 98.0%)."
+        f"Coverage gates passed: domain={dom_pct:.1f}% (>= 98.0%), "
+        f"overall={ov_pct:.1f}% (>= 98.0%), "
+        f"speech_servers={sp_pct:.1f}% (>= 75.0%; {per_file_summary})."
     )
 
 

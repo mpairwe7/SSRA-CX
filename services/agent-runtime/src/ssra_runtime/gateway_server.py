@@ -88,7 +88,7 @@ def create_agentgateway_app(
     """Create the governed AI Gateway FastAPI application enforcing MCP 2026-07-28 and spend caps."""
     install_logging("ssra-agentgateway")
     app = FastAPI(title="SSRA Assist AI Gateway (agentgateway)", version="1.0.0")
-    gateway = GovernedMcpGatewayClient()
+    gateway = GovernedMcpGatewayClient(allow_env_http_transport=False)
     tools_list_cache: dict[str, tuple[float, str, dict[str, Any]]] = {}
     state: dict[str, float] = {"daily_spend_usd": 0.0}
     record_gateway_spend(daily_spend_usd=0.0, daily_usd_cap=daily_usd_cap)

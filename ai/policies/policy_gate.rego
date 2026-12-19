@@ -18,13 +18,14 @@ decision := "HANDOFF" if {
 # Tier T0 public intents are allowed for all auth levels unless rate-limited or unsafe
 decision := "ALLOW" if {
     input.tier == "T0"
-    input.intent != "human_handoff"
+    object.get(input, "intent", null) != "human_handoff"
     not input.rate_limited
 }
 
 # Tier T1 and T2 require at least T1_TIN_BOUND authentication
 decision := "ALLOW" if {
     input.tier in {"T1", "T2"}
+    object.get(input, "intent", null) != "human_handoff"
     input.auth_level in {"T1_TIN_BOUND", "T3_STEP_UP", "STAFF_PASSKEY"}
     object.get(input, "subject_ref", null) != null
     not input.rate_limited
@@ -32,12 +33,14 @@ decision := "ALLOW" if {
 
 decision := "STEP_UP" if {
     input.tier in {"T1", "T2"}
+    object.get(input, "intent", null) != "human_handoff"
     not input.rate_limited
     not input.auth_level in {"T1_TIN_BOUND", "T3_STEP_UP", "STAFF_PASSKEY"}
 }
 
 decision := "STEP_UP" if {
     input.tier in {"T1", "T2"}
+    object.get(input, "intent", null) != "human_handoff"
     not input.rate_limited
     object.get(input, "subject_ref", null) == null
 }
@@ -45,6 +48,7 @@ decision := "STEP_UP" if {
 # Tier T3 requires fresh step-up authentication
 decision := "ALLOW" if {
     input.tier == "T3"
+    object.get(input, "intent", null) != "human_handoff"
     input.auth_level == "T3_STEP_UP"
     object.get(input, "subject_ref", null) != null
     not input.rate_limited
@@ -52,12 +56,14 @@ decision := "ALLOW" if {
 
 decision := "STEP_UP" if {
     input.tier == "T3"
+    object.get(input, "intent", null) != "human_handoff"
     not input.rate_limited
-    input.auth_level != "T3_STEP_UP"
+    object.get(input, "auth_level", null) != "T3_STEP_UP"
 }
 
 decision := "STEP_UP" if {
     input.tier == "T3"
+    object.get(input, "intent", null) != "human_handoff"
     not input.rate_limited
     object.get(input, "subject_ref", null) == null
 }

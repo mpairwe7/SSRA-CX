@@ -759,3 +759,99 @@ test("continuous voice conversation auto-advances across turns and filters speak
   await expect(chip).toHaveCount(0);
 });
 
+test("sovereign MediaRecorder dictation posts audio to /api/voice/asr without browser SpeechRecognition", async ({
+  page,
+}) => {
+  let asrPayload: Record<string, unknown> | null = null;
+  await page.route("**/api/voice/status", (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        speech_engines: {
+          stt: { available: true, local: true },
+          tts: { available: true, local: true },
+        },
+      }),
+    }),
+  );
+  await page.route("**/api/voice/asr", async (route) => {
+    asrPayload = route.request().postDataJSON() as Record<string, unknown>;
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        status: "ok",
+        text: "When is monthly PAYE due?",
+        silence_detected: false,
+        backend: "local_faster_whisper_cpu_int8",
+        engine: { tier: "local", fallback_used: false },
+      }),
+    });
+  });
+
+  await page.addInitScript(() => {
+    let browserSrUsed = false;
+    class TrapSpeechRecognition {
+      start() {
+        browserSrUsed = true;
+      }
+      stop() {}
+    }
+    class MockMediaRecorder {
+      state = "inactive";
+      mimeType = "audio/webm";
+      ondataavailable: ((ev: { data: Blob }) => void) | null = null;
+      onstop: (() => void) | null = null;
+      onerror: (() => void) | null = null;
+      static isTypeSupported() {
+        return true;
+      }
+      start() {
+        this.state = "recording";
+      }
+      stop() {
+        this.state = "inactive";
+        this.ondataavailable?.({ data: new Blob([new Uint8Array([82, 73, 70, 70, 1, 2, 3, 4])], { type: "audio/webm" }) });
+        this.onstop?.();
+      }
+    }
+    Object.defineProperty(window, "SpeechRecognition", {
+      value: TrapSpeechRecognition,
+      configurable: true,
+    });
+    Object.defineProperty(window, "MediaRecorder", {
+      value: MockMediaRecorder,
+      configurable: true,
+    });
+    Object.defineProperty(navigator, "mediaDevices", {
+      value: {
+        getUserMedia: async () => ({
+          getTracks: () => [{ stop: () => {} }],
+        }),
+      },
+      configurable: true,
+    });
+    Object.defineProperty(window, "__sovereignVoiceCheck", {
+      value: { wasBrowserSrUsed: () => browserSrUsed },
+    });
+  });
+
+  await page.goto("/en");
+  const dictateBtn = page.locator("#voice-dictate-btn");
+  await dictateBtn.click();
+  await expect(page.locator("#composer-recording-bar")).toBeVisible();
+  await page.locator("#composer-rec-confirm").click();
+
+  const composerBox = page.getByRole("textbox", { name: "Ask SSRA Assist" });
+  await expect(composerBox).toHaveValue("When is monthly PAYE due?");
+  expect(asrPayload).not.toBeNull();
+  expect(asrPayload?.locale).toBe("en");
+  expect(typeof asrPayload?.audio_base64).toBe("string");
+  expect(
+    await page.evaluate(
+      () => (window as unknown as { __sovereignVoiceCheck: { wasBrowserSrUsed: () => boolean } }).__sovereignVoiceCheck.wasBrowserSrUsed(),
+    ),
+  ).toBe(false);
+});
+

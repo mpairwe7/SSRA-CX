@@ -12,9 +12,12 @@ from __future__ import annotations
 import copy
 import functools
 import json
+import os
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlparse
 
+import httpx
 import yaml
 from ssra_core import (
     AuthLevel,
@@ -27,7 +30,7 @@ from ssra_core import (
     get_active_traceparent,
     new_id,
 )
-from ssra_mcp import StatelessMcpServer
+from ssra_mcp import MCP_PROTOCOL_VERSION, StatelessMcpServer
 from ssra_mcp_appointments import create_appointments_mcp_server
 from ssra_mcp_cases import create_cases_mcp_server
 from ssra_mcp_customs import create_customs_mcp_server
@@ -43,6 +46,7 @@ from ssra_security import (
     ConfirmationTokenManager,
     TokenExchangeService,
     compute_least_privilege_mcp_scope,
+    is_allowed_sovereign_host,
 )
 
 from ssra_runtime.guardrails.injection import check_prompt_injection
@@ -117,6 +121,10 @@ class GovernedMcpGatewayClient:
         allow_open_world: bool = False,
         write_tools_enabled: bool = True,
         tool_lock_path: Path | None = None,
+        gateway_base_url: str | None = None,
+        http_transport: httpx.BaseTransport | None = None,
+        http_timeout_seconds: float = 10.0,
+        allow_env_http_transport: bool = True,
     ) -> None:
         self.token_service = token_service or TokenExchangeService()
         self.confirmation_manager = confirmation_manager or ConfirmationTokenManager()
@@ -124,6 +132,45 @@ class GovernedMcpGatewayClient:
         self.write_tools_enabled = write_tools_enabled
         self._disabled_tools: set[str] = set()
         self._canonical_tool_tiers = _load_canonical_tool_tiers()
+        resolved_gw_url = (gateway_base_url or "").strip().rstrip("/")
+        env_http_requested = (
+            allow_env_http_transport
+            and not resolved_gw_url
+            and os.getenv("SSRA_MCP_TRANSPORT", "").strip().lower() == "http"
+        )
+        if env_http_requested:
+            resolved_gw_url = os.getenv("SSRA_AGENTGATEWAY_URL", "").strip().rstrip("/")
+            if not resolved_gw_url and http_transport is None:
+                raise SSRAError(
+                    McpErrorCode.UPSTREAM_UNAVAILABLE,
+                    "SSRA_MCP_TRANSPORT=http requires SSRA_AGENTGATEWAY_URL to be configured",
+                    status_code=503,
+                )
+        if resolved_gw_url:
+            parsed = urlparse(resolved_gw_url)
+            if (
+                parsed.scheme not in ("http", "https")
+                or not parsed.hostname
+                or parsed.username is not None
+                or parsed.password is not None
+                or not is_allowed_sovereign_host(parsed.hostname)
+            ):
+                raise SSRAError(
+                    McpErrorCode.NOT_AUTHORIZED,
+                    f"MCP HTTP gateway URL '{resolved_gw_url}' blocked by sovereign host guard",
+                    status_code=403,
+                )
+        self._gateway_base_url = resolved_gw_url or None
+        self._http_client: httpx.Client | None = (
+            httpx.Client(
+                base_url=self._gateway_base_url or "http://127.0.0.1:8090",
+                transport=http_transport,
+                timeout=max(0.5, float(http_timeout_seconds)),
+                trust_env=False,
+            )
+            if (self._gateway_base_url is not None or http_transport is not None)
+            else None
+        )
         self._servers: dict[str, StatelessMcpServer] = {
             "knowledge": create_knowledge_mcp_server(),
             "tax-facts": create_tax_facts_mcp_server(),
@@ -270,9 +317,110 @@ class GovernedMcpGatewayClient:
         self._pinned_combined_hashes[tool_key] = new_hash
 
     @property
+    def gateway_base_url(self) -> str | None:
+        return self._gateway_base_url
+
+    @property
     def disabled_tools(self) -> set[str]:
         """Return the set of tool keys currently disabled by gateway kill-switches."""
         return set(self._disabled_tools)
+
+    def close(self) -> None:
+        if self._http_client is not None:
+            self._http_client.close()
+
+    def _invoke_over_http(
+        self,
+        *,
+        http_client: httpx.Client,
+        server_name: str,
+        tool_name: str,
+        arguments: dict[str, Any],
+        bearer: str | None,
+        auth_level: AuthLevel,
+        subject_ref: str | None,
+        traceparent: str,
+    ) -> dict[str, Any]:
+        headers: dict[str, str] = {
+            "Mcp-Method": "tools/call",
+            "Mcp-Name": server_name,
+            "MCP-Protocol-Version": MCP_PROTOCOL_VERSION,
+            "traceparent": traceparent,
+        }
+        if bearer:
+            headers["Authorization"] = bearer
+            headers["X-SSRA-Auth-Level"] = auth_level.value
+            if subject_ref is not None:
+                headers["X-SSRA-Subject-Ref"] = subject_ref
+        payload: dict[str, Any] = {
+            "jsonrpc": "2.0",
+            "id": new_id("rpc"),
+            "method": "tools/call",
+            "params": {"name": tool_name, "arguments": arguments},
+            "_meta": {
+                "io.modelcontextprotocol/protocolVersion": MCP_PROTOCOL_VERSION,
+                "traceparent": traceparent,
+            },
+        }
+        try:
+            resp = http_client.post("/mcp", json=payload, headers=headers)
+        except httpx.HTTPError as exc:
+            raise SSRAError(
+                McpErrorCode.UPSTREAM_UNAVAILABLE,
+                f"MCP HTTP transport error for '{server_name}.{tool_name}': {type(exc).__name__}",
+                status_code=503,
+            ) from exc
+
+        parsed_json: Any = None
+        json_ok = False
+        try:
+            parsed_json = resp.json()
+            json_ok = True
+        except ValueError:
+            parsed_json = None
+
+        if resp.status_code != 200:
+            err_obj = parsed_json.get("error", {}) if isinstance(parsed_json, dict) else {}
+            if not isinstance(err_obj, dict):
+                err_obj = {}
+            err_msg = str(err_obj.get("message") or f"MCP HTTP gateway error {resp.status_code}")
+            if resp.status_code == 429:
+                retry_after = resp.headers.get("Retry-After")
+                suffix = f" (Retry-After={retry_after}s)" if retry_after else ""
+                raise SSRAError(McpErrorCode.RATE_LIMITED, f"{err_msg}{suffix}", status_code=429)
+            if resp.status_code in (401, 403):
+                raw_code = str(err_obj.get("code") or "")
+                code = (
+                    McpErrorCode.STEP_UP_REQUIRED
+                    if raw_code == McpErrorCode.STEP_UP_REQUIRED.value
+                    else McpErrorCode.NOT_AUTHORIZED
+                )
+                raise SSRAError(code, err_msg, status_code=resp.status_code)
+            if resp.status_code == 400:
+                raise SSRAError(McpErrorCode.VALIDATION_FAILED, err_msg, status_code=400)
+            if resp.status_code == 404:
+                raise SSRAError(McpErrorCode.NOT_FOUND, err_msg, status_code=404)
+            raise SSRAError(McpErrorCode.UPSTREAM_UNAVAILABLE, err_msg, status_code=503)
+
+        if not json_ok or not isinstance(parsed_json, dict):
+            raise SSRAError(
+                McpErrorCode.UPSTREAM_UNAVAILABLE,
+                f"MCP HTTP gateway returned malformed JSON for '{server_name}.{tool_name}'",
+                status_code=503,
+            )
+        raw_sc = parsed_json.get("structuredContent", parsed_json.get("structured_content"))
+        raw_prov = parsed_json.get("provenance", {})
+        if not isinstance(raw_sc, dict) or not isinstance(raw_prov, dict):
+            raise SSRAError(
+                McpErrorCode.UPSTREAM_UNAVAILABLE,
+                f"MCP HTTP gateway returned invalid artifact schema for '{server_name}.{tool_name}'",
+                status_code=503,
+            )
+        return {
+            "structuredContent": raw_sc,
+            "provenance": raw_prov,
+            "data_classification": parsed_json.get("data_classification", "PUBLIC"),
+        }
 
     def set_tool_kill_switch(self, tool_key: str, *, disabled: bool) -> None:
         """Runtime kill-switch for disabling a specific MCP tool (`server.tool`) at agentgateway."""
@@ -407,12 +555,25 @@ class GovernedMcpGatewayClient:
             """Execute a single governed MCP tool call under circuit-breaker protection."""
             is_probe = cb.acquire_call_permission()
             try:
-                res = srv.handle_call_tool(
-                    tool_name=tool_name,
-                    arguments=arguments,
-                    bearer_token=bearer,
-                    traceparent=resolved_tp,
-                )
+                http_client = self._http_client
+                if http_client is not None:
+                    res = self._invoke_over_http(
+                        http_client=http_client,
+                        server_name=server_name,
+                        tool_name=tool_name,
+                        arguments=arguments,
+                        bearer=bearer,
+                        auth_level=auth_level,
+                        subject_ref=subject_ref,
+                        traceparent=resolved_tp,
+                    )
+                else:
+                    res = srv.handle_call_tool(
+                        tool_name=tool_name,
+                        arguments=arguments,
+                        bearer_token=bearer,
+                        traceparent=resolved_tp,
+                    )
                 cb.record_success()
                 return res
             except SSRAError as exc:
