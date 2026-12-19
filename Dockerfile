@@ -24,16 +24,7 @@ ARG SNAC_ONNX_REPO=onnx-community/snac_24khz-ONNX
 ARG SNAC_ONNX_REVISION=f317cdff7efb7b2a63148c9e68bbb0320fe629a1
 ARG SNAC_ONNX_SHA256=9e2991fce96c3b49c508304e656052f4f6b860fe8432164fcd976eee195fd4f0
 # Local Tier-2 CPU TTS fallback (ADR-039 Amendment): MIT SpeechT5 ONNX (pure 81-char vocab,
-# zero GPL espeak-ng, zero new deps) embedded only in `space-rd` while OQ-018 is open.
-ARG SPEECHT5_REPO=Xenova/speecht5_tts
-ARG SPEECHT5_REVISION=1723781b8ce2d02f0400c8337be04ae8ee3d6d56
-ARG SPEECHT5_ENCODER_SHA256=ebeeed288a988c958c48b454c97305c38e0d10cbd4caaa54954759a988ec6967
-ARG SPEECHT5_DECODER_SHA256=6366361cf39da790286a7fe96ab2af7bcbe9b6dc39aaa6b53c9f8e90e5f13fa0
-ARG SPEECHT5_VOCODER_SHA256=26408d9b8b3e83e66a3ef614a5621b84cacdcabd81b3a6a2fa984eb788566e6c
-ARG SPEECHT5_TOKENIZER_SHA256=1381e2dfcd93595198d95641e3d39a949a2e4182b9861e4af4f48a7169eff630
-ARG SPEECHT5_SPEAKER_REPO=Xenova/transformers.js-docs
-ARG SPEECHT5_SPEAKER_REVISION=542437c29cc5273cfd29e25c77696f2b349badd7
-ARG SPEECHT5_SPEAKER_SHA256=7384027325428d6eda21f47213572541443f5864044295a2e5c07fbaaf372bb3
+# zero GPL espeak-ng, zero new deps) pinned inline and embedded exclusively in `space-rd` while OQ-018 is open.
 
 FROM node:24.23.0-trixie-slim@sha256:83079001d4ca6bf276035aa1c7b819b9542fc87a858a4fdc52ccc014bbf92143 AS node_runtime
 RUN mkdir -p /opt/node-libs && cp -a /usr/lib/*/libstdc++.so.6* /opt/node-libs/
@@ -218,9 +209,6 @@ ARG ORPHEUS_SHA256
 ARG SNAC_ONNX_REPO
 ARG SNAC_ONNX_REVISION
 ARG SNAC_ONNX_SHA256
-ARG SPEECHT5_REPO
-ARG SPEECHT5_REVISION
-ARG SPEECHT5_DECODER_SHA256
 ARG LLAMA_CPP_IMAGE
 LABEL org.opencontainers.image.licenses="NOASSERTION" \
       ai.ssra.deployment.stage="r-and-d" \
@@ -236,10 +224,6 @@ LABEL org.opencontainers.image.licenses="NOASSERTION" \
       ai.ssra.tts.vocoder.revision="${SNAC_ONNX_REVISION}" \
       ai.ssra.tts.vocoder.sha256="${SNAC_ONNX_SHA256}" \
       ai.ssra.tts.vocoder.license="MIT" \
-      ai.ssra.tts.tier2.model.repo="${SPEECHT5_REPO}" \
-      ai.ssra.tts.tier2.model.revision="${SPEECHT5_REVISION}" \
-      ai.ssra.tts.tier2.model.sha256="${SPEECHT5_DECODER_SHA256}" \
-      ai.ssra.tts.tier2.model.license="MIT" \
       ai.ssra.llama.cpp.image="${LLAMA_CPP_IMAGE}"
 ENV SUNFLOWER_REPO="${SUNFLOWER_REPO}" \
     SUNFLOWER_REVISION="${SUNFLOWER_REVISION}" \
@@ -281,14 +265,6 @@ ENV SUNFLOWER_REPO="${SUNFLOWER_REPO}" \
     SSRA_TTS_MIN_RMS=0.015 \
     SSRA_TTS_LLAMA_TIMEOUT_SECONDS=32 \
     SSRA_LOCAL_TTS_TIMEOUT_SECONDS=34 \
-    SPEECHT5_REPO="${SPEECHT5_REPO}" \
-    SPEECHT5_REVISION="${SPEECHT5_REVISION}" \
-    SSRA_SPEECHT5_MODEL_DIR="/opt/models/speecht5" \
-    SSRA_SPEECHT5_HOST=127.0.0.1 \
-    SSRA_SPEECHT5_PORT=8006 \
-    SSRA_SPEECHT5_CPU_THREADS=auto \
-    SSRA_SPEECHT5_TIMEOUT_SECONDS=18 \
-    SSRA_LOCAL_TTS_TIER2_TIMEOUT_SECONDS=18 \
     LLM_MODEL="ssra-sovereign/sunflower-qwen3.5-9b" \
     SSRA_VLLM_SUNFLOWER_URL="http://127.0.0.1:8002/v1" \
     SSRA_LLM_GATEWAY_URL="http://127.0.0.1:8090/v1" \
@@ -303,11 +279,10 @@ ENV SUNFLOWER_REPO="${SUNFLOWER_REPO}" \
     SSRA_LOCAL_TTS_ENABLED=0 \
     SSRA_LOCAL_TTS_TIER2_ENABLED=0
 USER 0:0
-RUN install -d /opt/llama-cpp /opt/models/speecht5 /usr/share/licenses/sunflower /usr/share/licenses/orpheus-tts /usr/share/licenses/snac-24khz /usr/share/licenses/speecht5-tts
+RUN install -d /opt/llama-cpp /opt/models /usr/share/licenses/sunflower /usr/share/licenses/orpheus-tts /usr/share/licenses/snac-24khz
 COPY --chown=10001:10001 LICENSE /usr/share/licenses/sunflower/LICENSE
 COPY --chown=10001:10001 LICENSE /usr/share/licenses/orpheus-tts/LICENSE
 COPY --chown=10001:10001 services/tts-orpheus/LICENSE.snac-mit /usr/share/licenses/snac-24khz/LICENSE
-COPY --chown=10001:10001 services/tts-speecht5/LICENSE.speecht5-mit /usr/share/licenses/speecht5-tts/LICENSE
 COPY --chmod=0555 services/tts-orpheus/entrypoint.sh /usr/local/bin/orpheus-llama-serve
 COPY --chown=10001:10001 --from=llama_unpack /opt/llama-cpp/ /opt/llama-cpp/
 COPY --chown=10001:10001 --from=llama_cpu_runtime /usr/lib/*/libgomp.so.1* /opt/llama-cpp/
@@ -320,19 +295,36 @@ RUN --mount=type=bind,source=infra/docker/assert-cpu-only.sh,target=/tmp/assert-
 COPY --link --from=llm_model --chown=10001:10001 /Sunflower-Qwen3.5-9B-Q4_K_M.gguf /opt/models/Sunflower-Qwen3.5-9B-Q4_K_M.gguf
 COPY --link --from=tts_model --chown=10001:10001 /orpheus-3b-tts-multilingual.Q4_K_M.gguf /opt/models/orpheus-3b-tts-multilingual.Q4_K_M.gguf
 COPY --link --from=snac_model --chown=10001:10001 /snac_24khz_decoder.onnx /opt/models/snac_24khz_decoder.onnx
-COPY --link --from=speecht5_model --chown=10001:10001 / /opt/models/speecht5/
 USER 10001:10001
 
 # Stable target name used by the R&D-only publisher and Space deploy workflow.
+# SpeechT5 ONNX Tier-2 fallback assets and non-overridable pins live exclusively in `space-rd`.
 FROM space-with-sunflower AS space-rd
+LABEL ai.ssra.tts.tier2.model.repo="Xenova/speecht5_tts" \
+      ai.ssra.tts.tier2.model.revision="1723781b8ce2d02f0400c8337be04ae8ee3d6d56" \
+      ai.ssra.tts.tier2.model.sha256="6366361cf39da790286a7fe96ab2af7bcbe9b6dc39aaa6b53c9f8e90e5f13fa0" \
+      ai.ssra.tts.tier2.model.license="MIT"
 ENV SSRA_RUNTIME_MODE=reference \
     SSRA_DEPLOYMENT_STAGE=r-and-d \
     SSRA_SUNFLOWER_ENABLED=1 \
     SSRA_LLM_COMPOSE_MODE=rephrase \
     SSRA_LOCAL_TTS_ENABLED=1 \
     SSRA_LOCAL_TTS_URL="http://127.0.0.1:8004" \
+    SPEECHT5_REPO="Xenova/speecht5_tts" \
+    SPEECHT5_REVISION="1723781b8ce2d02f0400c8337be04ae8ee3d6d56" \
+    SSRA_SPEECHT5_MODEL_DIR="/opt/models/speecht5" \
+    SSRA_SPEECHT5_HOST=127.0.0.1 \
+    SSRA_SPEECHT5_PORT=8006 \
+    SSRA_SPEECHT5_CPU_THREADS=auto \
+    SSRA_SPEECHT5_TIMEOUT_SECONDS=18 \
+    SSRA_LOCAL_TTS_TIER2_TIMEOUT_SECONDS=18 \
     SSRA_LOCAL_TTS_TIER2_ENABLED=1 \
     SSRA_LOCAL_TTS_TIER2_URL="http://127.0.0.1:8006"
+USER 0:0
+RUN install -d /opt/models/speecht5 /usr/share/licenses/speecht5-tts
+COPY --chown=10001:10001 services/tts-speecht5/LICENSE.speecht5-mit /usr/share/licenses/speecht5-tts/LICENSE
+COPY --link --from=speecht5_model --chown=10001:10001 / /opt/models/speecht5/
+USER 10001:10001
 
 # Sunflower/Orpheus-free rollback for the public R&D Space. Keep reference mode and the disclosure
 # active; the production `runtime` target remains fail-closed and is never used as a demo rollback.

@@ -44,11 +44,40 @@ def _wav_pcm16_rms(raw: bytes) -> float | None:
         elif cid == b"data":
             data = raw[start:end]
         pos = start + sz + (sz & 1)
-    if not is_pcm16 or data is None or len(data) < 32:
+    if not is_pcm16 or data is None:
         return None
     n = len(data) // 2
+    if n == 0:
+        return 0.0
     samples = struct.unpack_from(f"<{n}h", data, 0)
     return round(math.sqrt(sum((s / 32768.0) ** 2 for s in samples) / n), 5)
+
+
+_LOCAL_PCM_TTS_BACKENDS = frozenset(
+    {
+        PRIMARY_TTS_BACKEND,
+        f"{PRIMARY_TTS_BACKEND}+cache",
+        TIER2_TTS_BACKEND,
+        f"{TIER2_TTS_BACKEND}+cache",
+    }
+)
+
+
+def _assert_audible_tts(payload: dict[str, Any], where: str) -> float | None:
+    """Require non-empty audio and measurable PCM-16 RMS for local Orpheus/SpeechT5 responses."""
+    b64 = str(payload.get("audio_base64") or "")
+    assert len(b64) > 1000, f"{where}: missing or empty audio_base64: {payload}"
+    rms = _wav_pcm16_rms(base64.b64decode(b64))
+    backend = str(payload.get("backend") or "").strip().lower()
+    if backend in _LOCAL_PCM_TTS_BACKENDS:
+        assert rms is not None and rms >= MIN_AUDIBLE_WAV_RMS, (
+            f"{where}: local TTS response failed measurable RMS guard (rms={rms}, backend={backend})"
+        )
+    else:
+        assert rms is None or rms >= MIN_AUDIBLE_WAV_RMS, (
+            f"{where}: cloud WAV response failed RMS guard (rms={rms}, backend={backend})"
+        )
+    return rms
 
 
 def _post_json(
@@ -175,11 +204,7 @@ def run_regression_suite(
     assert int(short_body.get("audio_bytes_len") or 0) > 1000, (
         f"Short TTS audio too short: {short_body}"
     )
-    short_b64 = str(short_body.get("audio_base64") or "")
-    short_rms = _wav_pcm16_rms(base64.b64decode(short_b64)) if short_b64 else None
-    assert short_rms is None or short_rms >= MIN_AUDIBLE_WAV_RMS, (
-        f"Short TTS audio failed RMS audibility guard ({short_rms} < {MIN_AUDIBLE_WAV_RMS})"
-    )
+    short_rms = _assert_audible_tts(short_body, "/api/voice/tts (short)")
     short_engine = _assert_engine_disclosed(short_body, "/api/voice/tts (short)")
     if require_primary_tts:
         assert short_body.get("backend") in (
@@ -215,11 +240,7 @@ def run_regression_suite(
     assert tts_body.get("status") == "ok", f"TTS synthesis failed: {tts_body}"
     assert int(tts_body.get("audio_bytes_len") or 0) > 1000, f"TTS audio too short: {tts_body}"
     audio_b64 = str(tts_body.get("audio_base64") or "")
-    assert len(audio_b64) > 1000, "Missing audio_base64 in TTS response"
-    sent_rms = _wav_pcm16_rms(base64.b64decode(audio_b64))
-    assert sent_rms is None or sent_rms >= MIN_AUDIBLE_WAV_RMS, (
-        f"Sentence TTS audio failed RMS audibility guard ({sent_rms} < {MIN_AUDIBLE_WAV_RMS})"
-    )
+    sent_rms = _assert_audible_tts(tts_body, "/api/voice/tts (sentence)")
     tts_engine = _assert_engine_disclosed(tts_body, "/api/voice/tts")
     if require_primary_tts:
         local_tts_backends = (
@@ -263,11 +284,8 @@ def run_regression_suite(
     assert c_second_code == 200 and c_second.get("status") == "ok", f"Cache hit failed: {c_second}"
     c_first_engine = _assert_engine_disclosed(c_first, "/api/voice/tts (cache fill)")
     c_second_engine = _assert_engine_disclosed(c_second, "/api/voice/tts (cache hit)")
-    cache_b64 = str(c_second.get("audio_base64") or "")
-    cache_rms = _wav_pcm16_rms(base64.b64decode(cache_b64)) if cache_b64 else None
-    assert cache_rms is None or cache_rms >= MIN_AUDIBLE_WAV_RMS, (
-        f"Cached TTS audio failed RMS audibility guard ({cache_rms} < {MIN_AUDIBLE_WAV_RMS})"
-    )
+    _assert_audible_tts(c_first, "/api/voice/tts (cache fill)")
+    cache_rms = _assert_audible_tts(c_second, "/api/voice/tts (cache hit)")
     if require_primary_tts:
         assert c_first_engine.get("tier") == "local" and c_second_engine.get("tier") == "local", (
             f"Expected local sovereign TTS for fixed prompt cache: {c_first_engine}, {c_second_engine}"
@@ -368,11 +386,7 @@ def run_regression_suite(
             f"Cloud TTS disclosure missing from speech_disclosures: {c2}"
         )
     assert int(tts_turn.get("audio_bytes_len") or 0) > 1000, f"Missing turn TTS audio: {tts_turn}"
-    turn_b64 = str(tts_turn.get("audio_base64") or "")
-    turn_rms = _wav_pcm16_rms(base64.b64decode(turn_b64)) if turn_b64 else None
-    assert turn_rms is None or turn_rms >= MIN_AUDIBLE_WAV_RMS, (
-        f"Receptionist turn TTS failed RMS audibility guard ({turn_rms} < {MIN_AUDIBLE_WAV_RMS})"
-    )
+    turn_rms = _assert_audible_tts(tts_turn, "receptionist turn TTS")
     if require_primary_tts:
         assert turn_engine.get("tier") == "local" and turn_engine.get("fallback_used") is False, (
             f"Expected local sovereign TTS on receptionist turn: {turn_engine}"

@@ -768,7 +768,7 @@ def test_orpheus_min_rms_guard_2vcpu_budget_handoff_and_wav_audibility() -> None
     ]
 
     def fake_llama(
-        _method: str, path: str, _payload: dict[str, Any] | None = None
+        _method: str, path: str, _payload: dict[str, Any] | None = None, **_: Any
     ) -> tuple[int, dict[str, Any]]:
         if path == "/tokenize":
             return 200, {"tokens": [1, 2, 3]}
@@ -781,7 +781,11 @@ def test_orpheus_min_rms_guard_2vcpu_budget_handoff_and_wav_audibility() -> None
         }
 
     class SilentSnac:
+        def __init__(self) -> None:
+            self.calls = 0
+
         def run(self, _out: list[str], _feeds: dict[str, Any]) -> list[Any]:
+            self.calls += 1
             return [[[[0.001, -0.001, 0.0005, -0.0005] * 32]]]
 
     with pytest.raises(RuntimeError, match="orpheus_silent_audio_output"):
@@ -815,7 +819,8 @@ def test_orpheus_min_rms_guard_2vcpu_budget_handoff_and_wav_audibility() -> None
         )
 
     # HTTP handler returns non-breaker-tripping 503 on ORPHEUS_CPU_MAX_CHARS exceedance and on silent audio.
-    server._state["snac"] = SilentSnac()
+    silent_snac = SilentSnac()
+    server._state["snac"] = silent_snac
     server._llama_request_json = fake_llama
     server._llama_is_ready = lambda: True
     orig_cap = server.ORPHEUS_CPU_MAX_CHARS
@@ -840,11 +845,13 @@ def test_orpheus_min_rms_guard_2vcpu_budget_handoff_and_wav_audibility() -> None
             assert over_budget.json()["error"] == "orpheus_cpu_budget_exceeded"
             assert over_budget.json()["max_chars"] == 24
 
-            # Short text passes budget check but SilentSnac triggers RMS 503 instead of 200.
+            # Short text passes budget check; SNAC runs and RMS guard triggers HTTP 503 RuntimeError.
             silent_resp = http.post(
                 f"{base}/v1/synthesize", json={"text": "Hello.", "language": "en"}
             )
             assert silent_resp.status_code == 503
+            assert silent_resp.json()["error"] == "RuntimeError"
+            assert silent_snac.calls >= 1
     finally:
         server.ORPHEUS_CPU_MAX_CHARS = orig_cap
         httpd.shutdown()
@@ -875,8 +882,46 @@ def test_orpheus_min_rms_guard_2vcpu_budget_handoff_and_wav_audibility() -> None
 
     loud_wav = _make_wav(0.3)
     silent_wav = _make_wav(0.002)
+    short_silent_pcm = b"\x00\x00" * 15  # 30 bytes (< 32 bytes): must still be rejected as silent
+    short_silent_wav = (
+        struct.pack(
+            "<4sI4s4sIHHIIHH4sI",
+            b"RIFF",
+            36 + len(short_silent_pcm),
+            b"WAVE",
+            b"fmt ",
+            16,
+            1,
+            1,
+            24000,
+            48000,
+            2,
+            16,
+            b"data",
+            len(short_silent_pcm),
+        )
+        + short_silent_pcm
+    )
+    empty_pcm_wav = struct.pack(
+        "<4sI4s4sIHHIIHH4sI",
+        b"RIFF",
+        36,
+        b"WAVE",
+        b"fmt ",
+        16,
+        1,
+        1,
+        24000,
+        48000,
+        2,
+        16,
+        b"data",
+        0,
+    )
     assert has_audible_tts_audio(loud_wav) is True
     assert has_audible_tts_audio(silent_wav) is False
+    assert has_audible_tts_audio(short_silent_wav) is False
+    assert has_audible_tts_audio(empty_pcm_wav) is False
     assert has_audible_tts_audio(_WAV) is True  # header-only synthetic test stub stays allowed
     assert has_audible_tts_audio(b"ID3" + b"\x00" * 64) is True  # non-WAV audio stays allowed
 

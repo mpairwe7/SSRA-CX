@@ -56,10 +56,11 @@ def _configure_logging() -> logging.Logger:
     return logging.getLogger("ssra-tts-speecht5")
 
 
-log = _configure_logging()
+log = logging.getLogger("ssra-tts-speecht5")
 
 SPEECHT5_REPO = os.environ.get("SPEECHT5_REPO", "Xenova/speecht5_tts")
 SPEECHT5_REVISION = os.environ.get("SPEECHT5_REVISION", "1723781b8ce2d02f0400c8337be04ae8ee3d6d56")
+SPEECHT5_SPEAKER_ID = "speecht5_cmu_arctic_slt"
 MODEL_DIR = Path(os.environ.get("SSRA_SPEECHT5_MODEL_DIR", "/opt/models/speecht5"))
 HOST = os.environ.get("SSRA_SPEECHT5_HOST", "127.0.0.1")
 PORT = int(os.environ.get("SSRA_SPEECHT5_PORT", "8006"))
@@ -139,6 +140,7 @@ _ORDINAL_IRREGULAR = {
 _ORDINAL_RE = re.compile(r"\b(\d+(?:,\d{3})*)(st|nd|rd|th)\b", re.IGNORECASE)
 _PERCENT_RE = re.compile(r"(\d+(?:,\d{3})*(?:\.\d+)?)\s*%")
 _PLUS_DIGITS_RE = re.compile(r"\+(\d+)")
+_CURRENCY_AMOUNT_RE = re.compile(r"\b(\d+(?:,\d{3})*(?:\.\d+)?)(SSP|USD|EUR|GBP|KES|UGX)\b")
 _NUMBER_RE = re.compile(r"\b\d+(?:,\d{3})*(?:\.\d+)?\b")
 _STRAY_DIGITS_RE = re.compile(r"\d+")
 _SPACE_BEFORE_PUNCT_RE = re.compile(r"\s+([.,!?;:])")
@@ -229,6 +231,9 @@ def normalize_speecht5_text(text: str) -> str:
             else _digits_to_words(m.group(1).replace(",", ""))
         ),
         cleaned,
+    )
+    cleaned = _CURRENCY_AMOUNT_RE.sub(
+        lambda m: f"{_expand_numeric_token(m.group(1))} {m.group(2)}", cleaned
     )
     cleaned = _NUMBER_RE.sub(lambda m: _expand_numeric_token(m.group(0)), cleaned)
     for sym, repl in _SYMBOL_REPLACEMENTS:
@@ -379,10 +384,10 @@ def _polish_and_normalize_pcm(
             raise RuntimeError("speecht5_empty_audio")
         if not bool(np.all(np.isfinite(arr))):
             raise RuntimeError("speecht5_nonfinite_audio_output")
-        raw_rms = _compute_pcm_rms(arr)
-        if not math.isfinite(raw_rms) or raw_rms < min_raw_rms:
-            raise RuntimeError(f"speecht5_silent_audio_output:raw_rms={raw_rms:.5f}")
         arr -= float(np.mean(arr))
+        centered_rms = _compute_pcm_rms(arr)
+        if not math.isfinite(centered_rms) or centered_rms < min_raw_rms:
+            raise RuntimeError(f"speecht5_silent_audio_output:raw_rms={centered_rms:.5f}")
         peak = float(np.max(np.abs(arr)))
         if not math.isfinite(peak) or peak <= 1e-4:
             raise RuntimeError("speecht5_silent_audio_output:zero_peak")
@@ -401,11 +406,11 @@ def _polish_and_normalize_pcm(
         raise RuntimeError("speecht5_empty_audio")
     if not all(math.isfinite(v) for v in vals):
         raise RuntimeError("speecht5_nonfinite_audio_output")
-    raw_rms = _compute_pcm_rms(vals)
-    if not math.isfinite(raw_rms) or raw_rms < min_raw_rms:
-        raise RuntimeError(f"speecht5_silent_audio_output:raw_rms={raw_rms:.5f}")
     mean = sum(vals) / len(vals)
     vals = [v - mean for v in vals]
+    centered_rms = _compute_pcm_rms(vals)
+    if not math.isfinite(centered_rms) or centered_rms < min_raw_rms:
+        raise RuntimeError(f"speecht5_silent_audio_output:raw_rms={centered_rms:.5f}")
     peak = max(abs(v) for v in vals)
     if not math.isfinite(peak) or peak <= 1e-4:
         raise RuntimeError("speecht5_silent_audio_output:zero_peak")
@@ -646,6 +651,8 @@ def synthesize_speech_with_metrics(
     final_rms = _compute_pcm_rms(combined)
     if not math.isfinite(final_rms) or final_rms < min_output_rms:
         raise RuntimeError(f"speecht5_silent_audio_output:rms={final_rms:.5f}")
+    if time.monotonic() >= deadline:
+        raise TimeoutError("speecht5_deadline_exceeded")
     wav_bytes = pcm_float32_to_wav_bytes(combined, sample_rate=SAMPLE_RATE)
     return wav_bytes, len(chunks), round(final_rms, 5)
 
@@ -759,6 +766,7 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header("Content-Type", "audio/wav")
             self.send_header("Content-Length", str(len(wav_bytes)))
             self.send_header("X-SSRA-TTS-Engine", "speecht5_onnx")
+            self.send_header("X-SSRA-TTS-Speaker", SPEECHT5_SPEAKER_ID)
             self.send_header("X-SSRA-TTS-Chunks", str(int(chunks)))
             self.send_header("X-SSRA-TTS-Rms", f"{float(rms):.5f}")
             self.send_header("X-SSRA-TTS-Latency-Ms", f"{float(elapsed_ms):.1f}")
@@ -817,8 +825,9 @@ class Handler(BaseHTTPRequestHandler):
                 and _state["decoder"] is not None
                 and _state["vocoder"] is not None
             )
+            load_err = _state["error"]
         if not ready:
-            self._json(503, {"error": "loading"})
+            self._json(503, {"error": "load_failed" if load_err else "loading"})
             return
 
         length_hdr = self.headers.get("Content-Length")
@@ -887,6 +896,7 @@ class Handler(BaseHTTPRequestHandler):
 
 
 def main() -> None:
+    _configure_logging()
     threading.Thread(target=_load_models, name="speecht5-loader", daemon=True).start()
     server = ThreadingHTTPServer((HOST, PORT), Handler)
 

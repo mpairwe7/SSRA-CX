@@ -276,8 +276,12 @@ def test_speecht5_server_normalization_chunking_and_audio_math() -> None:
         "Call plus two one one nine one two or code zero zero seven"
     )
     assert server.normalize_speecht5_text("1000000000000000") == ("one " + " ".join(["zero"] * 15))
-    # P2 regression: digits adjacent to letters or '+' never leak raw digits to <unk>.
-    for attached in ("25000SSP", "T4", "2G", "3G", "HS8703", "2+2=4"):
+    # P2 regression: digits adjacent to letters or '+' never leak raw digits to <unk>,
+    # while grouped currency amounts preserve natural spoken words.
+    assert server.normalize_speecht5_text("25,000SSP") == "twenty five thousand SSP"
+    assert server.normalize_speecht5_text("25000SSP") == "twenty five thousand SSP"
+    assert server.normalize_speecht5_text("HS8703") == "HS eight seven zero three"
+    for attached in ("25000SSP", "25,000SSP", "T4", "2G", "3G", "HS8703", "2+2=4"):
         normalized = server.normalize_speecht5_text(attached)
         assert not any(ch.isdigit() for ch in normalized), (
             f"digits leaked: {attached} -> {normalized}"
@@ -303,10 +307,15 @@ def test_speecht5_server_normalization_chunking_and_audio_math() -> None:
     with pytest.raises(ValueError, match="empty_text"):
         server.tokenize_speecht5("   ", vocab)
 
-    # RMS, non-finite FP16 NaN/Inf, & normalization guards (P1 regression).
+    # RMS, DC-offset-masked silence, non-finite FP16 NaN/Inf, & normalization guards.
     assert server._compute_pcm_rms([]) == 0.0
     with pytest.raises(RuntimeError, match="speecht5_silent_audio_output"):
         server._polish_and_normalize_pcm([0.001] * 200, min_raw_rms=0.008)
+    with pytest.raises(RuntimeError, match="speecht5_silent_audio_output"):
+        server._polish_and_normalize_pcm(
+            [0.1 + 0.001 * math.sin(2 * math.pi * i / 20.0) for i in range(400)],
+            min_raw_rms=0.008,
+        )
     with pytest.raises(RuntimeError, match="speecht5_nonfinite_audio_output"):
         server._polish_and_normalize_pcm([float("nan")] * 400)
     with pytest.raises(RuntimeError, match="speecht5_nonfinite_audio_output"):
@@ -367,14 +376,27 @@ def test_speecht5_server_http_contract_with_stubs(monkeypatch: pytest.MonkeyPatc
     try:
         with httpx.Client(trust_env=False, timeout=5) as http:
             assert http.get(f"{base}/healthz").status_code == 503
-            assert (
-                http.post(
-                    f"{base}/v1/synthesize", json={"text": "Hi.", "language": "en"}
-                ).status_code
-                == 503
+            # Normal startup loading returns error="loading" (non-breaker-counting on Tier-2),
+            # whereas terminal load failure returns error="load_failed" (counts against breaker).
+            loading_resp = http.post(
+                f"{base}/v1/synthesize", json={"text": "Hi.", "language": "en"}
             )
-            server._state["error"] = "FileNotFoundError: missing"
+            assert loading_resp.status_code == 503 and loading_resp.json()["error"] == "loading"
+            load_cli = LocalSpeechT5TtsClient(base, failure_threshold=2)
+            for _ in range(3):
+                with pytest.raises(RuntimeError, match="HTTP 503"):
+                    load_cli("Hi.", language="en", voice="ssra_eng_0001")
+            assert load_cli.circuit_state == "closed"
+
+            server._state["error"] = "FileNotFoundError"
             assert http.get(f"{base}/healthz").json()["status"] == "error"
+            failed_resp = http.post(f"{base}/v1/synthesize", json={"text": "Hi.", "language": "en"})
+            assert failed_resp.status_code == 503 and failed_resp.json()["error"] == "load_failed"
+            for _ in range(2):
+                with pytest.raises(RuntimeError, match="HTTP 503"):
+                    load_cli("Hi.", language="en", voice="ssra_eng_0001")
+            assert load_cli.circuit_state == "open"
+            load_cli.close()
 
             # Mark loaded with sentinel stubs.
             server._state["error"] = None
@@ -417,8 +439,9 @@ def test_speecht5_server_http_contract_with_stubs(monkeypatch: pytest.MonkeyPatc
                     b"POST /v1/synthesize HTTP/1.1\r\nHost: 127.0.0.1\r\n"
                     b"Content-Length: \xb2\r\nConnection: close\r\n\r\n"
                 )
-                raw_reply = sk.recv(256)
-                assert b"400" in raw_reply.splitlines()[0]
+                status_line = sk.makefile("rb").readline().decode("ascii", errors="replace").strip()
+                parts = status_line.split()
+                assert len(parts) >= 2 and int(parts[1]) == 400
             assert (
                 http.post(
                     f"{base}/v1/synthesize",
@@ -462,14 +485,16 @@ def test_speecht5_server_http_contract_with_stubs(monkeypatch: pytest.MonkeyPatc
             assert ok.status_code == 200
             assert ok.headers["content-type"] == "audio/wav"
             assert ok.headers["x-ssra-tts-engine"] == "speecht5_onnx"
+            assert ok.headers["x-ssra-tts-speaker"] == server.SPEECHT5_SPEAKER_ID
             assert float(ok.headers["x-ssra-tts-rms"]) >= server.MIN_OUTPUT_RMS
             assert has_audible_tts_audio(ok.content) is True
 
             cli = LocalSpeechT5TtsClient(base)
             synth = cli(
-                "PAYE monthly returns are due on the 15th.", language="en", voice="ssra_eng_0001"
+                "PAYE monthly returns are due on the 15th.", language="en", voice="ssra_eng_0002"
             )
             assert synth.backend == LOCAL_SPEECHT5_TTS_BACKEND
+            assert synth.voice == server.SPEECHT5_SPEAKER_ID
             assert has_audible_tts_audio(synth.audio) is True
             assert cli.health_status(cache_ttl_seconds=0.0)["details"]["completed_requests"] >= 2
             cli.close()

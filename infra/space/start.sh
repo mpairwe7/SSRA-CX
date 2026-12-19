@@ -56,8 +56,13 @@ TTS_TIER2_PID=""
 case "${SSRA_LOCAL_TTS_TIER2_ENABLED:-0}" in
   1|true|yes|on)
     SPEECHT5_DIR="${SSRA_SPEECHT5_MODEL_DIR:-/opt/models/speecht5}"
+    SPEECHT5_THREADS="${SSRA_SPEECHT5_CPU_THREADS:-auto}"
+    case "${SPEECHT5_THREADS}" in
+      ""|auto|AUTO) SPEECHT5_THREADS="${ASR_THREADS}" ;;
+    esac
     if [ -s "${SPEECHT5_DIR}/decoder_model_merged_fp16.onnx" ] && [ -s "${SPEECHT5_DIR}/encoder_model_int8.onnx" ] && [ -s "${SPEECHT5_DIR}/decoder_postnet_and_vocoder.onnx" ] && [ -s "${SPEECHT5_DIR}/tokenizer.json" ] && [ -s "${SPEECHT5_DIR}/speaker_embeddings.bin" ]; then
-      SSRA_SPEECHT5_CPU_THREADS="${ASR_THREADS}" OMP_NUM_THREADS="${ASR_THREADS}" \
+      SSRA_SPEECHT5_MODEL_DIR="${SPEECHT5_DIR}" \
+        SSRA_SPEECHT5_CPU_THREADS="${SPEECHT5_THREADS}" OMP_NUM_THREADS="${SPEECHT5_THREADS}" \
         OMP_WAIT_POLICY=PASSIVE GOMP_SPINCOUNT=0 ORT_DISABLE_ALL_TELEMETRY=1 PYTHONPATH="" \
         nice -n 5 /opt/asr-venv/bin/python /app/services/tts-speecht5/server.py &
       TTS_TIER2_PID=$!

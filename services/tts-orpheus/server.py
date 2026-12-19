@@ -121,23 +121,47 @@ def _resolve_chunk_max_chars(raw: str | None, max_tokens_cap: int) -> int:
     return max(48, min(MAX_TTS_CHARS, int(val)))
 
 
-def _resolve_cpu_max_chars(raw: str | None, cpu_threads: int) -> int:
-    """Optional 2-vCPU fast-handoff length cap ('auto' -> 8 chars on <=2 threads, 0/off otherwise)."""
+def _detect_available_vcpus() -> int:
+    """Detect effective container/process vCPUs via CPU affinity and cgroup quotas (matching nproc)."""
+    bounds: list[int] = []
+    if hasattr(os, "sched_getaffinity"):
+        try:
+            aff = len(os.sched_getaffinity(0))
+            if aff > 0:
+                bounds.append(aff)
+        except OSError:
+            pass
+    try:
+        cg2 = Path("/sys/fs/cgroup/cpu.max").read_text(encoding="utf-8").strip().split()
+        if len(cg2) == 2 and cg2[0] != "max":
+            quota, period = int(cg2[0]), int(cg2[1])
+            if quota > 0 and period > 0:
+                bounds.append(max(1, quota // period))
+    except (OSError, ValueError):
+        pass
+    host = os.cpu_count() or 2
+    bounds.append(max(1, host))
+    return min(bounds)
+
+
+def _resolve_cpu_max_chars(raw: str | None, available_vcpus: int) -> int:
+    """Optional 2-vCPU fast-handoff length cap ('auto' -> 8 chars on <=2 host vCPUs, 0/off otherwise)."""
     val = (raw or "").strip().lower()
     if not val or val in {"0", "off", "false", "none"}:
         return 0
     if val == "auto":
-        return 8 if cpu_threads <= 2 else 0
+        return 8 if available_vcpus <= 2 else 0
     return max(0, min(MAX_TTS_CHARS, int(val)))
 
 
 CPU_THREADS = _resolve_cpu_threads(os.environ.get("SSRA_TTS_CPU_THREADS"))
+HOST_VCPUS = _detect_available_vcpus()
 MAX_TOKENS_CAP = _resolve_max_tokens(os.environ.get("SSRA_TTS_MAX_TOKENS"), CPU_THREADS)
 CHUNK_MAX_CHARS = _resolve_chunk_max_chars(
     os.environ.get("SSRA_TTS_CHUNK_MAX_CHARS"), MAX_TOKENS_CAP
 )
 ORPHEUS_CPU_MAX_CHARS = _resolve_cpu_max_chars(
-    os.environ.get("SSRA_ORPHEUS_2VCPU_MAX_CHARS"), CPU_THREADS
+    os.environ.get("SSRA_ORPHEUS_2VCPU_MAX_CHARS"), HOST_VCPUS
 )
 MIN_OUTPUT_RMS = max(0.0, float(os.environ.get("SSRA_TTS_MIN_RMS", "0.015")))
 

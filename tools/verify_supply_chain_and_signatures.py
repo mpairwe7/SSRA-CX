@@ -670,16 +670,18 @@ def main() -> None:
     speecht5_tts = routing["hf_cache"]["models"]["tts_speecht5_onnx"]
     space_df_text = (ROOT / "Dockerfile").read_text(encoding="utf-8")
     assert (
-        f"ARG SPEECHT5_REPO={speecht5_tts['repo_id']}" in space_df_text
-        and f"ARG SPEECHT5_REVISION={speecht5_tts['revision']}" in space_df_text
-        and f"ARG SPEECHT5_DECODER_SHA256={speecht5_tts['sha256']}" in space_df_text
+        f'ai.ssra.tts.tier2.model.repo="{speecht5_tts["repo_id"]}"' in space_df_text
+        and f'ai.ssra.tts.tier2.model.revision="{speecht5_tts["revision"]}"' in space_df_text
+        and f'ai.ssra.tts.tier2.model.sha256="{speecht5_tts["sha256"]}"' in space_df_text
+        and f'SPEECHT5_REPO="{speecht5_tts["repo_id"]}"' in space_df_text
+        and f'SPEECHT5_REVISION="{speecht5_tts["revision"]}"' in space_df_text
         and f"--checksum=sha256:{speecht5_tts['sha256']}" in space_df_text
         and f"--checksum=sha256:{speecht5_tts['encoder_sha256']}" in space_df_text
         and f"--checksum=sha256:{speecht5_tts['vocoder_sha256']}" in space_df_text
         and f"--checksum=sha256:{speecht5_tts['tokenizer_sha256']}" in space_df_text
         and f"--checksum=sha256:{speecht5_tts['speaker_sha256']}" in space_df_text
         and f"resolve/{speecht5_tts['revision']}/{speecht5_tts['model_file']}" in space_df_text
-    ), "Dockerfile must pin SpeechT5 ONNX Tier-2 TTS revisions and SHA-256 digests"
+    ), "Dockerfile must pin SpeechT5 ONNX Tier-2 TTS revisions, labels, and SHA-256 digests"
     assert "llama-server" in sunflower_df and "llama-server" in space_df_text, (
         "CPU model Dockerfiles must use the native llama.cpp server"
     )
@@ -734,6 +736,7 @@ def main() -> None:
             and "SSRA_LLM_COMPOSE_MODE=rephrase" not in space_package
             and "SSRA_LOCAL_TTS_ENABLED=1" not in space_package
             and "SSRA_LOCAL_TTS_TIER2_ENABLED=1" not in space_package
+            and "speecht5_model" not in space_package
         )
     ), "the packaging-only target must stay disabled; only space-rd opts into model serving"
     space_runtime = space_df.split("FROM ${PYTHON_IMAGE} AS runtime", 1)[1].split(
@@ -742,6 +745,7 @@ def main() -> None:
     assert (
         "llama-server" not in space_runtime
         and "/opt/llama-cpp" not in space_runtime
+        and "speecht5_model" not in space_runtime
         and "SSRA_LOCAL_TTS_ENABLED=0" in space_runtime
         and "SSRA_LOCAL_TTS_TIER2_ENABLED=0" in space_runtime
     ), (

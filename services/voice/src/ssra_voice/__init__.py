@@ -5144,9 +5144,11 @@ def _synthesize_uncached_chain(
                         if not b64_str or len(b64_str) > max_b64_len:
                             continue
                         audio_bytes = base64.b64decode(b64_str)
-                    if len(
-                        audio_bytes
-                    ) <= MAX_COMPRESSED_AUDIO_BYTES and looks_like_valid_audio_bytes(audio_bytes):
+                    if (
+                        len(audio_bytes) <= MAX_COMPRESSED_AUDIO_BYTES
+                        and looks_like_valid_audio_bytes(audio_bytes)
+                        and has_audible_tts_audio(audio_bytes)
+                    ):
                         elapsed_ms = round((time.perf_counter() - t0) * 1000.0, 2)
                         return TtsCachedAudio(
                             audio=audio_bytes,
@@ -5201,7 +5203,9 @@ def _synthesize_uncached_chain(
                         if looks_like_valid_audio_bytes(raw_gem)
                         else _pcm16_to_wav_bytes(raw_gem, 24000)
                     )
-                    if len(wav_gem) <= MAX_COMPRESSED_AUDIO_BYTES:
+                    if len(wav_gem) <= MAX_COMPRESSED_AUDIO_BYTES and has_audible_tts_audio(
+                        wav_gem
+                    ):
                         return TtsCachedAudio(
                             audio=wav_gem,
                             backend="gemini_tts",
@@ -5269,9 +5273,11 @@ def _wav_pcm16_rms(audio_bytes: bytes) -> float | None:
         elif chunk_id == b"data":
             data_payload = audio_bytes[body_start:body_end]
         pos = body_start + chunk_size + (chunk_size & 1)
-    if not is_pcm16 or data_payload is None or len(data_payload) < 32:
+    if not is_pcm16 or data_payload is None:
         return None
     n_samples = len(data_payload) // 2
+    if n_samples == 0:
+        return 0.0
     samples = struct.unpack_from(f"<{n_samples}h", data_payload, 0)
     mean_sq = sum((s / 32768.0) ** 2 for s in samples) / n_samples
     return math.sqrt(mean_sq)
@@ -5283,18 +5289,19 @@ def has_audible_tts_audio(audio_bytes: bytes, *, min_rms: float = MIN_VALID_TTS_
     return rms is None or rms >= min_rms
 
 
-def _is_busy_response(resp: Any) -> bool:
-    """Return True when a local speech server returns a non-unhealthy 503 (busy slot or 2-vCPU length handoff)."""
+def _is_busy_response(
+    resp: Any,
+    *,
+    allowed_errors: frozenset[str] = frozenset({"busy", "orpheus_cpu_budget_exceeded"}),
+) -> bool:
+    """Return True when a local speech server returns a non-unhealthy 503 that must not trip the breaker."""
     if getattr(resp, "status_code", None) != 503:
         return False
     try:
         body = resp.json()
     except ValueError:
         return False
-    return isinstance(body, dict) and body.get("error") in {
-        "busy",
-        "orpheus_cpu_budget_exceeded",
-    }
+    return isinstance(body, dict) and body.get("error") in allowed_errors
 
 
 class LocalSpeechCircuitBreaker:
@@ -5396,6 +5403,7 @@ class LocalOrpheusTtsClient:
     model_id = ORPHEUS_TTS_GGUF_REPO
     display_name = "local Orpheus GGUF TTS"
     env_var_name = "SSRA_LOCAL_TTS_URL"
+    _non_counting_503_errors: frozenset[str] = frozenset({"busy", "orpheus_cpu_budget_exceeded"})
 
     def __init__(
         self,
@@ -5520,7 +5528,9 @@ class LocalOrpheusTtsClient:
                 settled = True
                 raise
             if resp.status_code != 200:
-                if resp.status_code in {400, 413, 422} or _is_busy_response(resp):
+                if resp.status_code in {400, 413, 422} or _is_busy_response(
+                    resp, allowed_errors=self._non_counting_503_errors
+                ):
                     self._breaker.release_probe_without_failure(token)
                 else:
                     self._breaker.record_transient_failure(token)
@@ -5543,13 +5553,18 @@ class LocalOrpheusTtsClient:
             if not settled:
                 self._breaker.release_probe_without_failure(token)
         elapsed_ms = round((time.perf_counter() - t0) * 1000.0, 2)
+        reported_voice = self._resolve_response_voice(resp, voice)
         return TtsCachedAudio(
             audio=audio_bytes,
             backend=self.backend_name,
-            voice=voice,
+            voice=reported_voice,
             language=language,
             latency_ms=elapsed_ms,
         )
+
+    @staticmethod
+    def _resolve_response_voice(resp: Any, requested_voice: str) -> str:
+        return requested_voice
 
     def __call__(self, text: str, *, language: str, voice: str) -> TtsCachedAudio:
         return self.synthesize(text, language=language, voice=voice)
@@ -5578,6 +5593,14 @@ class LocalSpeechT5TtsClient(LocalOrpheusTtsClient):
     model_id = SPEECHT5_TTS_ONNX_REPO
     display_name = "local SpeechT5 ONNX TTS"
     env_var_name = "SSRA_LOCAL_TTS_TIER2_URL"
+    _non_counting_503_errors: frozenset[str] = frozenset(
+        {"busy", "orpheus_cpu_budget_exceeded", "loading"}
+    )
+
+    @staticmethod
+    def _resolve_response_voice(resp: Any, requested_voice: str) -> str:
+        hdr = str(getattr(resp, "headers", {}).get("X-SSRA-TTS-Speaker") or "").strip()
+        return hdr or "speecht5_cmu_arctic_slt"
 
     def __init__(
         self,
