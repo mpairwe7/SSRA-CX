@@ -2,7 +2,9 @@
   "extends": "@ssra/config/tsconfig.base.json",
   "compilerOptions": {
     "rootDir": ".",
-    "outDir": "./dist"
+    "outDir": "./dist",
+    "isolatedDeclarations": true,
+    "declaration": true
   },
   "include": ["src/**/*.ts", "tests/**/*.ts"]
 }

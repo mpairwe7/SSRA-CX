@@ -116,7 +116,7 @@ export async function verifyAltchaSolution(
   solution: AltchaSolution,
   hmacSecret: string,
   maxnumber = 5000,
-  nowMs = Date.now(),
+  nowMs: number = Date.now(),
 ): Promise<boolean> {
   const solutionMax = solution.maxnumber ?? maxnumber;
   const effectiveMax = Math.min(maxnumber, solutionMax);
@@ -156,7 +156,7 @@ export async function consumeAltchaSolution(
   solution: AltchaSolution,
   hmacSecret: string,
   maxnumber = 5000,
-  nowMs = Date.now(),
+  nowMs: number = Date.now(),
 ): Promise<boolean> {
   if (solution.expiresAt === undefined) {
     return false;
