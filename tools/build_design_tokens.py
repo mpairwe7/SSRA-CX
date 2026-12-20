@@ -210,11 +210,29 @@ def render_outputs(tokens: dict[str, Any]) -> tuple[str, str, str]:
             f"  --ops-table-font: {_format_css_dim(d['tableFont'])};",
         ]
 
+    def _wrap_css_prop(name: str, value: str) -> str:
+        line = f"  {name}: {value};"
+        if len(line) <= 100:
+            return line
+        parts = value.split(", ")
+        out: list[str] = [f"  {name}:"]
+        current = "   "
+        for idx, part in enumerate(parts):
+            suffix = "," if idx < len(parts) - 1 else ";"
+            candidate = f"{current} {part}{suffix}"
+            if len(candidate) > 100 and current.strip():
+                out.append(current.rstrip())
+                current = f"    {part}{suffix}"
+            else:
+                current = candidate
+        out.append(current.rstrip())
+        return "\n".join(out)
+
     css_lines = [
         ":root {",
-        f"  --ops-font-sans: {_format_font_stack(typo['fontSansLtr'])};",
-        f"  --ops-font-sans-rtl: {_format_font_stack(typo['fontSansRtl'])};",
-        f"  --ops-font-mono: {_format_font_stack(typo['fontMono'])};",
+        _wrap_css_prop("--ops-font-sans", _format_font_stack(typo["fontSansLtr"])),
+        _wrap_css_prop("--ops-font-sans-rtl", _format_font_stack(typo["fontSansRtl"])),
+        _wrap_css_prop("--ops-font-mono", _format_font_stack(typo["fontMono"])),
         *[f"  --space-{k}: {_format_css_dim(v)};" for k, v in spacing.items()],
         f"  --offset-icon-text: {_format_css_dim(offsets['iconText'])};",
         f"  --offset-badge-nudge: {_format_css_dim(offsets['badgeNudge'])};",
@@ -229,18 +247,18 @@ def render_outputs(tokens: dict[str, Any]) -> tuple[str, str, str]:
         f"  --lh-rtl-body: {lh['rtlBody']['$value']};",
         f"  --lh-rtl-data: {lh['rtlData']['$value']};",
         f"  --lh-rtl-meta: {lh['rtlMeta']['$value']};",
-        f"  --bg-0: {_format_css_color(light_raw['canvas'])};",
-        f"  --ops-panel: {_format_css_color(light_raw['card'])};",
-        f"  --ops-inset: {_format_css_color(light_raw['inset'])};",
-        f"  --text-0: {_format_css_color(light_raw['text0'])};",
-        f"  --text-1: {_format_css_color(light_raw['text1'])};",
-        f"  --text-2: {_format_css_color(light_raw['text2'])};",
-        f"  --text-3: {_format_css_color(light_raw['text3'])};",
-        f"  --ops-good-ink: {_format_css_color(light_raw['good'])};",
-        f"  --ops-warn-ink: {_format_css_color(light_raw['warn'])};",
-        f"  --ops-bad-ink: {_format_css_color(light_raw['bad'])};",
-        f"  --accent: {_format_css_color(light_raw['accent'])};",
-        f"  --ops-focus: {_format_css_color(light_raw['focus'])};",
+        f"  --bg-0: {_format_css_color(light_raw['canvas']).lower()};",
+        f"  --ops-panel: {_format_css_color(light_raw['card']).lower()};",
+        f"  --ops-inset: {_format_css_color(light_raw['inset']).lower()};",
+        f"  --text-0: {_format_css_color(light_raw['text0']).lower()};",
+        f"  --text-1: {_format_css_color(light_raw['text1']).lower()};",
+        f"  --text-2: {_format_css_color(light_raw['text2']).lower()};",
+        f"  --text-3: {_format_css_color(light_raw['text3']).lower()};",
+        f"  --ops-good-ink: {_format_css_color(light_raw['good']).lower()};",
+        f"  --ops-warn-ink: {_format_css_color(light_raw['warn']).lower()};",
+        f"  --ops-bad-ink: {_format_css_color(light_raw['bad']).lower()};",
+        f"  --accent: {_format_css_color(light_raw['accent']).lower()};",
+        f"  --ops-focus: {_format_css_color(light_raw['focus']).lower()};",
         *_dim_map(density["default"]),
         "}",
         ':root[data-density="compact"] {',

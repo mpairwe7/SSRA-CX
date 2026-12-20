@@ -1,6 +1,9 @@
 :root {
-  --ops-font-sans: "IBM Plex Sans", Aptos, "Avenir Next", "Segoe UI", -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
-  --ops-font-sans-rtl: "IBM Plex Sans Arabic", "Noto Sans Arabic", "Geeza Pro", "Segoe UI", Tahoma, sans-serif;
+  --ops-font-sans:
+    "IBM Plex Sans", Aptos, "Avenir Next", "Segoe UI", -apple-system, BlinkMacSystemFont, system-ui,
+    sans-serif;
+  --ops-font-sans-rtl:
+    "IBM Plex Sans Arabic", "Noto Sans Arabic", "Geeza Pro", "Segoe UI", Tahoma, sans-serif;
   --ops-font-mono: "IBM Plex Mono", "Cascadia Code", SFMono-Regular, "Fira Code", monospace;
   --space-1: 4px;
   --space-2: 8px;
@@ -24,18 +27,18 @@
   --lh-rtl-body: 1.65;
   --lh-rtl-data: 1.6;
   --lh-rtl-meta: 1.55;
-  --bg-0: #FFFFFF;
-  --ops-panel: #FFFFFF;
-  --ops-inset: #F8FAFC;
-  --text-0: #0B192C;
-  --text-1: #1E293B;
+  --bg-0: #ffffff;
+  --ops-panel: #ffffff;
+  --ops-inset: #f8fafc;
+  --text-0: #0b192c;
+  --text-1: #1e293b;
   --text-2: #334155;
   --text-3: #475569;
-  --ops-good-ink: #146C43;
-  --ops-warn-ink: #7C4A03;
-  --ops-bad-ink: #B42318;
-  --accent: #0F47AF;
-  --ops-focus: #8A6500;
+  --ops-good-ink: #146c43;
+  --ops-warn-ink: #7c4a03;
+  --ops-bad-ink: #b42318;
+  --accent: #0f47af;
+  --ops-focus: #8a6500;
   --ops-band: 24px;
   --ops-grid-gap: 16px;
   --ops-card-pad: 16px 20px;
