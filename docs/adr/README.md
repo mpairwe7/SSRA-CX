@@ -4,7 +4,7 @@ Every architectural decision with a real reversal cost is recorded here before i
 
 ---
 
-## ADR Catalog (ADR-001 to ADR-039)
+## ADR Catalog (ADR-001 to ADR-040)
 
 | ID | Title | One-Line Problem Statement | Status | Reversal Cost |
 |---|---|---|---|---|
@@ -47,3 +47,4 @@ Every architectural decision with a real reversal cost is recorded here before i
 | **[ADR-037](./0037-fde-dec2026-ssra-resilience-offline-vc-and-interoperability.md)** | December 2026 FDE Operational Resilience Suite — Offline W3C VC 2.0 Verification, Border/Exemption/Reconciliation & Tax Administration 3.0 Ports, USSD Reach, and Durable Persistence Foundation | How do we close SSRA's 2025–2026 offline certificate verification, Nimule E-Permit / MoFP 3-month Letter of No Objection, BoSS TSA bank reconciliation, Tax Admin 3.0 e-Invoice/e-Audit, USSD reach, and durable PostgreSQL/RLS/outbox gaps while keeping production fail-closed? | Accepted (repository safety & FDE baseline) | Low–Medium |
 | **[ADR-038](./0038-mcp-dec2026-elicitation-durable-tasks-tool-hash-lock-and-fde-tools.md)** | December 2026 MCP Protocol, OWASP MCP02/03/09 Supply-Chain Lockfile & FDE Domain Tool Suite | How do we add MCP 2026 Form-Mode elicitation, 5-state restart-safe tasks, an immutable 41-tool SHA-256 supply-chain lockfile, and 8 governed FDE domain MCP tools across the existing 11 servers? | Accepted (repository safety & MCP baseline) | Low–Medium |
 | **[ADR-039](./0039-orpheus-3b-multilingual-gguf-primary-cpu-tts.md)** | Orpheus-3B Multilingual Q4_K_M GGUF + SNAC 24 kHz ONNX as Primary/Default CPU TTS | How do we run `mradermacher/orpheus-3b-tts-multilingual-GGUF` (`Q4_K_M`) locally on CPU as primary/default TTS with zero PyTorch/CUDA wheels while preserving the `OQ-018` production weightless gate? | Accepted for local/reference & R&D Space; not production authorization | Low |
+| **[ADR-040](./0040-enterprise-analytics-governance-and-dtcg-design-system.md)** | Enterprise Analytics Governance, Statistical Privacy Controls & W3C DTCG 2025.10 Design System | How do we prevent automation bias, small-`N` re-identification, CSV formula injection, unbounded feedback state, and design-token contrast drift across SSRA Assist analytics and dashboards? | Accepted (repository safety & analytics governance baseline) | Low–Medium |
