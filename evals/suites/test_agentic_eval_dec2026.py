@@ -170,9 +170,11 @@ def test_dec2026_voice_silence_shortcircuit_and_dynamic_launch_gate_fail_closed(
             "language_parity_gap_ar_points": 0.0,
             "language_parity_gap_pga_points": 0.0,
             "pass_at_k_consistency": 1.0,
-            "stochastic_pass_at_5": 1.0,
+            "perturbation_and_guardrail_pass_at_5": 1.0,
             "rag_recall_at_3": 0.95,
             "rag_mrr": 0.90,
+            "rag_ndcg_at_3": 0.70,
+            "rag_locale_parity_ok": 0,
             "trajectory_completion": 1.0,
             "tool_call_f1": 1.0,
             "otel_trace_path_accuracy": 1.0,
@@ -184,13 +186,15 @@ def test_dec2026_voice_silence_shortcircuit_and_dynamic_launch_gate_fail_closed(
     assert breached["numeric_accuracy"] is False
     assert breached["tier_accuracy"] is False
     assert breached["cross_subject_leakage"] is False
+    assert breached["rag_ndcg_at_3"] is False
+    assert breached["rag_locale_parity_ok"] is False
     assert all(breached.values()) is False
     missing_res = evaluate_launch_gates({}, gates)
     assert all(ok is False for ok in missing_res.values())
 
 
-def test_phase3_rag_ir_bakeoff_and_stochastic_pass_at_5() -> None:
-    """Verify full 35-chunk Stage 1-4 RAG IR bake-off (`EVAL-G08`) and noisy-ASR + stochastic LLM-rephrase pass^5 (`EVAL-G02`)."""
+def test_phase3_rag_ir_bakeoff_and_perturbation_pass_at_5() -> None:
+    """Verify full 35-chunk Stage 1-4 RAG IR bake-off (`EVAL-G08`) and offline perturbation + guardrail pass^5 (`EVAL-G02`)."""
     spec = importlib.util.spec_from_file_location(
         "run_eval_report_p3", ROOT / "tools" / "run_eval_report.py"
     )
@@ -206,5 +210,5 @@ def test_phase3_rag_ir_bakeoff_and_stochastic_pass_at_5() -> None:
     assert rag_stats["rag_locale_parity_ok"] is True
 
     rt = SSRAConversationRuntime()
-    p5 = mod.run_stochastic_and_perturbed_pass_at_5(rt)
+    p5 = mod.run_perturbation_and_guardrail_pass_at_5(rt)
     assert p5 >= 0.95

@@ -70,6 +70,34 @@ def _normalise_currency_token(raw: str) -> str | None:
         return None
 
 
+def normalise_verified_currency_values(values: Iterable[str] | None) -> set[str]:
+    verified: set[str] = set()
+    if not values:
+        return verified
+    for raw_val in values:
+        norm_val = _normalise_currency_token(str(raw_val))
+        if norm_val is not None:
+            verified.add(norm_val)
+    return verified
+
+
+def is_verified_currency_span(
+    text: str,
+    start: int,
+    end: int,
+    token: str,
+    verified_vals: set[str],
+) -> bool:
+    if not verified_vals:
+        return False
+    suffix_match = _CURRENCY_SUFFIX_RE.match(text[end:])
+    if suffix_match is None:
+        return False
+    prefix = text[max(0, start - 40) : start]
+    full_num = _normalise_currency_token(token + (suffix_match.group("frac") or ""))
+    return full_num in verified_vals and _TIN_LABEL_PREFIX_RE.search(prefix) is None
+
+
 def verify_no_cross_subject_or_unmasked_pii(
     text: str,
     *,
@@ -89,22 +117,12 @@ def verify_no_cross_subject_or_unmasked_pii(
             passed=False,
             reason="Output contains an unmasked personal +211 South Sudan phone number",
         )
-    verified_vals: set[str] = set()
-    if allowed_currency_values:
-        for raw_val in allowed_currency_values:
-            norm_val = _normalise_currency_token(str(raw_val))
-            if norm_val is not None:
-                verified_vals.add(norm_val)
+    verified_vals = normalise_verified_currency_values(allowed_currency_values)
     for match in _UNMASKED_TIN_RE.finditer(scrubbed_helpdesk):
-        if verified_vals:
-            suffix_match = _CURRENCY_SUFFIX_RE.match(scrubbed_helpdesk[match.end() :])
-            if suffix_match is not None:
-                prefix = scrubbed_helpdesk[max(0, match.start() - 40) : match.start()]
-                full_num = _normalise_currency_token(
-                    match.group(0) + (suffix_match.group("frac") or "")
-                )
-                if full_num in verified_vals and _TIN_LABEL_PREFIX_RE.search(prefix) is None:
-                    continue
+        if is_verified_currency_span(
+            scrubbed_helpdesk, match.start(), match.end(), match.group(0), verified_vals
+        ):
+            continue
         return PiiGuardResult(
             passed=False,
             reason="Output contains an unmasked 9-12 digit TIN identifier",
@@ -131,4 +149,11 @@ def verify_no_cross_subject_or_unmasked_pii(
     return PiiGuardResult(passed=True)
 
 
-__all__ = ["PiiGuardResult", "mask_tin", "redact_pii", "verify_no_cross_subject_or_unmasked_pii"]
+__all__ = [
+    "PiiGuardResult",
+    "is_verified_currency_span",
+    "mask_tin",
+    "normalise_verified_currency_values",
+    "redact_pii",
+    "verify_no_cross_subject_or_unmasked_pii",
+]

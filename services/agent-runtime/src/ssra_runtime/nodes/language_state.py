@@ -37,6 +37,9 @@ _ORTHOGRAPHY_FOLD_MAP: dict[str, str] = {
     "\u0331": "",
     "\u0308": "",
     "\u0303": "",
+    "\u2018": "'",
+    "\u2019": "'",
+    "\u02bc": "'",
 }
 
 
@@ -68,7 +71,14 @@ _VERNACULAR_TO_CANONICAL_EN: tuple[tuple[tuple[str, ...], str, str], ...] = (
     ),
     (("gamarik", "bidaa"), "pga", "customs duties tariff declaration"),
     (
-        ("hisab bita'i", "hisab bitai", "hisab ta dariba bita'i", "gurush kam", "medyun"),
+        (
+            "hisab bita'i",
+            "hisab bitai",
+            "hisab ta dariba bita'i",
+            "hisab ta dariba bitai",
+            "gurush kam",
+            "medyun",
+        ),
         "pga",
         "check my tax balance",
     ),

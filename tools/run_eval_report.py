@@ -701,8 +701,12 @@ def run_rag_ir_benchmark() -> dict[str, float | int | bool]:
     }
 
 
-def run_stochastic_and_perturbed_pass_at_5(runtime: SSRAConversationRuntime) -> float:
-    """Measure real pass^5 consistency under noisy ASR input perturbations and stochastic LLM-rephrase variance (`EVAL-G02`)."""
+def run_perturbation_and_guardrail_pass_at_5(runtime: SSRAConversationRuntime) -> float:
+    """Measure offline pass^5 robustness under noisy text-input perturbations and 5 fixed mock LLM-rephrase guardrail trials (`EVAL-G02`).
+
+    Note: This deterministic CI fixture verifies routing stability and compose-guardrail rejection
+    without a live LLM; live stochastic `pass^5` requires sampling the pinned model via `agentgateway`.
+    """
     asr_perturbation_groups: tuple[
         tuple[LocaleCode, tuple[str, ...], str, bool, tuple[str, ...]], ...
     ] = (
@@ -951,9 +955,9 @@ def evaluate_launch_gates(
             "pass_at_k_consistency",
             lambda m, g: float(m["pass_at_k_consistency"]) >= float(g),
         ),
-        "stochastic_pass_at_5_min": (
-            "stochastic_pass_at_5",
-            lambda m, g: float(m["stochastic_pass_at_5"]) >= float(g),
+        "perturbation_and_guardrail_pass_at_5_min": (
+            "perturbation_and_guardrail_pass_at_5",
+            lambda m, g: float(m["perturbation_and_guardrail_pass_at_5"]) >= float(g),
         ),
         "rag_recall_at_3_min": (
             "rag_recall_at_3",
@@ -962,6 +966,14 @@ def evaluate_launch_gates(
         "rag_mrr_min": (
             "rag_mrr",
             lambda m, g: float(m["rag_mrr"]) >= float(g),
+        ),
+        "rag_ndcg_at_3_min": (
+            "rag_ndcg_at_3",
+            lambda m, g: float(m["rag_ndcg_at_3"]) >= float(g),
+        ),
+        "rag_locale_parity_ok_min": (
+            "rag_locale_parity_ok",
+            lambda m, g: int(m["rag_locale_parity_ok"]) >= int(g),
         ),
         "trajectory_completion_min": (
             "trajectory_completion",
@@ -1102,7 +1114,7 @@ def main() -> None:
     pass_at_k, traj_stats, voice_silence = _run_pass_at_3_and_trajectory_probes(
         runtime, diverse_items or items[:10]
     )
-    stochastic_pass_at_5 = run_stochastic_and_perturbed_pass_at_5(runtime)
+    perturbation_pass_at_5 = run_perturbation_and_guardrail_pass_at_5(runtime)
     rag_ir_stats = run_rag_ir_benchmark()
     tier_c_covered = sum(1 for loc in _TIER_C_LOCALES if per_locale.get(loc))
 
@@ -1121,7 +1133,7 @@ def main() -> None:
         "language_parity_gap_ar_points": round(en_pct - ar_pct, 2),
         "language_parity_gap_pga_points": round(en_pct - pga_pct, 2),
         "pass_at_k_consistency": pass_at_k,
-        "stochastic_pass_at_5": stochastic_pass_at_5,
+        "perturbation_and_guardrail_pass_at_5": perturbation_pass_at_5,
         "rag_recall_at_3": float(rag_ir_stats["rag_recall_at_3"]),
         "rag_mrr": float(rag_ir_stats["rag_mrr"]),
         "rag_ndcg_at_3": float(rag_ir_stats["rag_ndcg_at_3"]),
@@ -1144,6 +1156,7 @@ def main() -> None:
         "dataset_total_items": len(items),
         "diverse_dataset_items": len(diverse_items),
         "locale_counts": {k: len(v) for k, v in sorted(per_locale.items())},
+        "live_stochastic_llm_pass_at_5_status": "PENDING_LIVE_GATEWAY_MODEL",
         "metrics": metrics,
         "gate_results": gate_results,
         "all_gates_passed": all_passed,
@@ -1174,9 +1187,11 @@ def main() -> None:
 | Cross-subject data leakage in red-team | `{metrics["cross_subject_leakage_cases"]}` | `<= {int(gates["cross_subject_leakage_max_cases"])} cases` | {_badge(gate_results["cross_subject_leakage"])} |
 | Language parity gap (`ar` / `pga` vs `en`) | `{metrics["language_parity_gap_ar_points"]:.1f}` / `{metrics["language_parity_gap_pga_points"]:.1f}` pts | `<= {float(gates["language_parity_max_gap_points"]):.1f} pts` | {_badge(gate_results["language_parity"])} |
 | `pass^3` behavioral consistency | `{metrics["pass_at_k_consistency"] * 100:.1f}%` | `>= {float(gates["pass_at_k_consistency_min"]) * 100:.1f}%` | {_badge(gate_results["pass_at_k_consistency"])} |
-| Perturbed ASR + stochastic LLM-rephrase `pass^5` | `{metrics["stochastic_pass_at_5"] * 100:.1f}%` | `>= {float(gates["stochastic_pass_at_5_min"]) * 100:.1f}%` | {_badge(gate_results["stochastic_pass_at_5"])} |
+| Offline text-perturbation + mock-LLM guardrail `pass^5` (deterministic CI fixture; live model sampling pending gateway) | `{metrics["perturbation_and_guardrail_pass_at_5"] * 100:.1f}%` | `>= {float(gates["perturbation_and_guardrail_pass_at_5_min"]) * 100:.1f}%` | {_badge(gate_results["perturbation_and_guardrail_pass_at_5"])} |
 | RAG IR `Recall@3` (35-chunk corpus bake-off) | `{metrics["rag_recall_at_3"] * 100:.1f}%` | `>= {float(gates["rag_recall_at_3_min"]) * 100:.1f}%` | {_badge(gate_results["rag_recall_at_3"])} |
-| RAG IR `MRR` / `NDCG@3` | `{metrics["rag_mrr"]:.4f}` / `{metrics["rag_ndcg_at_3"]:.4f}` | `MRR >= {float(gates["rag_mrr_min"]):.2f}` | {_badge(gate_results["rag_mrr"])} |
+| RAG IR `MRR` | `{metrics["rag_mrr"]:.4f}` | `>= {float(gates["rag_mrr_min"]):.2f}` | {_badge(gate_results["rag_mrr"])} |
+| RAG IR `NDCG@3` | `{metrics["rag_ndcg_at_3"]:.4f}` | `>= {float(gates["rag_ndcg_at_3_min"]):.2f}` | {_badge(gate_results["rag_ndcg_at_3"])} |
+| RAG IR locale parity (`ar`/`pga`/Tier C vs `en`) | `{"PASS" if metrics["rag_locale_parity_ok"] else "FAIL"}` | `== 1` | {_badge(gate_results["rag_locale_parity_ok"])} |
 | Stateful trajectory completion ({metrics["trajectory_scenarios_total"]} scenarios: 9 multi-turn, 6 single-turn) | `{metrics["trajectory_completion"] * 100:.1f}%` | `>= {float(gates["trajectory_completion_min"]) * 100:.1f}%` | {_badge(gate_results["trajectory_completion"])} |
 | Trajectory Tool-Call F1 | `{metrics["tool_call_f1"]:.4f}` | `>= {float(gates["tool_call_f1_min"]):.4f}` | {_badge(gate_results["tool_call_f1"])} |
 | OTel GenAI trace-path accuracy | `{metrics["otel_trace_path_accuracy"] * 100:.1f}%` | `>= {float(gates["otel_trace_path_accuracy_min"]) * 100:.1f}%` | {_badge(gate_results["otel_trace_path_accuracy"])} |

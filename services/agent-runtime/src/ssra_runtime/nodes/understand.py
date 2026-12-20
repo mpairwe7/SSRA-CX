@@ -298,10 +298,20 @@ _SPACED_ACRONYM_MAP: tuple[tuple[re.Pattern[str], str], ...] = (
 )
 
 
+_PROTECTED_ACRONYM_SKIP_RE = re.compile(
+    r"(https?://\S+|\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b|\b(?:[A-Za-z0-9-]+\.)+[A-Za-z]{2,}(?::\d+)?(?:/\S*)?)",
+    flags=re.IGNORECASE,
+)
+
+
 def collapse_spaced_tax_acronyms(text: str) -> str:
-    for pattern, canonical in _SPACED_ACRONYM_MAP:
-        text = pattern.sub(canonical, text)
-    return text
+    parts = _PROTECTED_ACRONYM_SKIP_RE.split(text)
+    for idx in range(0, len(parts), 2):
+        seg = parts[idx]
+        for pattern, canonical in _SPACED_ACRONYM_MAP:
+            seg = pattern.sub(canonical, seg)
+        parts[idx] = seg
+    return "".join(parts)
 
 
 def classify_intent_deterministic(text: str, locale: LocaleCode) -> Intent:

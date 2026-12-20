@@ -1096,6 +1096,11 @@ def compose_node(state: ConversationGraphState) -> dict[str, Any]:
             if llm_outcome.text is not None:
                 content_text = llm_outcome.text
                 llm_phrased = True
+        retrieval_diag = state.get("retrieval_diagnostics") or {}
+        skipped_anchors = [str(a) for a in (retrieval_diag.get("skipped_anchors") or ()) if a]
+        if skipped_anchors:
+            ui_props["partial_coverage"] = True
+            ui_props["skipped_anchors"] = skipped_anchors
         wf_stack = state.get("workflow_stack") or []
         if wf_stack:
             ui_props["resumable_workflow"] = wf_stack[-1]
@@ -1110,11 +1115,17 @@ def compose_node(state: ConversationGraphState) -> dict[str, Any]:
             if raw_kn_preamble and len(raw_kn_preamble) + len(content_text) <= capabilities.max_len
             else ""
         )
+        partial_note = (
+            " Note: Additional statutory sections for this multi-part question were deferred due to "
+            "per-turn verification limits; please ask a follow-up question for the remaining topic."
+            if skipped_anchors
+            else ""
+        )
         if llm_phrased or len(selected_chunks) == 1:
             segments_out = [
                 AnswerSegment(
                     text=fit_and_structure_answer_text(
-                        f"{kn_preamble}{content_text}",
+                        f"{kn_preamble}{content_text}{partial_note}",
                         capabilities.max_len,
                     ),
                     citation_ids=[c.id for c in citations_out],
@@ -1131,6 +1142,8 @@ def compose_node(state: ConversationGraphState) -> dict[str, Any]:
                 seg_body = str(chk["content"])
                 if idx == 0 and kn_preamble:
                     seg_body = f"{kn_preamble}{seg_body}"
+                if idx == len(selected_chunks) - 1 and partial_note:
+                    seg_body = f"{seg_body}{partial_note}"
                 segments_out.append(
                     AnswerSegment(
                         text=fit_and_structure_answer_text(seg_body, per_seg_cap),

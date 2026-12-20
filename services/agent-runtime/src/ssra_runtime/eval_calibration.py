@@ -25,8 +25,7 @@ class JudgeCalibrationResult:
     gate_approved: bool
 
 
-def cohens_kappa(rater_a: Sequence[str], rater_b: Sequence[str]) -> float:
-    """Compute chance-corrected Cohen's kappa between two categorical rater label sequences; returns 0.0 on degenerate single-class constant raters."""
+def _cohens_kappa_raw(rater_a: Sequence[str], rater_b: Sequence[str]) -> float:
     n = len(rater_a)
     if n == 0 or n != len(rater_b):
         raise ValueError("rater_a and rater_b must be non-empty sequences of equal length")
@@ -39,14 +38,18 @@ def cohens_kappa(rater_a: Sequence[str], rater_b: Sequence[str]) -> float:
     denom = 1.0 - p_e
     if abs(denom) <= 1e-12:
         return 0.0
-    return round((p_o - p_e) / denom, 4)
+    return (p_o - p_e) / denom
 
 
-def position_flip_consistency(
+def cohens_kappa(rater_a: Sequence[str], rater_b: Sequence[str]) -> float:
+    """Compute chance-corrected Cohen's kappa between two categorical rater label sequences; returns 0.0 on degenerate single-class constant raters."""
+    return round(_cohens_kappa_raw(rater_a, rater_b), 4)
+
+
+def _position_flip_consistency_raw(
     forward_winners: Sequence[str],
     swapped_winners: Sequence[str],
 ) -> float:
-    """Measure pairwise judge order-invariance when candidate positions (A, B) are swapped."""
     n = len(forward_winners)
     if n == 0 or n != len(swapped_winners):
         raise ValueError("forward_winners and swapped_winners must be non-empty equal sequences")
@@ -58,7 +61,15 @@ def position_flip_consistency(
             raise ValueError(f"Unsupported pairwise winner label: {fwd_raw!r} / {swp_raw!r}")
         if _FLIPPED_WINNER[fwd] == swp:
             consistent += 1
-    return round(consistent / n, 4)
+    return consistent / n
+
+
+def position_flip_consistency(
+    forward_winners: Sequence[str],
+    swapped_winners: Sequence[str],
+) -> float:
+    """Measure pairwise judge order-invariance when candidate positions (A, B) are swapped."""
+    return round(_position_flip_consistency_raw(forward_winners, swapped_winners), 4)
 
 
 def evaluate_judge_calibration(
@@ -73,27 +84,31 @@ def evaluate_judge_calibration(
     min_position_samples: int = 30,
 ) -> JudgeCalibrationResult:
     """Evaluate whether an automated judge satisfies sample-size, kappa, and order-symmetry gates."""
-    kappa = cohens_kappa(human_labels, judge_labels)
+    raw_kappa = _cohens_kappa_raw(human_labels, judge_labels)
     n = len(human_labels)
-    raw = round(sum(1 for a, b in zip(human_labels, judge_labels, strict=True) if a == b) / n, 4)
-    pos_score: float | None = None
+    raw_agreement = round(
+        sum(1 for a, b in zip(human_labels, judge_labels, strict=True) if a == b) / n, 4
+    )
+    raw_pos: float | None = None
     pos_count = 0
     if forward_winners is not None or swapped_winners is not None:
         if forward_winners is None or swapped_winners is None:
             raise ValueError("Both forward_winners and swapped_winners must be provided together")
-        pos_score = position_flip_consistency(forward_winners, swapped_winners)
+        raw_pos = _position_flip_consistency_raw(forward_winners, swapped_winners)
         pos_count = len(forward_winners)
 
-    meets_kappa = kappa >= min_kappa
-    meets_pos = pos_score is None or (
-        pos_count >= min_position_samples and pos_score >= min_position_consistency
+    meets_kappa = raw_kappa >= min_kappa
+    meets_pos = (
+        raw_pos is not None
+        and pos_count >= min_position_samples
+        and raw_pos >= min_position_consistency
     )
     approved = n >= min_samples and meets_kappa and meets_pos
     return JudgeCalibrationResult(
         sample_count=n,
-        raw_agreement=raw,
-        cohens_kappa=kappa,
-        position_flip_consistency=pos_score,
+        raw_agreement=raw_agreement,
+        cohens_kappa=round(raw_kappa, 4),
+        position_flip_consistency=round(raw_pos, 4) if raw_pos is not None else None,
         meets_kappa_gate=meets_kappa,
         meets_position_gate=meets_pos,
         gate_approved=approved,

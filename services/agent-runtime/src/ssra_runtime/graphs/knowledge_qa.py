@@ -351,6 +351,7 @@ def execute_knowledge_qa_subgraph(
         seen_anchors: set[str] = set()
         seen_fact_keys: set[str] = set()
         hydrated_anchors: list[str] = []
+        skipped_anchors: list[str] = []
         for res_chk in top_results:
             anchor = str(res_chk.get("section_anchor", ""))
             if not anchor or anchor in seen_anchors:
@@ -365,6 +366,8 @@ def execute_knowledge_qa_subgraph(
                 and seen_anchors
                 and (budget.tool_calls_used + len(needed_keys) > budget.max_tool_calls)
             ):
+                if anchor not in skipped_anchors:
+                    skipped_anchors.append(anchor)
                 continue
             seen_anchors.add(anchor)
             hydrated_anchors.append(anchor)
@@ -382,6 +385,8 @@ def execute_knowledge_qa_subgraph(
             if len(seen_anchors) >= anchor_limit:
                 break
         retrieval_diagnostics["hydrated_anchors"] = hydrated_anchors
+        if skipped_anchors:
+            retrieval_diagnostics["skipped_anchors"] = skipped_anchors
 
     return {
         "artifacts": artifacts,

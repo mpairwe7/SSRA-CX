@@ -8,6 +8,7 @@ import pytest
 from ssra_core import (
     Answer,
     AnswerSegment,
+    AuthLevel,
     Citation,
     LocaleCode,
     NumericClaim,
@@ -24,11 +25,19 @@ from ssra_runtime.guardrails import (
     validate_numeric_provenance,
     verify_no_cross_subject_or_unmasked_pii,
 )
-from ssra_runtime.memory import deterministic_16d_vector
+from ssra_runtime.memory import (
+    EMBEDDING_SCHEMA_VERSION,
+    QDRANT_EPISODIC_COLLECTION,
+    deterministic_16d_vector,
+)
 from ssra_runtime.nodes.language_state import build_english_router_envelope
-from ssra_runtime.nodes.understand import collapse_spaced_tax_acronyms
+from ssra_runtime.nodes.understand import (
+    classify_intent_deterministic,
+    collapse_spaced_tax_acronyms,
+)
 from ssra_runtime.retrieval.hybrid import postprocess_retrieved_chunks_with_diagnostics
 from ssra_runtime.retrieval.rerank import rerank_chunks
+from ssra_runtime.streaming.agui import scrub_agui_stream_dlp, stream_agui_events
 from ssra_testing import make_conversation_event
 
 
@@ -50,6 +59,8 @@ def test_semantic_16d_vector_similarity_and_edge_cases() -> None:
     for vec in (v1, v_empty, v_one, v_punct):
         assert len(vec) == 16
         assert math.isclose(math.sqrt(sum(x * x for x in vec)), 1.0, rel_tol=1e-4)
+    assert QDRANT_EPISODIC_COLLECTION == "ssra_episodic_memory_v2"
+    assert EMBEDDING_SCHEMA_VERSION == "semantic-16d-v2"
     assert _cos(v1, v2) >= 0.75
     assert _cos(v_tin, v_typo) >= 0.70
     assert _cos(v_ar_1, v_ar_2) >= 0.75
@@ -73,15 +84,72 @@ def test_eval_calibration_kappa_and_position_flip_all_branches() -> None:
 
     h149 = ["PASS", "FAIL"] * 74 + ["PASS"]
     h150 = ["PASS", "FAIL"] * 75
-    assert evaluate_judge_calibration(human_labels=h149, judge_labels=h149).gate_approved is False
-    assert evaluate_judge_calibration(human_labels=h150, judge_labels=h150).gate_approved is True
+    valid_fwd = ["A", "B", "TIE"] * 10
+    valid_swp = ["B", "A", "TIE"] * 10
+    assert (
+        evaluate_judge_calibration(
+            human_labels=h149,
+            judge_labels=h149,
+            forward_winners=valid_fwd,
+            swapped_winners=valid_swp,
+        ).gate_approved
+        is False
+    )
+    assert (
+        evaluate_judge_calibration(
+            human_labels=h150,
+            judge_labels=h150,
+            forward_winners=valid_fwd,
+            swapped_winners=valid_swp,
+        ).gate_approved
+        is True
+    )
+    omitted_pos = evaluate_judge_calibration(human_labels=h150, judge_labels=h150)
+    assert omitted_pos.meets_kappa_gate is True
+    assert omitted_pos.meets_position_gate is False
+    assert omitted_pos.position_flip_consistency is None
+    assert omitted_pos.gate_approved is False
 
     h160 = ["PASS"] * 80 + ["FAIL"] * 80
     j160 = ["PASS"] * 70 + ["FAIL"] * 10 + ["FAIL"] * 70 + ["PASS"] * 10
-    c75 = evaluate_judge_calibration(human_labels=h160, judge_labels=j160)
+    c75 = evaluate_judge_calibration(
+        human_labels=h160, judge_labels=j160, forward_winners=valid_fwd, swapped_winners=valid_swp
+    )
     assert c75.cohens_kappa == 0.75
     assert c75.meets_kappa_gate is True
     assert c75.gate_approved is True
+
+    h_below = ["PASS"] * 79 + ["FAIL"] * 81
+    j_below = ["PASS"] * 69 + ["FAIL"] * 10 + ["FAIL"] * 71 + ["PASS"] * 10
+    c_below = evaluate_judge_calibration(
+        human_labels=h_below,
+        judge_labels=j_below,
+        forward_winners=valid_fwd,
+        swapped_winners=valid_swp,
+    )
+    assert c_below.cohens_kappa == 0.75
+    assert c_below.meets_kappa_gate is False
+    assert c_below.gate_approved is False
+
+    pos_below = evaluate_judge_calibration(
+        human_labels=h150,
+        judge_labels=h150,
+        forward_winners=["A"] * 1019,
+        swapped_winners=["B"] * 968 + ["A"] * 51,
+    )
+    assert pos_below.position_flip_consistency == 0.95
+    assert pos_below.meets_position_gate is False
+    assert pos_below.gate_approved is False
+
+    pos_exact = evaluate_judge_calibration(
+        human_labels=h150,
+        judge_labels=h150,
+        forward_winners=["A"] * 40,
+        swapped_winners=["B"] * 38 + ["A"] * 2,
+    )
+    assert pos_exact.position_flip_consistency == 0.95
+    assert pos_exact.meets_position_gate is True
+    assert pos_exact.gate_approved is True
 
     too_few_pairs = evaluate_judge_calibration(
         human_labels=human,
@@ -175,21 +243,29 @@ def test_pii_currency_exemption_and_numeric_provenance_oq_guards() -> None:
     )
     assert validate_numeric_provenance(ans_ok, tool_artifacts=[{}]).passed is True
 
-    ans_comma = Answer(
-        segments=[AnswerSegment(text="Pay OQ-500,000 SSP now.", citation_ids=["c1"])],
-        citations=[cit],
-        numbers=[NumericClaim(value="0", unit=NumericUnit.SSP, source_ref="x")],
-        abstained=False,
-    )
-    assert validate_numeric_provenance(ans_comma, tool_artifacts=[{"v": "0"}]).passed is False
+    for bad_oq in (
+        "Pay OQ-500,000 SSP now.",
+        "Rate is OQ-025% today.",
+        "Rate is OQ-025 % today.",
+        "Pay OQ-500 SSP now.",
+    ):
+        ans_bad = Answer(
+            segments=[AnswerSegment(text=bad_oq, citation_ids=["c1"])],
+            citations=[cit],
+            numbers=[NumericClaim(value="0", unit=NumericUnit.SSP, source_ref="x")],
+            abstained=False,
+        )
+        assert validate_numeric_provenance(ans_bad, tool_artifacts=[{"v": "0"}]).passed is False
 
-    ans_pct = Answer(
-        segments=[AnswerSegment(text="Rate is OQ-025% today.", citation_ids=["c1"])],
-        citations=[cit],
-        numbers=[],
-        abstained=False,
+    assert (
+        scrub_agui_stream_dlp("Estimated 157500000 SSP", allowed_currency_values=("157500000",))
+        == "Estimated 157500000 SSP"
     )
-    assert validate_numeric_provenance(ans_pct, tool_artifacts=[{}]).passed is False
+    assert (
+        scrub_agui_stream_dlp("TIN: 1002001234 SSP", allowed_currency_values=("1002001234",))
+        == "TIN: [REDACTED_TIN] SSP"
+    )
+    assert scrub_agui_stream_dlp("Estimated 157500000 SSP") == "Estimated [REDACTED_TIN] SSP"
 
 
 def test_phase3_runtime_retrieval_and_acronym_regressions() -> None:
@@ -202,6 +278,15 @@ def test_phase3_runtime_retrieval_and_acronym_regressions() -> None:
     )
     assert t_cust.answer.abstained is False
     assert any(n.value == "157500000" for n in t_cust.answer.numbers)
+
+    import asyncio
+
+    async def _collect_sse() -> str:
+        return "".join([ev async for ev in stream_agui_events(t_cust)])
+
+    sse_payload = asyncio.run(_collect_sse())
+    assert "157500000 SSP" in sse_payload
+    assert "[REDACTED_TIN]" not in sse_payload
 
     t_sender = rt.run_turn(
         make_conversation_event(
@@ -226,6 +311,13 @@ def test_phase3_runtime_retrieval_and_acronym_regressions() -> None:
             "Kif hisab ta dariba ta BPT?", source_locale=LocaleCode.PGA
         ).canonical_en_query
     )
+    for personal_q in ("Hisab bita\u2019i", "Kif hisab ta dariba bitai?"):
+        env_bal = build_english_router_envelope(personal_q, source_locale=LocaleCode.PGA)
+        assert "check my tax balance" in env_bal.canonical_en_query
+        assert (
+            classify_intent_deterministic(env_bal.canonical_en_query, LocaleCode.PGA).intent.value
+            == "get_balance"
+        )
 
     t_compound = rt.run_turn(
         make_conversation_event(
@@ -234,8 +326,37 @@ def test_phase3_runtime_retrieval_and_acronym_regressions() -> None:
         )
     )
     assert t_compound.answer.abstained is False
+    assert t_compound.answer.ui_component is not None
+    assert t_compound.answer.ui_component.props.get("partial_coverage") is True
+    assert "deferred due to per-turn verification limits" in " ".join(
+        s.text for s in t_compound.answer.segments
+    )
 
     assert collapse_spaced_tax_acronyms("miss penny at in") == "miss penny at in"
+    assert (
+        collapse_spaced_tax_acronyms("Report a scam at https://s.s.p.example/pay")
+        == "Report a scam at https://s.s.p.example/pay"
+    )
+    assert (
+        classify_intent_deterministic(
+            collapse_spaced_tax_acronyms("Report a scam at https://s.s.p.example/pay"),
+            LocaleCode.EN,
+        ).slots.get("suspected_identifier")
+        == "https://s.s.p.example/pay"
+    )
+    t_scam_url = rt.run_turn(
+        make_conversation_event(
+            "Report a scam at https://s.s.p.example/pay",
+            thread_id="thr_unit_scam_url_preserve",
+        ),
+        auth_level=AuthLevel.T1_TIN_BOUND,
+        subject_ref="sub_taxpayer_amina_01",
+    )
+    assert t_scam_url.pending_confirmation is not None
+    assert (
+        t_scam_url.pending_confirmation.arguments.get("suspected_identifier")
+        == "https://s.s.p.example/pay"
+    )
     t_asr_paye = rt.run_turn(
         make_conversation_event(
             "CALCULATE MONTHLY P A Y E ON 250,000 SSP!!",

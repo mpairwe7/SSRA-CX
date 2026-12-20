@@ -4,11 +4,15 @@ from __future__ import annotations
 
 import json
 import re
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Iterable
 from typing import Any
 
 from ssra_core import new_id
 
+from ssra_runtime.guardrails.pii import (
+    is_verified_currency_span,
+    normalise_verified_currency_values,
+)
 from ssra_runtime.schemas import RuntimeTurnResponse
 
 _BEARER_OR_JWT_RE = re.compile(
@@ -19,14 +23,28 @@ _UNMASKED_PHONE_RE = re.compile(r"(?<!\d)\+?211[\s-]?\d{9}\b")
 _UNMASKED_TIN_RE = re.compile(r"\b\d{9,12}\b")
 
 
-def scrub_agui_stream_dlp(text: str) -> str:
+def scrub_agui_stream_dlp(
+    text: str,
+    *,
+    allowed_currency_values: Iterable[str] | None = None,
+) -> str:
     """Scrub leaked secrets, JWTs, internal DSNs, and unmasked TINs/phones from outgoing AG-UI SSE chunks."""
     if not text:
         return text
     cleaned = _BEARER_OR_JWT_RE.sub("[REDACTED_SECRET_TOKEN]", text)
     cleaned = _INTERNAL_DSN_RE.sub("[REDACTED_INTERNAL_DSN]", cleaned)
     cleaned = _UNMASKED_PHONE_RE.sub("[REDACTED_PHONE]", cleaned)
-    return _UNMASKED_TIN_RE.sub("[REDACTED_TIN]", cleaned)
+    verified_vals = normalise_verified_currency_values(allowed_currency_values)
+    if not verified_vals:
+        return _UNMASKED_TIN_RE.sub("[REDACTED_TIN]", cleaned)
+    return _UNMASKED_TIN_RE.sub(
+        lambda m: (
+            m.group(0)
+            if is_verified_currency_span(cleaned, m.start(), m.end(), m.group(0), verified_vals)
+            else "[REDACTED_TIN]"
+        ),
+        cleaned,
+    )
 
 
 def format_sse_event(event_type: str, data: dict[str, Any], event_id: str | None = None) -> str:
@@ -82,8 +100,23 @@ async def stream_agui_events(
         {"messageId": msg_id, "role": "assistant"},
     )
 
-    per_seg_scrubbed = [scrub_agui_stream_dlp(seg.text) for seg in turn.answer.segments]
-    joined_scrubbed = scrub_agui_stream_dlp("".join(seg.text for seg in turn.answer.segments))
+    allowed_currency_vals = (
+        tuple(
+            n.value
+            for n in turn.answer.numbers
+            if n.unit.value in ("SSP", "USD") and n.source_ref.strip()
+        )
+        if not turn.answer.abstained
+        else ()
+    )
+    per_seg_scrubbed = [
+        scrub_agui_stream_dlp(seg.text, allowed_currency_values=allowed_currency_vals)
+        for seg in turn.answer.segments
+    ]
+    joined_scrubbed = scrub_agui_stream_dlp(
+        "".join(seg.text for seg in turn.answer.segments),
+        allowed_currency_values=allowed_currency_vals,
+    )
     if len(turn.answer.segments) > 1 and joined_scrubbed != "".join(per_seg_scrubbed):
         merged_citations = list(
             dict.fromkeys(cid for seg in turn.answer.segments for cid in seg.citation_ids)

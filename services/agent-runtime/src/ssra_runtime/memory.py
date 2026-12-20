@@ -33,7 +33,8 @@ from ssra_security import redact_pii
 
 from ssra_runtime.guardrails.injection import check_prompt_injection
 
-QDRANT_EPISODIC_COLLECTION: str = "ssra_episodic_memory_v1"
+QDRANT_EPISODIC_COLLECTION: str = "ssra_episodic_memory_v2"
+EMBEDDING_SCHEMA_VERSION: str = "semantic-16d-v2"
 
 
 _VECTOR_WORD_RE = re.compile(r"[^\W_]{2,}", flags=re.UNICODE)
@@ -196,7 +197,7 @@ class SubjectPreferenceMemoryStore:
         return os.environ.get("SSRA_QDRANT_URL", "").strip().rstrip("/")
 
     def _ensure_qdrant_collection(self, base_url: str, *, bypass_backoff: bool = False) -> bool:
-        """Ensure the `ssra_episodic_memory_v1` collection exists in Qdrant with fast-fail backoff."""
+        """Ensure the `ssra_episodic_memory_v2` collection exists in Qdrant with fast-fail backoff."""
         if not bypass_backoff and time.monotonic() < self._qdrant_backoff_until:
             return False
         if self._qdrant_collection_ready:
@@ -237,6 +238,7 @@ class SubjectPreferenceMemoryStore:
                                 "redacted_summary": rec.redacted_summary,
                                 "locale": rec.locale.value,
                                 "channel": rec.channel.value,
+                                "embedding_schema": EMBEDDING_SCHEMA_VERSION,
                                 "expires_at": rec.expires_at.isoformat(),
                             },
                         }
