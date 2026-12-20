@@ -41,7 +41,8 @@ def test_wilson_score_interval_95_boundaries_and_validation() -> None:
     assert hi_full == Decimal("1.0000")
 
     lo_huge, hi_huge = wilson_score_interval_95(10**400, 10**400)
-    assert Decimal("0.9999") <= lo_huge <= Decimal("1.0000")
+    assert lo_huge == Decimal("0.9999")
+    assert lo_huge < Decimal("1.0000")
     assert hi_huge == Decimal("1.0000")
 
     with pytest.raises(ValueError):
@@ -116,6 +117,28 @@ def test_suppress_small_cells_prevents_primary_sum_and_cross_margin_differencing
     assert not by_pair[("Wau", "din")].suppressed
     assert by_pair[("Upper Nile", "shk")].sample_size is None
 
+    bridge_cells = [
+        RegionalInsightCell("w", "A", 3, Decimal("0.9"), Decimal("4.0")),
+        RegionalInsightCell("x", "A", 3, Decimal("0.9"), Decimal("4.0")),
+        RegionalInsightCell("y", "A", 100, Decimal("0.9"), Decimal("4.0")),
+        RegionalInsightCell("z", "A", 100, Decimal("0.9"), Decimal("4.0")),
+        RegionalInsightCell("w", "B", 3, Decimal("0.9"), Decimal("4.0")),
+        RegionalInsightCell("x", "B", 3, Decimal("0.9"), Decimal("4.0")),
+        RegionalInsightCell("y", "B", 3, Decimal("0.9"), Decimal("4.0")),
+        RegionalInsightCell("z", "B", 100, Decimal("0.9"), Decimal("4.0")),
+        RegionalInsightCell("w", "C", 100, Decimal("0.9"), Decimal("4.0")),
+        RegionalInsightCell("x", "C", 100, Decimal("0.9"), Decimal("4.0")),
+        RegionalInsightCell("y", "C", 3, Decimal("0.9"), Decimal("4.0")),
+        RegionalInsightCell("z", "C", 3, Decimal("0.9"), Decimal("4.0")),
+        RegionalInsightCell("w", "D", 100, Decimal("0.9"), Decimal("4.0")),
+        RegionalInsightCell("x", "D", 100, Decimal("0.9"), Decimal("4.0")),
+        RegionalInsightCell("y", "D", 3, Decimal("0.9"), Decimal("4.0")),
+        RegionalInsightCell("z", "D", 3, Decimal("0.9"), Decimal("4.0")),
+    ]
+    res_bridge = suppress_small_cells(bridge_cells, k_min=5)
+    assert any(c.suppression_reason == "COMPLEMENTARY_SUPPRESSION" for c in res_bridge)
+    assert sum(1 for c in res_bridge if c.suppressed) >= 10
+
 
 def test_build_hashed_audit_pack_neutralizes_csv_and_handles_decimals() -> None:
     cell = RegionalInsightCell("en", "Juba", 25, Decimal("0.9200"), Decimal("4.5"))
@@ -127,6 +150,8 @@ def test_build_hashed_audit_pack_neutralizes_csv_and_handles_decimals() -> None:
                 "lf": "\n=1+1",
                 "bom": "\ufeff=1+1",
                 "fullwidth": "\uff1d1+1",
+                "neg_int": -3,
+                "neg_dec": Decimal("-0.5"),
                 "empty": None,
             }
         ],
@@ -145,8 +170,22 @@ def test_build_hashed_audit_pack_neutralizes_csv_and_handles_decimals() -> None:
     assert "'\n=1+1" in pack.csv_text
     assert "'\ufeff=1+1" in pack.csv_text
     assert "'\uff1d1+1" in pack.csv_text
+    assert ",-3," in pack.csv_text
+    assert "'-3" not in pack.csv_text
+    assert ",-0.5," in pack.csv_text
     assert "None" not in pack.csv_text
     assert '"0.9200"' in pack.canonical_json
+
+    with pytest.raises(ValueError):
+        build_hashed_audit_pack(
+            [{"a": 1}],
+            query_id="q,=1+1,",
+            as_of_juba="2026-12-20T06:00:00+02:00",
+            k_threshold=5,
+            suppressed_cells=0,
+            snapshot_version="2026.10.1",
+            rubric_version="2026.12.2",
+        )
 
     with pytest.raises(ValueError):
         build_hashed_audit_pack(

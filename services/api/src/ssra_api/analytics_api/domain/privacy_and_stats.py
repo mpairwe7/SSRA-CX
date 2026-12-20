@@ -23,8 +23,10 @@ def _require_strict_int(value: object, name: str) -> int:
 
 
 def _require_clean_meta(value: str, name: str) -> str:
-    if not value or "\r" in value or "\n" in value or "\x00" in value:
-        raise ValueError(f"{name} must be non-empty single-line text without control characters")
+    if not value or any(ch in value for ch in (",", '"', "\t", "\r", "\n", "\x00")):
+        raise ValueError(
+            f"{name} must be non-empty single-line text without CSV delimiters or control characters"
+        )
     return value
 
 
@@ -94,7 +96,7 @@ def wilson_score_interval_95(passes: int, total: int) -> tuple[Decimal, Decimal]
     if n_int <= 0 or p_int < 0 or p_int > n_int:
         raise ValueError(f"Expected 0 <= passes <= total and total > 0, got {p_int}/{n_int}")
     with localcontext() as ctx:
-        ctx.prec = 50
+        ctx.prec = max(64, len(str(n_int)) * 2 + 32)
         n = Decimal(n_int)
         p = Decimal(p_int) / n
         z2 = _Z_95 * _Z_95
@@ -136,6 +138,40 @@ def suppress_small_cells(
         by_region.setdefault(region_key, []).append(idx)
         by_locale.setdefault(locale_key, []).append(idx)
 
+    def _find_bridge() -> tuple[int, set[str], set[str]] | None:
+        adj: dict[str, set[str]] = {}
+        for idx in reasons:
+            r_node = f"r:{norm_keys[idx][0]}"
+            c_node = f"c:{norm_keys[idx][1]}"
+            adj.setdefault(r_node, set()).add(c_node)
+            adj.setdefault(c_node, set()).add(r_node)
+        for idx in sorted(reasons):
+            r_node = f"r:{norm_keys[idx][0]}"
+            c_node = f"c:{norm_keys[idx][1]}"
+            seen: set[str] = {r_node}
+            stack = [r_node]
+            while stack:
+                cur = stack.pop()
+                for nxt in adj.get(cur, ()):
+                    if (cur == r_node and nxt == c_node) or (cur == c_node and nxt == r_node):
+                        continue
+                    if nxt not in seen:
+                        seen.add(nxt)
+                        stack.append(nxt)
+            if c_node not in seen:
+                comp_c: set[str] = {c_node}
+                stack = [c_node]
+                while stack:
+                    cur = stack.pop()
+                    for nxt in adj.get(cur, ()):
+                        if (cur == r_node and nxt == c_node) or (cur == c_node and nxt == r_node):
+                            continue
+                        if nxt not in comp_c:
+                            comp_c.add(nxt)
+                            stack.append(nxt)
+                return (idx, seen, comp_c)
+        return None
+
     changed = True
     while changed:
         changed = False
@@ -154,6 +190,26 @@ def suppress_small_cells(
                 )
                 reasons[smallest] = "COMPLEMENTARY_SUPPRESSION"
                 changed = True
+        if not changed:
+            bridge = _find_bridge()
+            if bridge is not None:
+                _, comp_r, comp_c = bridge
+                cross_candidates = [
+                    i
+                    for i in range(len(cells))
+                    if i not in reasons
+                    and (
+                        (f"r:{norm_keys[i][0]}" in comp_r and f"c:{norm_keys[i][1]}" in comp_c)
+                        or (f"c:{norm_keys[i][1]}" in comp_r and f"r:{norm_keys[i][0]}" in comp_c)
+                    )
+                ]
+                if cross_candidates:
+                    chosen = min(
+                        cross_candidates,
+                        key=lambda i: (cells[i].sample_size, norm_keys[i][1], norm_keys[i][0]),
+                    )
+                    reasons[chosen] = "COMPLEMENTARY_SUPPRESSION"
+                    changed = True
 
     output: list[SuppressedInsightCell] = []
     for idx, cell in enumerate(cells):
@@ -188,6 +244,8 @@ def suppress_small_cells(
 def _neutralize_csv_cell(value: object) -> str:
     if value is None:
         return ""
+    if isinstance(value, (int, float, Decimal)) and not isinstance(value, bool):
+        return str(value)
     text = str(value)
     if text.startswith(_RAW_CONTROL_PREFIXES):
         return f"'{text}"

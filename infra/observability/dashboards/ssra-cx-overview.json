@@ -159,7 +159,7 @@
     },
     {
       "id": 9,
-      "title": "Qdrant Backup & Restore Drill Heartbeat (Audit Chain Heartbeat Pending OQ-013)",
+      "title": "Qdrant Backup & Restore Drill (Pending Producer & Audit Chain Heartbeat · OQ-013)",
       "type": "stat",
       "gridPos": { "x": 8, "y": 23, "w": 8, "h": 7 },
       "targets": [
