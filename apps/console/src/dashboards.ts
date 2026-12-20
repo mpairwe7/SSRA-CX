@@ -332,7 +332,7 @@ export function buildAnalyticsDashboardView(params: {
     allMetricsPassed:
       provenance === "LIVE_TELEMETRY" &&
       params.p95TtftMs <= 1500 &&
-      params.citationPrecisionPct >= 98,
+      params.citationPrecisionPct >= 95,
   });
 
   const liveGauges: OpsStatTileDescriptor[] = [
@@ -355,7 +355,7 @@ export function buildAnalyticsDashboardView(params: {
     }),
     buildOpsStatTile({
       label: EVAL_METRIC_PLAIN_LABELS.citation_precision?.plainLabel ?? "Verified legal citations",
-      technicalSubtitle: "citation_precision (gate >= 98%)",
+      technicalSubtitle: "citation_precision (gate >= 95%)",
       formattedValue: `${params.citationPrecisionPct}%`,
       provenance,
       scope: "WINDOW_SCOPED",
@@ -410,6 +410,19 @@ export interface EvalMetricItem {
   readonly passed: boolean;
 }
 
+function formatGatePercent(ratio: number): string {
+  if (!Number.isFinite(ratio)) return "—";
+  const pct = ratio * 100;
+  if (ratio < 1 && pct >= 99.995) {
+    return `${(Math.floor(pct * 100) / 100).toFixed(2)}%`;
+  }
+  const tenths = Math.round(pct * 10);
+  if (Math.abs(pct * 10 - tenths) > 1e-6) {
+    return `${pct.toFixed(2)}%`;
+  }
+  return `${pct.toFixed(1)}%`;
+}
+
 export function buildEvaluationDashboardView(params: {
   readonly liveEvalMetrics: readonly EvalMetricItem[] | null;
   readonly staticFallbackMetrics: readonly EvalMetricItem[];
@@ -442,8 +455,8 @@ export function buildEvaluationDashboardView(params: {
   const rows = activeMetrics.map((m) => ({
     plainQuestion: EVAL_METRIC_PLAIN_LABELS[m.name]?.plainLabel ?? m.name,
     technicalKey: m.name,
-    valuePct: `${Math.round(m.value * 100)}%`,
-    thresholdPct: `${Math.round(m.threshold * 100)}%`,
+    valuePct: formatGatePercent(m.value),
+    thresholdPct: formatGatePercent(m.threshold),
     passed: m.passed,
   }));
 

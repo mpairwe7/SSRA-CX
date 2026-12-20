@@ -804,7 +804,20 @@ def main() -> None:
         assert 'id="mobile-ops-nav-btn"' in html_ops and 'id="ops-mobile-backdrop"' in html_ops
         assert "Preview only · no authenticated staff session" in html_ops
         assert (
-            "IBMPlexMono-Light.woff2" in html_ops and 'class="ops-stat-grid ov-stats"' in html_ops
+            "IBMPlexMono-Regular.woff2" in html_ops
+            and "IBMPlexMono-Light.woff2" not in html_ops
+            and '"cv11", "ss01"' not in html_ops
+            and "600 / 600 Passed" not in html_ops
+            and "Whisper-SALT" not in html_ops
+            and "MMS-TTS-dik" not in html_ops
+            and "grid-template-rows:subgrid" in html_ops
+            and "container-type:inline-size" in html_ops
+            and 'data-density="comfortable"' in html_ops
+            and 'data-set-density="default"' in html_ops
+            and ".ops-table-scroll" in html_ops
+            and ".is-num" in html_ops
+            and "tabular-nums lining-nums slashed-zero" in html_ops
+            and 'class="ops-stat-grid ov-stats"' in html_ops
         )
         assert 'id="rail-group-work"' in html_ops and 'aria-current="page"' in html_ops
         assert "Live Sovereign GPU Stack" not in html_ops
@@ -826,15 +839,33 @@ def main() -> None:
             conn.close()
 
         conn = http.client.HTTPConnection("127.0.0.1", 39124, timeout=2.0)
-        conn.request("GET", "/fonts/IBMPlexMono-Light.woff2")
+        conn.request("GET", "/fonts/IBMPlexMono-Regular.woff2")
         resp_ops_font = conn.getresponse()
         assert (
             resp_ops_font.status == 200 and resp_ops_font.getheader("Content-Type") == "font/woff2"
         ), (
-            f"Expected 200 font/woff2 on console /fonts/IBMPlexMono-Light.woff2, got {resp_ops_font.status}"
+            f"Expected 200 font/woff2 on console /fonts/IBMPlexMono-Regular.woff2, got {resp_ops_font.status}"
         )
         resp_ops_font.read()
         conn.close()
+
+        conn = http.client.HTTPConnection("127.0.0.1", 39124, timeout=2.0)
+        conn.request("GET", "/fonts/IBMPlexMono-Light.woff2")
+        resp_removed_font = conn.getresponse()
+        assert resp_removed_font.status == 404, (
+            f"Removed IBMPlexMono-Light.woff2 should return 404, got {resp_removed_font.status}"
+        )
+        resp_removed_font.read()
+        conn.close()
+
+        assert (
+            '"cv11", "ss01"' not in web_srv_src
+            and "font-weight: 700" not in web_srv_src
+            and "safe-area-inset-inline-" not in ops_ui_src
+            and "safe-area-inset-inline-" not in web_srv_src
+        ), (
+            "Inter stylistic sets (cv11/ss01), faux-bold font-weight: 700, or invalid safe-area-inset-inline-* found"
+        )
 
         for method, route in [
             ("GET", "/api/scorecard"),

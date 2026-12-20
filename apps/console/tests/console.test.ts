@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { renderOpsDashboardHtml } from "../../../packages/ui/ops-console.js";
 import { buildJitElevationBannerView, evaluateJitAdminElevation } from "../src/jit-admin.js";
 import {
   authorizeConsoleAccess,
@@ -271,11 +272,17 @@ describe("@ssra/console ASVS L3 Passkey & Knowledge Release Workflow", () => {
       liveEvalMetrics: null,
       staticFallbackMetrics: [
         { name: "numeric_accuracy", value: 1.0, threshold: 1.0, passed: true },
+        { name: "citation_precision", value: 0.946, threshold: 0.95, passed: false },
+        { name: "faithfulness", value: 0.9981, threshold: 0.95, passed: true },
       ],
     });
     expect(evalView.isLive).toBe(false);
     expect(evalView.shell.allGatesPassClaimAllowed).toBe(false);
     expect(evalView.rows[0]?.plainQuestion).toBe("Zero fabricated tax figures");
+    expect(evalView.rows[0]?.valuePct).toBe("100.0%");
+    expect(evalView.rows[1]?.valuePct).toBe("94.6%");
+    expect(evalView.rows[1]?.thresholdPct).toBe("95.0%");
+    expect(evalView.rows[2]?.valuePct).toBe("99.81%");
     const unTimestampedEvalView = buildEvaluationDashboardView({
       liveEvalMetrics: [{ name: "numeric_accuracy", value: 1, threshold: 1, passed: true }],
       staticFallbackMetrics: [],
@@ -1185,5 +1192,88 @@ describe("@ssra/console ASVS L3 Passkey & Knowledge Release Workflow", () => {
       account: null,
       errorReason: "MISSING_CREDENTIALS",
     });
+  });
+
+  it("splits /analytics honesty from /analytics/evaluation and enforces Phase A typography, density, RTL, and layout invariants", () => {
+    const html = renderOpsDashboardHtml("/analytics/evaluation", "nonce-phase-a", undefined, {
+      evalSummary: {
+        rubric_version: "2026.12.2",
+        snapshot_version: "2026.10.1",
+        dataset_total_items: 650,
+        diverse_dataset_items: 50,
+        live_stochastic_llm_pass_at_5_status: "PENDING_LIVE_GATEWAY_MODEL",
+        locale_counts: {
+          en: 315,
+          pga: 155,
+          ar: 155,
+          din: 5,
+          nus: 5,
+          bfa: 5,
+          zne: 5,
+          shk: 5,
+        },
+        metrics: {
+          numeric_accuracy: 1.0,
+          citation_precision: 0.9981,
+          groundedness: 1.0,
+          abstention_accuracy: 1.0,
+          abstention_f1: 1.0,
+        },
+        gates: {
+          numeric_accuracy_min: 1.0,
+          citation_precision_min: 0.95,
+          groundedness_min: 0.95,
+          abstention_f1_min: 0.95,
+        },
+      },
+    });
+    expect(html).not.toContain('"cv11", "ss01"');
+    expect(html).not.toContain("IBMPlexMono-Light.woff2");
+    expect(html).not.toContain("600 / 600 Passed");
+    expect(html).not.toContain("Whisper-SALT");
+    expect(html).not.toContain("MMS-TTS-dik");
+    expect(html).toContain("tabular-nums lining-nums slashed-zero");
+    expect(html).toContain("container-type:inline-size");
+    expect(html).toContain("grid-template-rows:subgrid");
+    expect(html).toContain('data-density="comfortable"');
+    expect(html).toContain('data-set-density="default"');
+    expect(html).toContain(".ops-table-scroll");
+    expect(html).toContain(".is-num");
+    expect(html).toContain("pointer:coarse");
+    expect(html).toContain("letter-spacing:0");
+    expect(html).toContain("ops-eval-summary");
+    expect(html).toContain("2026.12.2");
+    expect(html).toContain("PENDING_LIVE_GATEWAY_MODEL");
+    expect(html).toContain("faster-whisper-51-african-languages");
+    expect(html).toContain("Orpheus-3B Q4_K_M");
+    expect(html).toContain("SpeechT5 q4");
+    expect(html).toContain("[\u2212-][0-9]");
+    expect(html).toContain("UNAVAILABLE");
+    expect(html).toContain("OQ-013");
+
+    const boundaryEval = buildEvaluationDashboardView({
+      liveEvalMetrics: null,
+      staticFallbackMetrics: [
+        { name: "numeric_accuracy", value: 0.99999, threshold: 1.0, passed: false },
+        { name: "groundedness", value: Number.NaN, threshold: 0.95, passed: false },
+      ],
+    });
+    expect(boundaryEval.rows[0]?.valuePct).toBe("99.99%");
+    expect(boundaryEval.rows[1]?.valuePct).toBe("—");
+    expect(boundaryEval.rows[1]?.plainQuestion).toBe("Sticks strictly to retrieved SSRA documents");
+
+    const xssHtml = renderOpsDashboardHtml("/analytics/evaluation", "nonce-xss", undefined, {
+      evalSummary: {
+        rubric_version: "</script><script>alert(1)</script>",
+        dataset_total_items: 5,
+        metrics: { numeric_accuracy: null as unknown as number },
+        gates: { numeric_accuracy_min: 1 },
+      },
+    });
+    expect(xssHtml).not.toContain("</script><script>alert(1)");
+    expect(xssHtml).toContain("\\u003c/script\\u003e");
+    expect(xssHtml).toContain("grid-template-rows:subgrid");
+    expect(xssHtml).toContain("ssra_episodic_memory_v2");
+    expect(xssHtml).not.toContain("ssra_episodic_memory_v1");
   });
 });

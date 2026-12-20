@@ -20,6 +20,7 @@ import http from "node:http";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import zlib from "node:zlib";
+import { loadEvalSummaryFromRepo } from "../../packages/ui/eval-summary.js";
 import { ICONS } from "../../packages/ui/icons.js";
 import { renderOpsDashboardHtml } from "../../packages/ui/ops-console.js";
 import {
@@ -45,7 +46,6 @@ const ALLOWED_FONT_FILES = new Set([
   "IBMPlexSans-Regular.woff2",
   "IBMPlexSans-Medium.woff2",
   "IBMPlexSans-SemiBold.woff2",
-  "IBMPlexMono-Light.woff2",
   "IBMPlexMono-Regular.woff2",
 ]);
 const FONT_CACHE = new Map();
@@ -297,13 +297,6 @@ function renderPwaShellHtml(locale, nonce) {
       font-family: "IBM Plex Sans";
       src: url("/fonts/IBMPlexSans-SemiBold.woff2") format("woff2");
       font-weight: 600;
-      font-style: normal;
-      font-display: swap;
-    }
-    @font-face {
-      font-family: "IBM Plex Mono";
-      src: url("/fonts/IBMPlexMono-Light.woff2") format("woff2");
-      font-weight: 300;
       font-style: normal;
       font-display: swap;
     }
@@ -575,10 +568,16 @@ function renderPwaShellHtml(locale, nonce) {
     :root { --keyboard-inset: 0px; }
     html, body {
       margin: 0; padding: 0; height: 100%; min-height: 100dvh;
-      font-family: var(--font-sans); font-feature-settings: "cv11", "ss01";
+      font-family: var(--font-sans); font-variant-numeric: tabular-nums lining-nums;
       -webkit-text-size-adjust: 100%; text-size-adjust: 100%;
       background: var(--bg-0); color: var(--text-1); overflow: hidden;
     }
+    :root[dir="rtl"] body {
+      font-family: "IBM Plex Sans Arabic", "Noto Sans Arabic", "Geeza Pro", "Segoe UI", Tahoma, sans-serif;
+      letter-spacing: 0; line-height: 1.65;
+    }
+    :root[dir="rtl"] * { letter-spacing: 0 !important; }
+    code, kbd { font-family: var(--font-mono); font-variant-numeric: tabular-nums lining-nums slashed-zero; }
     body::before {
       content: ""; position: fixed; inset: 0; z-index: -1; pointer-events: none;
       background:
@@ -590,7 +589,7 @@ function renderPwaShellHtml(locale, nonce) {
     .skip-link {
       position: absolute; inset-inline-start: 12px; top: -48px; z-index: 95; padding: 8px 14px;
       background: var(--bg-1); color: var(--text-0); border: 2px solid var(--ssra-gold);
-      border-radius: 8px; font-weight: 700; font-size: 0.84rem; text-decoration: none;
+      border-radius: 8px; font-weight: 600; font-size: 0.84rem; text-decoration: none;
     }
     .skip-link:focus { top: 10px; }
 
@@ -656,7 +655,7 @@ function renderPwaShellHtml(locale, nonce) {
       .rail-icon-btn[data-tip]::after {
         content: attr(data-tip); position: absolute; top: calc(100% + 4px); inset-inline-end: 0; z-index: 70;
         padding: 0.35rem 0.65rem; border-radius: 8px; background: var(--tooltip-bg); color: var(--tooltip-ink);
-        font-size: 0.72rem; font-weight: 500; line-height: 1.3; white-space: nowrap; box-shadow: 0 4px 14px rgba(0, 0, 0, 0.18);
+        font-size: 0.75rem; font-weight: 500; line-height: 1.3; white-space: nowrap; box-shadow: 0 4px 14px rgba(0, 0, 0, 0.18);
         opacity: 0; visibility: hidden; transform: translateY(-2px);
         transition: opacity 120ms ease 150ms, transform 120ms ease 150ms, visibility 0s linear 270ms;
       }
@@ -678,10 +677,10 @@ function renderPwaShellHtml(locale, nonce) {
     .rail-new-btn:hover, .rail-new-btn.is-current:hover { background: var(--rail-hover); }
     .rail-new-btn:active, .rail-new-btn.is-current:active { background: var(--rail-active); }
     .rail-new-label { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    .rail-kbd { font: inherit; font-size: 0.72rem; font-weight: 400; color: var(--rail-muted); white-space: nowrap; opacity: 0; transition: opacity 160ms ease; }
+    .rail-kbd { font: inherit; font-size: 0.75rem; font-weight: 400; color: var(--rail-muted); white-space: nowrap; opacity: 0; transition: opacity 160ms ease; }
     .rail-new-btn:hover .rail-kbd, .rail-new-btn:focus-visible .rail-kbd { opacity: 1; }
     @media (hover: none) { .rail-kbd { display: none; } }
-    .rail-device-note { margin: 0 1.1rem 0.25rem; font-size: 0.72rem; line-height: 1.4; color: var(--rail-muted); }
+    .rail-device-note { margin: 0 1.1rem 0.25rem; font-size: 0.75rem; line-height: 1.4; color: var(--rail-muted); }
 
     .rail-section-label { margin: 0; padding: 0.85rem 0.75rem 0.3rem; font-size: 0.75rem; font-weight: 500; color: var(--rail-muted); }
     .rail-list {
@@ -755,15 +754,15 @@ function renderPwaShellHtml(locale, nonce) {
     .langsel-btn:hover, .langsel-btn[aria-expanded="true"] { background: var(--ghost-hover); color: var(--text-0); }
     .langsel-btn:active { background: var(--ghost-active); }
     .langsel-btn svg:last-child { margin-inline-start: -2px; opacity: 0.7; }
-    .langsel-auto { display: inline; padding: 0; margin-inline-start: 0.1rem; color: var(--text-2); font-size: 0.68rem; font-weight: 500; letter-spacing: 0.04em; text-transform: uppercase; white-space: nowrap; }
+    .langsel-auto { display: inline; padding: 0; margin-inline-start: 0.1rem; color: var(--text-2); font-size: 0.75rem; font-weight: 500; letter-spacing: 0.04em; text-transform: uppercase; white-space: nowrap; }
     .lmv2 { display: flex; flex-direction: column; width: min(360px, 100%); max-height: min(74vh, 520px); background: var(--popover-bg); border: 1px solid var(--border-2); border-radius: 16px; box-shadow: var(--shadow-lg); overflow: hidden; }
     .lmv2-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 14px 12px 10px 18px; border-bottom: 1px solid var(--border-1); flex-shrink: 0; }
-    .lmv2-head h2 { margin: 0; font-size: 0.95rem; font-weight: 700; color: var(--text-0); }
+    .lmv2-head h2 { margin: 0; font-size: 0.95rem; font-weight: 600; color: var(--text-0); }
     .lmv2-x { width: 38px; height: 38px; min-width: 38px; min-height: 38px; padding: 0; border-radius: 8px; border: 1px solid transparent; background: transparent; color: var(--text-1); cursor: pointer; display: inline-flex; align-items: center; justify-content: center; }
     @media (pointer: coarse) { .lmv2-x { width: 44px; height: 44px; min-width: 44px; min-height: 44px; } }
     .lmv2-x:hover { background: var(--surface-2); color: var(--text-0); }
     .lmv2-list { padding: 8px; overflow-y: auto; flex: 1; min-height: 0; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; display: flex; flex-direction: column; gap: 2px; }
-    .lmv2-group-label { padding: 8px 12px 4px; font-size: 0.68rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; color: var(--text-3); }
+    .lmv2-group-label { padding: 8px 12px 4px; font-size: 0.75rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.06em; color: var(--text-3); }
     .lmv2-opt { display: flex; width: 100%; min-height: 44px; align-items: center; justify-content: space-between; gap: 8px; padding: 9px 12px; border: none; border-radius: 8px; background: transparent; cursor: pointer; color: var(--text-0); font-family: inherit; text-align: start; }
     .lmv2-opt:hover { background: var(--surface-2); }
     .lmv2-opt[aria-checked="true"] { font-weight: 600; background: var(--surface-1); }
@@ -772,7 +771,7 @@ function renderPwaShellHtml(locale, nonce) {
     .lmv2-names { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
     .lmv2-name { font-size: 0.88rem; color: var(--text-0); }
     .lmv2-native { font-size: 0.76rem; color: var(--text-2); font-weight: 400; }
-    .lmv2-foot { padding: 9px 18px; border-top: 1px solid var(--border-1); background: var(--card-bg); font-size: 0.74rem; color: var(--text-2); flex-shrink: 0; }
+    .lmv2-foot { padding: 9px 18px; border-top: 1px solid var(--border-1); background: var(--card-bg); font-size: 0.75rem; color: var(--text-2); flex-shrink: 0; }
     .icon-btn { min-height: 44px; min-width: 44px; padding: 0.36rem 0.68rem; border-radius: var(--radius-sm); background: var(--surface-2); color: var(--text-0); border: 1px solid var(--border-1); cursor: pointer; display: inline-flex; align-items: center; gap: 0.4rem; font-size: 0.8rem; font-weight: 600; text-decoration: none; }
     .icon-btn:hover { background: var(--surface-3); border-color: var(--border-2); }
     .chat-header .icon-btn { background: transparent; color: var(--text-0); border-color: transparent; transition: background-color 160ms ease; }
@@ -819,7 +818,7 @@ function renderPwaShellHtml(locale, nonce) {
     .message-row { display: flex; flex-direction: column; gap: 0.35rem; animation: fadeIn 0.22s var(--cv2-spring) both; content-visibility: auto; contain-intrinsic-size: auto 160px; }
     @keyframes fadeIn { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: translateY(0); } }
     .message-row-user { align-items: flex-end; }
-    .msg-spoken-tag { margin: 0 0 0.15rem; display: inline-flex; align-items: center; gap: 0.3rem; font-size: 0.72rem; font-weight: 600; color: var(--text-2); }
+    .msg-spoken-tag { margin: 0 0 0.15rem; display: inline-flex; align-items: center; gap: 0.3rem; font-size: 0.75rem; font-weight: 600; color: var(--text-2); }
     .message-row-assistant { display: grid; grid-template-columns: 32px minmax(0, 1fr); gap: 12px; align-items: flex-start; }
     .avatar.assistant {
       width: 32px; height: 32px; border-radius: 8px; background: var(--grad-primary);
@@ -841,19 +840,16 @@ function renderPwaShellHtml(locale, nonce) {
     .lds-cell:nth-child(4), .lds-cell:nth-child(8) { animation-delay: 0.45s; }
     .lds-cell:nth-child(5), .lds-cell:nth-child(9) { animation-delay: 0.6s; }
     @keyframes pixelOn { 0%, 100% { opacity: 0.18; } 50% { opacity: 1; } }
-    /* Answer readings (sources, verification, estimate) are plain text in text-safe inks, 20px apart. */
-    .turn-meta-bar { display: flex; flex-wrap: wrap; align-items: center; row-gap: 0.35rem; margin-bottom: 0.55rem; font-size: 0.74rem; color: var(--text-2); }
-    .turn-meta-bar > * + * { margin-inline-start: 20px; }
+    .turn-meta-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 0.35rem 1.25rem; margin-bottom: 0.55rem; font-size: 0.75rem; color: var(--text-2); }
     .meta-pill { display: inline-flex; align-items: center; gap: 0.35rem; color: var(--ssra-blue-bright); font-weight: 600; font-size: 0.75rem; }
     .meta-pill.verified { color: var(--success); }
     .meta-pill.caution { color: var(--warning); }
 
     /* Generative UI Cards */
     .gen-ui-card { margin-top: 0.85rem; padding: 0.95rem 1.1rem; border-radius: var(--radius-md); background: var(--surface-1); border: 1px solid var(--border-1); box-shadow: var(--card-shadow); }
-    .gen-ui-title { font-size: 0.78rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; color: var(--ssra-blue-bright); margin-bottom: 0.55rem; display: flex; align-items: center; justify-content: space-between; }
+    .gen-ui-title { font-size: 0.78rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.05em; color: var(--ssra-blue-bright); margin-bottom: 0.55rem; display: flex; align-items: center; justify-content: space-between; }
     .ssra-guided-steps { margin: 0.4rem 0; padding-inline-start: 1.25rem; display: flex; flex-direction: column; gap: 0.4rem; font-size: 0.88rem; }
-    .ssra-citation-badges { list-style: none; padding: 0; margin: 0.65rem 0 0; display: flex; flex-wrap: wrap; row-gap: 0.35rem; }
-    .ssra-citation-badges > li + li { margin-inline-start: 20px; }
+    .ssra-citation-badges { list-style: none; padding: 0; margin: 0.65rem 0 0; display: flex; flex-wrap: wrap; gap: 0.35rem 1.25rem; }
     .citation-pill { color: var(--success); font-size: 0.78rem; font-weight: 600; }
     .citation-link { color: inherit; text-decoration: underline; text-decoration-color: color-mix(in srgb, currentColor 45%, transparent); text-underline-offset: 2px; }
     .citation-link:hover { text-decoration-color: currentColor; }
@@ -862,14 +858,14 @@ function renderPwaShellHtml(locale, nonce) {
     .gen-kv { margin: 0.45rem 0 0; display: grid; gap: 0.3rem; }
     .gen-kv > div { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0.25rem 0.75rem; padding: 0.3rem 0; border-bottom: 1px solid var(--border-0); font-size: 0.88rem; }
     .gen-kv dt { color: var(--text-2); }
-    .gen-kv dd { margin: 0; font-weight: 700; color: var(--text-0); font-variant-numeric: tabular-nums; }
+    .gen-kv dd { margin: 0; font-weight: 600; color: var(--text-0); font-variant-numeric: tabular-nums lining-nums; }
     .gen-estimate-note { font-weight: 600; color: var(--warning); }
     .turn-actions { display: flex; align-items: center; gap: 0.45rem; flex-wrap: wrap; margin-top: 0.65rem; padding-top: 0.55rem; border-top: 1px solid var(--border-0); opacity: 0.45; transition: opacity 0.16s ease; }
     .message-list > article:last-of-type .turn-actions,
     .message-row:hover .turn-actions,
     .message-row:focus-within .turn-actions { opacity: 1; }
     @media (hover: none) { .turn-actions { opacity: 1; } }
-    .turn-act-btn { min-height: 44px; padding: 0.25rem 0.75rem; border-radius: 8px; background: var(--surface-1); border: 1px solid var(--border-0); color: var(--text-2); font-size: 0.74rem; cursor: pointer; display: inline-flex; align-items: center; gap: 0.35rem; }
+    .turn-act-btn { min-height: 44px; padding: 0.25rem 0.75rem; border-radius: 8px; background: var(--surface-1); border: 1px solid var(--border-0); color: var(--text-2); font-size: 0.75rem; cursor: pointer; display: inline-flex; align-items: center; gap: 0.35rem; }
     .turn-act-btn:hover { background: var(--surface-3); color: var(--text-0); border-color: var(--border-1); }
 
     /* Two-Row Composer Dock (chatv2/composer.css, NarrationBar.tsx & interactions.css pattern) */
@@ -877,7 +873,7 @@ function renderPwaShellHtml(locale, nonce) {
     .composer-dock { width: 100%; max-width: 820px; margin: 0 auto; padding: 0.65rem 1rem 0.35rem; }
     .narration-bar { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; margin-bottom: 0.45rem; padding: 0.4rem 0.75rem; border-radius: 12px; background: var(--surface-2); border: 1px solid var(--border-2); color: var(--text-0); font-size: 0.8rem; }
     .narration-text { display: flex; align-items: center; gap: 0.5rem; min-width: 0; flex: 1; overflow: hidden; }
-    .narration-label { font-weight: 700; color: var(--ssra-gold); white-space: nowrap; }
+    .narration-label { font-weight: 600; color: var(--ssra-gold); white-space: nowrap; }
     .narration-sentence { color: var(--text-1); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .narration-actions { display: inline-flex; align-items: center; gap: 0.35rem; flex-shrink: 0; }
     .narration-btn { min-width: 36px; min-height: 36px; padding: 0 0.5rem; border-radius: 8px; border: 1px solid var(--border-1); background: var(--surface-1); color: var(--text-0); cursor: pointer; display: inline-flex; align-items: center; justify-content: center; }
@@ -933,23 +929,22 @@ function renderPwaShellHtml(locale, nonce) {
     .attachment-chip-error { border-color: var(--danger); background: rgba(251, 113, 133, 0.1); }
     .attachment-thumb { width: 28px; height: 28px; border-radius: 6px; object-fit: cover; flex-shrink: 0; }
     .attachment-name { font-weight: 600; max-width: 150px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    .attachment-meta { color: var(--text-2); font-size: 0.72rem; white-space: nowrap; }
+    .attachment-meta { color: var(--text-2); font-size: 0.75rem; white-space: nowrap; }
     .attachment-act-btn { min-width: 28px; min-height: 28px; padding: 0 0.3rem; border-radius: 6px; border: 1px solid var(--border-1); background: var(--surface-2); color: var(--text-0); cursor: pointer; display: inline-flex; align-items: center; justify-content: center; }
     @media (pointer: coarse) { .attachment-act-btn { min-width: 44px; min-height: 44px; } }
-    .composer-attachment-privacy { margin: 0; font-size: 0.72rem; color: var(--text-2); line-height: 1.35; }
+    .composer-attachment-privacy { margin: 0; font-size: 0.75rem; color: var(--text-2); line-height: 1.35; }
     .addmenu-modal, .doc-modal, .camera-modal { max-width: 520px; width: 100%; max-height: min(86vh, 700px); background: var(--bg-1); border: 1px solid var(--border-2); border-radius: var(--radius-xl); padding: 1.15rem 1.25rem; box-shadow: var(--shadow-lg); display: flex; flex-direction: column; gap: 0.75rem; overflow-y: auto; text-align: start; }
     .addmenu-list { display: flex; flex-direction: column; gap: 0.45rem; }
     .addmenu-opt { display: flex; align-items: center; gap: 0.7rem; width: 100%; min-height: 48px; padding: 0.55rem 0.75rem; border-radius: 12px; border: 1px solid var(--border-1); background: var(--surface-1); color: var(--text-0); font: inherit; cursor: pointer; text-align: start; }
     .addmenu-opt:hover { background: var(--surface-2); border-color: var(--ssra-gold); }
     .addmenu-opt-copy { display: flex; flex-direction: column; gap: 0.1rem; }
-    .addmenu-opt-title { font-weight: 700; font-size: 0.86rem; color: var(--text-0); }
+    .addmenu-opt-title { font-weight: 600; font-size: 0.86rem; color: var(--text-0); }
     .addmenu-opt-desc { font-size: 0.76rem; color: var(--text-2); }
     .doc-modal-header { display: flex; align-items: flex-start; justify-content: space-between; gap: 0.65rem; padding-bottom: 0.6rem; border-bottom: 1px solid var(--border-1); }
-    .doc-modal-badges { display: flex; flex-wrap: wrap; row-gap: 0.3rem; margin-top: 0.3rem; }
+    .doc-modal-badges { display: flex; flex-wrap: wrap; gap: 0.3rem 1.25rem; margin-top: 0.3rem; }
     .doc-modal-badge { font-size: 0.75rem; font-weight: 600; color: var(--text-1); }
-    .doc-modal-badge + .doc-modal-badge { margin-inline-start: 20px; }
     .doc-modal-section { display: flex; flex-direction: column; gap: 0.35rem; padding: 0.65rem 0.75rem; border-radius: 10px; background: var(--surface-1); border: 1px solid var(--border-1); font-size: 0.82rem; color: var(--text-1); line-height: 1.45; }
-    .doc-modal-section-title { margin: 0; font-size: 0.78rem; font-weight: 700; text-transform: uppercase; color: var(--text-0); }
+    .doc-modal-section-title { margin: 0; font-size: 0.78rem; font-weight: 600; text-transform: uppercase; color: var(--text-0); }
     .doc-modal-prompts-list { display: flex; flex-direction: column; gap: 0.35rem; }
     .doc-modal-prompt-btn { display: inline-flex; align-items: center; gap: 0.45rem; width: 100%; min-height: 40px; padding: 0.4rem 0.65rem; border-radius: 8px; border: 1px solid var(--border-1); background: var(--surface-2); color: var(--text-0); font: inherit; font-size: 0.8rem; cursor: pointer; text-align: start; }
     .doc-modal-footer { display: flex; align-items: center; justify-content: flex-end; gap: 0.5rem; flex-wrap: wrap; padding-top: 0.4rem; border-top: 1px solid var(--border-1); }
@@ -1000,7 +995,7 @@ function renderPwaShellHtml(locale, nonce) {
     .setv2-segmented.is-chips .setv2-seg-btn[aria-checked="true"] { background: var(--accent-soft); border-color: var(--accent); box-shadow: none; }
     :root[data-theme="high-contrast"] .setv2-segmented:not(.is-chips) { box-shadow: inset 0 0 0 1px var(--border-0); }
     @media (pointer: coarse) { .setv2-seg-btn { min-height: 44px; } }
-    .send-btn { min-height: 44px; padding: 0 1rem; border-radius: var(--radius-pill); background: var(--grad-primary); color: var(--on-primary); border: none; font-weight: 700; font-size: 0.85rem; cursor: pointer; display: inline-flex; align-items: center; gap: 0.4rem; }
+    .send-btn { min-height: 44px; padding: 0 1rem; border-radius: var(--radius-pill); background: var(--grad-primary); color: var(--on-primary); border: none; font-weight: 600; font-size: 0.85rem; cursor: pointer; display: inline-flex; align-items: center; gap: 0.4rem; }
     .send-btn:disabled { opacity: 0.48; cursor: not-allowed; }
     .composer-waveform { display: inline-flex; align-items: center; gap: 3px; height: 16px; }
     .composer-waveform span { width: 3px; height: 12px; border-radius: 2px; background: var(--ssra-gold); display: inline-block; }
@@ -1022,7 +1017,7 @@ function renderPwaShellHtml(locale, nonce) {
     .call-lang-menu { position: absolute; top: calc(100% + 0.35rem); inset-inline-end: 0; z-index: 10; min-width: 11rem; padding: 0.35rem; background: var(--bg-1); border: 1px solid var(--border-2); border-radius: 12px; box-shadow: var(--shadow-lg); display: flex; flex-direction: column; gap: 2px; }
     .call-lang-option { display: flex; align-items: center; justify-content: space-between; width: 100%; min-height: 38px; padding: 0.4rem 0.6rem; font: inherit; font-size: 0.82rem; color: var(--text-0); background: transparent; border: none; border-radius: 8px; cursor: pointer; text-align: start; }
     .call-lang-option[aria-pressed="true"], .call-lang-option:hover { background: var(--surface-2); }
-    .call-timer { font-size: 0.8rem; font-weight: 700; color: var(--text-1); font-variant-numeric: tabular-nums; }
+    .call-timer { font-size: 0.8rem; font-weight: 600; color: var(--text-1); font-variant-numeric: tabular-nums lining-nums; }
     .call-thread-wrap { position: relative; min-height: 96px; max-height: 180px; flex: 1; display: flex; flex-direction: column; border-radius: 12px; background: var(--surface-1); border: 1px solid var(--border-1); overflow: hidden; }
     .call-thread { flex: 1; overflow-y: auto; padding: 0.75rem 0.85rem; display: flex; flex-direction: column; gap: 0.65rem; text-align: start; }
     .call-turn { display: flex; flex-direction: column; gap: 0.2rem; max-width: 100%; }
@@ -1031,7 +1026,7 @@ function renderPwaShellHtml(locale, nonce) {
     .call-bubble { padding: 0.45rem 0.75rem; border-radius: 14px; border-end-end-radius: 5px; background: var(--cv2-user-bubble); border: 1px solid var(--cv2-user-bubble-border); color: var(--text-0); font-size: 0.86rem; line-height: 1.4; }
     .call-say { font-size: 0.9rem; line-height: 1.5; color: var(--text-0); }
     .call-system-note { align-self: center; margin: 0; font-size: 0.75rem; color: var(--text-2); text-align: center; }
-    .call-jump { position: absolute; inset-inline: 0; margin-inline: auto; width: fit-content; bottom: 0.45rem; display: inline-flex; align-items: center; gap: 0.3rem; padding: 0.3rem 0.65rem; border-radius: 999px; font-size: 0.74rem; font-weight: 600; color: var(--text-0); background: var(--bg-1); border: 1px solid var(--border-2); cursor: pointer; }
+    .call-jump { position: absolute; inset-inline: 0; margin-inline: auto; width: fit-content; bottom: 0.45rem; display: inline-flex; align-items: center; gap: 0.3rem; padding: 0.3rem 0.65rem; border-radius: 999px; font-size: 0.75rem; font-weight: 600; color: var(--text-0); background: var(--bg-1); border: 1px solid var(--border-2); cursor: pointer; }
     .call-dock { display: flex; align-items: center; justify-content: space-between; gap: 0.65rem; padding-top: 0.45rem; border-top: 1px solid var(--border-1); }
     .call-dock-side { display: inline-flex; align-items: center; gap: 0.45rem; }
     .call-ctl { width: 44px; height: 44px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; color: var(--text-0); background: var(--surface-2); border: 1px solid var(--border-1); }
@@ -1059,7 +1054,7 @@ function renderPwaShellHtml(locale, nonce) {
     .call-chip-btn.is-active { background: color-mix(in srgb, var(--success) 16%, transparent); border-color: var(--success); color: var(--success); }
     .call-text-form { display: flex; align-items: center; gap: 0.45rem; width: 100%; }
     .call-text-input { flex: 1; min-width: 0; min-height: 38px; padding: 0.35rem 0.65rem; border-radius: 10px; border: 1px solid var(--border-2); background: var(--surface-1); color: var(--text-0); font: inherit; font-size: 1rem; }
-    .call-text-send { min-height: 38px; padding: 0 0.85rem; border-radius: 10px; border: none; background: var(--grad-primary); color: var(--on-primary); font: inherit; font-size: 0.82rem; font-weight: 700; cursor: pointer; }
+    .call-text-send { min-height: 38px; padding: 0 0.85rem; border-radius: 10px; border: none; background: var(--grad-primary); color: var(--on-primary); font: inherit; font-size: 0.82rem; font-weight: 600; cursor: pointer; }
     @media (pointer: coarse), (max-width: 640px) {
       .call-lang-chip, .call-chip-btn, .call-lang-option, .call-text-send, .call-text-input { min-height: 44px; }
     }
@@ -1086,7 +1081,7 @@ function renderPwaShellHtml(locale, nonce) {
     }
     .search-modal .acct-pop-item { color: var(--text-0); }
     .search-modal .acct-pop-item:hover { background: var(--surface-2); color: var(--text-0); }
-    .search-modal .acct-pop-item.active { color: var(--ssra-blue); font-weight: 700; }
+    .search-modal .acct-pop-item.active { color: var(--ssra-blue); font-weight: 600; }
     .search-modal .rail-empty-hint { color: var(--text-2); }
 
     /* SettingsDialog: Gemini-style surface, a sliding selection pill between tabs, and direction-aware pane transitions. */
@@ -1207,18 +1202,18 @@ function renderPwaShellHtml(locale, nonce) {
     .settings-actions-row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-top: 8px; }
     .turn-content-text { display: flex; flex-direction: column; gap: 0.6rem; line-height: 1.64; color: var(--text-0); font-variant-numeric: tabular-nums; }
     .turn-content-text .md-p { margin: 0; white-space: pre-wrap; line-height: 1.64; }
-    .turn-content-text .md-h2, .turn-content-text .md-h3 { margin: 0.35rem 0 0.05rem; font-size: 1rem; font-weight: 700; color: var(--text-0); line-height: 1.4; }
+    .turn-content-text .md-h2, .turn-content-text .md-h3 { margin: 0.35rem 0 0.05rem; font-size: 1rem; font-weight: 600; color: var(--text-0); line-height: 1.4; }
     .turn-content-text .md-h4 { margin: 0.25rem 0 0; font-size: 0.92rem; font-weight: 600; color: var(--text-1); line-height: 1.4; }
     .turn-content-text .md-list { margin: 0.15rem 0; padding-inline-start: 1.45rem; display: flex; flex-direction: column; gap: 0.42rem; max-width: 70ch; }
     .turn-content-text .md-list li { margin: 0; padding-inline-start: 0.15rem; line-height: 1.58; color: var(--text-0); }
-    .turn-content-text .md-list li::marker { color: var(--ssra-blue-bright); font-weight: 700; }
+    .turn-content-text .md-list li::marker { color: var(--ssra-blue-bright); font-weight: 600; }
     .turn-content-text .md-ol { list-style-type: decimal; }
     .turn-content-text .md-inline-code { padding: 0.12em 0.38em; background: var(--surface-2); border: 1px solid var(--border-1); border-radius: 5px; font-family: var(--font-mono); font-size: 0.86em; color: var(--ssra-blue-bright); unicode-bidi: isolate; }
     .turn-content-text .md-link { color: var(--ssra-blue-bright); font-weight: 600; text-decoration: underline; text-decoration-color: color-mix(in srgb, currentColor 40%, transparent); text-underline-offset: 2px; unicode-bidi: isolate; }
     .turn-content-text .md-link:hover { color: var(--ssra-green); text-decoration-color: currentColor; }
     .turn-content-text .md-blockquote { margin: 0.2rem 0; padding: 0.5rem 0.85rem; border-inline-start: 3px solid var(--ssra-blue-bright); background: var(--surface-1); border-start-end-radius: var(--radius-sm); border-end-end-radius: var(--radius-sm); color: var(--text-1); font-style: italic; }
     .turn-content-text .md-callout { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 0.45rem; align-items: baseline; margin: 0.2rem 0 0; padding: 0.65rem 0.85rem; background: color-mix(in srgb, var(--success) 6%, var(--card-bg)); border: 1px solid color-mix(in srgb, var(--success) 35%, transparent); border-radius: var(--radius-sm); font-size: 0.88rem; line-height: 1.55; color: var(--text-1); }
-    .turn-content-text .md-callout strong { color: var(--success); font-size: 0.76rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; }
+    .turn-content-text .md-callout strong { color: var(--success); font-size: 0.76rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; }
     .turn-content-text .md-callout-warning, .turn-content-text .md-callout-caution, .turn-content-text .md-callout-important { background: color-mix(in srgb, var(--warning) 7%, var(--card-bg)); border-color: color-mix(in srgb, var(--warning) 40%, transparent); }
     .turn-content-text .md-callout-warning strong, .turn-content-text .md-callout-caution strong, .turn-content-text .md-callout-important strong { color: var(--warning); }
     .turn-content-text .md-hr { border: 0; border-top: 1px solid var(--border-1); margin: 0.45rem 0; }
@@ -1227,7 +1222,7 @@ function renderPwaShellHtml(locale, nonce) {
     .turn-content-text .md-table-wrap { margin: 0.35rem 0; overflow-x: auto; border: 1px solid var(--border-1); border-radius: var(--radius-sm); }
     .turn-content-text .md-table { width: 100%; border-collapse: collapse; font-size: 0.86rem; font-variant-numeric: tabular-nums; }
     .turn-content-text .md-table th, .turn-content-text .md-table td { padding: 0.48rem 0.7rem; text-align: start; border-bottom: 1px solid var(--border-1); }
-    .turn-content-text .md-table th { background: var(--surface-2); color: var(--text-0); font-weight: 700; }
+    .turn-content-text .md-table th { background: var(--surface-2); color: var(--text-0); font-weight: 600; }
     .turn-content-text .md-table tbody tr:last-child td { border-bottom: 0; }
     .turn-content-text .md-table tbody tr:nth-child(even) { background: var(--surface-1); }
     @media (forced-colors: active) {
@@ -7633,7 +7628,7 @@ function renderKeycloakRealmAuthHtml({
       display: inline-flex;
       align-items: center;
       gap: 6px;
-      font-size: 0.72rem;
+      font-size: 0.75rem;
       font-weight: 600;
       color: var(--ssra-green);
       background: var(--surface-1);
@@ -8614,7 +8609,10 @@ const server = http.createServer(async (req, res) => {
         res,
         200,
         { "Content-Type": "text/html; charset=utf-8", ...secHeaders },
-        renderOpsDashboardHtml(canonicalConsolePath, nonce, "/en", { keycloakSsoEnabled: true }),
+        renderOpsDashboardHtml(canonicalConsolePath, nonce, "/en", {
+          keycloakSsoEnabled: true,
+          evalSummary: loadEvalSummaryFromRepo(),
+        }),
       );
       return;
     }

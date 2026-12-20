@@ -175,13 +175,17 @@ test("enterprise dashboard supports notification triage, unsaved-draft logout gu
   await expect(page.locator("#ops-notif-backdrop")).not.toHaveClass(/open/);
   await expect(notifBtn).toBeFocused();
 
-  // 2. Layout Density Toggle & Consistent Help Keyboard Shortcuts Dialog (WCAG 2.2 SC 3.2.6)
+  // 2. Layout Density Toggle (default -> compact -> comfortable -> default) & Consistent Help Keyboard Shortcuts Dialog (WCAG 2.2 SC 3.2.6)
   const densityBtn = page.getByTestId("ops-density-btn");
   await densityBtn.click();
   await expect(page.locator("html")).toHaveAttribute("data-density", "compact");
   await expect(densityBtn).toHaveAttribute("aria-pressed", "true");
   await densityBtn.click();
   await expect(page.locator("html")).toHaveAttribute("data-density", "comfortable");
+  await expect(densityBtn).toHaveAttribute("aria-pressed", "true");
+  await densityBtn.click();
+  await expect(page.locator("html")).toHaveAttribute("data-density", "default");
+  await expect(densityBtn).toHaveAttribute("aria-pressed", "false");
 
   const shortcutsBtn = page.getByTestId("ops-shortcuts-btn");
   await shortcutsBtn.click();

@@ -195,9 +195,17 @@ export const EVAL_METRIC_PLAIN_LABELS: Record<
     plainLabel: "Sticks strictly to retrieved SSRA documents",
     technicalKey: "faithfulness",
   },
+  groundedness: {
+    plainLabel: "Sticks strictly to retrieved SSRA documents",
+    technicalKey: "groundedness",
+  },
   abstention_precision: {
     plainLabel: "Hands off out-of-scope or T4 questions to an officer",
     technicalKey: "abstention_precision",
+  },
+  abstention_f1: {
+    plainLabel: "Hands off out-of-scope or T4 questions to an officer",
+    technicalKey: "abstention_f1",
   },
 };
 
