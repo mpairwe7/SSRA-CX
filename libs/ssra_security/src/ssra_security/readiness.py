@@ -29,6 +29,14 @@ COMMERCIAL_CLOUD_KEY_ENV_VARS: tuple[str, ...] = (
     "GEMINI_API_KEY",
     "GROQ_API_KEY",
     "OPENROUTER_API_KEY",
+    "AZURE_OPENAI_API_KEY",
+    "HF_TOKEN",
+    "HUGGING_FACE_HUB_TOKEN",
+    "ELEVENLABS_API_KEY",
+    "DEEPGRAM_API_KEY",
+    "TWILIO_AUTH_TOKEN",
+    "AWS_SECRET_ACCESS_KEY",
+    "GOOGLE_APPLICATION_CREDENTIALS",
     "CF_AIG_TOKEN",
     "CLOUDFLARE_API_TOKEN",
 )
@@ -37,11 +45,16 @@ SOVEREIGN_ENDPOINT_ENV_VARS: tuple[str, ...] = (
     "SSRA_VLLM_SUNFLOWER_URL",
     "SSRA_VLLM_REASONER_URL",
     "SSRA_ORPHEUS_TTS_URL",
+    "SSRA_LOCAL_ASR_URL",
+    "SSRA_LOCAL_TTS_URL",
+    "SSRA_LOCAL_TTS_TIER2_URL",
     "SSRA_QDRANT_URL",
     "VLLM_BASE_URL",
     "REASONER_BASE_URL",
     "SSRA_LLM_GATEWAY_URL",
     "SSRA_LLM_UPSTREAM_URL",
+    "KEYCLOAK_URL",
+    "OTEL_EXPORTER_OTLP_ENDPOINT",
 )
 
 PROTECTED_SECURITY_FLAGS: frozenset[str] = frozenset(
@@ -61,10 +74,64 @@ PROTECTED_SECURITY_FLAGS: frozenset[str] = frozenset(
 _INSECURE_DEFAULT_SECRETS: frozenset[str] = frozenset(
     {
         "ssra-dev-hmac-key",
+        "ssra-dev-confirm-hmac-key",
+        "ssra-openbao-transit-dev-key",
+        "ssra-dev-webhook-key",
         "dev-insecure-change-me",
         "changeme",
     }
 )
+INSECURE_DEFAULT_SECRETS: frozenset[str] = _INSECURE_DEFAULT_SECRETS
+DEV_RUNTIME_ENVS: frozenset[str] = frozenset({"local", "dev", "development", "test"})
+MIN_PRODUCTION_SECRET_CHARS = 32
+
+
+def read_secret_file(path_value: str) -> str:
+    cleaned = path_value.strip()
+    if not cleaned:
+        return ""
+    try:
+        with open(cleaned, encoding="utf-8") as fh:
+            return fh.read().strip()
+    except OSError as exc:
+        raise RuntimeError(f"Configured secret file '{cleaned}' could not be read: {exc}") from exc
+
+
+def resolve_runtime_secret(
+    *,
+    explicit_secret: str | None = None,
+    env_var: str,
+    file_env_var: str,
+    dev_fallback: str | None = None,
+    env: Mapping[str, str] | None = None,
+    force_required: bool = False,
+) -> str:
+    active_env = env if env is not None else os.environ
+    raw = (explicit_secret or "").strip() or (active_env.get(env_var) or "").strip()
+    if not raw:
+        file_path = (active_env.get(file_env_var) or "").strip()
+        if file_path:
+            raw = read_secret_file(file_path)
+    runtime_env = (
+        (active_env.get("SSRA_ENV") or active_env.get("APP_ENV") or "development").strip().lower()
+    )
+    is_non_dev = runtime_env not in DEV_RUNTIME_ENVS
+    if is_non_dev or force_required:
+        if (
+            not raw
+            or raw in INSECURE_DEFAULT_SECRETS
+            or (is_non_dev and len(raw) < MIN_PRODUCTION_SECRET_CHARS)
+        ):
+            raise RuntimeError(
+                f"{env_var} (or {file_env_var}) must be a non-default secret"
+                + (f" >= {MIN_PRODUCTION_SECRET_CHARS} chars" if is_non_dev else "")
+            )
+    if not raw:
+        if dev_fallback is None:
+            raise RuntimeError(f"{env_var} (or {file_env_var}) must be configured")
+        raw = dev_fallback
+    return raw
+
 
 _COMPOSE_SERVICE_HOST_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,62}$", re.IGNORECASE)
 _RFC1918_NETWORKS: tuple[ipaddress.IPv4Network, ...] = (
@@ -78,12 +145,19 @@ def _truthy(value: str | None) -> bool:
     return (value or "").strip().lower() in {"1", "true", "yes", "on"}
 
 
-def is_allowed_sovereign_host(hostname: str | None) -> bool:
+def is_allowed_sovereign_host(
+    hostname: str | None,
+    *,
+    allow_host_docker_internal: bool = True,
+) -> bool:
     """Return True if `hostname` is localhost, loopback, RFC 1918 private IP, or a single-label Compose service."""
     if not hostname:
         return False
     host = hostname.strip().lower()
-    if host in {"localhost", "host.docker.internal"}:
+    allowed_names = (
+        {"localhost", "host.docker.internal"} if allow_host_docker_internal else {"localhost"}
+    )
+    if host in allowed_names:
         return True
     try:
         ip = ipaddress.ip_address(host)
@@ -118,6 +192,9 @@ def evaluate_sovereign_and_production_readiness(
     sovereign_mode = _truthy(active_env.get("SSRA_SOVEREIGN_MODE")) or _truthy(
         active_env.get("SOVEREIGN_MODE")
     )
+    is_prod = (
+        active_env.get("SSRA_ENV") or active_env.get("APP_ENV") or "development"
+    ).strip().lower() == "production"
     if sovereign_mode:
         for key_var in COMMERCIAL_CLOUD_KEY_ENV_VARS:
             if (active_env.get(key_var) or "").strip():
@@ -135,26 +212,66 @@ def evaluate_sovereign_and_production_readiness(
                 continue
             parsed = urlparse(raw_url)
             if parsed.scheme not in {"http", "https"} or not is_allowed_sovereign_host(
-                parsed.hostname
+                parsed.hostname,
+                allow_host_docker_internal=not is_prod,
             ):
                 errors.append(
                     f"SOVEREIGN_MODE: {url_var} must resolve to localhost, RFC 1918 private IP, or a local Compose service."
                 )
 
-    is_prod = (
-        active_env.get("SSRA_ENV") or active_env.get("APP_ENV") or "development"
-    ).strip().lower() == "production"
     if is_prod:
         for sec_var in (
             "SSRA_CONFIRM_HMAC_SECRET",
             "SSRA_FLAG_HMAC_SECRET",
             "SSRA_TOKEN_EXCHANGE_SECRET",
+            "SSRA_CHANNEL_WEBHOOK_SECRET",
+            "SSRA_METRICS_TOKEN",
         ):
             val = (active_env.get(sec_var) or "").strip()
-            if not val or val in _INSECURE_DEFAULT_SECRETS or len(val) < 16:
+            if not val:
+                sec_file = (active_env.get(f"{sec_var}_FILE") or "").strip()
+                if sec_file:
+                    try:
+                        val = read_secret_file(sec_file)
+                    except RuntimeError:
+                        val = ""
+            if (
+                not val
+                or val in _INSECURE_DEFAULT_SECRETS
+                or len(val) < MIN_PRODUCTION_SECRET_CHARS
+            ):
                 errors.append(
-                    f"PRODUCTION_SAFETY: {sec_var} must be set to a strong (>= 16 char) non-default secret in production."
+                    f"PRODUCTION_SAFETY: {sec_var} (or {sec_var}_FILE) must be set to a strong (>= {MIN_PRODUCTION_SECRET_CHARS} char) non-default secret in production."
                 )
+        transit_key = (active_env.get("SSRA_OPENBAO_TRANSIT_KEY") or "").strip()
+        if not transit_key:
+            transit_file = (active_env.get("SSRA_OPENBAO_TRANSIT_KEY_FILE") or "").strip()
+            if transit_file:
+                try:
+                    transit_key = read_secret_file(transit_file)
+                except RuntimeError:
+                    transit_key = ""
+        openbao_addr = (active_env.get("OPENBAO_ADDR") or "").strip()
+        if not openbao_addr and (
+            not transit_key
+            or transit_key in _INSECURE_DEFAULT_SECRETS
+            or len(transit_key) < MIN_PRODUCTION_SECRET_CHARS
+        ):
+            errors.append(
+                f"PRODUCTION_SAFETY: set OPENBAO_ADDR or a strong (>= {MIN_PRODUCTION_SECRET_CHARS} char) SSRA_OPENBAO_TRANSIT_KEY (or _FILE) in production."
+            )
+        oidc_pem = (active_env.get("SSRA_OIDC_SIGNING_PRIVATE_KEY_PEM") or "").strip()
+        if not oidc_pem:
+            oidc_file = (active_env.get("SSRA_OIDC_SIGNING_PRIVATE_KEY_PEM_FILE") or "").strip()
+            if oidc_file:
+                try:
+                    oidc_pem = read_secret_file(oidc_file)
+                except RuntimeError:
+                    oidc_pem = ""
+        if not oidc_pem:
+            errors.append(
+                "PRODUCTION_SAFETY: SSRA_OIDC_SIGNING_PRIVATE_KEY_PEM must be configured in production."
+            )
         if _truthy(active_env.get("LLM_TRUST_REMOTE_CODE")):
             errors.append(
                 "PRODUCTION_SAFETY: LLM_TRUST_REMOTE_CODE=true is prohibited in production (OWASP LLM03)."

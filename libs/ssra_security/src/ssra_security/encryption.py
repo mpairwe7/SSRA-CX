@@ -8,17 +8,26 @@ and supports zero-downtime key rotation (`rewrap_ciphertext`).
 from __future__ import annotations
 
 import base64
-import hashlib
 import hmac
 import os
 import re
 import unicodedata
 
+from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 from ssra_core import McpErrorCode, SSRAError
+
+from ssra_security.readiness import resolve_runtime_secret
 
 _ENVELOPE_RE = re.compile(r"^vault:v(\d+):(.+)$")
 _ARABIC_INDIC_DIGITS = str.maketrans("٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹", "01234567890123456789")
+_GCM_NONCE_LEN = 12
+_GCM_MIN_CT_AND_TAG_LEN = 16
+
+
+def _derive_subkey(master_material: bytes, info: bytes) -> bytes:
+    return HKDF(algorithm=hashes.SHA256(), length=32, salt=None, info=info).derive(master_material)
 
 
 class OpenBaoTransitEncryptor:
@@ -31,20 +40,23 @@ class OpenBaoTransitEncryptor:
         *,
         previous_keys: dict[int, str] | None = None,
     ) -> None:
-        seed = (master_key_material or "ssra-openbao-transit-dev-key").encode("utf-8")
-        self._key = hashlib.sha256(seed).digest()
-        self._blind_index_key = hmac.new(
-            self._key, b"ssra-openbao-blind-index-v1", hashlib.sha256
-        ).digest()
+        seed = resolve_runtime_secret(
+            explicit_secret=master_key_material,
+            env_var="SSRA_OPENBAO_TRANSIT_KEY",
+            file_env_var="SSRA_OPENBAO_TRANSIT_KEY_FILE",
+            dev_fallback="ssra-openbao-transit-dev-key",
+        ).encode("utf-8")
+        self._key = _derive_subkey(seed, b"ssra-openbao-aes256gcm-v1")
+        self._blind_index_key = _derive_subkey(seed, b"ssra-openbao-blind-index-v1")
         self._key_version = key_version
         self._keyring: dict[int, AESGCM] = {key_version: AESGCM(self._key)}
         if previous_keys:
             for ver, mat in previous_keys.items():
-                k_bytes = hashlib.sha256(mat.encode("utf-8")).digest()
+                k_bytes = _derive_subkey(mat.encode("utf-8"), b"ssra-openbao-aes256gcm-v1")
                 self._keyring[int(ver)] = AESGCM(k_bytes)
 
     def encrypt_field(self, plaintext: str, *, context: str = "ssra-identity-link") -> str:
-        nonce = os.urandom(12)
+        nonce = os.urandom(_GCM_NONCE_LEN)
         aad = context.encode("utf-8")
         ct = self._keyring[self._key_version].encrypt(nonce, plaintext.encode("utf-8"), aad)
         b64 = base64.urlsafe_b64encode(nonce + ct).decode("ascii")
@@ -69,7 +81,9 @@ class OpenBaoTransitEncryptor:
             )
         try:
             raw = base64.urlsafe_b64decode(b64.encode("ascii"))
-            nonce, ct = raw[:12], raw[12:]
+            if len(raw) < _GCM_NONCE_LEN + _GCM_MIN_CT_AND_TAG_LEN:
+                raise ValueError("Truncated AES-GCM payload")
+            nonce, ct = raw[:_GCM_NONCE_LEN], raw[_GCM_NONCE_LEN:]
             pt = cipher.decrypt(nonce, ct, context.encode("utf-8"))
             return pt.decode("utf-8")
         except Exception as exc:
@@ -89,6 +103,4 @@ class OpenBaoTransitEncryptor:
         normalised = (
             unicodedata.normalize("NFKC", plaintext).translate(_ARABIC_INDIC_DIGITS).strip()
         )
-        return hmac.new(
-            self._blind_index_key, normalised.encode("utf-8"), hashlib.sha256
-        ).hexdigest()
+        return hmac.new(self._blind_index_key, normalised.encode("utf-8"), "sha256").hexdigest()

@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import hmac
 import re
+import time
 from collections.abc import Awaitable, Callable
 
 from fastapi import FastAPI, Header, Request, Response
@@ -21,6 +22,7 @@ from ssra_core import (
     ensure_w3c_traceparent,
 )
 from ssra_core.deployment import is_reference_mode
+from ssra_security import resolve_runtime_secret
 from ssra_testing import make_conversation_event
 
 from ssra_channel_gateway.ussd import render_ussd_screen
@@ -37,14 +39,33 @@ _CHANNEL_SECURITY_HEADERS: dict[str, str] = {
 
 MAX_SEEN_MESSAGE_IDS = 4096
 MAX_TRACKED_SENDERS = 4096
+MAX_WEBHOOK_TIMESTAMP_SKEW_SECONDS = 300
 _UNSAFE_THREAD_CHAR_RE = re.compile(r"[^A-Za-z0-9_:-]+")
 
 
-def verify_webhook_hmac(payload: bytes, signature_header: str | None, secret: str) -> bool:
-    """Verify the X-Hub-Signature-256 HMAC-SHA256 webhook signature in constant time."""
+def verify_webhook_hmac(
+    payload: bytes,
+    signature_header: str | None,
+    secret: str,
+    *,
+    timestamp_header: str | None = None,
+    max_skew_seconds: int = MAX_WEBHOOK_TIMESTAMP_SKEW_SECONDS,
+    now_epoch: float | None = None,
+) -> bool:
+    """Verify the X-Hub-Signature-256 HMAC-SHA256 webhook signature (and optional replay timestamp) in constant time."""
     if not signature_header or not signature_header.startswith("sha256="):
         return False
-    expected = hmac.new(secret.encode("utf-8"), payload, hashlib.sha256).hexdigest()
+    signed_bytes = payload
+    if timestamp_header is not None and timestamp_header.strip() != "":
+        raw_ts = timestamp_header.strip()
+        if not raw_ts.isdigit():
+            return False
+        ts_val = int(raw_ts)
+        current = time.time() if now_epoch is None else now_epoch
+        if abs(current - ts_val) > max_skew_seconds:
+            return False
+        signed_bytes = f"{raw_ts}.".encode("ascii") + payload
+    expected = hmac.new(secret.encode("utf-8"), signed_bytes, hashlib.sha256).hexdigest()
     provided = signature_header.removeprefix("sha256=").strip()
     return hmac.compare_digest(expected, provided)
 
@@ -92,14 +113,22 @@ def create_channel_gateway_app(
     *,
     max_requests_per_sender: int = 25,
     require_signature: bool = False,
+    require_timestamp: bool = False,
 ) -> FastAPI:
     """Create the FastAPI application for WhatsApp, SMS, and USSD channel webhooks."""
-    active_secret = webhook_secret or "ssra-dev-webhook-key"
-    if require_signature and (
-        not webhook_secret
-        or hmac.compare_digest(active_secret.encode("utf-8"), b"ssra-dev-webhook-key")
-    ):
-        raise ValueError("require_signature=True requires an explicit non-default webhook_secret")
+    try:
+        active_secret = resolve_runtime_secret(
+            explicit_secret=webhook_secret,
+            env_var="SSRA_CHANNEL_WEBHOOK_SECRET",
+            file_env_var="SSRA_CHANNEL_WEBHOOK_SECRET_FILE",
+            dev_fallback="ssra-dev-webhook-key",
+            force_required=require_signature,
+        )
+    except RuntimeError as exc:
+        raise ValueError(
+            "require_signature=True or non-dev environment requires an explicit non-default webhook_secret"
+        ) from exc
+    enforce_sig_by_default = require_signature
     app = FastAPI(title="SSRA Assist Channel Gateway", version="0.1.0")
     seen_message_ids: dict[str, None] = {}
     sender_counts: dict[str, int] = {}
@@ -204,11 +233,27 @@ def create_channel_gateway_app(
     async def inbound_webhook(
         request: Request,
         x_hub_signature_256: str | None = Header(default=None, alias="X-Hub-Signature-256"),
+        x_hub_timestamp: str | None = Header(default=None, alias="X-Hub-Timestamp"),
     ) -> dict[str, object]:
         """Verify inbound channel webhook HMAC, deduplicate message_id, and normalise to CloudEvents 1.0."""
         raw_bytes = await request.body()
-        if (require_signature or x_hub_signature_256 is not None) and not verify_webhook_hmac(
-            raw_bytes, x_hub_signature_256, active_secret
+        sig_required = (
+            enforce_sig_by_default
+            or not is_reference_mode()
+            or x_hub_signature_256 is not None
+            or x_hub_timestamp is not None
+        )
+        if require_timestamp and not (x_hub_timestamp and x_hub_timestamp.strip()):
+            raise SSRAError(
+                McpErrorCode.NOT_AUTHORIZED,
+                "Missing required X-Hub-Timestamp header",
+                status_code=401,
+            )
+        if sig_required and not verify_webhook_hmac(
+            raw_bytes,
+            x_hub_signature_256,
+            active_secret,
+            timestamp_header=x_hub_timestamp,
         ):
             raise SSRAError(
                 McpErrorCode.NOT_AUTHORIZED,

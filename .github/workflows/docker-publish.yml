@@ -141,8 +141,7 @@ jobs:
         id: build
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         env:
-          # Never expose the token to pull-request code; the Dockerfiles work without it.
-          HF_TOKEN: ${{ github.event_name != 'pull_request' && secrets.HF_TOKEN || '' }}
+          HF_TOKEN: ${{ github.event_name != 'pull_request' && (secrets.HF_ASR_READ_TOKEN || secrets.HF_TOKEN) || '' }}
         with:
           context: .
           file: ${{ matrix.dockerfile }}
@@ -160,7 +159,6 @@ jobs:
           build-args: |
             ASR_REQUIRE_WEIGHTS=${{ env.PUSH == 'true' && '1' || '0' }}
           secret-envs: |
-            hf_token=HF_TOKEN
             HF_TOKEN=HF_TOKEN
           # Keep GGUF layers out of registry build caches. The dedicated R&D image itself remains
           # public and digest-pinned; no model-bearing cache is exported.

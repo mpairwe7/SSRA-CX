@@ -7,6 +7,7 @@ from typing import NoReturn
 from fastapi import APIRouter
 from pydantic import BaseModel, ConfigDict, Field
 from ssra_core import McpErrorCode, SSRAError
+from ssra_core.deployment import is_reference_mode
 
 from ssra_api.cases.application import open_case_use_case
 
@@ -60,7 +61,9 @@ class MakerCheckerApprovalResponse(BaseModel):
 
 @router.post("", response_model=CaseResponse)
 async def create_case(body: CreateCaseRequest) -> CaseResponse:
-    """Open a new taxpayer support or inquiry case."""
+    """Open a new taxpayer support or inquiry case (reference mode only until session auth is wired)."""
+    if not is_reference_mode():
+        _raise_staff_session_required()
     c = open_case_use_case(case_type=body.case_type, priority=body.priority)
     return CaseResponse(id=c.id, case_type=c.case_type, status=c.status, priority=c.priority)
 

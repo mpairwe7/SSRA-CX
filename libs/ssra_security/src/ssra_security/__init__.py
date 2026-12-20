@@ -49,11 +49,16 @@ from ssra_security.keycloak import (
 )
 from ssra_security.readiness import (
     COMMERCIAL_CLOUD_KEY_ENV_VARS,
+    DEV_RUNTIME_ENVS,
+    INSECURE_DEFAULT_SECRETS,
+    MIN_PRODUCTION_SECRET_CHARS,
     PROTECTED_SECURITY_FLAGS,
     SOVEREIGN_ENDPOINT_ENV_VARS,
     assert_sovereign_and_production_readiness,
     evaluate_sovereign_and_production_readiness,
     is_allowed_sovereign_host,
+    read_secret_file,
+    resolve_runtime_secret,
 )
 from ssra_security.redaction import RedactionResult, mask_tin, redact_pii
 from ssra_security.siem import (
@@ -90,7 +95,10 @@ __all__ = [
     "ALLOWED_TOKEN_EXCHANGE_ACTORS",
     "ALLOWED_WEBAUTHN_ALGORITHMS",
     "COMMERCIAL_CLOUD_KEY_ENV_VARS",
+    "DEV_RUNTIME_ENVS",
     "GENESIS_HASH",
+    "INSECURE_DEFAULT_SECRETS",
+    "MIN_PRODUCTION_SECRET_CHARS",
     "PROTECTED_SECURITY_FLAGS",
     "REQUIRED_KEYCLOAK_CLIENTS",
     "SOVEREIGN_ENDPOINT_ENV_VARS",
@@ -140,7 +148,9 @@ __all__ = [
     "is_allowed_sovereign_host",
     "issue_verifiable_credential",
     "mask_tin",
+    "read_secret_file",
     "redact_pii",
+    "resolve_runtime_secret",
     "sign_a2a_agent_card_jws",
     "validate_inter_model_handoff",
     "validate_keycloak_realm_export",

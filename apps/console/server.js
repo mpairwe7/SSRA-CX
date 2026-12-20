@@ -15,7 +15,9 @@ import { loadEvalSummaryFromRepo } from "../../packages/ui/eval-summary.js";
 import { renderOpsDashboardHtml } from "../../packages/ui/ops-console.js";
 import {
   createRegisteredUsersStore,
+  KEYCLOAK_CANONICAL_ISSUER,
   renderSessionHandoffHtml,
+  verifyBackchannelLogoutJwt,
 } from "../../packages/ui/server-auth.js";
 
 const CONSOLE_STAFF_ALLOWED_ROUTES = new Set([
@@ -320,67 +322,24 @@ const server = http.createServer(async (req, res) => {
       const tokenParam = rawBody.startsWith("{")
         ? String(JSON.parse(rawBody).logout_token ?? "")
         : String(new URLSearchParams(rawBody).get("logout_token") ?? "");
-      const parts = tokenParam.trim().split(".");
-      if (parts.length !== 3 || !parts[0] || !parts[1] || !parts[2]) {
+      const nowSec = Math.floor(Date.now() / 1000);
+      const verified = verifyBackchannelLogoutJwt(tokenParam, {
+        publicKeyPem: process.env.KEYCLOAK_LOGOUT_PUBLIC_KEY ?? "",
+        expectedAudience: "ssra-staff-console",
+        expectedIssuer: KEYCLOAK_CANONICAL_ISSUER,
+        nowSec,
+      });
+      if (!verified.ok) {
         res.writeHead(400, {
           "Content-Type": "application/json",
           "Cache-Control": "no-store",
           ...secHeaders,
         });
-        res.end(JSON.stringify({ error: "UNSIGNED_OR_MALFORMED_LOGOUT_JWT" }));
+        res.end(JSON.stringify({ error: verified.error }));
         return;
       }
-      const hdr = JSON.parse(Buffer.from(parts[0], "base64url").toString("utf-8"));
-      const pld = JSON.parse(Buffer.from(parts[1], "base64url").toString("utf-8"));
-      const signingInput = Buffer.from(`${parts[0]}.${parts[1]}`, "utf-8");
-      const actualSig = Buffer.from(parts[2], "base64url");
-      const publicKeyPem = process.env.KEYCLOAK_LOGOUT_PUBLIC_KEY ?? "";
-      const verifyKey = process.env.KEYCLOAK_LOGOUT_VERIFY_KEY ?? "";
-      let sigOk = false;
-      if (publicKeyPem && ["ES256", "RS256", "PS256", "EdDSA"].includes(hdr?.alg)) {
-        if (hdr.alg === "EdDSA") {
-          sigOk = crypto.verify(null, signingInput, publicKeyPem, actualSig);
-        } else if (hdr.alg === "ES256") {
-          sigOk = crypto.verify(
-            "sha256",
-            signingInput,
-            { key: publicKeyPem, dsaEncoding: "ieee-p1363" },
-            actualSig,
-          );
-        } else if (hdr.alg === "PS256") {
-          sigOk = crypto.verify(
-            "sha256",
-            signingInput,
-            {
-              key: publicKeyPem,
-              padding: crypto.constants.RSA_PKCS1_PSS_PADDING,
-              saltLength: crypto.constants.RSA_PSS_SALTLEN_DIGEST,
-            },
-            actualSig,
-          );
-        } else {
-          sigOk = crypto.verify("sha256", signingInput, publicKeyPem, actualSig);
-        }
-      } else if (verifyKey && ["ES256", "RS256", "PS256", "EdDSA"].includes(hdr?.alg)) {
-        const expectedSig = crypto.createHmac("sha256", verifyKey).update(signingInput).digest();
-        sigOk =
-          expectedSig.length === actualSig.length && crypto.timingSafeEqual(expectedSig, actualSig);
-      }
-      const nowSec = Math.floor(Date.now() / 1000);
-      const claimsOk =
-        sigOk &&
-        hdr?.typ === "logout+jwt" &&
-        pld?.iss === "https://sso.ssra.gov.ss/realms/ssra" &&
-        pld?.aud === "ssra-staff-console" &&
-        pld?.nonce === undefined &&
-        typeof pld?.jti === "string" &&
-        typeof pld?.iat === "number" &&
-        typeof pld?.exp === "number" &&
-        nowSec < pld.exp &&
-        Math.abs(nowSec - pld.iat) <= 120 &&
-        Boolean(pld?.events?.["http://schemas.openid.net/event/backchannel-logout"]) &&
-        Boolean(pld?.sid || pld?.sub);
-      if (!claimsOk || !consumeLogoutJti(pld.jti, nowSec, pld.exp)) {
+      const pld = verified.claims;
+      if (!consumeLogoutJti(pld.jti, nowSec, pld.exp)) {
         res.writeHead(400, {
           "Content-Type": "application/json",
           "Cache-Control": "no-store",
