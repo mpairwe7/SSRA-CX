@@ -1260,6 +1260,38 @@ def test_dpop_proof_jwt_verification_all_algs_and_negative_guards() -> None:
         ),
         make_jws(
             {"typ": "dpop+jwt", "alg": "EdDSA", "jwk": ed_jwk},
+            {
+                "jti": "dpop_bad_htu_semicolon",
+                "htm": "POST",
+                "htu": "https://mcp.ssra.gov.ss/mcp;other",
+                "iat": now_ts,
+            },
+            ed_priv.sign,
+        ),
+        make_jws(
+            {"typ": "dpop+jwt", "alg": "EdDSA", "jwk": ed_jwk},
+            {
+                "jti": "dpop_non_ascii_ath",
+                "htm": "POST",
+                "htu": "https://mcp.ssra.gov.ss/mcp",
+                "iat": now_ts,
+                "ath": "é",
+            },
+            ed_priv.sign,
+        ),
+        make_jws(
+            {"typ": "dpop+jwt", "alg": "EdDSA", "jwk": ed_jwk},
+            {
+                "jti": "dpop_huge_iat",
+                "htm": "POST",
+                "htu": "https://mcp.ssra.gov.ss/mcp",
+                "iat": 10**400,
+            },
+            ed_priv.sign,
+        ),
+        f"{b64u(('[' * 1500 + ']' * 1500).encode('ascii'))}.{b64u(b'{}')}.{b64u(b'sig')}",
+        make_jws(
+            {"typ": "dpop+jwt", "alg": "EdDSA", "jwk": ed_jwk},
             {"jti": "x", "htm": "POST", "htu": "https://mcp.ssra.gov.ss/mcp", "iat": now_ts},
             ed_priv.sign,
         ),
@@ -1269,3 +1301,12 @@ def test_dpop_proof_jwt_verification_all_algs_and_negative_guards() -> None:
             kc.verify_dpop_proof_jwt(
                 bad, expected_htm="POST", expected_htu="https://mcp.ssra.gov.ss/mcp"
             )
+    import tempfile
+
+    from ssra_security import read_secret_file
+
+    with tempfile.NamedTemporaryFile("wb", delete=True) as bad_utf8:
+        bad_utf8.write(b"\xff\xfe\xfd")
+        bad_utf8.flush()
+        with pytest.raises(RuntimeError, match="could not be read"):
+            read_secret_file(bad_utf8.name)

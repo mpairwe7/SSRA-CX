@@ -24,10 +24,18 @@ echo "CPU budget: ${NPROC} vCPU(s); ASR threads=${ASR_THREADS} beam=${SSRA_ASR_B
 
 mint_ephemeral_key_file() {
   template="$1"
+  explicit_key="${2:-}"
   created="$(umask 077 && mktemp "$template")" || return 1
-  if ! python3 -c 'import secrets; print(secrets.token_hex(32))' > "$created"; then
-    rm -f "$created" 2>/dev/null || true
-    return 1
+  if [ -n "$explicit_key" ]; then
+    if ! printf '%s\n' "$explicit_key" > "$created"; then
+      rm -f "$created" 2>/dev/null || true
+      return 1
+    fi
+  else
+    if ! python3 -c 'import secrets; print(secrets.token_hex(32))' > "$created"; then
+      rm -f "$created" 2>/dev/null || true
+      return 1
+    fi
   fi
   printf '%s\n' "$created"
 }
@@ -45,7 +53,7 @@ case "${SSRA_LOCAL_TTS_ENABLED:-0}" in
   1|true|yes|on)
     if [ -x /usr/local/bin/orpheus-llama-serve ] && [ -s "${ORPHEUS_MODEL_PATH:-/opt/models/orpheus-3b-tts-multilingual.Q4_K_M.gguf}" ]; then
       if [ -z "${ORPHEUS_API_KEY_FILE:-}" ]; then
-        if ORPHEUS_EPHEMERAL_KEY_FILE="$(mint_ephemeral_key_file /tmp/ssra-orpheus-llama.XXXXXX)"; then
+        if ORPHEUS_EPHEMERAL_KEY_FILE="$(mint_ephemeral_key_file /tmp/ssra-orpheus-llama.XXXXXX "${SSRA_TTS_LLAMA_API_KEY:-}")"; then
           ORPHEUS_KEY_FILE="$ORPHEUS_EPHEMERAL_KEY_FILE"
         else
           echo "ERROR: failed to mint ephemeral Orpheus llama API key file" >&2
@@ -56,7 +64,8 @@ case "${SSRA_LOCAL_TTS_ENABLED:-0}" in
       fi
       ORPHEUS_API_KEY_FILE="${ORPHEUS_KEY_FILE}" nice -n 5 /usr/local/bin/orpheus-llama-serve &
       TTS_LLAMA_PID=$!
-      SSRA_TTS_LLAMA_API_KEY_FILE="${ORPHEUS_KEY_FILE}" \
+      env -u SSRA_TTS_LLAMA_API_KEY \
+        SSRA_TTS_LLAMA_API_KEY_FILE="${ORPHEUS_KEY_FILE}" \
         SSRA_TTS_CPU_THREADS="${ASR_THREADS}" OMP_NUM_THREADS="${ASR_THREADS}" \
         OMP_WAIT_POLICY=PASSIVE GOMP_SPINCOUNT=0 ORT_DISABLE_ALL_TELEMETRY=1 PYTHONPATH="" \
         nice -n 5 /opt/asr-venv/bin/python /app/services/tts-orpheus/server.py &
@@ -126,7 +135,7 @@ case "${SSRA_SUNFLOWER_ENABLED:-1}" in
     ;;
   *)
     if [ -z "${SUNFLOWER_API_KEY_FILE:-}" ]; then
-      if SUNFLOWER_EPHEMERAL_KEY_FILE="$(mint_ephemeral_key_file /tmp/ssra-sunflower-llama.XXXXXX)"; then
+      if SUNFLOWER_EPHEMERAL_KEY_FILE="$(mint_ephemeral_key_file /tmp/ssra-sunflower-llama.XXXXXX "${SSRA_LLM_UPSTREAM_API_KEY:-}")"; then
         SUNFLOWER_KEY_FILE="$SUNFLOWER_EPHEMERAL_KEY_FILE"
       else
         echo "ERROR: failed to mint ephemeral Sunflower llama API key file" >&2
@@ -137,7 +146,7 @@ case "${SSRA_SUNFLOWER_ENABLED:-1}" in
     fi
     # Start governed agentgateway immediately; stagger heavy 5.5 GB Sunflower GGUF load until
     # Orpheus (:8005) finishes paging in (up to 24 s) so 2-vCPU boot stays contention-free.
-    env ${SINGLE} SSRA_LLM_UPSTREAM_API_KEY_FILE="${SUNFLOWER_KEY_FILE}" \
+    env -u SSRA_LLM_UPSTREAM_API_KEY ${SINGLE} SSRA_LLM_UPSTREAM_API_KEY_FILE="${SUNFLOWER_KEY_FILE}" \
       uvicorn ssra_runtime.gateway_server:gateway_app --host 127.0.0.1 --port 8090 --no-access-log &
     GW_PID=$!
     if [ -n "$TTS_LLAMA_PID" ]; then

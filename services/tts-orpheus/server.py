@@ -497,7 +497,7 @@ def _read_llama_api_key() -> str:
         return ""
     try:
         return _first_key_line(Path(key_file).read_text(encoding="utf-8"))
-    except OSError as exc:
+    except (OSError, UnicodeDecodeError) as exc:
         log.warning("Unable to read SSRA_TTS_LLAMA_API_KEY_FILE: %s", type(exc).__name__)
         return ""
 

@@ -19,7 +19,7 @@ import re
 import threading
 from datetime import UTC, datetime, timedelta
 from typing import Any, Literal
-from urllib.parse import urlparse
+from urllib.parse import urlparse, urlsplit
 
 from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives import hashes
@@ -263,7 +263,7 @@ def _b64url_decode_strict(segment: str) -> bytes:
 
 def _canonicalize_htu(uri: str) -> str:
     try:
-        parsed = urlparse(uri.split("?", 1)[0].split("#", 1)[0])
+        parsed = urlsplit(uri)
         port = parsed.port
     except ValueError as exc:
         raise SSRAError(
@@ -662,7 +662,11 @@ class KeycloakOidcSecurityService:
                 .rstrip(b"=")
                 .decode("ascii")
             )
-            if not proof.ath or not hmac.compare_digest(proof.ath, expected_ath):
+            if (
+                not proof.ath
+                or not proof.ath.isascii()
+                or not hmac.compare_digest(proof.ath, expected_ath)
+            ):
                 raise SSRAError(
                     McpErrorCode.NOT_AUTHORIZED,
                     "RFC 9449 DPoP proof access-token hash (ath) mismatch",
@@ -700,7 +704,7 @@ class KeycloakOidcSecurityService:
             header = json.loads(_b64url_decode_strict(header_b64).decode("utf-8"))
             payload = json.loads(_b64url_decode_strict(payload_b64).decode("utf-8"))
             sig_bytes = _b64url_decode_strict(sig_b64)
-        except (ValueError, UnicodeDecodeError) as exc:
+        except (ValueError, UnicodeDecodeError, RecursionError) as exc:
             raise SSRAError(
                 McpErrorCode.NOT_AUTHORIZED,
                 "Malformed RFC 9449 DPoP proof encoding",
@@ -743,10 +747,9 @@ class KeycloakOidcSecurityService:
             not isinstance(raw_jti, str)
             or not isinstance(raw_htm, str)
             or not isinstance(raw_htu, str)
-            or (raw_ath is not None and not isinstance(raw_ath, str))
+            or (raw_ath is not None and (not isinstance(raw_ath, str) or not raw_ath.isascii()))
             or isinstance(raw_iat, bool)
             or not isinstance(raw_iat, (int, float))
-            or not math.isfinite(raw_iat)
         ):
             raise SSRAError(
                 McpErrorCode.NOT_AUTHORIZED,
@@ -754,11 +757,14 @@ class KeycloakOidcSecurityService:
                 status_code=401,
             )
         try:
+            iat_float = float(raw_iat)
+            if not math.isfinite(iat_float):
+                raise ValueError("non-finite iat")
             claims = DpopProofClaims(
                 jti=raw_jti,
                 htm=raw_htm,
                 htu=raw_htu,
-                iat=datetime.fromtimestamp(float(raw_iat), tz=UTC),
+                iat=datetime.fromtimestamp(iat_float, tz=UTC),
                 ath=raw_ath,
                 cnf_jkt=cnf_jkt,
             )

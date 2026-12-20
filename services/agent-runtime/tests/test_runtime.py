@@ -605,6 +605,38 @@ def test_agentgateway_mcp_dpop_verification() -> None:
         ).status_code
         == 403
     )
+    assert (
+        gw.post(
+            "/mcp",
+            headers={"Mcp-Method": "tools/list", "Mcp-Name": "tax-facts", "DPoP": fresh_proof},
+        ).status_code
+        == 401
+    )
+    read_only_cases_tok = TokenExchangeService().mint_exchanged_token(
+        audience="mcp-cases",
+        auth_level=AuthLevel.T1_TIN_BOUND,
+        subject_ref="sub_taxpayer_amina_01",
+        scope="mcp:cases:read",
+        cnf_jkt=dpop_jkt,
+    )
+    assert (
+        gw.post(
+            "/mcp",
+            headers={
+                "Mcp-Method": "tools/call",
+                "Mcp-Name": "cases",
+                "Authorization": f"DPoP {read_only_cases_tok}",
+                "DPoP": _mint_dpop(
+                    dpop_priv,
+                    jti="dpop_gw_scope_narrow",
+                    htu="http://testserver/mcp",
+                    token=read_only_cases_tok,
+                ),
+            },
+            json={"params": {"name": "create_case", "arguments": {}}},
+        ).status_code
+        == 403
+    )
 
 
 def test_subject_preference_memory_store_forbids_free_text_and_supports_erasure() -> None:

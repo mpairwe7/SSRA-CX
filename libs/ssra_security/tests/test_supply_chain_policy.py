@@ -401,3 +401,34 @@ def test_cicd_pipeline_model_and_live_asgi_dast_suite_pass() -> None:
     assert isinstance(run_obj, dict)
     assert isinstance(run_obj.get("invocations"), list) and len(run_obj["invocations"]) == 1
     assert isinstance(run_obj.get("artifacts"), list) and len(run_obj["artifacts"]) == 6
+
+
+def test_gguf_gate_rejects_nonblocking_trivy_oci_scan(tmp_path: Path) -> None:
+    """Removing `exit 1` from the blocking Trivy OCI image scan gate must fail verification."""
+    verifier_path = REPOSITORY_ROOT / "tools" / "verify_supply_chain_and_signatures.py"
+    spec = importlib.util.spec_from_file_location("supply_chain_verifier_trivy", verifier_path)
+    assert spec is not None and spec.loader is not None
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    gate_fn = cast(Callable[[Path], None], mod.verify_gguf_publication_gate)
+
+    wf_src = (REPOSITORY_ROOT / ".github" / "workflows" / "docker-publish.yml").read_text(
+        encoding="utf-8"
+    )
+    tampered = wf_src.replace(
+        '            echo "::error::Blocking Trivy OCI image scan failed for ${ref} (critical_vulns=${crit_vulns}, secrets=${secrets_found})."\n            exit 1',
+        '            echo "::error::Blocking Trivy OCI image scan failed for ${ref} (critical_vulns=${crit_vulns}, secrets=${secrets_found})."',
+        1,
+    )
+    assert tampered != wf_src
+    workflows_dir = tmp_path / ".github" / "workflows"
+    workflows_dir.mkdir(parents=True)
+    (workflows_dir / "docker-publish.yml").write_text(tampered, encoding="utf-8")
+    web_dir = tmp_path / "apps" / "web"
+    web_dir.mkdir(parents=True)
+    (web_dir / "server.js").write_text(
+        (REPOSITORY_ROOT / "apps" / "web" / "server.js").read_text(encoding="utf-8"),
+        encoding="utf-8",
+    )
+    with pytest.raises(AssertionError, match="blocking exit 1 gate"):
+        gate_fn(tmp_path)

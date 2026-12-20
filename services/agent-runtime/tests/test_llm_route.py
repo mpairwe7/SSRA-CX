@@ -216,13 +216,29 @@ def test_gateway_llm_route_forwards_upstream_api_key_without_leaking_gateway_tok
     )
     assert missing_resp.status_code == 503
 
+    bad_utf8 = tmp_path / "binary.key"
+    bad_utf8.write_bytes(b"\xff\xfe\xfd")
+    monkeypatch.setenv("SSRA_LLM_UPSTREAM_API_KEY_FILE", str(bad_utf8))
+    assert (
+        gw.post(
+            "/v1/chat/completions",
+            json=body,
+            headers={
+                "X-SSRA-Risk-Tier": "T0",
+                "Authorization": "Bearer gw_internal_secret_0123456789abcdef",
+            },
+        ).status_code
+        == 503
+    )
+
+    monkeypatch.setenv("SSRA_GATEWAY_INTERNAL_TOKEN", "#hash_prefixed_internal_secret_012345")
     monkeypatch.setenv("SSRA_LLM_UPSTREAM_API_KEY", "up_key_from_env_0123456789abcdef")
     resp2 = gw.post(
         "/v1/chat/completions",
         json=body,
         headers={
             "X-SSRA-Risk-Tier": "T0",
-            "Authorization": "Bearer gw_internal_secret_0123456789abcdef",
+            "Authorization": "Bearer #hash_prefixed_internal_secret_012345",
         },
     )
     assert resp2.status_code == 200

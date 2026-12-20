@@ -54,6 +54,7 @@ from ssra_mcp import (
 )
 from ssra_security import (
     KeycloakOidcSecurityService,
+    SubjectTokenClaims,
     compute_least_privilege_mcp_scope,
     is_allowed_sovereign_host,
     read_secret_file,
@@ -78,12 +79,10 @@ def _first_key_line(raw: str) -> str:
     return ""
 
 
-def _read_env_or_file(env_var: str, file_env_var: str) -> str:
+def _read_env_or_file(env_var: str, file_env_var: str, *, strip_comments: bool = False) -> str:
     direct = (os.environ.get(env_var) or "").strip()
-    if direct:
-        return _first_key_line(direct)
-    raw_file = read_secret_file(os.environ.get(file_env_var) or "")
-    return _first_key_line(raw_file)
+    raw = direct if direct else read_secret_file(os.environ.get(file_env_var) or "")
+    return _first_key_line(raw) if strip_comments else raw
 
 
 def _parse_mcp_authorization(authorization: str) -> tuple[str, str]:
@@ -329,6 +328,79 @@ def create_agentgateway_app(
                     status_code=404,
                 )
 
+            try:
+                resolved_auth_level = AuthLevel(x_ssra_auth_level)
+            except ValueError as exc:
+                raise SSRAError(
+                    McpErrorCode.NOT_AUTHORIZED,
+                    f"Invalid X-SSRA-Auth-Level header '{x_ssra_auth_level}'",
+                    status_code=401,
+                ) from exc
+
+            resolved_subject_ref = x_ssra_subject_ref.strip() if x_ssra_subject_ref else None
+            if resolved_subject_ref is not None and not _SAFE_SUBJECT_REF_RE.match(
+                resolved_subject_ref
+            ):
+                raise SSRAError(
+                    McpErrorCode.NOT_AUTHORIZED,
+                    "Malformed X-SSRA-Subject-Ref header rejected",
+                    status_code=403,
+                )
+            dpop_clean = (dpop or "").strip()
+            verified_raw_tok: str | None = None
+            verified_claims: SubjectTokenClaims | None = None
+            if authorization:
+                auth_scheme, raw_tok = _parse_mcp_authorization(authorization)
+                if bool(dpop_clean) != (auth_scheme == "dpop"):
+                    raise SSRAError(
+                        McpErrorCode.NOT_AUTHORIZED,
+                        "RFC 9449 §7.1 requires DPoP proof header if and only if Authorization scheme is DPoP",
+                        status_code=401,
+                    )
+
+                def _verify_bound_dpop(bound_jkt: str) -> str:
+                    return oidc_security.verify_dpop_proof_jwt(
+                        dpop_clean,
+                        expected_htm=request.method,
+                        expected_htu=str(request.url),
+                        bound_access_token=raw_tok,
+                        expected_cnf_jkt=bound_jkt,
+                    ).cnf_jkt
+
+                claims = gateway.token_service.verify_exchanged_token(
+                    raw_tok,
+                    expected_audience=srv.audience,
+                    required_tier=RiskTier.T0,
+                    expected_resource=f"https://mcp.ssra.gov.ss/servers/{srv.audience}",
+                    dpop_jkt_verifier=_verify_bound_dpop if auth_scheme == "dpop" else None,
+                )
+                if (
+                    resolved_subject_ref is not None
+                    and claims.sub is not None
+                    and resolved_subject_ref != claims.sub
+                ):
+                    raise SSRAError(
+                        McpErrorCode.NOT_AUTHORIZED,
+                        "Confused deputy blocked: X-SSRA-Subject-Ref does not match Bearer token sub claim",
+                        status_code=403,
+                    )
+                if x_ssra_auth_level != "ANONYMOUS" and resolved_auth_level != claims.auth_level:
+                    raise SSRAError(
+                        McpErrorCode.NOT_AUTHORIZED,
+                        "Confused deputy blocked: X-SSRA-Auth-Level does not match Bearer token auth_level claim",
+                        status_code=403,
+                    )
+                resolved_auth_level = claims.auth_level
+                resolved_subject_ref = claims.sub
+                verified_raw_tok = raw_tok
+                verified_claims = claims
+            elif dpop_clean:
+                raise SSRAError(
+                    McpErrorCode.NOT_AUTHORIZED,
+                    "RFC 9449 DPoP proof header requires a bound Authorization token",
+                    status_code=401,
+                )
+
             if mcp_method == "server/discover":
                 return JSONResponse(status_code=200, content=srv.handle_server_discover())
 
@@ -373,75 +445,9 @@ def create_agentgateway_app(
                     headers=cache_headers,
                 )
 
-            try:
-                resolved_auth_level = AuthLevel(x_ssra_auth_level)
-            except ValueError as exc:
-                raise SSRAError(
-                    McpErrorCode.NOT_AUTHORIZED,
-                    f"Invalid X-SSRA-Auth-Level header '{x_ssra_auth_level}'",
-                    status_code=401,
-                ) from exc
-
-            resolved_subject_ref = x_ssra_subject_ref.strip() if x_ssra_subject_ref else None
-            if resolved_subject_ref is not None and not _SAFE_SUBJECT_REF_RE.match(
-                resolved_subject_ref
+            if not authorization and (
+                resolved_auth_level != AuthLevel.ANONYMOUS or resolved_subject_ref is not None
             ):
-                raise SSRAError(
-                    McpErrorCode.NOT_AUTHORIZED,
-                    "Malformed X-SSRA-Subject-Ref header rejected",
-                    status_code=403,
-                )
-            dpop_clean = (dpop or "").strip()
-            if authorization:
-                auth_scheme, raw_tok = _parse_mcp_authorization(authorization)
-                if bool(dpop_clean) != (auth_scheme == "dpop"):
-                    raise SSRAError(
-                        McpErrorCode.NOT_AUTHORIZED,
-                        "RFC 9449 §7.1 requires DPoP proof header if and only if Authorization scheme is DPoP",
-                        status_code=401,
-                    )
-
-                def _verify_bound_dpop(bound_jkt: str) -> str:
-                    return oidc_security.verify_dpop_proof_jwt(
-                        dpop_clean,
-                        expected_htm=request.method,
-                        expected_htu=str(request.url),
-                        bound_access_token=raw_tok,
-                        expected_cnf_jkt=bound_jkt,
-                    ).cnf_jkt
-
-                claims = gateway.token_service.verify_exchanged_token(
-                    raw_tok,
-                    expected_audience=srv.audience,
-                    required_tier=RiskTier.T0,
-                    expected_resource=f"https://mcp.ssra.gov.ss/servers/{srv.audience}",
-                    dpop_jkt_verifier=_verify_bound_dpop if auth_scheme == "dpop" else None,
-                )
-                if (
-                    resolved_subject_ref is not None
-                    and claims.sub is not None
-                    and resolved_subject_ref != claims.sub
-                ):
-                    raise SSRAError(
-                        McpErrorCode.NOT_AUTHORIZED,
-                        "Confused deputy blocked: X-SSRA-Subject-Ref does not match Bearer token sub claim",
-                        status_code=403,
-                    )
-                if x_ssra_auth_level != "ANONYMOUS" and resolved_auth_level != claims.auth_level:
-                    raise SSRAError(
-                        McpErrorCode.NOT_AUTHORIZED,
-                        "Confused deputy blocked: X-SSRA-Auth-Level does not match Bearer token auth_level claim",
-                        status_code=403,
-                    )
-                resolved_auth_level = claims.auth_level
-                resolved_subject_ref = claims.sub
-            elif dpop_clean:
-                raise SSRAError(
-                    McpErrorCode.NOT_AUTHORIZED,
-                    "RFC 9449 DPoP proof header requires a bound Authorization token",
-                    status_code=401,
-                )
-            elif resolved_auth_level != AuthLevel.ANONYMOUS or resolved_subject_ref is not None:
                 raise SSRAError(
                     McpErrorCode.NOT_AUTHORIZED,
                     "Asserted X-SSRA-Auth-Level or X-SSRA-Subject-Ref requires a verified Bearer token",
@@ -499,6 +505,19 @@ def create_agentgateway_app(
 
             tool_name = str(params.get("name", ""))
             arguments = dict(params.get("arguments", {}))
+            tool_def = srv.tools.get(tool_name)
+            if (
+                tool_def is not None
+                and verified_raw_tok is not None
+                and verified_claims is not None
+            ):
+                gateway.token_service.verify_exchanged_token(
+                    verified_raw_tok,
+                    expected_audience=srv.audience,
+                    required_tier=tool_def.tier,
+                    expected_resource=f"https://mcp.ssra.gov.ss/servers/{srv.audience}",
+                    expected_dpop_jkt=verified_claims.cnf_jkt,
+                )
 
             artifact = gateway.invoke_tool(
                 server_name=mcp_name,
@@ -592,7 +611,9 @@ def create_agentgateway_app(
             upstream_headers["traceparent"] = request.headers["traceparent"]
         try:
             upstream_api_key = _read_env_or_file(
-                "SSRA_LLM_UPSTREAM_API_KEY", "SSRA_LLM_UPSTREAM_API_KEY_FILE"
+                "SSRA_LLM_UPSTREAM_API_KEY",
+                "SSRA_LLM_UPSTREAM_API_KEY_FILE",
+                strip_comments=True,
             )
         except RuntimeError:
             return _llm_error(
