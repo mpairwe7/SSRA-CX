@@ -13,7 +13,9 @@ import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
 PYPROJECT = ROOT / "pyproject.toml"
+UV_LOCK = ROOT / "uv.lock"
 PACKAGE_JSON = ROOT / "package.json"
+_TRACKED_TRANSITIVE_PYPI = ("meteorjson", "orjson")
 ROUTING_YAML = ROOT / "ai" / "routing" / "model-routing.yaml"
 SNAPSHOT_MANIFEST = ROOT / "knowledge" / "snapshot-manifest-2026.10.1.json"
 OPENAPI_JSON = ROOT / "services" / "api" / "openapi.json"
@@ -28,9 +30,11 @@ def build_sbom() -> dict[str, Any]:
     snap_data = json.loads(SNAPSHOT_MANIFEST.read_text(encoding="utf-8"))
 
     components: list[dict[str, Any]] = []
+    seen_pypi: set[str] = set()
     for dep in py_data.get("project", {}).get("dependencies", []):
         if "==" in dep:
             name, ver = dep.split("==", 1)
+            seen_pypi.add(name)
             components.append(
                 {
                     "type": "library",
@@ -39,6 +43,23 @@ def build_sbom() -> dict[str, Any]:
                     "purl": f"pkg:pypi/{name}@{ver}",
                 }
             )
+
+    if UV_LOCK.is_file():
+        uv_lock = tomllib.loads(UV_LOCK.read_text(encoding="utf-8"))
+        for pkg in uv_lock.get("package", []):
+            name = str(pkg.get("name", ""))
+            ver = str(pkg.get("version", ""))
+            if name in _TRACKED_TRANSITIVE_PYPI and name not in seen_pypi and ver:
+                seen_pypi.add(name)
+                components.append(
+                    {
+                        "type": "library",
+                        "name": name,
+                        "version": ver,
+                        "purl": f"pkg:pypi/{name}@{ver}",
+                        "properties": [{"name": "ssra:dependency:scope", "value": "transitive"}],
+                    }
+                )
 
     for name, ver in sorted(js_data.get("devDependencies", {}).items()):
         components.append(

@@ -4,14 +4,14 @@ version = "0.1.0"
 description = "SSRA Assist Agent Runtime: 11-node LangGraph deterministic state machine, guardrails, and AG-UI SSE streaming"
 requires-python = ">=3.12,<3.16"
 dependencies = [
-    "fastapi==0.139.2",
-    "pydantic==2.14.0",
-    "pydantic-settings==2.15.0",
-    "langgraph==1.2.14",
-    "langgraph-checkpoint-postgres==3.1.2",
+    "fastapi==0.168.0",
+    "pydantic==2.14.4",
+    "pydantic-settings==2.16.4",
+    "langgraph==1.3.3",
+    "langgraph-checkpoint-postgres==3.3.0",
     "ag-ui-protocol==1.0.0",
-    "httpx==0.28.1",
-    "pyyaml==6.0.2",
+    "httpx==0.29.0",
+    "pyyaml==6.0.4",
     "ssra-core",
     "ssra-security",
     "ssra-llm",

@@ -15,7 +15,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 RUN --mount=type=cache,target=/root/.cache/pip,sharing=locked \
     groupadd --gid 10001 ssra && \
     useradd --uid 10001 --gid 10001 --shell /usr/sbin/nologin --no-create-home ssra && \
-    pip install --disable-pip-version-check "fastapi==0.139.2" "uvicorn==0.54.0" "pydantic==2.14.0" "pydantic-settings==2.15.0" "pyyaml==6.0.2" "httpx==0.28.1" "jsonschema==4.25.1" "sqlalchemy==2.1.4" "structlog==26.1.0" "stamina==26.1.0" "tenacity==9.2.1" "orjson==3.13.0" "cryptography==50.0.2"
+    pip install --disable-pip-version-check "fastapi==0.168.0" "uvicorn==0.56.0" "pydantic==2.14.4" "pydantic-settings==2.16.4" "pyyaml==6.0.4" "httpx==0.29.0" "jsonschema==4.26.0" "sqlalchemy==2.1.10" "structlog==26.1.0" "stamina==26.2.0" "tenacity==9.2.1" "cryptography==50.0.2"
 
 WORKDIR /app
 COPY --chown=10001:10001 pyproject.toml uv.lock ./

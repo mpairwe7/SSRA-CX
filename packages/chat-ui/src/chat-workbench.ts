@@ -666,12 +666,7 @@ export function adoptDetectedResponseLocale(params: {
 }
 
 export type ComposerSpeechState =
-  | "idle"
-  | "starting"
-  | "listening"
-  | "processing"
-  | "unavailable"
-  | "error";
+  "idle" | "starting" | "listening" | "processing" | "unavailable" | "error";
 
 export interface ComposerSpeechControlsDescriptor {
   readonly dictateButton: {

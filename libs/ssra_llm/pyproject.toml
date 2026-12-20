@@ -4,8 +4,8 @@ version = "0.1.0"
 description = "SSRA Assist provider-agnostic ModelPort, layered prompt builder (L0-L5 spotlighting), termbase loader, and 5-step degradation ladder"
 requires-python = ">=3.12,<3.16"
 dependencies = [
-    "pydantic==2.14.0",
-    "pyyaml==6.0.2",
+    "pydantic==2.14.4",
+    "pyyaml==6.0.4",
     "ssra-core",
 ]
 

@@ -32,12 +32,7 @@ export type OrbMode = "idle" | "listening" | "thinking" | "speaking";
 export type OrbState = OrbMode;
 export type CallTurnPhase = "listening" | "thinking" | "speaking";
 export type CallControlAction =
-  | "repeat"
-  | "slower"
-  | "normal_speed"
-  | "more_detail"
-  | "accept_offer"
-  | "decline_offer";
+  "repeat" | "slower" | "normal_speed" | "more_detail" | "accept_offer" | "decline_offer";
 export type CallAgentKind = "automated_assistant" | "officer" | "none";
 
 export const SPEECH_RATE_NORMAL = 1.0;

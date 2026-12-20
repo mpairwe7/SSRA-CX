@@ -4,9 +4,9 @@ version = "0.1.0"
 description = "SSRA Assist Channel Gateway: WhatsApp, SMS (GSM-7/UCS-2), USSD, and Voice webhook verification, deduplication, and CloudEvents 1.0 normalisation"
 requires-python = ">=3.12,<3.16"
 dependencies = [
-    "fastapi==0.139.2",
-    "pydantic==2.14.0",
-    "pydantic-settings==2.15.0",
+    "fastapi==0.168.0",
+    "pydantic==2.14.4",
+    "pydantic-settings==2.16.4",
     "ssra-core",
     "ssra-security",
     "ssra-testing",
