@@ -5967,9 +5967,10 @@ def inspect_audio_for_acoustic_threats(
                     pcm.byteswap()
                 frame_count = len(pcm) // channels
                 stride = max(1, frame_count // 160_000)
-                mixed: list[float] = []
                 sq_sum = 0.0
                 clipped = 0
+                sampled_count = 0
+                mixed: list[float] = []
                 for f_idx in range(0, frame_count, stride):
                     base = f_idx * channels
                     ch_peak = 0
@@ -5980,16 +5981,38 @@ def inspect_audio_for_acoustic_threats(
                         if abs(val) > ch_peak:
                             ch_peak = abs(val)
                     fs = (ch_sum / channels) / 32768.0
-                    mixed.append(fs)
+                    if stride == 1:
+                        mixed.append(fs)
                     sq_sum += fs * fs
                     if ch_peak >= 32700:
                         clipped += 1
-                if mixed:
-                    rms = math.sqrt(sq_sum / len(mixed))
-                    clip_ratio = clipped / len(mixed)
-                    eff_rate = sample_rate_hz // stride
-                    if eff_rate >= 36000 and rms >= 0.01:
-                        hf_ratio = _biquad_highpass_energy_ratio(mixed, eff_rate, 16000.0)
+                    sampled_count += 1
+                if sampled_count:
+                    rms = math.sqrt(sq_sum / sampled_count)
+                    clip_ratio = clipped / sampled_count
+                    if sample_rate_hz >= 36000 and rms >= 0.01:
+                        if stride == 1:
+                            hf_ratio = _biquad_highpass_energy_ratio(mixed, sample_rate_hz, 16000.0)
+                        else:
+                            win_len = min(frame_count, 48_000)
+                            starts = {
+                                0,
+                                max(0, (frame_count - win_len) // 2),
+                                max(0, frame_count - win_len),
+                            }
+                            for start in sorted(starts):
+                                win_samples: list[float] = []
+                                for f_idx in range(start, start + win_len):
+                                    base = f_idx * channels
+                                    ch_sum = 0.0
+                                    for ch in range(channels):
+                                        ch_sum += pcm[base + ch]
+                                    win_samples.append((ch_sum / channels) / 32768.0)
+                                win_ratio = _biquad_highpass_energy_ratio(
+                                    win_samples, sample_rate_hz, 16000.0
+                                )
+                                if win_ratio > hf_ratio:
+                                    hf_ratio = win_ratio
         except (wave.Error, EOFError, struct.error, ValueError):
             sample_rate_hz = None
 

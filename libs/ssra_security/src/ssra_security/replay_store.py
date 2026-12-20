@@ -374,10 +374,11 @@ class ValkeySecurityReplayStore:
                 pass
             raise
 
-    def _execute(self, *command: str) -> str | int | None:
+    def _execute(self, *command: str, retryable: bool = False) -> str | int | None:
         payload = _encode_resp_command(*command)
+        max_attempts = 2 if retryable else 1
         with self._io_lock:
-            for attempt in range(2):
+            for attempt in range(max_attempts):
                 reused = self._conn is not None
                 try:
                     sock = self._conn if reused else self._connect_locked()
@@ -386,7 +387,7 @@ class ValkeySecurityReplayStore:
                     return _read_resp_reply(sock, self._buf)
                 except (OSError, RuntimeError, ValueError, ssl.SSLError) as exc:
                     self._close_locked()
-                    if reused and attempt == 0 and isinstance(exc, OSError):
+                    if retryable and reused and attempt == 0 and isinstance(exc, OSError):
                         continue
                     raise SSRAError(
                         McpErrorCode.UPSTREAM_UNAVAILABLE,
@@ -421,7 +422,7 @@ class ValkeySecurityReplayStore:
         now: datetime | None = None,
     ) -> bool:
         _ = now
-        return self._execute("EXISTS", self._full_key(namespace, key)) == 1
+        return self._execute("EXISTS", self._full_key(namespace, key), retryable=True) == 1
 
     def store_once(
         self,

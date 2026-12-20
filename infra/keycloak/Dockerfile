@@ -16,6 +16,7 @@ RUN mkdir -p /opt/keycloak/data/tmp /opt/keycloak/data/import && \
     --health-enabled=true \
     --metrics-enabled=true \
     --cache=ispn \
+    --vault=file \
     --features=passkeys,token-exchange-standard:v2,dpop
 
 FROM quay.io/keycloak/keycloak:26.4.11@sha256:f8f53f5990775d2b3056f5d5e19538909887821b6064232d032a27a4d5014140 AS runtime

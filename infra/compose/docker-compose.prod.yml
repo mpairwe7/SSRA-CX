@@ -242,13 +242,12 @@ services:
     entrypoint:
       - "/bin/bash"
       - "-c"
-      - "set -eu; umask 077; cfg=/opt/keycloak/data/tmp/keycloak.conf; esc() { tr -d '\\r\\n' < \"$$1\" | sed 's/\\\\/\\\\\\\\/g; s/\\$$/\\\\\\$$/g'; }; printf 'db-password=%s\\nbootstrap-admin-password=%s\\n' \"$$(esc /run/secrets/postgres_password)\" \"$$(esc /run/secrets/keycloak_admin_password)\" > \"$$cfg\"; exec env -u KC_DB_PASSWORD -u KC_BOOTSTRAP_ADMIN_PASSWORD -u KEYCLOAK_ADMIN_PASSWORD /opt/keycloak/bin/kc.sh \"$$@\" --config-file=\"$$cfg\""
+      - "set -eu; umask 077; cfg=/opt/keycloak/data/tmp/keycloak.conf; esc() { tr -d '\\r\\n' < \"$$1\" | sed 's/\\\\/\\\\\\\\/g; s/\\$$/\\\\\\$$/g'; }; printf 'db-password=%s\\nbootstrap-admin-password=%s\\n' \"$$(esc /run/secrets/postgres_password)\" \"$$(esc /run/secrets/keycloak_admin_password)\" > \"$$cfg\"; exec env -u KC_DB_PASSWORD -u KC_BOOTSTRAP_ADMIN_PASSWORD -u KEYCLOAK_ADMIN_PASSWORD /opt/keycloak/bin/kc.sh --config-file=\"$$cfg\" \"$$@\""
       - "--"
     command:
       - "start"
       - "--optimized"
       - "--import-realm"
-      - "--vault=file"
       - "--vault-dir=/run/secrets"
     user: "10001:10001"
     read_only: true
@@ -383,6 +382,8 @@ services:
       - "TLSv1.3"
       - "--tls-auth-clients"
       - "yes"
+      - "--dir"
+      - "/var/lib/valkey"
       - "--appendonly"
       - "yes"
       - "--aclfile"
@@ -391,7 +392,7 @@ services:
       - valkey_acl
       - valkey_password
     volumes:
-      - valkey_data:/data:rw
+      - valkey_data:/var/lib/valkey:rw
       - ${SSRA_PKI_DIR:-/run/ssra-pki}/valkey:/run/pki:ro
     healthcheck:
       test:
@@ -413,6 +414,7 @@ services:
           pids: 256
 
   nats:
+    user: "10001:10001"
     command:
       - "-js"
       - "-m"

@@ -54,38 +54,38 @@ template {
 
 template {
   destination = "/run/ssra-pki/valkey/valkey.crt"
-  perms       = "0440"
-  contents    = "{{ with pkiCert \"pki_int/issue/ssra-internal-24h\" \"common_name=valkey\" \"ttl=24h\" }}{{ .Cert }}\n{{ .CA }}{{ .Key | writeToFile \"/run/ssra-pki/valkey/valkey.key\" \"\" \"\" \"0400\" }}{{ .CA | writeToFile \"/run/ssra-pki/valkey/ca.crt\" \"\" \"\" \"0444\" }}{{ end }}"
+  perms       = "0444"
+  contents    = "{{ with pkiCert \"pki_int/issue/ssra-internal-24h\" \"common_name=valkey\" \"ttl=24h\" }}{{ .Cert }}\n{{ .CA }}{{ .Key | writeToFile \"/run/ssra-pki/valkey/valkey.key\" \"999\" \"999\" \"0400\" }}{{ .CA | writeToFile \"/run/ssra-pki/valkey/ca.crt\" \"\" \"\" \"0444\" }}{{ end }}"
 }
 
 template {
   destination = "/run/ssra-pki/postgres/postgres.crt"
-  perms       = "0440"
-  contents    = "{{ with pkiCert \"pki_int/issue/ssra-internal-24h\" \"common_name=postgres\" \"ttl=24h\" }}{{ .Cert }}\n{{ .CA }}{{ .Key | writeToFile \"/run/ssra-pki/postgres/postgres.key\" \"\" \"\" \"0400\" }}{{ .CA | writeToFile \"/run/ssra-pki/postgres/ca.crt\" \"\" \"\" \"0444\" }}{{ end }}"
+  perms       = "0444"
+  contents    = "{{ with pkiCert \"pki_int/issue/ssra-internal-24h\" \"common_name=postgres\" \"ttl=24h\" }}{{ .Cert }}\n{{ .CA }}{{ .Key | writeToFile \"/run/ssra-pki/postgres/postgres.key\" \"999\" \"999\" \"0400\" }}{{ .CA | writeToFile \"/run/ssra-pki/postgres/ca.crt\" \"\" \"\" \"0444\" }}{{ end }}"
 }
 
 template {
   destination = "/run/ssra-pki/nats/nats.crt"
-  perms       = "0440"
-  contents    = "{{ with pkiCert \"pki_int/issue/ssra-internal-24h\" \"common_name=nats\" \"ttl=24h\" }}{{ .Cert }}\n{{ .CA }}{{ .Key | writeToFile \"/run/ssra-pki/nats/nats.key\" \"\" \"\" \"0400\" }}{{ .CA | writeToFile \"/run/ssra-pki/nats/ca.crt\" \"\" \"\" \"0444\" }}{{ end }}"
+  perms       = "0444"
+  contents    = "{{ with pkiCert \"pki_int/issue/ssra-internal-24h\" \"common_name=nats\" \"ttl=24h\" }}{{ .Cert }}\n{{ .CA }}{{ .Key | writeToFile \"/run/ssra-pki/nats/nats.key\" \"10001\" \"10001\" \"0400\" }}{{ .CA | writeToFile \"/run/ssra-pki/nats/ca.crt\" \"\" \"\" \"0444\" }}{{ end }}"
 }
 
 template {
   destination = "/run/ssra-pki/api/client.crt"
-  perms       = "0440"
-  contents    = "{{ with pkiCert \"pki_int/issue/ssra-internal-24h\" \"common_name=api\" \"ttl=24h\" }}{{ .Cert }}\n{{ .CA }}{{ .Key | writeToFile \"/run/ssra-pki/api/client.key\" \"\" \"\" \"0400\" }}{{ .CA | writeToFile \"/run/ssra-pki/api/ca.crt\" \"\" \"\" \"0444\" }}{{ end }}"
+  perms       = "0444"
+  contents    = "{{ with pkiCert \"pki_int/issue/ssra-internal-24h\" \"common_name=api\" \"ttl=24h\" }}{{ .Cert }}\n{{ .CA }}{{ .Key | writeToFile \"/run/ssra-pki/api/client.key\" \"10001\" \"10001\" \"0400\" }}{{ .CA | writeToFile \"/run/ssra-pki/api/ca.crt\" \"\" \"\" \"0444\" }}{{ end }}"
 }
 
 template {
   destination = "/run/ssra-pki/agent-runtime/client.crt"
-  perms       = "0440"
-  contents    = "{{ with pkiCert \"pki_int/issue/ssra-internal-24h\" \"common_name=agent-runtime\" \"ttl=24h\" }}{{ .Cert }}\n{{ .CA }}{{ .Key | writeToFile \"/run/ssra-pki/agent-runtime/client.key\" \"\" \"\" \"0400\" }}{{ .CA | writeToFile \"/run/ssra-pki/agent-runtime/ca.crt\" \"\" \"\" \"0444\" }}{{ end }}"
+  perms       = "0444"
+  contents    = "{{ with pkiCert \"pki_int/issue/ssra-internal-24h\" \"common_name=agent-runtime\" \"ttl=24h\" }}{{ .Cert }}\n{{ .CA }}{{ .Key | writeToFile \"/run/ssra-pki/agent-runtime/client.key\" \"10001\" \"10001\" \"0400\" }}{{ .CA | writeToFile \"/run/ssra-pki/agent-runtime/ca.crt\" \"\" \"\" \"0444\" }}{{ end }}"
 }
 
 template {
   destination = "/run/ssra-pki/agentgateway/client.crt"
-  perms       = "0440"
-  contents    = "{{ with pkiCert \"pki_int/issue/ssra-internal-24h\" \"common_name=agentgateway\" \"ttl=24h\" }}{{ .Cert }}\n{{ .CA }}{{ .Key | writeToFile \"/run/ssra-pki/agentgateway/client.key\" \"\" \"\" \"0400\" }}{{ .CA | writeToFile \"/run/ssra-pki/agentgateway/ca.crt\" \"\" \"\" \"0444\" }}{{ end }}"
+  perms       = "0444"
+  contents    = "{{ with pkiCert \"pki_int/issue/ssra-internal-24h\" \"common_name=agentgateway\" \"ttl=24h\" }}{{ .Cert }}\n{{ .CA }}{{ .Key | writeToFile \"/run/ssra-pki/agentgateway/client.key\" \"10001\" \"10001\" \"0400\" }}{{ .CA | writeToFile \"/run/ssra-pki/agentgateway/ca.crt\" \"\" \"\" \"0444\" }}{{ end }}"
 }
 
 template {
@@ -96,6 +96,6 @@ template {
 
 template {
   destination = "/run/ssra-pki/wal-archiver/wal-archiver.crt"
-  perms       = "0440"
-  contents    = "{{ with pkiCert \"pki_int/issue/ssra-internal-24h\" \"common_name=ssra\" \"ttl=24h\" }}{{ .Cert }}\n{{ .CA }}{{ .Key | writeToFile \"/run/ssra-pki/wal-archiver/wal-archiver.key\" \"\" \"\" \"0400\" }}{{ .CA | writeToFile \"/run/ssra-pki/wal-archiver/ca.crt\" \"\" \"\" \"0444\" }}{{ end }}"
+  perms       = "0444"
+  contents    = "{{ with pkiCert \"pki_int/issue/ssra-internal-24h\" \"common_name=ssra\" \"ttl=24h\" }}{{ .Cert }}\n{{ .CA }}{{ .Key | writeToFile \"/run/ssra-pki/wal-archiver/wal-archiver.key\" \"999\" \"999\" \"0400\" }}{{ .CA | writeToFile \"/run/ssra-pki/wal-archiver/ca.crt\" \"\" \"\" \"0444\" }}{{ end }}"
 }

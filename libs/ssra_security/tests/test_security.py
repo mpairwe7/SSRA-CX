@@ -1358,7 +1358,7 @@ def test_security_replay_store_in_memory_and_valkey_wire_protocol(tmp_path: obje
     assert exc_cap_ctr.value.status_code == 429
 
     corrupt_par_store = InMemorySecurityReplayStore(max_entries=4)
-    corrupt_par_store.store_once("kc_par", "urn:ietf:params:oauth:request_uri:corrupt", "{bad", 60)
+    corrupt_par_store.store_once("par_uri", "urn:ietf:params:oauth:request_uri:corrupt", "{bad", 60)
     kc_corrupt = KeycloakOidcSecurityService(replay_store=corrupt_par_store)
     with pytest.raises(SSRAError) as exc_corrupt_par:
         kc_corrupt.consume_par_request_uri(
@@ -1558,9 +1558,15 @@ def test_security_replay_store_in_memory_and_valkey_wire_protocol(tmp_path: obje
             store.store_once("par", "dup_vk", "payload_b", 30)
         assert exc_dup_vk.value.status_code == 409
 
-        # Pooled stale socket retry-once succeeds transparently when server closes idle conn.
+        # Idempotent EXISTS retries transparently once when server closes idle conn;
+        # mutating GETDEL fails closed (503) instead of resending an ambiguous write.
         store.store_once("par", "drop_conn", "payload_retry", 30)
+        assert store.is_consumed("par", "drop_conn") is True
         assert store.pop_once("par", "drop_conn") == "payload_retry"
+        store.store_once("par", "drop_conn", "payload_ambig", 30)
+        with pytest.raises(SSRAError) as exc_ambig:
+            store.pop_once("par", "drop_conn")
+        assert exc_ambig.value.status_code == 503
         assert store.pop_once("par", "dup_vk") == "payload_a"
         store.close()
 

@@ -2204,6 +2204,17 @@ def test_pt19_acoustic_prefilter_and_telephony_ani_boundary() -> None:
         mixed_96k_res.allowed is False and mixed_96k_res.reason == "ULTRASONIC_ADVERSARIAL_CARRIER"
     )
 
+    # Duration-boundary regression (320,000+ frames at 48 kHz -> stride=2 must NOT decimate ultrasonic screening)
+    one_cycle_20k = [
+        int(16000 * math.sin(2.0 * math.pi * 20000.0 * i / 48000.0)) for i in range(4800)
+    ]
+    long_ultra_48k = _make_wav(48000, one_cycle_20k * 67)
+    long_ultra_res = inspect_audio_for_acoustic_threats(long_ultra_48k)
+    assert (
+        long_ultra_res.allowed is False
+        and long_ultra_res.reason == "ULTRASONIC_ADVERSARIAL_CARRIER"
+    )
+
     asr_called = False
 
     def _should_not_run(_b: bytes, _l: str) -> str:

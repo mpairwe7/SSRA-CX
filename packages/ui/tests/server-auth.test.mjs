@@ -118,6 +118,22 @@ test("createDurableRevocationStore persists logout revocations and fails closed 
     assert.equal(replicaB.isRevoked("any_sid", nowMs + 123_000), true);
     assert.equal(replicaB.revoke("new_sid", 120, nowMs + 123_000), false);
     assert.equal(replicaB.consumeOnce("new_jti", 120, nowMs + 123_000), false);
+
+    // EACCES directory error fails closed instead of treating missing search permission as ENOENT
+    if (typeof process.getuid === "function" && process.getuid() !== 0) {
+      const lockedDir = path.join(dir, "locked");
+      fs.mkdirSync(lockedDir, { mode: 0o700 });
+      const lockedPath = path.join(lockedDir, "rev.json");
+      const lockedStore = createDurableRevocationStore(lockedPath, { maxEntries: 4 });
+      assert.equal(lockedStore.revoke("sid_before_lock", 120, nowMs), true);
+      fs.chmodSync(lockedDir, 0o000);
+      try {
+        assert.equal(lockedStore.isRevoked("any_sid", nowMs + 1000), true);
+        assert.equal(lockedStore.consumeOnce("jti_locked", 120, nowMs + 1000), false);
+      } finally {
+        fs.chmodSync(lockedDir, 0o700);
+      }
+    }
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

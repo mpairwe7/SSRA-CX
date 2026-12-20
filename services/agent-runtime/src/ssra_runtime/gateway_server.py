@@ -13,6 +13,7 @@ Enforces:
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import hmac
 import json
@@ -375,7 +376,8 @@ def create_agentgateway_app(
                         expected_cnf_jkt=bound_jkt,
                     ).cnf_jkt
 
-                claims = gateway.token_service.verify_exchanged_token(
+                claims = await asyncio.to_thread(
+                    gateway.token_service.verify_exchanged_token,
                     raw_tok,
                     expected_audience=srv.audience,
                     required_tier=RiskTier.T0,
@@ -519,7 +521,8 @@ def create_agentgateway_app(
                 and verified_raw_tok is not None
                 and verified_claims is not None
             ):
-                gateway.token_service.verify_exchanged_token(
+                await asyncio.to_thread(
+                    gateway.token_service.verify_exchanged_token,
                     verified_raw_tok,
                     expected_audience=srv.audience,
                     required_tier=tool_def.tier,
@@ -527,7 +530,8 @@ def create_agentgateway_app(
                     expected_dpop_jkt=verified_claims.cnf_jkt,
                 )
 
-            artifact = gateway.invoke_tool(
+            artifact = await asyncio.to_thread(
+                gateway.invoke_tool,
                 server_name=mcp_name,
                 tool_name=tool_name,
                 arguments=arguments,
