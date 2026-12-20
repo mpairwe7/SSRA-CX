@@ -141,9 +141,9 @@
     },
     {
       "name": "typescript",
-      "purl": "pkg:npm/typescript@7.0.2",
+      "purl": "pkg:npm/typescript@7.1.2",
       "type": "library",
-      "version": "7.0.2"
+      "version": "7.1.2"
     },
     {
       "name": "vitest",
