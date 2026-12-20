@@ -1118,7 +1118,8 @@ export function renderOpsDashboardHtml(rawPathname, nonce, publicWebOrigin, opti
       display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap;
       gap: var(--space-2) var(--space-4); min-height: var(--ops-topbar-h);
       padding-block: max(8px, env(safe-area-inset-top)) 8px;
-      padding-inline: max(32px, env(safe-area-inset-inline-start)) max(32px, env(safe-area-inset-inline-end));
+      padding-left: max(32px, env(safe-area-inset-left));
+      padding-right: max(32px, env(safe-area-inset-right));
       background: var(--topbar-bg); border-bottom: 1px solid var(--border-0);
       -webkit-backdrop-filter: saturate(180%) blur(12px); backdrop-filter: saturate(180%) blur(12px);
       font-size: 0.8125rem;
@@ -1135,7 +1136,8 @@ export function renderOpsDashboardHtml(rawPathname, nonce, publicWebOrigin, opti
     .ops-page {
       max-width: var(--ops-max-w); width: 100%; margin: 0 auto;
       padding-block: var(--space-6) max(var(--space-12), env(safe-area-inset-bottom));
-      padding-inline: max(var(--space-8), env(safe-area-inset-inline-start)) max(var(--space-8), env(safe-area-inset-inline-end));
+      padding-left: max(var(--space-8), env(safe-area-inset-left));
+      padding-right: max(var(--space-8), env(safe-area-inset-right));
       color: var(--text-1);
     }
     .ops-page > * + * { margin-top: var(--ops-band); }

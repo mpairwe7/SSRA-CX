@@ -858,8 +858,13 @@ def main() -> None:
         resp_removed_font.read()
         conn.close()
 
-        assert '"cv11", "ss01"' not in web_srv_src and "font-weight: 700" not in web_srv_src, (
-            "Inter stylistic sets (cv11/ss01) or faux-bold font-weight: 700 found in apps/web/server.js"
+        assert (
+            '"cv11", "ss01"' not in web_srv_src
+            and "font-weight: 700" not in web_srv_src
+            and "safe-area-inset-inline-" not in ops_ui_src
+            and "safe-area-inset-inline-" not in web_srv_src
+        ), (
+            "Inter stylistic sets (cv11/ss01), faux-bold font-weight: 700, or invalid safe-area-inset-inline-* found"
         )
 
         for method, route in [

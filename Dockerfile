@@ -190,6 +190,8 @@ COPY --chown=10001:10001 services ./services
 COPY --chown=10001:10001 packages ./packages
 COPY --chown=10001:10001 apps/web ./apps/web
 COPY --chown=10001:10001 apps/console ./apps/console
+COPY --chown=10001:10001 evals/reports/latest-eval-report.json ./evals/reports/latest-eval-report.json
+COPY --chown=10001:10001 evals/rubrics/launch-gates.yaml ./evals/rubrics/launch-gates.yaml
 
 USER 10001:10001
 EXPOSE 7860
