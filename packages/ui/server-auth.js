@@ -375,6 +375,96 @@ export function createEd25519OidcKeyMaterial(privateKeyPem = "") {
   });
 }
 
+/**
+ * Verify an OIDC Back-Channel Logout 1.0 (`logout+jwt`) strictly with an asymmetric public key
+ * whose key type (and EC curve) matches `header.alg` (RFC 8725 §3.1). Zero symmetric HMAC fallback.
+ */
+export function verifyBackchannelLogoutJwt(
+  rawJwt,
+  {
+    publicKeyPem,
+    expectedAudience,
+    expectedIssuer = KEYCLOAK_CANONICAL_ISSUER,
+    maxClockSkewSeconds = 120,
+    nowSec = Math.floor(Date.now() / 1000),
+  },
+) {
+  const parts = String(rawJwt ?? "")
+    .trim()
+    .split(".");
+  if (parts.length !== 3 || !parts[0] || !parts[1] || !parts[2]) {
+    return { ok: false, error: "UNSIGNED_OR_MALFORMED_LOGOUT_JWT" };
+  }
+  const pem = String(publicKeyPem ?? "").trim();
+  if (!pem) {
+    return { ok: false, error: "INVALID_BACKCHANNEL_LOGOUT_CLAIMS" };
+  }
+  try {
+    const hdr = JSON.parse(Buffer.from(parts[0], "base64url").toString("utf-8"));
+    const pld = JSON.parse(Buffer.from(parts[1], "base64url").toString("utf-8"));
+    const alg = hdr?.alg;
+    if (!["ES256", "RS256", "PS256", "EdDSA"].includes(alg) || hdr?.typ !== "logout+jwt") {
+      return { ok: false, error: "INVALID_BACKCHANNEL_LOGOUT_CLAIMS" };
+    }
+    const keyObj = crypto.createPublicKey(pem);
+    const keyType = keyObj.asymmetricKeyType;
+    const curve = keyObj.asymmetricKeyDetails?.namedCurve;
+    const algMatchesKey =
+      (alg === "EdDSA" && keyType === "ed25519") ||
+      (alg === "ES256" && keyType === "ec" && curve === "prime256v1") ||
+      (alg === "RS256" && keyType === "rsa") ||
+      (alg === "PS256" && (keyType === "rsa" || keyType === "rsa-pss"));
+    if (!algMatchesKey) {
+      return { ok: false, error: "INVALID_BACKCHANNEL_LOGOUT_CLAIMS" };
+    }
+    const signingInput = Buffer.from(`${parts[0]}.${parts[1]}`, "utf-8");
+    const actualSig = Buffer.from(parts[2], "base64url");
+    let sigOk = false;
+    if (alg === "EdDSA") {
+      sigOk = crypto.verify(null, signingInput, keyObj, actualSig);
+    } else if (alg === "ES256") {
+      sigOk = crypto.verify(
+        "sha256",
+        signingInput,
+        { key: keyObj, dsaEncoding: "ieee-p1363" },
+        actualSig,
+      );
+    } else if (alg === "PS256") {
+      sigOk = crypto.verify(
+        "sha256",
+        signingInput,
+        {
+          key: keyObj,
+          padding: crypto.constants.RSA_PKCS1_PSS_PADDING,
+          saltLength: crypto.constants.RSA_PSS_SALTLEN_DIGEST,
+        },
+        actualSig,
+      );
+    } else {
+      sigOk = crypto.verify("sha256", signingInput, keyObj, actualSig);
+    }
+    const claimsOk =
+      sigOk &&
+      pld?.iss === expectedIssuer &&
+      pld?.aud === expectedAudience &&
+      pld?.nonce === undefined &&
+      typeof pld?.jti === "string" &&
+      pld.jti.length >= 4 &&
+      typeof pld?.iat === "number" &&
+      typeof pld?.exp === "number" &&
+      nowSec < pld.exp &&
+      Math.abs(nowSec - pld.iat) <= maxClockSkewSeconds &&
+      Boolean(pld?.events?.["http://schemas.openid.net/event/backchannel-logout"]) &&
+      Boolean(pld?.sid || pld?.sub);
+    if (!claimsOk) {
+      return { ok: false, error: "INVALID_BACKCHANNEL_LOGOUT_CLAIMS" };
+    }
+    return { ok: true, claims: pld };
+  } catch {
+    return { ok: false, error: "INVALID_BACKCHANNEL_LOGOUT_CLAIMS" };
+  }
+}
+
 export function renderSessionHandoffHtml({ nonce, account, targetPath }) {
   const sessionObj = {
     role: account.role,

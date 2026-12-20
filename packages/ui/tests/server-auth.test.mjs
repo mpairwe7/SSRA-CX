@@ -1,0 +1,89 @@
+import assert from "node:assert/strict";
+import crypto from "node:crypto";
+import { test } from "node:test";
+import { verifyBackchannelLogoutJwt } from "../server-auth.js";
+
+test("verifyBackchannelLogoutJwt rejects RFC 8725 alg-confusion and key-type mismatch (PT-04)", () => {
+  const nowSec = 1_700_000_010;
+  const { publicKey: edPub, privateKey: edPriv } = crypto.generateKeyPairSync("ed25519");
+  const edPubPem = edPub.export({ type: "spki", format: "pem" }).toString();
+  const { publicKey: ecPub, privateKey: ecPriv } = crypto.generateKeyPairSync("ec", {
+    namedCurve: "prime256v1",
+  });
+  const ecPubPem = ecPub.export({ type: "spki", format: "pem" }).toString();
+  const pldB64 = Buffer.from(
+    JSON.stringify({
+      jti: "jti_pt04_01",
+      iss: "https://sso.ssra.gov.ss/realms/ssra",
+      aud: "ssra-web-bff",
+      sid: "sid_pt04_01",
+      iat: nowSec,
+      exp: nowSec + 300,
+      events: { "http://schemas.openid.net/event/backchannel-logout": {} },
+    }),
+  ).toString("base64url");
+
+  const edHdrB64 = Buffer.from(JSON.stringify({ alg: "EdDSA", typ: "logout+jwt" })).toString(
+    "base64url",
+  );
+  const edSig = crypto
+    .sign(null, Buffer.from(`${edHdrB64}.${pldB64}`, "utf8"), edPriv)
+    .toString("base64url");
+  assert.equal(
+    verifyBackchannelLogoutJwt(`${edHdrB64}.${pldB64}.${edSig}`, {
+      publicKeyPem: edPubPem,
+      expectedAudience: "ssra-web-bff",
+      nowSec,
+    }).ok,
+    true,
+  );
+
+  const esHdrB64 = Buffer.from(JSON.stringify({ alg: "ES256", typ: "logout+jwt" })).toString(
+    "base64url",
+  );
+  const esSig = crypto
+    .sign("sha256", Buffer.from(`${esHdrB64}.${pldB64}`, "utf8"), {
+      key: ecPriv,
+      dsaEncoding: "ieee-p1363",
+    })
+    .toString("base64url");
+  assert.equal(
+    verifyBackchannelLogoutJwt(`${esHdrB64}.${pldB64}.${esSig}`, {
+      publicKeyPem: ecPubPem,
+      expectedAudience: "ssra-web-bff",
+      nowSec,
+    }).ok,
+    true,
+  );
+
+  const hmacForged = crypto
+    .createHmac("sha256", ecPubPem)
+    .update(`${esHdrB64}.${pldB64}`)
+    .digest("base64url");
+  assert.equal(
+    verifyBackchannelLogoutJwt(`${esHdrB64}.${pldB64}.${hmacForged}`, {
+      publicKeyPem: ecPubPem,
+      expectedAudience: "ssra-web-bff",
+      nowSec,
+    }).ok,
+    false,
+  );
+
+  assert.equal(
+    verifyBackchannelLogoutJwt(`${esHdrB64}.${pldB64}.${edSig}`, {
+      publicKeyPem: edPubPem,
+      expectedAudience: "ssra-web-bff",
+      nowSec,
+    }).ok,
+    false,
+  );
+
+  assert.equal(
+    verifyBackchannelLogoutJwt(`${edHdrB64}.${pldB64}.${edSig}`, {
+      publicKeyPem: "",
+      expectedAudience: "ssra-web-bff",
+      nowSec,
+    }).ok,
+    false,
+  );
+});

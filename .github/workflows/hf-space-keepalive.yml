@@ -58,13 +58,14 @@ jobs:
       - name: Ping /healthz until the Space answers
         run: |
           set -euo pipefail
-          auth=()
-          # Private Spaces need the token on *.hf.space too; public Spaces ignore it.
-          if [ -n "${HF_TOKEN:-}" ]; then auth=(-H "Authorization: Bearer ${HF_TOKEN}"); fi
+          if [[ ! "${SPACE_URL}" =~ ^https://[a-z0-9-]+\.hf\.space/?$ ]]; then
+            echo "::error::SPACE_URL must match https://<subdomain>.hf.space (got ${SPACE_URL})."
+            exit 1
+          fi
           out_file="${RUNNER_TEMP:-/tmp}/healthz.json"
           for attempt in $(seq 1 20); do
             code="$(curl --silent --output "$out_file" --write-out '%{http_code}' \
-              --max-time 30 --proto '=https' --tlsv1.2 "${auth[@]}" \
+              --max-time 30 --proto '=https' --tlsv1.2 \
               -H 'User-Agent: ssra-cx-keepalive' "${SPACE_URL%/}/healthz")" || code="000"
             if [ "$code" = "200" ]; then
               echo "Attempt ${attempt}: HTTP 200 $(head -c 200 "$out_file")"
@@ -79,15 +80,13 @@ jobs:
       - name: Probe synthetic voice readiness (/api/voice/status)
         run: |
           set -euo pipefail
-          auth=()
-          if [ -n "${HF_TOKEN:-}" ]; then auth=(-H "Authorization: Bearer ${HF_TOKEN}"); fi
           out_file="${RUNNER_TEMP:-/tmp}/voice-status.json"
           parsed=""
           for attempt in $(seq 1 6); do
             : > "$out_file"
             parsed=""
             code="$(curl --silent --output "$out_file" --write-out '%{http_code}' \
-              --max-time 30 --proto '=https' --tlsv1.2 "${auth[@]}" \
+              --max-time 30 --proto '=https' --tlsv1.2 \
               -H 'User-Agent: ssra-cx-keepalive' "${SPACE_URL%/}/api/voice/status")" || code="000"
             if [ "$code" = "200" ]; then
               if parsed="$(jq -er '

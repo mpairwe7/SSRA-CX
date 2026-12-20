@@ -48,25 +48,48 @@ REQUIRED_KEYCLOAK_CLIENTS: frozenset[str] = frozenset(
 )
 
 
-def _is_valid_bff_uri(uri: Any, *, expected_paths: tuple[str, ...]) -> bool:
+_FORBIDDEN_PROD_HOST_SUBSTRINGS: tuple[str, ...] = (
+    "ngrok",
+    ".hf.space",
+    "localhost",
+    "127.0.0.1",
+)
+
+
+def _is_valid_bff_uri(
+    uri: Any,
+    *,
+    expected_paths: tuple[str, ...],
+    allow_dev_uris: bool = False,
+) -> bool:
     if not isinstance(uri, str) or "*" in uri:
         return False
     parsed = urlparse(uri)
+    host = (parsed.hostname or "").lower()
+    if not host:
+        return False
+    if not allow_dev_uris and (
+        parsed.scheme != "https" or any(bad in host for bad in _FORBIDDEN_PROD_HOST_SUBSTRINGS)
+    ):
+        return False
     return (
         parsed.username is None
         and parsed.password is None
         and parsed.path in expected_paths
         and not parsed.query
         and not parsed.fragment
-        and bool(parsed.hostname)
         and (
             parsed.scheme == "https"
-            or (parsed.scheme == "http" and parsed.hostname in {"127.0.0.1", "localhost"})
+            or (allow_dev_uris and parsed.scheme == "http" and host in {"127.0.0.1", "localhost"})
         )
     )
 
 
-def validate_keycloak_realm_export(realm_data: dict[str, Any]) -> bool:
+def validate_keycloak_realm_export(
+    realm_data: dict[str, Any],
+    *,
+    allow_dev_uris: bool = False,
+) -> bool:
     """Verify October 2026 Keycloak 26.x realm security, passkey, and RFC 8693 V2 token-exchange invariants."""
     if realm_data.get("realm") != "ssra" or realm_data.get("sslRequired") != "all":
         raise SSRAError(
@@ -133,14 +156,23 @@ def validate_keycloak_realm_export(realm_data: dict[str, Any]) -> bool:
             isinstance(redirect_uris, list)
             and bool(redirect_uris)
             and all(
-                _is_valid_bff_uri(u, expected_paths=("/signin/callback",)) for u in redirect_uris
+                _is_valid_bff_uri(
+                    u, expected_paths=("/signin/callback",), allow_dev_uris=allow_dev_uris
+                )
+                for u in redirect_uris
             )
             and isinstance(web_origins, list)
             and bool(web_origins)
-            and all(_is_valid_bff_uri(o, expected_paths=("", "/")) for o in web_origins)
+            and all(
+                _is_valid_bff_uri(o, expected_paths=("", "/"), allow_dev_uris=allow_dev_uris)
+                for o in web_origins
+            )
             and bool(post_logout_uris)
             and all(
-                _is_valid_bff_uri(u, expected_paths=("/en", "/signin")) for u in post_logout_uris
+                _is_valid_bff_uri(
+                    u, expected_paths=("/en", "/signin"), allow_dev_uris=allow_dev_uris
+                )
+                for u in post_logout_uris
             )
             and dpop_attrs.get("exclude.session.state.from.auth.response") == "true"
             and console_fapi_ok

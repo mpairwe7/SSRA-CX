@@ -1953,7 +1953,7 @@
     },
     "/v1/cases": {
       "post": {
-        "description": "Open a new taxpayer support or inquiry case.",
+        "description": "Open a new taxpayer support or inquiry case (reference mode only until session auth is wired).",
         "operationId": "create_case_v1_cases_post",
         "requestBody": {
           "content": {

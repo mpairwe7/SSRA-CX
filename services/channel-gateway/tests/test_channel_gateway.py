@@ -405,3 +405,70 @@ def test_channel_gateway_fails_closed_without_reference_mode_and_bounds_opt_out(
     )
     assert check_first.status_code == 200
     assert check_first.json()["sender_opted_out"] is True
+
+
+def test_p0_webhook_production_secret_and_timestamp_replay_guard(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import time
+
+    from ssra_channel_gateway.main import verify_webhook_hmac
+
+    monkeypatch.setenv("SSRA_ENV", "production")
+    monkeypatch.delenv("SSRA_CHANNEL_WEBHOOK_SECRET", raising=False)
+    monkeypatch.delenv("SSRA_CHANNEL_WEBHOOK_SECRET_FILE", raising=False)
+    with pytest.raises(ValueError, match="webhook_secret"):
+        create_channel_gateway_app()
+
+    secret = "w" * 32
+    monkeypatch.setenv("SSRA_CHANNEL_WEBHOOK_SECRET", secret)
+    monkeypatch.setenv("SSRA_RUNTIME_MODE", "reference")
+    payload = (
+        b'{"message_id":"ts_1","channel":"whatsapp","sender_ref":"s1","text":"hi","locale":"en"}'
+    )
+    ts_now = str(int(time.time()))
+    ts_stale = str(int(ts_now) - 600)
+    sig_ok = (
+        "sha256="
+        + hmac.new(
+            secret.encode("utf-8"), f"{ts_now}.".encode("ascii") + payload, hashlib.sha256
+        ).hexdigest()
+    )
+    sig_stale = (
+        "sha256="
+        + hmac.new(
+            secret.encode("utf-8"), f"{ts_stale}.".encode("ascii") + payload, hashlib.sha256
+        ).hexdigest()
+    )
+    assert verify_webhook_hmac(payload, sig_ok, secret, timestamp_header=ts_now) is True
+    assert verify_webhook_hmac(payload, sig_stale, secret, timestamp_header=ts_stale) is False
+    assert verify_webhook_hmac(payload, sig_ok, secret, timestamp_header=ts_stale) is False
+    assert verify_webhook_hmac(payload, sig_ok, secret, timestamp_header="9" * 5000) is False
+
+    app = create_channel_gateway_app(require_signature=True, require_timestamp=True)
+    client = AsgiTestClient(app)
+    assert client.post("/v1/webhooks/inbound", content=payload).status_code == 401
+    assert (
+        client.post(
+            "/v1/webhooks/inbound",
+            content=payload,
+            headers={"X-Hub-Signature-256": sig_stale, "X-Hub-Timestamp": ts_stale},
+        ).status_code
+        == 401
+    )
+    assert (
+        client.post(
+            "/v1/webhooks/inbound",
+            content=payload,
+            headers={"X-Hub-Signature-256": sig_ok, "X-Hub-Timestamp": ts_stale},
+        ).status_code
+        == 401
+    )
+    assert (
+        client.post(
+            "/v1/webhooks/inbound",
+            content=payload,
+            headers={"X-Hub-Signature-256": sig_ok, "X-Hub-Timestamp": ts_now},
+        ).status_code
+        == 200
+    )

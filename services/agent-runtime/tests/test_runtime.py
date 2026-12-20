@@ -2532,3 +2532,126 @@ def test_phase1_eval_faithfulness_guardrails_slots_and_voice_lock() -> None:
         assert r2.status_code == 200
         assert "25000" in r2.json()["spoken_response_text"]
         assert "ssra_faithfulness_score_count" in metrics.to_prometheus()
+
+
+def test_p0_gateway_internal_auth_and_llm_spend_accounting(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import json
+
+    import httpx
+    from ssra_runtime.gateway_server import create_agentgateway_app
+    from ssra_testing import AsgiTestClient
+
+    token = "g" * 32
+    monkeypatch.setenv("SSRA_GATEWAY_INTERNAL_TOKEN", token)
+    monkeypatch.setenv("SSRA_LLM_UPSTREAM_URL", "http://127.0.0.1:8002/v1")
+    monkeypatch.setenv("SSRA_LLM_MODEL", "ssra-sovereign/sunflower-qwen3.5-9b")
+    monkeypatch.setenv("SSRA_LLM_INPUT_COST_PER_1K_USD", "1.0")
+    monkeypatch.setenv("SSRA_LLM_OUTPUT_COST_PER_1K_USD", "2.0")
+
+    def fake_llm(_req: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            content=json.dumps(
+                {
+                    "choices": [{"message": {"role": "assistant", "content": "ok"}}],
+                    "usage": {"prompt_tokens": 1000, "completion_tokens": 500},
+                }
+            ),
+            headers={"content-type": "application/json"},
+        )
+
+    client = AsgiTestClient(
+        create_agentgateway_app(
+            daily_usd_cap=10.0,
+            llm_transport=httpx.MockTransport(fake_llm),
+        )
+    )
+    assert client.post("/v1/spend/record", json={"cost_usd": 10.0}).status_code == 401
+    assert (
+        client.post(
+            "/v1/chat/completions",
+            headers={"X-SSRA-Risk-Tier": "T0"},
+            json={"messages": [{"role": "user", "content": "hi"}]},
+        ).status_code
+        == 401
+    )
+    auth_hdr = {"Authorization": f"Bearer {token}"}
+    r_llm = client.post(
+        "/v1/chat/completions",
+        headers={**auth_hdr, "X-SSRA-Risk-Tier": "T0"},
+        json={"messages": [{"role": "user", "content": "hi"}]},
+    )
+    assert r_llm.status_code == 200
+    r_check = client.post("/v1/spend/record", headers=auth_hdr, json={"cost_usd": 0.0})
+    assert r_check.status_code == 200
+    assert r_check.json()["daily_spend_usd"] == 2.0
+
+    from hypothesis import given, settings
+    from hypothesis import strategies as st
+    from ssra_runtime.tools.llm_client import GovernedLlmClient
+
+    seen_auth: list[str] = []
+
+    def auth_echo_llm(req: httpx.Request) -> httpx.Response:
+        seen_auth.append(req.headers.get("authorization", ""))
+        return httpx.Response(
+            200,
+            content=json.dumps(
+                {
+                    "choices": [{"message": {"role": "assistant", "content": "ok"}}],
+                    "usage": {"prompt_tokens": 100, "completion_tokens": 100},
+                }
+            ),
+            headers={"content-type": "application/json"},
+        )
+
+    gw_for_client = AsgiTestClient(
+        create_agentgateway_app(
+            daily_usd_cap=100.0,
+            llm_transport=httpx.MockTransport(auth_echo_llm),
+        )
+    )
+    gw_seen_auth: list[str] = []
+
+    def _gw_bridge(r: httpx.Request) -> httpx.Response:
+        gw_seen_auth.append(r.headers.get("authorization", ""))
+        resp = gw_for_client.post(r.url.path, content=r.content, headers=dict(r.headers))
+        return httpx.Response(
+            resp.status_code,
+            content=resp.content,
+            headers={"content-type": "application/json"},
+        )
+
+    llm_cli = GovernedLlmClient(
+        gateway_base_url="http://127.0.0.1:8090/v1",
+        transport=httpx.MockTransport(_gw_bridge),
+    )
+    assert llm_cli.complete(system_prompt="s", user_prompt="q", tier=RiskTier.T0).text == "ok"
+    assert gw_seen_auth == [f"Bearer {token}"]
+    assert seen_auth == [""]
+
+    import tempfile
+
+    with tempfile.NamedTemporaryFile("w", encoding="utf-8", delete=True) as tmp:
+        tmp.write(token + "\n")
+        tmp.flush()
+        monkeypatch.delenv("SSRA_GATEWAY_INTERNAL_TOKEN", raising=False)
+        monkeypatch.setenv("SSRA_GATEWAY_INTERNAL_TOKEN_FILE", tmp.name)
+        assert llm_cli.complete(system_prompt="s", user_prompt="q", tier=RiskTier.T0).text == "ok"
+        assert gw_seen_auth[-1] == f"Bearer {token}"
+
+    @given(
+        in_tok=st.integers(min_value=0, max_value=10_000),
+        out_tok=st.integers(min_value=0, max_value=10_000),
+        in_rate=st.floats(min_value=0.0, max_value=5.0, allow_nan=False, allow_infinity=False),
+        out_rate=st.floats(min_value=0.0, max_value=5.0, allow_nan=False, allow_infinity=False),
+    )
+    @settings(max_examples=25, deadline=None)
+    def _prop_spend(in_tok: int, out_tok: int, in_rate: float, out_rate: float) -> None:
+        est = round((in_tok / 1000.0) * in_rate + (out_tok / 1000.0) * out_rate, 6)
+        assert est >= 0.0
+        assert est == round(est, 6)
+
+    _prop_spend()

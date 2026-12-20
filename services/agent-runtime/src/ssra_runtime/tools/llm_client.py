@@ -151,6 +151,15 @@ class GovernedLlmClient:
             RISK_TIER_HEADER: tier.value,
             "traceparent": ensure_w3c_traceparent(traceparent or get_active_traceparent()),
         }
+        gw_token = (os.environ.get("SSRA_GATEWAY_INTERNAL_TOKEN") or "").strip()
+        if not gw_token:
+            gw_token_file = (os.environ.get("SSRA_GATEWAY_INTERNAL_TOKEN_FILE") or "").strip()
+            if gw_token_file:
+                from ssra_security import read_secret_file
+
+                gw_token = read_secret_file(gw_token_file)
+        if gw_token:
+            headers["Authorization"] = f"Bearer {gw_token}"
         started = time.monotonic()
         try:
             future = _REQUEST_POOL.submit(self._post, body, headers, budget)

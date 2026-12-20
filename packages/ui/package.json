@@ -12,7 +12,7 @@
   "scripts": {
     "lint": "biome check src tests",
     "typecheck": "tsc --noEmit",
-    "test": "vitest run"
+    "test": "vitest run tests/ui.test.ts && node --test tests/server-auth.test.mjs"
   },
   "dependencies": {
     "@ssra/contracts": "workspace:*",

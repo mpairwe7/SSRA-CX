@@ -705,13 +705,13 @@ def test_sovereign_readiness_and_stateless_hmac_confirmation_tokens() -> None:
     assert len(sov_bad) == 3
     assert all("sk-secret-do-not-log" not in err for err in sov_bad)
 
-    # 2. Production Mode checks
     prod_bad = evaluate_sovereign_and_production_readiness(
         {
             "SSRA_ENV": "production",
-            "SSRA_CONFIRM_HMAC_SECRET": "ssra-dev-hmac-key",
+            "SSRA_CONFIRM_HMAC_SECRET": "ssra-dev-confirm-hmac-key",
             "SSRA_FLAG_HMAC_SECRET": "a" * 24,
-            "SSRA_TOKEN_EXCHANGE_SECRET": "b" * 24,
+            "SSRA_TOKEN_EXCHANGE_SECRET": "ssra-dev-hmac-key",
+            "SSRA_CHANNEL_WEBHOOK_SECRET": "ssra-dev-webhook-key",
             "LLM_TRUST_REMOTE_CODE": "true",
             "STORE_RAW_PROMPTS": "true",
             "SSRA_AUDIT_DIR": "/dev/shm",  # noqa: S108
@@ -719,15 +719,31 @@ def test_sovereign_readiness_and_stateless_hmac_confirmation_tokens() -> None:
         },
         persisted_flag_overrides={"numeric_provenance": False},
     )
-    assert len(prod_bad) >= 4
+    assert len(prod_bad) >= 9
+    assert (
+        is_allowed_sovereign_host("host.docker.internal", allow_host_docker_internal=False) is False
+    )
+    prod_ok = evaluate_sovereign_and_production_readiness(
+        {
+            "SSRA_ENV": "production",
+            "SSRA_CONFIRM_HMAC_SECRET": "c" * 32,
+            "SSRA_FLAG_HMAC_SECRET": "f" * 32,
+            "SSRA_TOKEN_EXCHANGE_SECRET": "t" * 32,
+            "SSRA_CHANNEL_WEBHOOK_SECRET": "w" * 32,
+            "SSRA_METRICS_TOKEN": "m" * 32,
+            "SSRA_OPENBAO_TRANSIT_KEY": "k" * 32,
+            "SSRA_OIDC_SIGNING_PRIVATE_KEY_PEM": "pem-configured",
+        }
+    )
+    assert prod_ok == []
     with pytest.raises(SSRAError):
         assert_sovereign_and_production_readiness(
             {"SSRA_SOVEREIGN_MODE": "true", "OPENAI_API_KEY": "1"}
         )
 
     # 3. Multi-replica HMAC-SHA256 ConfirmationTokenManager verification & single-use replay tombstone
-    mgr_replica_a = ConfirmationTokenManager(ttl_seconds=300, signing_secret="c" * 24)
-    mgr_replica_b = ConfirmationTokenManager(ttl_seconds=300, signing_secret="c" * 24)
+    mgr_replica_a = ConfirmationTokenManager(ttl_seconds=300, signing_secret="c" * 32)
+    mgr_replica_b = ConfirmationTokenManager(ttl_seconds=300, signing_secret="c" * 32)
     issued = mgr_replica_a.issue_token(
         conversation_id="thr_sec2_01",
         tool_name="create_support_ticket",
@@ -777,4 +793,120 @@ def test_sovereign_readiness_and_stateless_hmac_confirmation_tokens() -> None:
             subject_ref="sub_taxpayer_amina_01",
             idempotency_key="idem_sec2_02",
             conversation_id="thr_sec2_02",
+        )
+
+
+def test_p0_fail_closed_crypto_and_realm_split(monkeypatch: pytest.MonkeyPatch) -> None:
+    import json
+    from pathlib import Path
+
+    from ssra_security import (
+        OpenBaoTransitEncryptor,
+        TokenExchangeService,
+        validate_keycloak_realm_export,
+    )
+
+    realm_dir = Path(__file__).resolve().parents[3] / "infra" / "keycloak"
+    prod_realm = json.loads((realm_dir / "ssra-realm.json").read_text(encoding="utf-8"))
+    dev_realm = json.loads((realm_dir / "ssra-realm.dev.json").read_text(encoding="utf-8"))
+    assert validate_keycloak_realm_export(prod_realm) is True
+    with pytest.raises(SSRAError):
+        validate_keycloak_realm_export(dev_realm)
+    assert validate_keycloak_realm_export(dev_realm, allow_dev_uris=True) is True
+
+    monkeypatch.setenv("SSRA_ENV", "production")
+    monkeypatch.delenv("SSRA_TOKEN_EXCHANGE_SECRET", raising=False)
+    monkeypatch.delenv("SSRA_TOKEN_EXCHANGE_SECRET_FILE", raising=False)
+    monkeypatch.delenv("SSRA_OPENBAO_TRANSIT_KEY", raising=False)
+    monkeypatch.delenv("SSRA_OPENBAO_TRANSIT_KEY_FILE", raising=False)
+
+    with pytest.raises(RuntimeError, match="SSRA_TOKEN_EXCHANGE_SECRET"):
+        TokenExchangeService()
+    with pytest.raises(RuntimeError, match="SSRA_OPENBAO_TRANSIT_KEY"):
+        OpenBaoTransitEncryptor()
+
+    monkeypatch.setenv("SSRA_TOKEN_EXCHANGE_SECRET", "t" * 32)
+    monkeypatch.setenv("SSRA_OPENBAO_TRANSIT_KEY", "k" * 32)
+    tok_svc = TokenExchangeService()
+    tok = tok_svc.mint_exchanged_token(
+        audience="mcp-tax-facts",
+        auth_level=AuthLevel.ANONYMOUS,
+    )
+    assert (
+        tok_svc.verify_exchanged_token(
+            tok, expected_audience="mcp-tax-facts", required_tier=RiskTier.T0
+        ).aud
+        == "mcp-tax-facts"
+    )
+    enc = OpenBaoTransitEncryptor()
+    ct = enc.encrypt_field("1002001234")
+    assert enc.decrypt_field(ct) == "1002001234"
+    with pytest.raises(SSRAError):
+        enc.decrypt_field("vault:v1:AAAA")
+
+    import base64
+    import hashlib
+    import os
+
+    from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+
+    legacy_key = hashlib.sha256(("k" * 32).encode("utf-8")).digest()
+    legacy_nonce = os.urandom(12)
+    legacy_ct = AESGCM(legacy_key).encrypt(legacy_nonce, b"1002009999", b"ssra-identity-link")
+    legacy_env = "vault:v1:" + base64.urlsafe_b64encode(legacy_nonce + legacy_ct).decode("ascii")
+    assert enc.decrypt_field(legacy_env) == "1002009999"
+    rewrapped = enc.rewrap_ciphertext(legacy_env)
+    assert enc.decrypt_field(rewrapped) == "1002009999"
+
+    import tempfile
+
+    from ssra_security import (
+        evaluate_sovereign_and_production_readiness,
+        read_secret_file,
+        resolve_runtime_secret,
+    )
+
+    assert read_secret_file("   ") == ""
+    with tempfile.NamedTemporaryFile("w", encoding="utf-8", delete=True) as tmp:
+        tmp.write("s" * 40 + "\n")
+        tmp.flush()
+        assert (
+            resolve_runtime_secret(
+                env_var="SSRA_TEST_SECRET",
+                file_env_var="SSRA_TEST_SECRET_FILE",
+                env={"SSRA_ENV": "production", "SSRA_TEST_SECRET_FILE": tmp.name},
+            )
+            == "s" * 40
+        )
+        assert (
+            evaluate_sovereign_and_production_readiness(
+                {
+                    "SSRA_ENV": "production",
+                    "SSRA_CONFIRM_HMAC_SECRET_FILE": tmp.name,
+                    "SSRA_FLAG_HMAC_SECRET_FILE": tmp.name,
+                    "SSRA_TOKEN_EXCHANGE_SECRET_FILE": tmp.name,
+                    "SSRA_CHANNEL_WEBHOOK_SECRET_FILE": tmp.name,
+                    "SSRA_METRICS_TOKEN_FILE": tmp.name,
+                    "SSRA_OPENBAO_TRANSIT_KEY_FILE": tmp.name,
+                    "SSRA_OIDC_SIGNING_PRIVATE_KEY_PEM_FILE": tmp.name,
+                }
+            )
+            == []
+        )
+    assert any(
+        "SSRA_CONFIRM_HMAC_SECRET" in e
+        for e in evaluate_sovereign_and_production_readiness(
+            {
+                "SSRA_ENV": "production",
+                "SSRA_CONFIRM_HMAC_SECRET_FILE": "/nonexistent/ssra_secret_file",
+            }
+        )
+    )
+    with pytest.raises(RuntimeError, match="could not be read"):
+        read_secret_file("/nonexistent/ssra_secret_file")
+    with pytest.raises(RuntimeError, match="must be configured"):
+        resolve_runtime_secret(
+            env_var="SSRA_TEST_SECRET",
+            file_env_var="SSRA_TEST_SECRET_FILE",
+            env={"SSRA_ENV": "development"},
         )

@@ -21,6 +21,7 @@ import math
 import os
 import re
 import time
+from datetime import datetime, timedelta, timezone
 from typing import Any
 from urllib.parse import urlparse
 
@@ -38,6 +39,7 @@ from ssra_core import (
     metrics,
     record_gateway_spend,
 )
+from ssra_core.deployment import is_reference_mode
 from ssra_llm import (
     DEFAULT_MAX_TOKENS_CAP,
     RISK_TIER_HEADER,
@@ -50,12 +52,39 @@ from ssra_mcp import (
     read_bounded_mcp_json_body,
     validate_mcp_transport_headers,
 )
-from ssra_security import compute_least_privilege_mcp_scope, is_allowed_sovereign_host
+from ssra_security import (
+    compute_least_privilege_mcp_scope,
+    is_allowed_sovereign_host,
+    read_secret_file,
+)
 
 from ssra_runtime.tools import GovernedMcpGatewayClient
 
 _SAFE_SUBJECT_REF_RE = re.compile(r"^[A-Za-z0-9_:-]{3,64}$")
+_JUBA_TZ = timezone(timedelta(hours=2))
 _logger = logging.getLogger("ssra_runtime.agentgateway")
+
+
+def _today_juba() -> str:
+    return datetime.now(tz=_JUBA_TZ).strftime("%Y-%m-%d")
+
+
+def _read_gateway_internal_token() -> str:
+    tok = (os.environ.get("SSRA_GATEWAY_INTERNAL_TOKEN") or "").strip()
+    if tok:
+        return tok
+    return read_secret_file(os.environ.get("SSRA_GATEWAY_INTERNAL_TOKEN_FILE") or "")
+
+
+def _is_internal_gateway_authorized(authorization: str | None) -> bool:
+    expected = _read_gateway_internal_token()
+    if not expected:
+        return is_reference_mode()
+    raw_auth = (authorization or "").strip()
+    provided = raw_auth[7:].strip() if raw_auth.lower().startswith("bearer ") else ""
+    return bool(provided) and hmac.compare_digest(
+        provided.encode("utf-8"), expected.encode("utf-8")
+    )
 
 
 def _llm_error(status: int, code: McpErrorCode, message: str) -> JSONResponse:
@@ -90,8 +119,15 @@ def create_agentgateway_app(
     app = FastAPI(title="SSRA Assist AI Gateway (agentgateway)", version="1.0.0")
     gateway = GovernedMcpGatewayClient(allow_env_http_transport=False)
     tools_list_cache: dict[str, tuple[float, str, dict[str, Any]]] = {}
-    state: dict[str, float] = {"daily_spend_usd": 0.0}
+    state: dict[str, Any] = {"daily_spend_usd": 0.0, "spend_date": _today_juba()}
     record_gateway_spend(daily_spend_usd=0.0, daily_usd_cap=daily_usd_cap)
+
+    def _rollover_spend_if_new_juba_day() -> None:
+        today = _today_juba()
+        if state["spend_date"] != today:
+            state["spend_date"] = today
+            state["daily_spend_usd"] = 0.0
+            record_gateway_spend(daily_spend_usd=0.0, daily_usd_cap=daily_usd_cap)
 
     @app.middleware("http")
     async def gateway_trace_middleware(request: Request, call_next: Any) -> Response:
@@ -158,8 +194,18 @@ def create_agentgateway_app(
         }
 
     @app.post("/v1/spend/record")
-    async def record_spend(request: Request) -> JSONResponse:
-        """Record incremental USD inference spend and enforce the daily spend cap."""
+    async def record_spend(
+        request: Request,
+        authorization: str | None = Header(default=None, alias="Authorization"),
+    ) -> JSONResponse:
+        """Record incremental USD inference spend (internal auth required) and enforce the Africa/Juba daily spend cap."""
+        if not _is_internal_gateway_authorized(authorization):
+            return _llm_error(
+                401,
+                McpErrorCode.NOT_AUTHORIZED,
+                "Valid Bearer SSRA_GATEWAY_INTERNAL_TOKEN required for /v1/spend/record",
+            )
+        _rollover_spend_if_new_juba_day()
         try:
             body = await read_bounded_mcp_json_body(request)
         except SSRAError as exc:
@@ -183,6 +229,7 @@ def create_agentgateway_app(
                     }
                 },
             )
+        _rollover_spend_if_new_juba_day()
         if state["daily_spend_usd"] + delta > daily_usd_cap:
             return JSONResponse(
                 status_code=429,
@@ -229,6 +276,7 @@ def create_agentgateway_app(
                     "Legacy Mcp-Session-Id header is prohibited by stateless MCP 2026-07-28 (SEP-2567)",
                     status_code=400,
                 )
+            _rollover_spend_if_new_juba_day()
             if state["daily_spend_usd"] >= daily_usd_cap:
                 raise SSRAError(
                     McpErrorCode.RATE_LIMITED,
@@ -447,8 +495,16 @@ def create_agentgateway_app(
     async def route_llm_chat(
         request: Request,
         risk_tier: str | None = Header(default=None, alias=RISK_TIER_HEADER),
+        authorization: str | None = Header(default=None, alias="Authorization"),
     ) -> JSONResponse:
         """Forward a governed, sanitized chat completion to the sovereign text model (ADR-0032)."""
+        if not _is_internal_gateway_authorized(authorization):
+            return _llm_error(
+                401,
+                McpErrorCode.NOT_AUTHORIZED,
+                "Valid Bearer SSRA_GATEWAY_INTERNAL_TOKEN required for /v1/chat/completions",
+            )
+        _rollover_spend_if_new_juba_day()
         upstream = (os.environ.get("SSRA_LLM_UPSTREAM_URL") or "").strip()
         parsed = urlparse(upstream)
         if not upstream or parsed.scheme not in {"http", "https"}:
@@ -505,6 +561,30 @@ def create_agentgateway_app(
             return _llm_error(
                 502, McpErrorCode.UPSTREAM_UNAVAILABLE, "LLM upstream returned an error"
             )
+        usage = payload.get("usage")
+        if isinstance(usage, dict):
+            raw_in = usage.get("prompt_tokens")
+            raw_out = usage.get("completion_tokens")
+            in_tok = (
+                raw_in
+                if isinstance(raw_in, int) and not isinstance(raw_in, bool) and raw_in > 0
+                else 0
+            )
+            out_tok = (
+                raw_out
+                if isinstance(raw_out, int) and not isinstance(raw_out, bool) and raw_out > 0
+                else 0
+            )
+            in_rate = _env_float("SSRA_LLM_INPUT_COST_PER_1K_USD", 0.0)
+            out_rate = _env_float("SSRA_LLM_OUTPUT_COST_PER_1K_USD", 0.0)
+            est_cost = (in_tok / 1000.0) * in_rate + (out_tok / 1000.0) * out_rate
+            if est_cost > 0.0 and math.isfinite(est_cost):
+                _rollover_spend_if_new_juba_day()
+                state["daily_spend_usd"] = round(state["daily_spend_usd"] + est_cost, 6)
+                record_gateway_spend(
+                    daily_spend_usd=state["daily_spend_usd"],
+                    daily_usd_cap=daily_usd_cap,
+                )
         _logger.info("llm_route_ok tier=%s latency_ms=%d", tier.value, latency_ms)
         return JSONResponse(status_code=200, content=payload)
 

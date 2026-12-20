@@ -1,6 +1,6 @@
 # SSRA Assist — Threat Model v1 & Controls Matrix (`docs/security/threat-model.md`)
 
-**Status:** v1.10 (Phase 0–4 Reference Baseline + December 2026 GGUF Containment, Primary CPU Orpheus-3B GGUF/SNAC TTS, RAG Hardening, OAuth 2.1 / Dashboard Isolation, QA / Accessibility / Channel Fail-Closed Hardening, FDE Suite & Enterprise Analytics Privacy / Governance)
+**Status:** v1.11 (Phase 0–4 Reference Baseline + Phase P0 Dec 2026 Security & Secrets Hardening: `PT-01`–`PT-05`, `PT-07`, `PT-08`, `PT-11`, `PT-12`, `PT-16`)
 **Date:** 2026-12-20
 **Frameworks:** STRIDE, OWASP Top 10 for Agentic Applications 2026 (`ASI01`–`ASI10`), OWASP Top 10 for LLM Applications 2025, OWASP MCP Top 10, NSA AI Security Center MCP Guidance (May 2026), OWASP ASVS 5.0 (L2/L3), RFC 10017 (BCP 212), RFC 9700 (BCP 240), OpenID FAPI 2.0, RFC 9207, SLSA v1 Build Level 3
 **References:** [`docs/00-master-prompt.md`](../00-master-prompt.md) Sections 4, 8.2, 12.1–12.4

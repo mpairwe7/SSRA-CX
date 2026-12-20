@@ -6,7 +6,6 @@ import base64
 import hashlib
 import hmac
 import json
-import os
 import threading
 from datetime import datetime, timedelta
 from typing import Any
@@ -15,6 +14,7 @@ from pydantic import BaseModel, ConfigDict
 from ssra_core import AuthLevel, McpErrorCode, RiskTier, SSRAError, new_id, utc_now
 
 from ssra_security.audit import compute_canonical_digest
+from ssra_security.readiness import resolve_runtime_secret
 
 
 class SubjectTokenClaims(BaseModel):
@@ -147,17 +147,12 @@ class ConfirmationTokenManager:
     def __init__(self, ttl_seconds: int = 300, signing_secret: str | None = None) -> None:
         """Initialise the confirmation token manager with a thread lock, TTL, and HMAC signing secret."""
         self._ttl_seconds = ttl_seconds
-        raw_secret = signing_secret or os.environ.get("SSRA_CONFIRM_HMAC_SECRET")
-        if not raw_secret:
-            runtime_env = (
-                (os.environ.get("SSRA_ENV") or os.environ.get("APP_ENV") or "development")
-                .strip()
-                .lower()
-            )
-            if runtime_env not in ("local", "dev", "development", "test"):
-                raise RuntimeError("SSRA_CONFIRM_HMAC_SECRET must be set in production")
-            raw_secret = "ssra-dev-confirm-hmac-key"  # noqa: S105
-        self._secret = raw_secret.encode("utf-8")
+        self._secret = resolve_runtime_secret(
+            explicit_secret=signing_secret,
+            env_var="SSRA_CONFIRM_HMAC_SECRET",
+            file_env_var="SSRA_CONFIRM_HMAC_SECRET_FILE",
+            dev_fallback="ssra-dev-confirm-hmac-key",
+        ).encode("utf-8")
         self._lock = threading.Lock()
         self._records: dict[str, ConfirmationRecord] = {}
         self._idempotency_results: dict[str, dict[str, Any]] = {}
@@ -360,8 +355,12 @@ class TokenExchangeService:
 
     def __init__(self, signing_secret: str | None = None) -> None:
         """Initialise the token exchange service with an HMAC signing secret and shared JTI replay cache."""
-        raw_secret = signing_secret or "ssra-dev-hmac-key"
-        self._secret = raw_secret.encode("utf-8")
+        self._secret = resolve_runtime_secret(
+            explicit_secret=signing_secret,
+            env_var="SSRA_TOKEN_EXCHANGE_SECRET",
+            file_env_var="SSRA_TOKEN_EXCHANGE_SECRET_FILE",
+            dev_fallback="ssra-dev-hmac-key",
+        ).encode("utf-8")
         self._consumed_jtis = _SHARED_CONSUMED_JTIS
 
     def mint_exchanged_token(
