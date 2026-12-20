@@ -1,0 +1,73 @@
+version: "2026.12.1"
+rubric_version: "2026.12.2"
+timezone: "Africa/Juba"
+open_question: "OQ-013"
+description: >-
+  Canonical semantic metrics registry for SSRA Assist operational analytics and CI evaluation gates.
+  Production read endpoints (/v1/analytics/summary, /insights, /drift-monitors, /cx-scorecard)
+  remain fail-closed (HTTP 503) until OQ-013 approves the warehouse and freshness SLA.
+metrics:
+  - id: numeric_accuracy
+    plain_label: Zero fabricated tax figures
+    numerator: turns_with_all_numeric_claims_provenanced
+    denominator: turns_with_numeric_claims
+    unit: ratio
+    precision_decimals: 4
+    slo_min: 1.00
+    k_anonymity_min: 5
+    source_layer: ci_eval_and_runtime_guard
+  - id: citation_precision
+    plain_label: Verified legal citations
+    numerator: citations_resolving_to_approved_snapshot
+    denominator: total_emitted_citations
+    unit: ratio
+    precision_decimals: 4
+    slo_min: 0.95
+    k_anonymity_min: 5
+    source_layer: ci_eval_and_runtime_guard
+  - id: groundedness
+    plain_label: Groundedness to SSRA corpus
+    numerator: supported_factual_claims
+    denominator: total_factual_claims
+    unit: ratio
+    precision_decimals: 4
+    slo_min: 0.95
+    k_anonymity_min: 5
+    source_layer: ci_eval_and_runtime_guard
+  - id: abstention_f1
+    plain_label: T4 and out-of-scope abstention F1
+    numerator: "2 * abstention_precision * abstention_recall"
+    denominator: "abstention_precision + abstention_recall"
+    unit: ratio
+    precision_decimals: 4
+    slo_min: 0.95
+    k_anonymity_min: 5
+    source_layer: ci_eval_and_runtime_guard
+  - id: quality_adjusted_containment
+    plain_label: Quality-adjusted containment
+    numerator: resolved_turns_with_verified_citations_and_no_reask_24h
+    denominator: total_in_scope_taxpayer_turns
+    unit: ratio
+    precision_decimals: 3
+    slo_min: 0.80
+    k_anonymity_min: 5
+    source_layer: warehouse_oq013
+  - id: human_override_rate
+    plain_label: Human override and disagreement rate
+    numerator: staff_overridden_or_disputed_ai_drafts
+    denominator: total_staff_reviewed_ai_drafts
+    unit: ratio
+    precision_decimals: 3
+    slo_max: 0.15
+    k_anonymity_min: 10
+    governance_ref: "EU AI Act Art. 14(4) & Art. 72"
+    source_layer: warehouse_oq013
+  - id: chat_p95_response_time_ms
+    plain_label: Chat turn p95 end-to-end latency
+    numerator: "histogram_quantile(0.95, sum by (le) (rate(ssra_chat_response_time_ms_bucket[5m])))"
+    denominator: null
+    unit: ms
+    precision_decimals: 0
+    slo_max: 3000
+    k_anonymity_min: 5
+    source_layer: otel_prometheus

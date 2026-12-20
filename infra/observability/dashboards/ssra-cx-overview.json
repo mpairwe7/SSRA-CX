@@ -1,101 +1,213 @@
 {
-  "title": "SSRA Assist — Omnichannel CX, AI Quality, Safety & SLO Overview",
-  "uid": "ssra-cx-overview-v1",
+  "title": "SSRA Assist — Omnichannel CX, AI Quality, Governance & SLO Overview",
+  "uid": "ssra-cx-overview-v2",
   "timezone": "Africa/Juba",
   "schemaVersion": 39,
   "panels": [
     {
       "id": 1,
-      "title": "Quality-Adjusted Containment Rate & Language Decisions (en, pga, ar, din, nus, bfa, zne, shk)",
+      "title": "Chat Turn Containment, Abstention & Escalation Ratios (1h · citation/reask gate pending OQ-013)",
       "type": "timeseries",
-      "targets": [
-        {
-          "expr": "ssra:chat_turns:containment_ratio_1h"
-        },
-        {
-          "expr": "sum by (locale, source) (rate(ssra_language_decisions_total[5m]))"
+      "gridPos": { "x": 0, "y": 0, "w": 16, "h": 8 },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "min": 0,
+          "max": 1,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              { "color": "red", "value": null },
+              { "color": "yellow", "value": 0.7 },
+              { "color": "green", "value": 0.8 }
+            ]
+          }
         }
+      },
+      "targets": [
+        { "expr": "ssra:chat_turns:containment_ratio_1h" },
+        { "expr": "ssra:chat_turns:abstention_ratio_1h" },
+        { "expr": "ssra:chat_turns:escalation_ratio_1h" }
       ]
     },
     {
       "id": 2,
-      "title": "API Availability & Security Events (Target: 99.9%)",
+      "title": "API Availability (Target: 99.9%)",
       "type": "stat",
-      "targets": [
-        {
-          "expr": "1 - ssra:http_errors_5xx:ratio_rate5m"
-        },
-        {
-          "expr": "sum by (event) (rate(ssra_security_events_total[5m]))"
+      "gridPos": { "x": 16, "y": 0, "w": 8, "h": 8 },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "min": 0,
+          "max": 1,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              { "color": "red", "value": null },
+              { "color": "yellow", "value": 0.995 },
+              { "color": "green", "value": 0.999 }
+            ]
+          }
         }
+      },
+      "targets": [
+        { "expr": "1 - ssra:http_errors_5xx:ratio_rate5m" }
       ]
     },
     {
       "id": 3,
-      "title": "Latency SLOs: Chat Turn p95 by Channel & Mode (<= 3000ms) and Core Web Vitals",
+      "title": "Latency SLOs: Chat Turn p95 by Channel & Mode (<= 3000ms)",
       "type": "timeseries",
-      "targets": [
-        {
-          "expr": "ssra:chat_response_time_ms:p95_by_channel_5m"
-        },
-        {
-          "expr": "ssra:chat_response_time_ms:p95_by_mode_5m"
-        },
-        {
-          "expr": "histogram_quantile(0.75, sum by (le, metric) (rate(ssra_web_vitals_ms_bucket[5m])))"
+      "gridPos": { "x": 0, "y": 8, "w": 12, "h": 8 },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ms",
+          "min": 0,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              { "color": "green", "value": null },
+              { "color": "yellow", "value": 1500 },
+              { "color": "red", "value": 3000 }
+            ]
+          }
         }
+      },
+      "targets": [
+        { "expr": "ssra:chat_response_time_ms:p95_by_channel_5m" },
+        { "expr": "ssra:chat_response_time_ms:p95_by_mode_5m" }
       ]
     },
     {
       "id": 4,
-      "title": "Faithfulness Mean (30m) & Retrieval Fallback Ratio",
+      "title": "Faithfulness Mean (30m)",
       "type": "gauge",
-      "targets": [
-        {
-          "expr": "ssra:faithfulness_score:mean_30m"
-        },
-        {
-          "expr": "ssra:retrieval_keyword_fallback:ratio_rate10m"
+      "gridPos": { "x": 12, "y": 8, "w": 6, "h": 8 },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "min": 0,
+          "max": 1,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              { "color": "red", "value": null },
+              { "color": "yellow", "value": 0.5 },
+              { "color": "green", "value": 0.95 }
+            ]
+          }
         }
+      },
+      "targets": [
+        { "expr": "ssra:faithfulness_score:mean_30m" }
       ]
     },
     {
       "id": 5,
       "title": "Qdrant Index Freshness & Drift Status",
       "type": "state-timeline",
+      "gridPos": { "x": 18, "y": 8, "w": 6, "h": 8 },
       "targets": [
-        {
-          "expr": "ssra_qdrant_index_fresh"
-        },
-        {
-          "expr": "ssra_qdrant_index_drift"
-        }
+        { "expr": "ssra_qdrant_index_fresh" },
+        { "expr": "ssra_qdrant_index_drift" }
       ]
     },
     {
       "id": 6,
-      "title": "Agentic Guardrail Triggers & Gateway Spend Ratio (ASI01-ASI08)",
+      "title": "Agentic Guardrail Triggers & Security Events (ASI01-ASI08)",
       "type": "timeseries",
+      "gridPos": { "x": 0, "y": 16, "w": 12, "h": 7 },
       "targets": [
-        {
-          "expr": "sum by (guard) (rate(ssra_guardrail_triggers_total[5m]))"
-        },
-        {
-          "expr": "ssra_gateway_spend_ratio"
-        }
+        { "expr": "sum by (guard) (rate(ssra_guardrail_triggers_total[5m]))" },
+        { "expr": "sum by (event) (rate(ssra_security_events_total[5m]))" }
       ]
     },
     {
       "id": 7,
-      "title": "Voice ASR & TTS Outcomes and p95 Latency",
+      "title": "Voice ASR & TTS p95 Latency (ms)",
       "type": "timeseries",
+      "gridPos": { "x": 12, "y": 16, "w": 12, "h": 7 },
+      "fieldConfig": { "defaults": { "unit": "ms", "min": 0 } },
       "targets": [
-        {
-          "expr": "sum by (backend, outcome) (rate(ssra_voice_asr_total[5m]))"
-        },
-        {
-          "expr": "histogram_quantile(0.95, sum by (le, backend) (rate(ssra_voice_asr_duration_ms_bucket[5m])))"
+        { "expr": "histogram_quantile(0.95, sum by (le, backend) (rate(ssra_voice_asr_duration_ms_bucket[5m])))" },
+        { "expr": "histogram_quantile(0.95, sum by (le, backend) (rate(ssra_voice_tts_duration_ms_bucket[5m])))" }
+      ]
+    },
+    {
+      "id": 8,
+      "title": "Escalation Ratio (1h · Human Override Rate Pending OQ-013, EU AI Act Art. 14(4) & Art. 72)",
+      "type": "timeseries",
+      "gridPos": { "x": 0, "y": 23, "w": 8, "h": 7 },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "min": 0,
+          "max": 1,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              { "color": "green", "value": null },
+              { "color": "yellow", "value": 0.1 },
+              { "color": "red", "value": 0.15 }
+            ]
+          }
         }
+      },
+      "targets": [
+        { "expr": "ssra:chat_turns:escalation_ratio_1h" }
+      ]
+    },
+    {
+      "id": 9,
+      "title": "Qdrant Backup & Restore Drill (Pending Producer & Audit Chain Heartbeat · OQ-013)",
+      "type": "stat",
+      "gridPos": { "x": 8, "y": 23, "w": 8, "h": 7 },
+      "targets": [
+        { "expr": "ssra_qdrant_restore_drill_failed" },
+        { "expr": "time() - ssra_qdrant_backup_timestamp_seconds" },
+        { "expr": "time() - ssra_qdrant_restore_drill_timestamp_seconds" }
+      ]
+    },
+    {
+      "id": 10,
+      "title": "Gateway Daily Spend & Cap (Token Cost/Turn Pending OQ-013)",
+      "type": "timeseries",
+      "gridPos": { "x": 16, "y": 23, "w": 8, "h": 7 },
+      "targets": [
+        { "expr": "ssra_gateway_spend_ratio" },
+        { "expr": "ssra_gateway_daily_spend_usd" },
+        { "expr": "ssra_gateway_daily_cap_usd" }
+      ]
+    },
+    {
+      "id": 11,
+      "title": "Speech Engine Backend Mix (ASR & TTS)",
+      "type": "timeseries",
+      "gridPos": { "x": 0, "y": 30, "w": 8, "h": 7 },
+      "targets": [
+        { "expr": "sum by (backend, outcome) (rate(ssra_voice_asr_total[5m]))" },
+        { "expr": "sum by (backend, status) (rate(ssra_voice_tts_total[5m]))" }
+      ]
+    },
+    {
+      "id": 12,
+      "title": "RUM Core Web Vitals p75 by Metric & Route",
+      "type": "timeseries",
+      "gridPos": { "x": 8, "y": 30, "w": 8, "h": 7 },
+      "targets": [
+        { "expr": "histogram_quantile(0.75, sum by (le, metric, route) (rate(ssra_web_vitals_ms_bucket[5m])))" },
+        { "expr": "histogram_quantile(0.75, sum by (le, metric, route) (rate(ssra_web_vitals_cls_bucket[5m])))" }
+      ]
+    },
+    {
+      "id": 13,
+      "title": "Prompt-Injection Guards, Client Errors & Keyword Fallback",
+      "type": "timeseries",
+      "gridPos": { "x": 16, "y": 30, "w": 8, "h": 7 },
+      "targets": [
+        { "expr": "sum by (guard) (rate(ssra_guardrail_triggers_total{guard=\"prompt_injection\"}[5m]))" },
+        { "expr": "ssra:retrieval_keyword_fallback:ratio_rate10m" },
+        { "expr": "sum(rate(ssra_client_errors_total[5m]))" }
       ]
     }
   ]

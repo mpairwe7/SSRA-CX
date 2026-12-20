@@ -11,8 +11,12 @@ from ssra_core import McpErrorCode, SSRAError
 from ssra_api.analytics_api.application import (
     record_user_feedback_use_case,
 )
+from ssra_api.analytics_api.infrastructure.ports import (
+    UnconfiguredAnalyticsWarehouseAdapter,
+)
 
 router = APIRouter(prefix="/v1/analytics", tags=["analytics_api"])
+_warehouse_adapter = UnconfiguredAnalyticsWarehouseAdapter()
 
 
 def _raise_analytics_source_unavailable() -> NoReturn:
@@ -52,7 +56,7 @@ class SubmitFeedbackRequest(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    conversation_id: str
+    conversation_id: str = Field(min_length=1, max_length=128)
     csat: int = Field(ge=1, le=5)
     reason: Literal[
         "ACCURATE",
@@ -61,7 +65,7 @@ class SubmitFeedbackRequest(BaseModel):
         "SLOW_NETWORK",
         "NEEDED_HUMAN",
     ]
-    locale: str = "en"
+    locale: str = Field(default="en", min_length=2, max_length=32)
 
 
 class SubmitFeedbackResponse(BaseModel):
@@ -122,6 +126,7 @@ async def get_summary() -> FunnelSummaryResponse:
 )
 async def get_insights() -> list[RegionalLanguageInsightResponse]:
     """Return regional metrics only when their governed data source exists."""
+    await _warehouse_adapter.fetch_regional_insights(window_hours=24, k_min=5)
     _raise_analytics_source_unavailable()
 
 
