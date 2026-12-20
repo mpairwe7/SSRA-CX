@@ -843,3 +843,17 @@ def test_p0_fail_closed_crypto_and_realm_split(monkeypatch: pytest.MonkeyPatch) 
     assert enc.decrypt_field(ct) == "1002001234"
     with pytest.raises(SSRAError):
         enc.decrypt_field("vault:v1:AAAA")
+
+    import base64
+    import hashlib
+    import os
+
+    from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+
+    legacy_key = hashlib.sha256(("k" * 32).encode("utf-8")).digest()
+    legacy_nonce = os.urandom(12)
+    legacy_ct = AESGCM(legacy_key).encrypt(legacy_nonce, b"1002009999", b"ssra-identity-link")
+    legacy_env = "vault:v1:" + base64.urlsafe_b64encode(legacy_nonce + legacy_ct).decode("ascii")
+    assert enc.decrypt_field(legacy_env) == "1002009999"
+    rewrapped = enc.rewrap_ciphertext(legacy_env)
+    assert enc.decrypt_field(rewrapped) == "1002009999"

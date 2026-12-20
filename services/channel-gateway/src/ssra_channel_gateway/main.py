@@ -58,9 +58,12 @@ def verify_webhook_hmac(
     signed_bytes = payload
     if timestamp_header is not None and timestamp_header.strip() != "":
         raw_ts = timestamp_header.strip()
-        if not raw_ts.isdigit():
+        if not raw_ts.isascii() or not raw_ts.isdigit() or len(raw_ts) > 12:
             return False
-        ts_val = int(raw_ts)
+        try:
+            ts_val = int(raw_ts)
+        except (ValueError, OverflowError):
+            return False
         current = time.time() if now_epoch is None else now_epoch
         if abs(current - ts_val) > max_skew_seconds:
             return False

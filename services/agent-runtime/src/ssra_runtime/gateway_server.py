@@ -229,6 +229,7 @@ def create_agentgateway_app(
                     }
                 },
             )
+        _rollover_spend_if_new_juba_day()
         if state["daily_spend_usd"] + delta > daily_usd_cap:
             return JSONResponse(
                 status_code=429,
@@ -275,6 +276,7 @@ def create_agentgateway_app(
                     "Legacy Mcp-Session-Id header is prohibited by stateless MCP 2026-07-28 (SEP-2567)",
                     status_code=400,
                 )
+            _rollover_spend_if_new_juba_day()
             if state["daily_spend_usd"] >= daily_usd_cap:
                 raise SSRAError(
                     McpErrorCode.RATE_LIMITED,
@@ -577,6 +579,7 @@ def create_agentgateway_app(
             out_rate = _env_float("SSRA_LLM_OUTPUT_COST_PER_1K_USD", 0.0)
             est_cost = (in_tok / 1000.0) * in_rate + (out_tok / 1000.0) * out_rate
             if est_cost > 0.0 and math.isfinite(est_cost):
+                _rollover_spend_if_new_juba_day()
                 state["daily_spend_usd"] = round(state["daily_spend_usd"] + est_cost, 6)
                 record_gateway_spend(
                     daily_spend_usd=state["daily_spend_usd"],

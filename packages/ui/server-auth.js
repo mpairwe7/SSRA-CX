@@ -412,7 +412,8 @@ export function verifyBackchannelLogoutJwt(
     const algMatchesKey =
       (alg === "EdDSA" && keyType === "ed25519") ||
       (alg === "ES256" && keyType === "ec" && curve === "prime256v1") ||
-      ((alg === "RS256" || alg === "PS256") && keyType === "rsa");
+      (alg === "RS256" && keyType === "rsa") ||
+      (alg === "PS256" && (keyType === "rsa" || keyType === "rsa-pss"));
     if (!algMatchesKey) {
       return { ok: false, error: "INVALID_BACKCHANNEL_LOGOUT_CLAIMS" };
     }

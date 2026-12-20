@@ -8,6 +8,7 @@ and supports zero-downtime key rotation (`rewrap_ciphertext`).
 from __future__ import annotations
 
 import base64
+import hashlib
 import hmac
 import os
 import re
@@ -50,10 +51,16 @@ class OpenBaoTransitEncryptor:
         self._blind_index_key = _derive_subkey(seed, b"ssra-openbao-blind-index-v1")
         self._key_version = key_version
         self._keyring: dict[int, AESGCM] = {key_version: AESGCM(self._key)}
+        self._legacy_keyring: dict[int, AESGCM] = {
+            key_version: AESGCM(hashlib.sha256(seed).digest())
+        }
         if previous_keys:
             for ver, mat in previous_keys.items():
-                k_bytes = _derive_subkey(mat.encode("utf-8"), b"ssra-openbao-aes256gcm-v1")
-                self._keyring[int(ver)] = AESGCM(k_bytes)
+                mat_bytes = mat.encode("utf-8")
+                self._keyring[int(ver)] = AESGCM(
+                    _derive_subkey(mat_bytes, b"ssra-openbao-aes256gcm-v1")
+                )
+                self._legacy_keyring[int(ver)] = AESGCM(hashlib.sha256(mat_bytes).digest())
 
     def encrypt_field(self, plaintext: str, *, context: str = "ssra-identity-link") -> str:
         nonce = os.urandom(_GCM_NONCE_LEN)
@@ -84,7 +91,14 @@ class OpenBaoTransitEncryptor:
             if len(raw) < _GCM_NONCE_LEN + _GCM_MIN_CT_AND_TAG_LEN:
                 raise ValueError("Truncated AES-GCM payload")
             nonce, ct = raw[:_GCM_NONCE_LEN], raw[_GCM_NONCE_LEN:]
-            pt = cipher.decrypt(nonce, ct, context.encode("utf-8"))
+            aad = context.encode("utf-8")
+            try:
+                pt = cipher.decrypt(nonce, ct, aad)
+            except Exception:
+                legacy_cipher = self._legacy_keyring.get(ver)
+                if legacy_cipher is None:
+                    raise
+                pt = legacy_cipher.decrypt(nonce, ct, aad)
             return pt.decode("utf-8")
         except Exception as exc:
             raise SSRAError(

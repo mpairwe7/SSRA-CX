@@ -427,17 +427,23 @@ def test_p0_webhook_production_secret_and_timestamp_replay_guard(
         b'{"message_id":"ts_1","channel":"whatsapp","sender_ref":"s1","text":"hi","locale":"en"}'
     )
     ts_now = str(int(time.time()))
+    ts_stale = str(int(ts_now) - 600)
     sig_ok = (
         "sha256="
         + hmac.new(
             secret.encode("utf-8"), f"{ts_now}.".encode("ascii") + payload, hashlib.sha256
         ).hexdigest()
     )
-    assert verify_webhook_hmac(payload, sig_ok, secret, timestamp_header=ts_now) is True
-    assert (
-        verify_webhook_hmac(payload, sig_ok, secret, timestamp_header=str(int(ts_now) - 600))
-        is False
+    sig_stale = (
+        "sha256="
+        + hmac.new(
+            secret.encode("utf-8"), f"{ts_stale}.".encode("ascii") + payload, hashlib.sha256
+        ).hexdigest()
     )
+    assert verify_webhook_hmac(payload, sig_ok, secret, timestamp_header=ts_now) is True
+    assert verify_webhook_hmac(payload, sig_stale, secret, timestamp_header=ts_stale) is False
+    assert verify_webhook_hmac(payload, sig_ok, secret, timestamp_header=ts_stale) is False
+    assert verify_webhook_hmac(payload, sig_ok, secret, timestamp_header="9" * 5000) is False
 
     app = create_channel_gateway_app(require_signature=True, require_timestamp=True)
     client = AsgiTestClient(app)
@@ -446,7 +452,15 @@ def test_p0_webhook_production_secret_and_timestamp_replay_guard(
         client.post(
             "/v1/webhooks/inbound",
             content=payload,
-            headers={"X-Hub-Signature-256": sig_ok, "X-Hub-Timestamp": str(int(ts_now) - 600)},
+            headers={"X-Hub-Signature-256": sig_stale, "X-Hub-Timestamp": ts_stale},
+        ).status_code
+        == 401
+    )
+    assert (
+        client.post(
+            "/v1/webhooks/inbound",
+            content=payload,
+            headers={"X-Hub-Signature-256": sig_ok, "X-Hub-Timestamp": ts_stale},
         ).status_code
         == 401
     )

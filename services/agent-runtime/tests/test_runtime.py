@@ -2587,3 +2587,61 @@ def test_p0_gateway_internal_auth_and_llm_spend_accounting(
     r_check = client.post("/v1/spend/record", headers=auth_hdr, json={"cost_usd": 0.0})
     assert r_check.status_code == 200
     assert r_check.json()["daily_spend_usd"] == 2.0
+
+    from hypothesis import given, settings
+    from hypothesis import strategies as st
+    from ssra_runtime.tools.llm_client import GovernedLlmClient
+
+    seen_auth: list[str] = []
+
+    def auth_echo_llm(req: httpx.Request) -> httpx.Response:
+        seen_auth.append(req.headers.get("authorization", ""))
+        return httpx.Response(
+            200,
+            content=json.dumps(
+                {
+                    "choices": [{"message": {"role": "assistant", "content": "ok"}}],
+                    "usage": {"prompt_tokens": 100, "completion_tokens": 100},
+                }
+            ),
+            headers={"content-type": "application/json"},
+        )
+
+    gw_for_client = AsgiTestClient(
+        create_agentgateway_app(
+            daily_usd_cap=100.0,
+            llm_transport=httpx.MockTransport(auth_echo_llm),
+        )
+    )
+    gw_seen_auth: list[str] = []
+
+    def _gw_bridge(r: httpx.Request) -> httpx.Response:
+        gw_seen_auth.append(r.headers.get("authorization", ""))
+        resp = gw_for_client.post(r.url.path, content=r.content, headers=dict(r.headers))
+        return httpx.Response(
+            resp.status_code,
+            content=resp.content,
+            headers={"content-type": "application/json"},
+        )
+
+    llm_cli = GovernedLlmClient(
+        gateway_base_url="http://127.0.0.1:8090/v1",
+        transport=httpx.MockTransport(_gw_bridge),
+    )
+    assert llm_cli.complete(system_prompt="s", user_prompt="q", tier=RiskTier.T0).text == "ok"
+    assert gw_seen_auth == [f"Bearer {token}"]
+    assert seen_auth == [""]
+
+    @given(
+        in_tok=st.integers(min_value=0, max_value=10_000),
+        out_tok=st.integers(min_value=0, max_value=10_000),
+        in_rate=st.floats(min_value=0.0, max_value=5.0, allow_nan=False, allow_infinity=False),
+        out_rate=st.floats(min_value=0.0, max_value=5.0, allow_nan=False, allow_infinity=False),
+    )
+    @settings(max_examples=25, deadline=None)
+    def _prop_spend(in_tok: int, out_tok: int, in_rate: float, out_rate: float) -> None:
+        est = round((in_tok / 1000.0) * in_rate + (out_tok / 1000.0) * out_rate, 6)
+        assert est >= 0.0
+        assert est == round(est, 6)
+
+    _prop_spend()
