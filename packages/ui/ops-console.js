@@ -612,8 +612,21 @@ export function renderOpsDashboardHtml(rawPathname, nonce, publicWebOrigin, opti
   const keycloakSsoEnabled = Boolean(options?.keycloakSsoEnabled);
   const authError = String(options?.authError ?? "").trim();
   const nextPath = String(options?.nextPath ?? "").trim();
+  const evalSummaryJson = (() => {
+    if (isAuthRoute(currentPath)) return "null";
+    try {
+      return JSON.stringify(options?.evalSummary ?? null)
+        .replace(/</g, "\\u003c")
+        .replace(/>/g, "\\u003e")
+        .replace(/&/g, "\\u0026")
+        .replace(/\u2028/g, "\\u2028")
+        .replace(/\u2029/g, "\\u2029");
+    } catch {
+      return "null";
+    }
+  })();
   const rawHtml = `<!DOCTYPE html>
-<html lang="en" data-theme="light" data-rail-mode="always-open">
+<html lang="en" data-theme="light" data-rail-mode="always-open" data-density="default">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content" />
@@ -648,13 +661,6 @@ export function renderOpsDashboardHtml(rawPathname, nonce, publicWebOrigin, opti
     }
     @font-face {
       font-family: "IBM Plex Mono";
-      src: url("/fonts/IBMPlexMono-Light.woff2") format("woff2");
-      font-weight: 300;
-      font-style: normal;
-      font-display: swap;
-    }
-    @font-face {
-      font-family: "IBM Plex Mono";
       src: url("/fonts/IBMPlexMono-Regular.woff2") format("woff2");
       font-weight: 400;
       font-style: normal;
@@ -667,14 +673,27 @@ export function renderOpsDashboardHtml(rawPathname, nonce, publicWebOrigin, opti
     :root[data-theme="light"] {
       color-scheme: light;
       --ops-font-sans: "IBM Plex Sans", "Aptos", "Avenir Next", "Segoe UI", -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+      --ops-font-sans-rtl: "IBM Plex Sans Arabic", "Noto Sans Arabic", "Geeza Pro", "Segoe UI", Tahoma, sans-serif;
       --ops-font-mono: "IBM Plex Mono", "Cascadia Code", "SFMono-Regular", "Fira Code", monospace;
-      --ops-text-xl: 28px;
+      --space-1: 4px; --space-2: 8px; --space-3: 12px; --space-4: 16px;
+      --space-5: 20px; --space-6: 24px; --space-8: 32px; --space-10: 40px; --space-12: 48px;
+      --offset-icon-text: 6px; --offset-badge-nudge: 2px; --offset-border-align: -1px;
+      --lh-tight: 1.15; --lh-heading: 1.25; --lh-section: 1.35; --lh-card: 1.4;
+      --lh-body: 1.45; --lh-data: 1.4; --lh-meta: 1.35; --lh-rtl-body: 1.65; --lh-rtl-data: 1.6; --lh-rtl-meta: 1.55;
+      --ops-text-xl: clamp(1.5rem, 1.25rem + 0.7vw, 1.875rem);
       --ops-band: 24px;
-      --ops-cell-py: 12px;
+      --ops-grid-gap: 16px;
+      --ops-cell-py: 10px;
       --ops-cell-px: 16px;
-      --ops-card-pad: 18px 20px;
+      --ops-row-h: 40px;
+      --ops-control-h: 40px;
+      --ops-topbar-h: 56px;
+      --ops-icon-size: 18px;
+      --ops-table-font: 0.8125rem;
+      --ops-card-pad: 16px 20px;
       --ops-row-pad: 12px 14px;
       --ops-max-w: 1440px;
+      --ops-danger-ink: #FFFFFF;
       --ops-dur-fast: 160ms;
       --ops-dur-base: 200ms;
       --ops-dur-slow: 280ms;
@@ -848,22 +867,46 @@ export function renderOpsDashboardHtml(rawPathname, nonce, publicWebOrigin, opti
     :root { --keyboard-inset: 0px; }
     :root[data-density="compact"] {
       --ops-band: 16px;
-      --ops-cell-py: 8px;
+      --ops-grid-gap: 12px;
+      --ops-cell-py: 6px;
       --ops-cell-px: 12px;
-      --ops-card-pad: 14px 16px;
+      --ops-row-h: 32px;
+      --ops-control-h: 32px;
+      --ops-topbar-h: 52px;
+      --ops-icon-size: 16px;
+      --ops-table-font: 0.75rem;
+      --ops-card-pad: 12px 16px;
       --ops-row-pad: 8px 12px;
     }
-    html { scroll-padding-top: 76px; }
+    :root[data-density="comfortable"] {
+      --ops-band: 32px;
+      --ops-grid-gap: 20px;
+      --ops-cell-py: 14px;
+      --ops-cell-px: 20px;
+      --ops-row-h: 48px;
+      --ops-control-h: 44px;
+      --ops-topbar-h: 64px;
+      --ops-icon-size: 20px;
+      --ops-table-font: 0.875rem;
+      --ops-card-pad: 24px;
+      --ops-row-pad: 14px 16px;
+    }
+    html { scroll-padding-top: calc(var(--ops-topbar-actual-h, var(--ops-topbar-h)) + var(--space-5)); }
     html, body {
       margin: 0; padding: 0; min-height: 100dvh;
-      font-family: var(--ops-font-sans); font-feature-settings: "cv11", "ss01";
+      font-family: var(--ops-font-sans); font-variant-numeric: tabular-nums lining-nums;
       -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale;
       -webkit-text-size-adjust: 100%; text-size-adjust: 100%;
       background: var(--bg-0); color: var(--text-1);
     }
+    :root[dir="rtl"] body { font-family: var(--ops-font-sans-rtl); line-height: var(--lh-rtl-body); }
+    :root[dir="rtl"] * { letter-spacing: 0 !important; }
+    :root[dir="rtl"] .ops-table, :root[dir="rtl"] .ops-stat-label { line-height: var(--lh-rtl-data); font-size: 0.875rem; }
+    :root[dir="rtl"] .ops-meta-xs, :root[dir="rtl"] .ops-table th { line-height: var(--lh-rtl-meta); font-size: 0.8125rem; }
+    :root[dir="rtl"] .ops-stat-value, :root[dir="rtl"] .ops-page-head h1, :root[dir="rtl"] .ops-panel-head h2 { font-weight: 500; }
     ::selection { background: var(--accent-soft); color: var(--text-0); }
     input, textarea { caret-color: var(--accent); }
-    code, kbd { font-family: var(--ops-font-mono); font-size: 0.92em; font-weight: 400; }
+    code, kbd { font-family: var(--ops-font-mono); font-size: max(0.75rem, 0.92em); font-weight: 400; font-variant-numeric: tabular-nums lining-nums slashed-zero; }
 
     .ops-sr-only {
       position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
@@ -908,6 +951,7 @@ export function renderOpsDashboardHtml(rawPathname, nonce, publicWebOrigin, opti
       --rail-w: var(--rail-w-expanded);
     }
     .staff-shell-content {
+      container-type: inline-size; container-name: workspace;
       margin-inline-start: var(--rail-w);
       transition: margin-inline-start var(--ops-dur-slow) var(--ops-ease-out);
       min-height: 100dvh; min-width: 0; display: flex; flex-direction: column;
@@ -932,8 +976,8 @@ export function renderOpsDashboardHtml(rawPathname, nonce, publicWebOrigin, opti
     :root[data-theme="high-contrast"] .staff-rail { border-inline-end: 1px solid var(--border-0); }
 
     .staff-rail-head {
-      display: flex; align-items: center; justify-content: space-between; gap: 4px;
-      min-height: 60px; padding: 10px 8px 6px 14px; flex: none;
+      display: flex; align-items: center; justify-content: space-between; gap: var(--space-1);
+      min-height: 60px; padding-block: 10px 6px; padding-inline: 14px 8px; flex: none;
     }
     .staff-brand {
       display: flex; align-items: center; gap: 10px; min-width: 0;
@@ -951,7 +995,7 @@ export function renderOpsDashboardHtml(rawPathname, nonce, publicWebOrigin, opti
     }
     .staff-rail.is-expanded .staff-brand-text { opacity: 1; }
     .staff-brand-sub {
-      font-size: 0.72rem; font-weight: 400; letter-spacing: 0; color: var(--rail-muted);
+      font-size: 0.75rem; font-weight: 400; letter-spacing: 0; color: var(--rail-muted);
       overflow: hidden; text-overflow: ellipsis;
     }
     .staff-rail-pin {
@@ -966,7 +1010,7 @@ export function renderOpsDashboardHtml(rawPathname, nonce, publicWebOrigin, opti
 
     .staff-rail-search { flex: none; padding: 4px 8px 8px; }
     .ops-cmdk-trigger {
-      width: 100%; min-height: 40px; padding: 0 14px 0 12px; border-radius: 999px;
+      width: 100%; min-height: 40px; padding-block: 0; padding-inline: 12px 14px; border-radius: 999px;
       background: var(--rail-field); border: 1px solid transparent; color: var(--rail-text);
       font: inherit; font-size: 0.8125rem; font-weight: 400; cursor: pointer;
       display: flex; align-items: center; justify-content: space-between; gap: 8px;
@@ -976,7 +1020,7 @@ export function renderOpsDashboardHtml(rawPathname, nonce, publicWebOrigin, opti
     .ops-cmdk-trigger:active { background: var(--rail-active); }
     .ops-cmdk-trigger > span:first-child { display: inline-flex; align-items: center; gap: 10px; min-width: 0; white-space: nowrap; }
     .ops-cmdk-trigger-text { color: rgba(255, 255, 255, 0.9); overflow: hidden; text-overflow: ellipsis; }
-    .ops-kbd { font: inherit; font-size: 0.72rem; font-weight: 400; color: var(--text-3); white-space: nowrap; }
+    .ops-kbd { font: inherit; font-size: 0.75rem; font-weight: 400; color: var(--text-3); white-space: nowrap; }
     .ops-cmdk-kbd { color: var(--rail-muted); opacity: 0; transition: opacity var(--ops-dur-fast) var(--ops-ease); }
     .ops-cmdk-trigger:hover .ops-cmdk-kbd,
     .ops-cmdk-trigger:focus-visible .ops-cmdk-kbd { opacity: 1; }
@@ -1024,7 +1068,7 @@ export function renderOpsDashboardHtml(rawPathname, nonce, publicWebOrigin, opti
     .staff-rail-foot { flex: none; padding: 8px; position: relative; }
     .staff-acct-trigger {
       width: 100%; min-height: 48px; display: flex; align-items: center; gap: 10px;
-      padding: 4px 10px 4px 4px; border-radius: 999px; background: transparent; border: 1px solid transparent;
+      padding-block: 4px; padding-inline: 4px 10px; border-radius: 999px; background: transparent; border: 1px solid transparent;
       color: var(--rail-text); cursor: pointer; text-align: start; font: inherit;
       transition: background-color var(--ops-dur-fast) var(--ops-ease);
     }
@@ -1043,13 +1087,13 @@ export function renderOpsDashboardHtml(rawPathname, nonce, publicWebOrigin, opti
     .staff-acct-name,
     .staff-acct-role { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .staff-acct-name { font-size: 0.8125rem; font-weight: 500; color: var(--rail-text); }
-    .staff-acct-role { font-size: 0.72rem; color: var(--rail-muted); }
+    .staff-acct-role { font-size: 0.75rem; color: var(--rail-muted); }
     .staff-acct-chevron { display: inline-flex; flex: none; color: var(--rail-muted); }
     .staff-rail.is-collapsed .staff-acct-trigger { justify-content: center; padding-inline: 0; }
     .staff-rail.is-collapsed .staff-acct-meta,
     .staff-rail.is-collapsed .staff-acct-chevron { display: none; }
     .staff-acct-menu {
-      position: absolute; bottom: calc(100% + 6px); left: 8px; right: 8px;
+      position: absolute; bottom: calc(100% + 6px); inset-inline: 8px;
       background: var(--ops-panel); color: var(--text-0); border: 1px solid var(--border-0);
       border-radius: 16px; box-shadow: var(--shadow-lg); padding: 6px;
       display: none; flex-direction: column; gap: 2px; z-index: 45;
@@ -1072,23 +1116,27 @@ export function renderOpsDashboardHtml(rawPathname, nonce, publicWebOrigin, opti
     .call-console-bar {
       position: sticky; top: 0; z-index: 20;
       display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap;
-      gap: 8px 16px; min-height: 56px; padding: max(8px, env(safe-area-inset-top)) max(32px, env(safe-area-inset-right)) 8px max(32px, env(safe-area-inset-left));
+      gap: var(--space-2) var(--space-4); min-height: var(--ops-topbar-h);
+      padding-block: max(8px, env(safe-area-inset-top)) 8px;
+      padding-inline: max(32px, env(safe-area-inset-inline-start)) max(32px, env(safe-area-inset-inline-end));
       background: var(--topbar-bg); border-bottom: 1px solid var(--border-0);
       -webkit-backdrop-filter: saturate(180%) blur(12px); backdrop-filter: saturate(180%) blur(12px);
       font-size: 0.8125rem;
     }
-    .call-bar-left, .call-bar-right { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; min-width: 0; }
-    .call-bar-left { flex: 1 1 360px; column-gap: 0; row-gap: 2px; }
+    .call-bar-left, .call-bar-right { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2); min-width: 0; }
+    .call-bar-left { flex: 1 1 360px; gap: 2px var(--space-3); }
     .call-bar-right { flex: none; margin-inline-start: auto; }
-    .presence-pill { display: inline-flex; align-items: center; gap: 8px; font-weight: 500; color: var(--ops-warn-ink); }
+    .presence-pill { display: inline-flex; align-items: center; gap: var(--offset-icon-text); font-weight: 500; color: var(--ops-warn-ink); }
     .presence-pill.is-authenticated { color: var(--ops-good-ink); }
     .presence-icon { display: inline-flex; flex: none; }
-    #ops-presence-note { margin-inline-start: 20px; color: var(--text-2); }
+    #ops-presence-note { color: var(--text-2); }
 
     /* Page layout & header */
     .ops-page {
       max-width: var(--ops-max-w); width: 100%; margin: 0 auto;
-      padding: 28px 32px 64px; color: var(--text-1);
+      padding-block: var(--space-6) max(var(--space-12), env(safe-area-inset-bottom));
+      padding-inline: max(var(--space-8), env(safe-area-inset-inline-start)) max(var(--space-8), env(safe-area-inset-inline-end));
+      color: var(--text-1);
     }
     .ops-page > * + * { margin-top: var(--ops-band); }
     .ops-page-head {
@@ -1142,48 +1190,68 @@ export function renderOpsDashboardHtml(rawPathname, nonce, publicWebOrigin, opti
     .ops-btn.gold:hover,
     a.ops-btn.primary:hover { background: var(--btn-primary-hover); box-shadow: var(--shadow-sm); }
 
-    /* KPI cards */
+    .ops-grid { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: var(--ops-grid-gap); }
+    .ops-span-3 { grid-column: span 3; }
+    .ops-span-4 { grid-column: span 4; }
+    .ops-span-6 { grid-column: span 6; }
+    .ops-span-8 { grid-column: span 8; }
+    .ops-span-12 { grid-column: span 12; }
+
     .ops-stat-grid {
-      display: grid; grid-template-columns: repeat(var(--ops-stat-cols, 3), minmax(0, 1fr)); gap: 16px;
+      display: grid; grid-template-columns: repeat(var(--ops-stat-cols, 3), minmax(0, 1fr)); gap: var(--ops-grid-gap);
     }
     .ops-stat-grid.cols-3 { --ops-stat-cols: 3; }
     .ops-stat-grid.cols-4,
     .ov-stats { --ops-stat-cols: 4; }
-    @media (max-width: 1180px) { .ops-stat-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-    @media (max-width: 640px) { .ops-stat-grid { grid-template-columns: minmax(0, 1fr); } }
+    @container workspace (max-width: 960px) {
+      .ops-stat-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .ops-span-3, .ops-span-4 { grid-column: span 6; }
+      .ops-span-8 { grid-column: span 12; }
+    }
+    @container workspace (max-width: 560px) {
+      .ops-stat-grid { grid-template-columns: minmax(0, 1fr); }
+      .ops-grid > * { grid-column: span 12; }
+    }
     .ops-stat {
-      position: relative; display: flex; flex-direction: column; gap: 6px; min-width: 0;
+      position: relative; display: flex; flex-direction: column; gap: var(--offset-icon-text); min-width: 0;
       padding: var(--ops-card-pad); border-radius: 16px;
       background: var(--ops-panel); border: 1px solid var(--border-0); box-shadow: var(--shadow-sm);
       text-decoration: none; color: inherit;
       transition: border-color var(--ops-dur-fast) var(--ops-ease), box-shadow var(--ops-dur-base) var(--ops-ease), transform 140ms var(--ops-spring);
     }
+    @supports (grid-template-rows: subgrid) {
+      .ops-stat-grid:has(.ops-sparkline) .ops-stat { display: grid; grid-row: span 4; grid-template-rows: subgrid; row-gap: var(--offset-icon-text); }
+      .ops-stat-grid:not(:has(.ops-sparkline)) .ops-stat { display: grid; grid-row: span 3; grid-template-rows: subgrid; row-gap: var(--offset-icon-text); }
+    }
     a.ops-stat:hover { border-color: var(--border-1); box-shadow: var(--shadow-md); }
     a.ops-stat:active { transform: scale(0.99); }
     .ops-stat-label {
-      display: flex; align-items: center; justify-content: space-between; gap: 8px;
-      font-size: 0.8125rem; font-weight: 500; line-height: 1.35; color: var(--text-2);
+      display: flex; align-items: center; justify-content: space-between; gap: var(--space-2);
+      font-size: 0.8125rem; font-weight: 500; line-height: var(--lh-section); color: var(--text-2);
     }
     .ops-stat-go {
       display: inline-flex; flex: none; color: var(--text-3); opacity: 0; transform: translate(-2px, 2px);
       transition: opacity var(--ops-dur-fast) var(--ops-ease), transform var(--ops-dur-base) var(--ops-ease-out), color var(--ops-dur-fast) var(--ops-ease);
     }
+    :root[dir="rtl"] .ops-stat-go { transform: translate(2px, 2px) scaleX(-1); }
     a.ops-stat:hover .ops-stat-go,
     a.ops-stat:focus-visible .ops-stat-go { opacity: 1; transform: none; color: var(--accent); }
+    :root[dir="rtl"] a.ops-stat:hover .ops-stat-go,
+    :root[dir="rtl"] a.ops-stat:focus-visible .ops-stat-go { transform: scaleX(-1); }
     @media (hover: none) { .ops-stat-go { opacity: 1; transform: none; } }
     .ops-stat-row { display: flex; align-items: baseline; justify-content: space-between; gap: 4px 12px; flex-wrap: wrap; }
     .ops-stat-value {
-      font-size: var(--ops-text-xl); line-height: 1.15; font-weight: 600; letter-spacing: -0.02em;
-      color: var(--text-0); font-variant-numeric: tabular-nums;
+      font-size: var(--ops-text-xl); line-height: var(--lh-tight); font-weight: 600; letter-spacing: -0.02em;
+      color: var(--text-0); font-variant-numeric: tabular-nums lining-nums;
     }
     .ops-stat-unit { font-size: 0.875rem; font-weight: 400; letter-spacing: 0; color: var(--text-2); white-space: pre; }
     .ops-delta {
-      display: inline-flex; align-items: center; gap: 4px;
-      font-size: 0.78rem; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--text-2);
+      display: inline-flex; align-items: center; gap: var(--space-1);
+      font-size: 0.75rem; font-weight: 600; font-variant-numeric: tabular-nums lining-nums; color: var(--text-2);
     }
     .ops-delta.is-good { color: var(--ops-good-ink); }
     .ops-delta.is-bad { color: var(--ops-bad-ink); }
-    .ops-stat-hint { font-size: 0.78rem; line-height: 1.45; color: var(--text-3); }
+    .ops-stat-hint { font-size: 0.75rem; line-height: var(--lh-body); color: var(--text-3); font-variant-numeric: tabular-nums lining-nums; }
     .ops-sparkline { display: block; width: 100%; height: 36px; margin-top: 6px; color: var(--accent); overflow: visible; }
 
     /* Cards, two-column layouts and card headers */
@@ -1207,13 +1275,13 @@ export function renderOpsDashboardHtml(rawPathname, nonce, publicWebOrigin, opti
     /* Status readings: plain text, meaning carried by a text-safe ink (no capsules). */
     .ops-chip,
     .ov-chip {
-      display: inline-flex; align-items: center; gap: 6px; padding: 0; border: 0; border-radius: 0; background: none;
-      font-size: 0.8125rem; font-weight: 500; line-height: 1.4; color: var(--text-2);
+      display: inline-flex; align-items: center; gap: var(--offset-icon-text); padding: 0; border: 0; border-radius: 0; background: none;
+      font-size: 0.8125rem; font-weight: 500; line-height: var(--lh-data); color: var(--text-2);
     }
     .ops-chip svg, .ov-chip svg { flex: none; }
-    .ops-chip + .ops-chip { margin-inline-start: 20px; }
+    .ops-chip-row { display: inline-flex; align-items: center; flex-wrap: wrap; gap: var(--space-2) var(--space-4); }
     .ops-page-actions > .ops-chip,
-    .ops-page-actions > .ops-fresh { margin-inline-end: 8px; }
+    .ops-page-actions > .ops-fresh { margin-inline-end: var(--space-2); }
     .ops-chip.good, .ops-chip.is-good, .ov-chip.good { color: var(--ops-good-ink); }
     .ops-chip.warn, .ops-chip.is-warn, .ov-chip.warn { color: var(--ops-warn-ink); }
     .ops-chip.bad, .ops-chip.is-danger { color: var(--ops-bad-ink); }
@@ -1223,15 +1291,20 @@ export function renderOpsDashboardHtml(rawPathname, nonce, publicWebOrigin, opti
     .ops-fresh-dot.is-stale { background: var(--text-3); }
     .ops-meta-xs { font-size: 0.75rem; color: var(--text-3); }
 
-    /* Tables */
-    .ops-table { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 0.8125rem; color: var(--text-1); font-variant-numeric: tabular-nums; }
+    .ops-table-scroll { overflow-x: auto; max-block-size: min(70dvh, 720px); }
+    .ops-table { width: 100%; border-collapse: separate; border-spacing: 0; font-size: var(--ops-table-font); color: var(--text-1); font-variant-numeric: tabular-nums lining-nums; }
     .ops-table th, .ops-table td {
-      padding: var(--ops-cell-py) var(--ops-cell-px); text-align: start; vertical-align: middle; border-bottom: 1px solid var(--ops-hairline);
+      min-height: var(--ops-row-h); padding: var(--ops-cell-py) var(--ops-cell-px); text-align: start; vertical-align: middle; border-bottom: 1px solid var(--ops-hairline);
     }
     .ops-table th {
+      position: sticky; inset-block-start: 0; z-index: 2;
       padding-block: 10px; background: var(--ops-inset); border-bottom-color: var(--border-0);
-      font-size: 0.75rem; font-weight: 500; color: var(--text-3); white-space: nowrap;
+      font-size: 0.75rem; font-weight: 500; line-height: var(--lh-meta); color: var(--text-3); white-space: nowrap;
     }
+    .ops-table th:first-child, .ops-table td:first-child { position: sticky; inset-inline-start: 0; z-index: 1; background: var(--ops-panel); border-inline-end: 1px solid var(--ops-hairline); }
+    .ops-table th:first-child { background: var(--ops-inset); z-index: 3; }
+    .ops-table tbody tr:hover td:first-child { background: linear-gradient(var(--ops-row-hover), var(--ops-row-hover)), var(--ops-panel); }
+    .ops-table .is-num { text-align: end; font-variant-numeric: tabular-nums lining-nums; white-space: nowrap; }
     .ops-panel-body > .ops-table:only-child th:first-child,
     .ops-panel-body > .ops-table:only-child td:first-child { padding-inline-start: 20px; }
     .ops-panel-body > .ops-table:only-child th:last-child,
@@ -1267,8 +1340,7 @@ export function renderOpsDashboardHtml(rawPathname, nonce, publicWebOrigin, opti
     }
     .ov-review-list > .ov-review-item:not(.is-clickable):first-child { padding-top: 0; }
     .ov-review-list > .ov-review-item:not(.is-clickable):last-child { padding-bottom: 0; border-bottom-color: transparent; }
-    .ov-review-top { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; row-gap: 4px; }
-    .ov-review-top > * + * { margin-inline-start: 20px; }
+    .ov-review-top { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: var(--space-1) var(--space-4); }
     .ops-ticket-title { font-size: 0.875rem; font-weight: 500; color: var(--text-0); }
     .ops-review-link { justify-self: start; font-size: 0.875rem; font-weight: 500; color: var(--text-0); text-decoration: none; }
     .ops-review-link:hover { color: var(--accent); text-decoration: underline; text-underline-offset: 2px; }
@@ -1456,6 +1528,7 @@ export function renderOpsDashboardHtml(rawPathname, nonce, publicWebOrigin, opti
     .ops-breadcrumb a:hover { color: var(--accent); text-decoration: underline; text-underline-offset: 3px; }
     .ops-breadcrumb-cur { color: var(--text-0); font-weight: 500; overflow: hidden; text-overflow: ellipsis; max-width: 24ch; }
     .ops-breadcrumb-sep { display: inline-flex; color: var(--text-3); opacity: 0.7; }
+    :root[dir="rtl"] .ops-breadcrumb-sep { transform: scaleX(-1); }
     @media (max-width: 1120px) { .ops-breadcrumb { display: none; } }
 
     .ops-icon-btn {
@@ -1473,11 +1546,12 @@ export function renderOpsDashboardHtml(rawPathname, nonce, publicWebOrigin, opti
       display: inline-flex; align-items: center; justify-content: center;
       min-width: 18px; height: 18px; padding: 0 5px; border-radius: 999px;
       background: var(--btn-primary-bg); color: var(--btn-primary-ink);
-      font-size: 0.6875rem; font-weight: 600; line-height: 1; font-variant-numeric: tabular-nums;
+      font-size: 0.75rem; font-weight: 600; line-height: 1; font-variant-numeric: tabular-nums lining-nums;
+      transform: translateY(calc(var(--offset-badge-nudge) * -0.5));
     }
     .ops-notif-badge.is-zero { display: none; }
     .ops-btn.danger {
-      background: var(--ops-bad-ink); border-color: transparent; color: #FFFFFF;
+      background: var(--ops-bad-ink); border-color: transparent; color: var(--ops-danger-ink);
     }
     .ops-btn.danger:hover { filter: brightness(0.92); box-shadow: var(--shadow-sm); }
     .ops-btn[disabled], .ops-icon-btn[disabled] { opacity: 0.55; cursor: not-allowed; transform: none; }
@@ -1517,7 +1591,7 @@ export function renderOpsDashboardHtml(rawPathname, nonce, publicWebOrigin, opti
     .ops-notif-tab[aria-selected="true"] {
       background: var(--accent-soft); border-color: var(--accent); color: var(--accent);
     }
-    .ops-tab-count { font-size: 0.72rem; font-weight: 600; font-variant-numeric: tabular-nums; opacity: 0.85; }
+    .ops-tab-count { font-size: 0.75rem; font-weight: 600; font-variant-numeric: tabular-nums lining-nums; opacity: 0.85; }
     .ops-notif-bulk {
       display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px;
       padding: 8px 16px; background: var(--ops-inset); border-bottom: 1px solid var(--ops-hairline);
@@ -1560,11 +1634,11 @@ export function renderOpsDashboardHtml(rawPathname, nonce, publicWebOrigin, opti
       display: grid; gap: 10px; font-size: 0.8rem; line-height: 1.5; color: var(--text-1);
     }
     .ops-notif-detail p { margin: 0; }
-    .ops-notif-meta-row { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 6px; font-size: 0.74rem; color: var(--text-3); }
-    .ops-notif-row-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+    .ops-notif-meta-row { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: var(--offset-icon-text); font-size: 0.75rem; color: var(--text-3); }
+    .ops-notif-row-actions { display: flex; align-items: center; flex-wrap: wrap; gap: var(--offset-icon-text); }
     .ops-notif-foot {
       padding: 10px 16px; border-top: 1px solid var(--ops-hairline); background: var(--ops-inset);
-      font-size: 0.74rem; color: var(--text-3); display: flex; justify-content: space-between; align-items: center; gap: 8px;
+      font-size: 0.75rem; color: var(--text-3); display: flex; justify-content: space-between; align-items: center; gap: var(--space-2);
     }
 
     /* Accessible Confirmation & Shortcuts Modals */
@@ -1657,8 +1731,8 @@ export function renderOpsDashboardHtml(rawPathname, nonce, publicWebOrigin, opti
     .mobile-nav-btn { display: none; }
     .ops-mobile-backdrop { display: none; position: fixed; inset: 0; background: var(--scrim); z-index: 25; }
     @media (pointer: coarse), (max-width: 820px) {
-      .staff-rail-pin, .ops-cmdk-trigger, .ops-btn, .ops-icon-btn, .ops-notif-tab, .ops-notif-bulk-btn, .ops-expand-btn, .staff-acct-item, .staff-rail a.nav-item, .ops-seg-btn, .ops-cmdk-item { min-height: 44px; }
-      .staff-rail-pin, .ops-icon-btn { min-width: 44px; }
+      .staff-rail-pin, .staff-rail-toggle, .ops-cmdk-trigger, .ops-btn, .ops-icon-btn, .ops-notif-tab, .ops-notif-bulk-btn, .ops-expand-btn, .staff-acct-item, .staff-rail a.nav-item, .ops-seg-btn, .ops-cmdk-item { min-height: 44px; min-block-size: 44px; }
+      .staff-rail-pin, .staff-rail-toggle, .ops-icon-btn, .ops-seg-btn { min-width: 44px; min-inline-size: 44px; }
       .signin-input, .ops-draft-textarea, .ops-search-input { font-size: 1rem; }
     }
     @media (max-width: 820px) {
@@ -1788,7 +1862,8 @@ export function renderOpsDashboardHtml(rawPathname, nonce, publicWebOrigin, opti
           <hr class="staff-acct-hr" role="separator" />
           <div role="group" aria-label="Layout density">
             <div class="staff-acct-heading" aria-hidden="true">Table &amp; card density</div>
-            <button type="button" class="staff-acct-item" data-set-density="comfortable" role="menuitemradio" aria-checked="true" tabindex="-1"><span>${ICONS.layoutDensity} Comfortable</span><span>${ICONS.check}</span></button>
+            <button type="button" class="staff-acct-item" data-set-density="comfortable" role="menuitemradio" aria-checked="false" tabindex="-1"><span>${ICONS.layoutDensity} Comfortable</span><span></span></button>
+            <button type="button" class="staff-acct-item" data-set-density="default" role="menuitemradio" aria-checked="true" tabindex="-1"><span>${ICONS.layoutDensity} Default</span><span>${ICONS.check}</span></button>
             <button type="button" class="staff-acct-item" data-set-density="compact" role="menuitemradio" aria-checked="false" tabindex="-1"><span>${ICONS.layoutDensity} Compact</span><span></span></button>
           </div>
           <hr class="staff-acct-hr" role="separator" />
@@ -1918,6 +1993,7 @@ export function renderOpsDashboardHtml(rawPathname, nonce, publicWebOrigin, opti
     </div>
   </div>
 
+  <script type="application/json" id="ops-eval-summary">${evalSummaryJson}</script>
   <script nonce="${nonce}">${compactOpsJs(`
     (() => {
       const ICONS = ${JSON.stringify(ICONS)};
@@ -1996,6 +2072,46 @@ export function renderOpsDashboardHtml(rawPathname, nonce, publicWebOrigin, opti
       const initialSession = readStoredSession();
 
       const DENSITY_STORAGE_KEY = "ssra-ops-density";
+      const DENSITY_MODES = ["compact", "default", "comfortable"];
+      function normalizeDensity(raw) {
+        return DENSITY_MODES.includes(raw) ? raw : "default";
+      }
+      function nextDensityMode(cur) {
+        const idx = DENSITY_MODES.indexOf(normalizeDensity(cur));
+        return DENSITY_MODES[(idx + 1) % DENSITY_MODES.length];
+      }
+      const EVAL_SUMMARY = (() => {
+        try {
+          const el = document.getElementById("ops-eval-summary");
+          const parsed = el ? JSON.parse(el.textContent || "null") : null;
+          return parsed && typeof parsed === "object" ? parsed : null;
+        } catch {
+          return null;
+        }
+      })();
+      function finiteNum(val) {
+        return typeof val === "number" && Number.isFinite(val) ? val : null;
+      }
+      function wilsonCi95(passes, total) {
+        if (!Number.isFinite(passes) || !Number.isFinite(total) || total <= 0 || passes < 0 || passes > total) {
+          return null;
+        }
+        const z = 1.959963984540054;
+        const p = passes / total;
+        const denom = 1 + (z * z) / total;
+        const center = (p + (z * z) / (2 * total)) / denom;
+        const margin = (z * Math.sqrt((p * (1 - p)) / total + (z * z) / (4 * total * total))) / denom;
+        return [Math.max(0, center - margin), Math.min(1, center + margin)];
+      }
+      function fmtGatePct(ratio) {
+        if (typeof ratio !== "number" || !Number.isFinite(ratio)) return "—";
+        const pct = ratio * 100;
+        if (ratio < 1 && pct >= 99.995) {
+          return (Math.floor(pct * 100) / 100).toFixed(2) + "%";
+        }
+        const tenths = Math.round(pct * 10);
+        return Math.abs(pct * 10 - tenths) > 1e-6 ? pct.toFixed(2) + "%" : pct.toFixed(1) + "%";
+      }
       const NOTIF_STORAGE_KEY = "ssra-ops-notif-state-v1";
       const POST_LOGOUT_NOTICE_KEY = "ssra-ops-post-logout-notice";
       const AUTH_BROADCAST_CHANNEL_NAME = "ssra-auth-session-v1";
@@ -2267,7 +2383,7 @@ export function renderOpsDashboardHtml(rawPathname, nonce, publicWebOrigin, opti
         session: initialSession,
         themeChoice: readThemeChoice(),
         theme: "light",
-        density: readUiPreference(DENSITY_STORAGE_KEY, "comfortable") === "compact" ? "compact" : "comfortable",
+        density: normalizeDensity(readUiPreference(DENSITY_STORAGE_KEY, "default")),
         railMode: readUiPreference("ssra-ops-rail-mode", "always-open"),
         periodDays: 30,
         degradationLevel: 1,
@@ -2436,15 +2552,16 @@ export function renderOpsDashboardHtml(rawPathname, nonce, publicWebOrigin, opti
         }
         const densityBtn = document.getElementById("ops-density-btn");
         if (densityBtn) {
-          const isCompact = state.density === "compact";
-          densityBtn.setAttribute("aria-pressed", String(isCompact));
+          const curDensity = normalizeDensity(state.density);
+          const nextDensity = nextDensityMode(curDensity);
+          densityBtn.setAttribute("aria-pressed", String(curDensity !== "default"));
           densityBtn.setAttribute(
             "aria-label",
-            isCompact ? "Switch to comfortable density" : "Switch to compact density",
+            "Switch density from " + curDensity + " to " + nextDensity,
           );
           densityBtn.setAttribute(
             "title",
-            isCompact ? "Density: Compact (press d for Comfortable)" : "Density: Comfortable (press d for Compact)",
+            "Density: " + curDensity + " (press d for " + nextDensity + ")",
           );
         }
         document.querySelectorAll("[data-set-density]").forEach((btn) => {
@@ -2621,11 +2738,12 @@ export function renderOpsDashboardHtml(rawPathname, nonce, publicWebOrigin, opti
         "</svg>";
       }
 
-      function renderStatCard({ label, figure, unit, deltaText, deltaGood, hint, sparkline, href }) {
+      function renderStatCard({ label, figure, unit, deltaText, deltaGood, deltaDirection, hint, sparkline, href }) {
         const tag = href ? "a" : "div";
         const hrefAttr = href ? ' href="' + escapeHtml(href) + '" data-nav="' + escapeHtml(href) + '"' : "";
         const deltaCls = deltaGood === true ? " is-good" : deltaGood === false ? " is-bad" : "";
-        const trendIcon = /^[+][0-9]/.test(deltaText || "") ? ICONS.trendUp : /^-[0-9]/.test(deltaText || "") ? ICONS.trendDown : "";
+        const inferredDir = deltaDirection || (/^[+][0-9]/.test(deltaText || "") ? "up" : /^[\u2212-][0-9]/.test(deltaText || "") ? "down" : "flat");
+        const trendIcon = inferredDir === "up" ? ICONS.trendUp : inferredDir === "down" ? ICONS.trendDown : "";
         return "<" + tag + ' class="ops-stat"' + hrefAttr + ">" +
           '<span class="ops-stat-label"><span>' + escapeHtml(label) + "</span>" +
             (href ? '<span class="ops-stat-go" aria-hidden="true">' + ICONS.arrowUpRight + "</span>" : "") +
@@ -2825,13 +2943,13 @@ export function renderOpsDashboardHtml(rawPathname, nonce, publicWebOrigin, opti
           return renderAuthenticatedPageHeader(
             group + " · Officer Call Desk & G122 Carryover",
             title,
-            "Monitor live toll-free voice sessions (Whisper-SALT + Orpheus-3B TTS), inspect pre-call chat carryover briefs, and take over transferred calls.",
+            "Monitor live toll-free voice sessions (Sunbird/faster-whisper-51-african-languages + Orpheus-3B Q4_K_M / SpeechT5 q4), inspect pre-call chat carryover briefs, and take over transferred calls.",
           ) +
           '<div class="ops-stat-grid cols-4">' +
-            renderStatCard({ label: "Waiting for Officer", figure: "1", unit: "caller", deltaText: "0m 42s wait", deltaGood: true, hint: "Dinka (din) · Nimule Customs" }) +
-            renderStatCard({ label: "Voice Sessions Active", figure: "2", unit: "calls", deltaText: "Streaming", deltaGood: true, hint: "Juba Arabic (pga) & English (en)" }) +
-            renderStatCard({ label: "ASR Word Error Rate", figure: "8.4", unit: "%", deltaText: "<= 12% gate", deltaGood: true, hint: "Whisper-large-v3-turbo + SunflowerASR" }) +
-            renderStatCard({ label: "TTS Phrase Cache Hit", figure: "91.5", unit: "%", deltaText: "+4.0%", deltaGood: true, hint: "Orpheus-3B-TTS magic-byte verified" }) +
+            renderStatCard({ label: "Waiting for Officer", figure: "1", unit: "caller", deltaText: "ILLUSTRATIVE_FALLBACK", hint: "Dinka (din) · Nimule Customs sample" }) +
+            renderStatCard({ label: "Voice Sessions Active", figure: "2", unit: "calls", deltaText: "ILLUSTRATIVE_FALLBACK", hint: "Juba Arabic (pga) & English (en) sample" }) +
+            renderStatCard({ label: "ASR Word Error Rate", figure: "—", deltaText: "<= 12% gate · UNAVAILABLE", hint: "Sunbird/faster-whisper-51-african-languages (int8 CPU)" }) +
+            renderStatCard({ label: "TTS Phrase Cache Hit", figure: "91.5", unit: "%", deltaText: "ILLUSTRATIVE_FALLBACK", hint: "Orpheus-3B Q4_K_M / SpeechT5 q4 sample" }) +
           "</div>" +
           '<div class="ov-cols">' +
             '<section class="ops-panel" aria-label="4-section call desk queue">' +
@@ -2868,77 +2986,112 @@ export function renderOpsDashboardHtml(rawPathname, nonce, publicWebOrigin, opti
           renderRouteSpecSection(routePath);
         }
 
-        if (routePath === "/analytics" || routePath === "/analytics/evaluation") {
+        if (routePath === "/analytics") {
           return renderAuthenticatedPageHeader(
-            group + " · Production Analytics & CX Scorecard",
+            group + " · Live Operational Analytics (OQ-013)",
             title,
-            "Plain-language observability across all 8 South Sudan languages (en, pga, ar, din, nus, bfa, zne, shk) with explicit telemetry provenance (LIVE_TELEMETRY vs CI_VERIFIED_TARGET).",
+            "Operational telemetry is strictly separated from CI golden evaluations. Live gauges fail closed until the approved warehouse and freshness controls are configured (OQ-013).",
           ) +
           '<div class="ops-stat-grid cols-3">' +
             renderStatCard({
-              label: "Quality-Adjusted Resolution",
-              figure: "91.0",
-              unit: "%",
-              deltaText: "ILLUSTRATIVE_FALLBACK",
-              hint: "Grounded resolution with verified citations & zero user re-asks",
-              sparkline: [85, 87, 88.5, 89.2, 90.4, 91.0],
+              label: "Quality-Adjusted Containment",
+              figure: "—",
+              deltaText: "UNAVAILABLE · OQ-013",
+              hint: "ILLUSTRATIVE_FALLBACK disabled · Live /v1/analytics/summary returns HTTP 503 until warehouse is wired",
             }) +
             renderStatCard({
-              label: "Zero Fabricated Tax Figures",
-              figure: "100",
-              unit: "%",
-              deltaText: "Gate: 100%",
-              deltaGood: true,
-              hint: "technicalKey: numeric_accuracy · Enforced by numeric_provenance validator",
-              sparkline: [100, 100, 100, 100, 100, 100],
+              label: "Chat p95 TTFT",
+              figure: "—",
+              deltaText: "UNAVAILABLE · OQ-013",
+              hint: "Requires observation timestamp freshness <= 5 min in Africa/Juba",
             }) +
             renderStatCard({
-              label: "Legal Citation Precision",
-              figure: "100",
-              unit: "%",
-              deltaText: "Gate: 100%",
-              deltaGood: true,
-              hint: "technicalKey: citation_precision · Every anchor resolves to KnowledgeSnapshot 2026.10.1",
-              sparkline: [100, 100, 100, 100, 100, 100],
-            }) +
-            renderStatCard({
-              label: "Faithfulness to SSRA Corpus",
-              figure: "99.4",
-              unit: "%",
-              deltaText: "Gate >= 97%",
-              deltaGood: true,
-              hint: "technicalKey: faithfulness · Grounded or silent invariant",
-              sparkline: [98.1, 98.5, 98.9, 99.1, 99.3, 99.4],
-            }) +
-            renderStatCard({
-              label: "T4 Abstention & Handoff Precision",
-              figure: "100",
-              unit: "%",
-              deltaText: "Gate: 100%",
-              deltaGood: true,
-              hint: "technicalKey: abstention_precision · Waivers & disputes always route to staff",
-              sparkline: [100, 100, 100, 100, 100, 100],
-            }) +
-            renderStatCard({
-              label: "Public Bundle Gzip Budget",
-              figure: "26.8",
-              unit: "KB",
-              deltaText: "Target <= 120 KB",
-              deltaGood: true,
-              hint: "CI_VERIFIED_TARGET · WCAG 2.2 AA & 2G low-bandwidth budget",
-              sparkline: [32, 30, 29, 28, 27, 26.8],
+              label: "Citation Precision (Live Window)",
+              figure: "—",
+              deltaText: "UNAVAILABLE · OQ-013",
+              hint: "See Evaluation gates (/analytics/evaluation) for CI-verified golden suite results",
             }) +
           "</div>" +
-          '<section class="ops-panel" aria-label="South Sudan 8-language parity and evaluation matrix">' +
-            '<div class="ops-panel-head"><h2>South Sudan 8-Language Parity &amp; Benchmark Verification (600-Item Golden Suite)</h2><span class="ops-chip good">600 / 600 Passed</span></div>' +
+          '<section class="ops-panel" aria-label="Operational analytics provenance status">' +
+            '<div class="ops-panel-head"><h2>Warehouse Provenance &amp; OpenSLO v1 Gate</h2><span class="ops-chip warn">UNAVAILABLE</span></div>' +
             '<div class="ops-panel-body">' +
-              '<table class="ops-table"><thead><tr><th>BCP-47 Locale</th><th>Language Name</th><th>Tier</th><th>Citation &amp; Numeric Parity</th><th>Voice / TTS Route</th></tr></thead><tbody>' +
-                '<tr><td><code>en</code></td><td>English (Official)</td><td>Tier A</td><td><span class="ops-chip good">100% Pass</span></td><td>Whisper-v3-turbo + Orpheus-3B</td></tr>' +
-                '<tr><td><code>pga</code></td><td>Juba Arabic (Lingua Franca)</td><td>Tier A</td><td><span class="ops-chip good">100% Pass</span></td><td>Whisper-SALT + Orpheus-3B</td></tr>' +
-                '<tr><td><code>ar</code></td><td>Arabic (RTL)</td><td>Tier A</td><td><span class="ops-chip good">100% Pass</span></td><td>Whisper-v3-turbo + MMS-TTS-ara</td></tr>' +
-                '<tr><td><code>din</code></td><td>Thuɔŋjäŋ (Dinka)</td><td>Tier B</td><td><span class="ops-chip good">100% Pass</span></td><td>SunflowerASR + MMS-TTS-dik</td></tr>' +
-                '<tr><td><code>nus</code></td><td>Thok Naath (Nuer)</td><td>Tier B</td><td><span class="ops-chip good">100% Pass</span></td><td>SunflowerASR + Honest MT Badge</td></tr>' +
-                '<tr><td><code>bfa</code> / <code>zne</code> / <code>shk</code></td><td>Bari, Pazande, Shilluk</td><td>Tier C</td><td><span class="ops-chip good">100% Pass</span></td><td>Glossary-Grounded + Officer Assist</td></tr>' +
+              '<p class="ops-panel-note">Operational analytics endpoints (/v1/analytics/summary, /insights, /drift-monitors, /cx-scorecard) intentionally fail closed with HTTP 503 until OQ-013 approves the warehouse, k-anonymity cell floor, and freshness SLOs.</p>' +
+              '<a href="/analytics/evaluation" data-nav="/analytics/evaluation" class="ops-btn">View CI Evaluation Report</a>' +
+            "</div>" +
+          "</section>" +
+          renderRouteSpecSection(routePath);
+        }
+
+        if (routePath === "/analytics/evaluation") {
+          const ev = EVAL_SUMMARY;
+          const m = ev?.metrics || {};
+          const g = ev?.gates || {};
+          const lc = ev?.locale_counts || {};
+          const totalItems = finiteNum(ev?.dataset_total_items) ?? 0;
+          const diverseItems = finiteNum(ev?.diverse_dataset_items) ?? 0;
+          const primaryItems = Math.max(0, totalItems - diverseItems);
+          const liveStochastic = String(ev?.live_stochastic_llm_pass_at_5_status || "UNAVAILABLE");
+          const rubricVer = String(ev?.rubric_version || "UNAVAILABLE");
+          const snapVer = String(ev?.snapshot_version || "UNAVAILABLE");
+          const hasReport = Boolean(ev && totalItems > 0);
+          function metricCard(label, metricKey, gateKey, hintText) {
+            const val = hasReport ? finiteNum(m[metricKey]) : null;
+            const thr = hasReport ? finiteNum(g[gateKey]) : null;
+            const passed = val !== null && thr !== null ? val >= thr : undefined;
+            return renderStatCard({
+              label,
+              figure: val !== null ? fmtGatePct(val) : "—",
+              deltaText: thr !== null ? "Gate >= " + fmtGatePct(thr) : "UNAVAILABLE",
+              deltaGood: passed,
+              hint: hintText,
+            });
+          }
+          const voiceRoutes = [
+            ["en", "English (Official)", "Tier A", "Sunbird/faster-whisper-51-african-languages + Orpheus-3B Q4_K_M / SpeechT5 q4"],
+            ["pga", "Juba Arabic (Lingua Franca)", "Tier A", "Sunbird/faster-whisper-51-african-languages + Orpheus-3B Q4_K_M / SpeechT5 q4"],
+            ["ar", "Arabic (RTL)", "Tier A", "Sunbird/faster-whisper-51-african-languages + Orpheus-3B Q4_K_M"],
+            ["din", "Thuɔŋjäŋ (Dinka)", "Tier B", "ASR fallback + Glossary-grounded text"],
+            ["nus", "Thok Naath (Nuer)", "Tier B", "ASR fallback + Honest MT badge"],
+            ["bfa", "Bari", "Tier C", "Glossary-grounded + Officer assist"],
+            ["zne", "Pazande", "Tier C", "Glossary-grounded + Officer assist"],
+            ["shk", "Shilluk", "Tier C", "Glossary-grounded + Officer assist"],
+          ];
+          const localeRowsHtml = voiceRoutes.map(([code, name, tier, route]) => {
+            const count = finiteNum(lc[code]);
+            const ci = count !== null && count > 0 ? wilsonCi95(count, count) : null;
+            const ciText = ci ? "[" + fmtGatePct(ci[0]) + ", " + fmtGatePct(ci[1]) + "]" : "—";
+            const smallN = count !== null && count > 0 && count < 30 ? ' <span class="ops-chip warn">small n</span>' : "";
+            return '<tr><td><code>' + escapeHtml(code) + "</code></td><td>" + escapeHtml(name) + "</td><td>" + escapeHtml(tier) + '</td><td class="is-num">' + (hasReport && count !== null ? escapeHtml(String(count)) : "—") + '</td><td class="is-num"><bdi dir="ltr">' + escapeHtml(ciText) + "</bdi>" + smallN + "</td><td>" + escapeHtml(route) + "</td></tr>";
+          }).join("");
+          return renderAuthenticatedPageHeader(
+            group + " · CI Golden Evaluation Report",
+            title,
+            "CI-verified golden evaluation slice loaded from evals/reports/latest-eval-report.json and evals/rubrics/launch-gates.yaml. Per-locale CI intervals reflect statistical width assuming n/n pass; overall citation_precision is shown above.",
+          ) +
+          '<div class="ops-stat-grid cols-3">' +
+            metricCard("Zero Fabricated Tax Figures", "numeric_accuracy", "numeric_accuracy_min", "numeric_accuracy · snapshot " + snapVer + " · rubric " + rubricVer) +
+            metricCard("Legal Citation Precision", "citation_precision", "citation_precision_min", "citation_precision · n=" + (hasReport ? totalItems : "—") + " golden items") +
+            metricCard("Groundedness to SSRA Corpus", "groundedness", "groundedness_min", "groundedness · stochastic pass^5: " + liveStochastic) +
+            metricCard("T4 Abstention F1", "abstention_f1", "abstention_f1_min", "abstention_f1 · deterministic CI gate") +
+            renderStatCard({
+              label: "Golden Corpus Coverage",
+              figure: hasReport ? String(totalItems) : "—",
+              unit: hasReport ? "items" : "",
+              deltaText: hasReport ? diverseItems + " diverse Tier B/C" : "UNAVAILABLE",
+              hint: hasReport ? primaryItems + " primary (en/ar/pga) + " + diverseItems + " diverse across 8 locales" : "Load evals/reports/latest-eval-report.json to populate",
+            }) +
+            renderStatCard({
+              label: "Live Stochastic Pass^5",
+              figure: hasReport ? "Pending" : "—",
+              deltaText: liveStochastic,
+              hint: "ILLUSTRATIVE_FALLBACK not permitted for pass claim until gateway run completes",
+            }) +
+          "</div>" +
+          '<section class="ops-panel" aria-label="South Sudan 8-language golden coverage and Wilson confidence intervals">' +
+            '<div class="ops-panel-head"><h2>8-Language Golden Suite Coverage &amp; 95% Wilson CIs</h2><span class="ops-chip info">' + (hasReport ? escapeHtml(totalItems + " items · rubric " + rubricVer) : "UNAVAILABLE") + "</span></div>" +
+            '<div class="ops-panel-body ops-table-scroll">' +
+              '<table class="ops-table"><thead><tr><th>BCP-47</th><th>Language</th><th>Tier</th><th class="is-num">n</th><th class="is-num">95% Wilson CI (if n/n pass)</th><th>Active Voice / Text Route</th></tr></thead><tbody>' +
+                localeRowsHtml +
               "</tbody></table>" +
             "</div>" +
           "</section>" +
@@ -2993,7 +3146,7 @@ export function renderOpsDashboardHtml(rawPathname, nonce, publicWebOrigin, opti
           ) +
           '<div class="ov-cols">' +
             '<section class="ops-panel is-glass" aria-label="Feature flags and degradation ladder">' +
-              '<div class="ops-panel-head"><h2>Degradation Ladder (L1–L5) &amp; Feature Flags</h2><span class="ops-chip info">Replica-Synced</span></div>' +
+              '<div class="ops-panel-head"><h2>Degradation Ladder (L1–L5) &amp; Feature Flags</h2><span class="ops-chip warn">ILLUSTRATIVE_FALLBACK · Local Preview</span></div>' +
               '<div class="ops-panel-body">' +
                 '<div class="ops-degrade-bar">' +
                   '<span class="ops-degrade-label">Active SecOps Degradation Level: <code>L' + escapeHtml(state.degradationLevel) + "</code></span>" +
@@ -3020,7 +3173,7 @@ export function renderOpsDashboardHtml(rawPathname, nonce, publicWebOrigin, opti
               "</div>" +
             "</section>" +
             '<section class="ops-panel" aria-label="6-step knowledge release pipeline">' +
-              '<div class="ops-panel-head"><h2>6-Step KnowledgeSnapshot Release Pipeline</h2><span class="ops-chip good">2026.10.1 PUBLISHED</span></div>' +
+              '<div class="ops-panel-head"><h2>6-Step KnowledgeSnapshot Release Pipeline</h2><span class="ops-chip warn">ILLUSTRATIVE_FALLBACK · 2026.10.1</span></div>' +
               '<div class="ops-panel-body">' +
                 '<ol class="ops-release-steps">' +
                   '<li><strong>1. DRAFT:</strong> Legal &amp; Policy team authors Markdown + section anchors (<span class="ops-chip good">COMPLETED</span>)</li>' +
@@ -3114,9 +3267,8 @@ export function renderOpsDashboardHtml(rawPathname, nonce, publicWebOrigin, opti
             label: "AI Answers in Chat (CSAT)",
             figure: "4.8/5",
             unit: "",
-            deltaText: "+3.4%",
-            deltaGood: true,
-            hint: "94.2% satisfied (4 or 5) across en, pga, ar, din · vs previous " + state.periodDays + "d",
+            deltaText: "ILLUSTRATIVE_FALLBACK",
+            hint: "Sample preview only · 94.2% satisfied across en, pga, ar, din · vs previous " + state.periodDays + "d",
             sparkline: [88, 90, 91, 92, 93, 94.2],
             href: "/admin/quality",
           }) +
@@ -3124,9 +3276,8 @@ export function renderOpsDashboardHtml(rawPathname, nonce, publicWebOrigin, opti
             label: "AI on Phone Calls",
             figure: "84.0",
             unit: "%",
-            deltaText: "+2.8%",
-            deltaGood: true,
-            hint: "Resolved by Whisper-SALT + Orpheus-3B TTS without transfer",
+            deltaText: "ILLUSTRATIVE_FALLBACK",
+            hint: "Sample preview only · Sunbird/faster-whisper-51-african-languages + Orpheus-3B Q4_K_M",
             sparkline: [78, 80, 81, 82.5, 83.4, 84.0],
             href: "/calls",
           }) +
@@ -3134,40 +3285,33 @@ export function renderOpsDashboardHtml(rawPathname, nonce, publicWebOrigin, opti
             label: "Officer Chats & SLA",
             figure: "98.6",
             unit: "%",
-            deltaText: "+1.1%",
-            deltaGood: true,
-            hint: "Median first officer response: 4m 12s (target <= 15m)",
+            deltaText: "ILLUSTRATIVE_FALLBACK",
+            hint: "Sample preview only · median first response target <= 15m",
             sparkline: [96, 97, 97.5, 98, 98.2, 98.6],
             href: "/agent",
           }) +
           renderStatCard({
             label: "Numeric Provenance Gate",
-            figure: "100",
+            figure: "100.0",
             unit: "%",
-            deltaText: "100%",
+            deltaText: "CI_VERIFIED_TARGET",
             deltaGood: true,
-            hint: "Zero unverified SSP tax rates, thresholds, or balances emitted",
+            hint: "Enforced by numeric_provenance output validator (see /analytics/evaluation)",
             sparkline: [100, 100, 100, 100, 100, 100],
             href: "/analytics/evaluation",
           }) +
           renderStatCard({
-            label: "GPU Turn Latency (p50)",
-            figure: "4.2",
-            unit: " milliseconds",
-            deltaText: "-92%",
-            deltaGood: true,
-            hint: "13.2x fast-path graph execution · Sovereign vLLM GPU cluster",
-            sparkline: [55, 24, 12, 6, 4.5, 4.2],
+            label: "Local Turn Latency (p50)",
+            figure: "—",
+            deltaText: "UNAVAILABLE · OQ-013",
+            hint: "Live latency telemetry disabled until warehouse provenance is wired",
             href: "/analytics",
           }) +
           renderStatCard({
             label: "Qdrant Episodic Memory",
-            figure: "128",
-            unit: "vectors",
-            deltaText: "Active",
-            deltaGood: true,
-            hint: "Collection ssra_episodic_memory_v1 (384-d cosine, GDPR erasure ready)",
-            sparkline: [16, 32, 64, 88, 112, 128],
+            figure: "—",
+            deltaText: "ILLUSTRATIVE_FALLBACK",
+            hint: "Collection ssra_episodic_memory_v2 (semantic-16d-v2 cosine, erasure ready)",
             href: "/admin/connectors",
           }) +
         "</div>" +
@@ -3184,15 +3328,14 @@ export function renderOpsDashboardHtml(rawPathname, nonce, publicWebOrigin, opti
               "</div>" +
             "</section>" +
             '<section class="ops-panel" aria-label="Sovereign GPU and Local HF Cache Stack">' +
-              '<div class="ops-panel-head"><h2>Sovereign GPU &amp; Local HF Cache Topology</h2><span class="ops-chip warn">ILLUSTRATIVE_FALLBACK · Sample Topology</span></div>' +
+              '<div class="ops-panel-head"><h2>Sovereign Reference &amp; Local HF Cache Topology</h2><span class="ops-chip warn">ILLUSTRATIVE_FALLBACK · Sample Topology</span></div>' +
               '<div class="ops-panel-body">' +
                 '<table class="ops-table"><thead><tr><th>Component</th><th>Model / Engine</th><th>Status</th></tr></thead><tbody>' +
-                  '<tr><td>Primary LLM (:8011)</td><td><code>Sunbird/Sunflower-Qwen3.5-9B</code> (vLLM GPU)</td><td><span class="ops-chip good">Healthy</span></td></tr>' +
-                  '<tr><td>Reasoner LLM (:8012)</td><td><code>Qwen/Qwen3.8-27B-FP8</code> (vLLM GPU)</td><td><span class="ops-chip good">Healthy</span></td></tr>' +
-                  '<tr><td>Multilingual TTS (:18100)</td><td><code>Sunbird/orpheus-3b-tts-multilingual</code> (GPU)</td><td><span class="ops-chip good">Healthy</span></td></tr>' +
-                  '<tr><td>Agent Runtime (:18001)</td><td><code>ssra-agent-runtime</code> + Whisper-SALT (GPU)</td><td><span class="ops-chip good">Healthy</span></td></tr>' +
-                  '<tr><td>Episodic Vector DB (:26333)</td><td><code>Qdrant v1.19.0</code> (<code>ssra_episodic_memory_v1</code>)</td><td><span class="ops-chip good">Healthy</span></td></tr>' +
-                  '<tr><td>Core DB &amp; Cache</td><td><code>PostgreSQL 18</code> + <code>Valkey 8</code></td><td><span class="ops-chip good">Healthy</span></td></tr>' +
+                  '<tr><td>Primary LLM (default reference)</td><td><code>Sunbird/Sunflower-Qwen3.5-9B</code> (CPU llama.cpp Q4_K_M; optional FP8 vLLM <code>:8001/v1</code>)</td><td><span class="ops-chip warn">Sample</span></td></tr>' +
+                  '<tr><td>Multilingual TTS (:18100)</td><td><code>mradermacher/orpheus-3b-tts-multilingual-GGUF</code> (Q4_K_M) + <code>Xenova/speecht5_tts</code> (q4)</td><td><span class="ops-chip warn">Sample</span></td></tr>' +
+                  '<tr><td>Agent Runtime (:18001)</td><td><code>ssra-agent-runtime</code> + <code>Sunbird/faster-whisper-51-african-languages</code> (int8)</td><td><span class="ops-chip warn">Sample</span></td></tr>' +
+                  '<tr><td>Episodic Vector DB (:26333)</td><td><code>Qdrant v1.19.0</code> (<code>ssra_episodic_memory_v2</code>)</td><td><span class="ops-chip warn">Sample</span></td></tr>' +
+                  '<tr><td>Core DB &amp; Cache</td><td><code>PostgreSQL 18</code> + <code>Valkey 8</code></td><td><span class="ops-chip warn">Sample</span></td></tr>' +
                 "</tbody></table>" +
               "</div>" +
             "</section>" +
@@ -3211,13 +3354,13 @@ export function renderOpsDashboardHtml(rawPathname, nonce, publicWebOrigin, opti
               "</div>" +
             "</section>" +
             '<section class="ops-panel is-bare" aria-label="Answer authority manifest">' +
-              '<div class="ops-panel-head"><h2>Answer authority</h2><span class="ops-chip good">Fresh</span></div>' +
+              '<div class="ops-panel-head"><h2>Answer authority</h2><span class="ops-chip warn">ILLUSTRATIVE_FALLBACK</span></div>' +
               '<div class="ops-panel-body">' +
                 '<dl class="ov-kv">' +
                   '<div><dt>Active KnowledgeSnapshot</dt><dd><code>2026.10.1</code></dd></div>' +
-                  '<div><dt>Statutory Sources Checked</dt><dd>16 / 16 valid (0 stale)</dd></div>' +
+                  '<div><dt>Statutory Sources Checked</dt><dd>Unverified in preview mode</dd></div>' +
                   '<div><dt>Effective Tax Jurisdiction</dt><dd>South Sudan (Africa/Juba UTC+02:00)</dd></div>' +
-                  '<div><dt>Cosign &amp; CycloneDX 1.6 ML-BOM</dt><dd><span class="ops-chip good">Verified</span></dd></div>' +
+                  '<div><dt>Cosign &amp; CycloneDX 1.6 ML-BOM</dt><dd><span class="ops-chip warn">CI artifact only</span></dd></div>' +
                 "</dl>" +
               "</div>" +
             "</section>" +
@@ -3710,15 +3853,11 @@ export function renderOpsDashboardHtml(rawPathname, nonce, publicWebOrigin, opti
       });
 
       function setDensity(nextDensity, announce = true) {
-        state.density = nextDensity === "compact" ? "compact" : "comfortable";
+        state.density = normalizeDensity(nextDensity);
         writeUiPreference(DENSITY_STORAGE_KEY, state.density);
         applyChrome();
         if (announce) {
-          showToast(
-            state.density === "compact"
-              ? "Layout density switched to Compact."
-              : "Layout density switched to Comfortable.",
-          );
+          showToast("Layout density switched to " + state.density + ".");
         }
       }
 
@@ -3732,7 +3871,7 @@ export function renderOpsDashboardHtml(rawPathname, nonce, publicWebOrigin, opti
         const densityTrigger = e.target.closest('[data-action="toggle-density"]');
         if (densityTrigger) {
           e.preventDefault();
-          setDensity(state.density === "compact" ? "comfortable" : "compact", true);
+          setDensity(nextDensityMode(state.density), true);
           return;
         }
         const navLink = e.target.closest("[data-nav]");
@@ -4000,7 +4139,7 @@ export function renderOpsDashboardHtml(rawPathname, nonce, publicWebOrigin, opti
         const densityMenuBtn = e.target.closest("[data-set-density]");
         if (densityMenuBtn) {
           closeAcctMenu(true);
-          setDensity(densityMenuBtn.getAttribute("data-set-density") || "comfortable", true);
+          setDensity(densityMenuBtn.getAttribute("data-set-density") || "default", true);
         }
       });
 
@@ -4467,9 +4606,9 @@ export function renderOpsDashboardHtml(rawPathname, nonce, publicWebOrigin, opti
             run: () => openNotifDrawer(notifBtn),
           },
           {
-            label: "Toggle Layout Density (" + (state.density === "compact" ? "Compact -> Comfortable" : "Comfortable -> Compact") + ")",
+            label: "Cycle Layout Density (" + state.density + " -> " + nextDensityMode(state.density) + ")",
             hint: "View · d",
-            run: () => setDensity(state.density === "compact" ? "comfortable" : "compact", true),
+            run: () => setDensity(nextDensityMode(state.density), true),
           },
           {
             label: "Keyboard Shortcuts & Help",
@@ -4650,7 +4789,7 @@ export function renderOpsDashboardHtml(rawPathname, nonce, publicWebOrigin, opti
         }
         if (!isAuthLayout && e.key === "d") {
           e.preventDefault();
-          setDensity(state.density === "compact" ? "comfortable" : "compact", true);
+          setDensity(nextDensityMode(state.density), true);
           return;
         }
         if (!isAuthLayout && e.key === "?") {
@@ -4685,7 +4824,7 @@ export function renderOpsDashboardHtml(rawPathname, nonce, publicWebOrigin, opti
           return;
         }
         if (e.key === DENSITY_STORAGE_KEY) {
-          state.density = e.newValue === "compact" ? "compact" : "comfortable";
+          state.density = normalizeDensity(e.newValue);
           applyChrome();
           return;
         }
@@ -4731,6 +4870,22 @@ export function renderOpsDashboardHtml(rawPathname, nonce, publicWebOrigin, opti
         syncOpsKeyboardInset();
       }
 
+      function syncTopbarActualHeight() {
+        const bar = document.getElementById("call-console-bar");
+        if (!bar) return;
+        const pos = window.getComputedStyle?.(bar).position;
+        if (pos !== "sticky" && pos !== "fixed") {
+          document.documentElement.style.setProperty("--ops-topbar-actual-h", "0px");
+          return;
+        }
+        const h = Math.round(bar.getBoundingClientRect().height);
+        if (h > 0) document.documentElement.style.setProperty("--ops-topbar-actual-h", h + "px");
+      }
+      if (typeof window.ResizeObserver === "function") {
+        const bar = document.getElementById("call-console-bar");
+        if (bar) new ResizeObserver(syncTopbarActualHeight).observe(bar);
+      }
+      syncTopbarActualHeight();
       renderCurrentRoute();
     })();
   `)}</script>

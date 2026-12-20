@@ -11,6 +11,7 @@ import http from "node:http";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import zlib from "node:zlib";
+import { loadEvalSummaryFromRepo } from "../../packages/ui/eval-summary.js";
 import { renderOpsDashboardHtml } from "../../packages/ui/ops-console.js";
 import {
   createRegisteredUsersStore,
@@ -76,7 +77,6 @@ const ALLOWED_FONT_FILES = new Set([
   "IBMPlexSans-Regular.woff2",
   "IBMPlexSans-Medium.woff2",
   "IBMPlexSans-SemiBold.woff2",
-  "IBMPlexMono-Light.woff2",
   "IBMPlexMono-Regular.woff2",
 ]);
 const FONT_CACHE = new Map();
@@ -523,7 +523,9 @@ const server = http.createServer(async (req, res) => {
     res,
     200,
     { "Content-Type": "text/html; charset=utf-8", ...secHeaders },
-    renderOpsDashboardHtml(pathname, nonce),
+    renderOpsDashboardHtml(pathname, nonce, undefined, {
+      evalSummary: loadEvalSummaryFromRepo(),
+    }),
   );
 });
 

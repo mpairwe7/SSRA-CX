@@ -116,22 +116,36 @@ export const SSRA_DESIGN_TOKENS = {
   typography: {
     fontFamilyLatin:
       '"Aptos", "Avenir Next", "Trebuchet MS", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Noto Sans", system-ui, sans-serif',
-    fontFamilyArabic: '"Noto Sans Arabic", "Geeza Pro", "Segoe UI", Tahoma, system-ui, sans-serif',
+    fontFamilyArabic:
+      '"IBM Plex Sans Arabic", "Noto Sans Arabic", "Geeza Pro", "Segoe UI", Tahoma, system-ui, sans-serif',
     fontFamilyMono:
       '"IBM Plex Mono", "Cascadia Code", "SFMono-Regular", "Fira Code", ui-monospace, monospace',
     fontFamilyOpsSans:
       '"IBM Plex Sans", "Segoe UI", "Aptos", "Avenir Next", -apple-system, BlinkMacSystemFont, system-ui, sans-serif',
     fontFamilyOpsMono:
       '"IBM Plex Mono", "Cascadia Code", "SFMono-Regular", "Fira Code", ui-monospace, monospace',
-    fontFeatureSettings: '"cv11", "ss01"',
-    numericFeatureSettings: "tabular-nums",
+    fontFeatureSettings: '"tnum", "lnum"',
+    numericFeatureSettings: "tabular-nums lining-nums",
+    codeNumericFeatureSettings: "tabular-nums lining-nums slashed-zero",
     lineHeightLtr: 1.5,
     lineHeightRtl: 1.68,
+    opsLineHeight: {
+      tight: 1.15,
+      heading: 1.25,
+      section: 1.35,
+      card: 1.4,
+      body: 1.45,
+      data: 1.4,
+      meta: 1.35,
+      rtlBody: 1.65,
+      rtlData: 1.6,
+      rtlMeta: 1.55,
+    },
     fluidBodyClampCss: "clamp(1rem, 0.96rem + 0.2vw, 1.125rem)",
     fluidHeadingClampCss: "clamp(1.25rem, 1.1rem + 0.75vw, 1.75rem)",
     maxMeasureCh: 65,
     opsTypeScalePx: {
-      "2xs": 11,
+      "2xs": 12,
       xs: 12,
       sm: 13,
       base: 14,
@@ -140,6 +154,11 @@ export const SSRA_DESIGN_TOKENS = {
       xl: 26,
       "2xl": 34,
     },
+  },
+  opticalOffsetsPx: {
+    iconText: 6,
+    badgeNudge: 2,
+    borderAlign: -1,
   },
   chatv2: {
     railWidthPx: 300,
@@ -293,6 +312,7 @@ export function buildThemeCssVariables(theme: SemanticThemeTokens): Record<strin
     "--ssra-interactive-primary-text": theme.interactivePrimaryText,
     "--ssra-focus-ring": theme.focusRingColor,
     "--ssra-font-numeric": SSRA_DESIGN_TOKENS.typography.numericFeatureSettings,
+    "--ssra-font-numeric-code": SSRA_DESIGN_TOKENS.typography.codeNumericFeatureSettings,
   };
 }
 
@@ -312,7 +332,7 @@ export interface ResolvedSurfaceDesignContext {
   readonly theme: SemanticThemeTokens;
   readonly fontFamily: string;
   readonly lineHeight: number;
-  readonly fontVariantNumeric: "tabular-nums";
+  readonly fontVariantNumeric: "tabular-nums lining-nums";
   readonly transitionDurationMs: number;
   readonly suppressDecorativeIcons: boolean;
 }

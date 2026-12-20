@@ -25,7 +25,19 @@ describe("@ssra/ui design tokens and RTL layout", () => {
     expect(SSRA_DESIGN_TOKENS.focusOutlineCss).toContain("2px solid");
     expect(SSRA_DESIGN_TOKENS.typography.fontFamilyOpsSans).toContain("IBM Plex Sans");
     expect(SSRA_DESIGN_TOKENS.typography.fontFamilyOpsMono).toContain("IBM Plex Mono");
-    expect(SSRA_DESIGN_TOKENS.typography.fontFeatureSettings).toBe('"cv11", "ss01"');
+    expect(SSRA_DESIGN_TOKENS.typography.fontFamilyArabic).toContain("IBM Plex Sans Arabic");
+    expect(SSRA_DESIGN_TOKENS.typography.fontFeatureSettings).toBe('"tnum", "lnum"');
+    expect(SSRA_DESIGN_TOKENS.typography.numericFeatureSettings).toBe("tabular-nums lining-nums");
+    expect(SSRA_DESIGN_TOKENS.typography.codeNumericFeatureSettings).toBe(
+      "tabular-nums lining-nums slashed-zero",
+    );
+    expect(SSRA_DESIGN_TOKENS.typography.opsTypeScalePx["2xs"]).toBeGreaterThanOrEqual(12);
+    expect(SSRA_DESIGN_TOKENS.typography.opsLineHeight.rtlBody).toBe(1.65);
+    expect(SSRA_DESIGN_TOKENS.opticalOffsetsPx).toEqual({
+      iconText: 6,
+      badgeNudge: 2,
+      borderAlign: -1,
+    });
     expect(SSRA_DESIGN_TOKENS.typography.opsTypeScalePx["2xl"]).toBe(34);
     expect(SSRA_DESIGN_TOKENS.chatv2.railWidthPx).toBe(300);
     expect(SSRA_DESIGN_TOKENS.opsConsole.collapsedRailWidthPx).toBe(56);
@@ -79,7 +91,7 @@ describe("@ssra/ui design tokens and RTL layout", () => {
     expect(arDark.dir).toBe("rtl");
     expect(arDark.theme.mode).toBe("dark");
     expect(arDark.lineHeight).toBe(1.68);
-    expect(arDark.fontVariantNumeric).toBe("tabular-nums");
+    expect(arDark.fontVariantNumeric).toBe("tabular-nums lining-nums");
     expect(arDark.transitionDurationMs).toBe(0);
     expect(arDark.suppressDecorativeIcons).toBe(true);
 
@@ -96,7 +108,7 @@ describe("@ssra/ui design tokens and RTL layout", () => {
       expect(report.passesWcagAA).toBe(true);
       expect(report.passesWcagAAA).toBe(true);
       const cssVars = buildThemeCssVariables(SSRA_DESIGN_TOKENS.themes[mode]);
-      expect(cssVars["--ssra-font-numeric"]).toBe("tabular-nums");
+      expect(cssVars["--ssra-font-numeric"]).toBe("tabular-nums lining-nums");
     }
     expect(computeWcagContrastRatio("#ffffff", "#000000")).toBe(21);
 
