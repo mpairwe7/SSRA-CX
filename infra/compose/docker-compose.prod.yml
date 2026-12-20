@@ -13,13 +13,28 @@ services:
       - "archive_mode=on"
       - "-c"
       - "archive_command=cp %p /var/lib/postgresql/wal_archive/%f"
+      - "-c"
+      - "ssl=on"
+      - "-c"
+      - "ssl_cert_file=/run/pki/postgres.crt"
+      - "-c"
+      - "ssl_key_file=/run/pki/postgres.key"
+      - "-c"
+      - "ssl_ca_file=/run/pki/ca.crt"
+      - "-c"
+      - "ssl_min_protocol_version=TLSv1.3"
     environment:
+      POSTGRES_PASSWORD: ""
       POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
     secrets:
       - postgres_password
     volumes:
       - pgdata:/var/lib/postgresql:rw
       - wal_archive:/var/lib/postgresql/wal_archive:rw
+      - ${SSRA_PKI_DIR:-/run/ssra-pki}/postgres:/run/pki:ro
+    networks:
+      - sovereign_internal_net
+      - data_net
     deploy:
       resources:
         limits:
@@ -30,11 +45,12 @@ services:
   postgres-wal-archiver:
     image: pgvector/pgvector:pg18@sha256:4b6a6b8f28d2c6a92f99603f03923eb086c25780289fb0a756f5eb93f4c8551f
     profiles: ["prod", "dr"]
+    user: "999:999"
     command:
       - "pg_receivewal"
       - "--host=postgres"
       - "--username=ssra"
-      - "--directory=/var/lib/postgresql/wal_archive"
+      - "--directory=/var/lib/postgresql/wal_stream"
       - "--synchronous"
       - "--no-password"
     read_only: true
@@ -42,6 +58,7 @@ services:
       - /tmp:rw,noexec,nosuid,size=64m
     security_opt:
       - no-new-privileges:true
+      - seccomp:../policies/seccomp-sovereign-default.json
     cap_drop:
       - ALL
     pids_limit: 128
@@ -49,11 +66,17 @@ services:
     environment:
       PGHOST: postgres
       PGUSER: ssra
+      PGSSLMODE: verify-full
+      PGSSLROOTCERT: /run/pki/ca.crt
+      PGSSLCERT: /run/pki/wal-archiver.crt
+      PGSSLKEY: /run/pki/wal-archiver.key
       WAL_ARCHIVE_S3_BUCKET: ${WAL_ARCHIVE_S3_BUCKET:-s3://ssra-nca-backups/postgres18-wal}
     volumes:
-      - wal_archive:/var/lib/postgresql/wal_archive:rw
+      - wal_stream:/var/lib/postgresql/wal_stream:rw
+      - ${SSRA_PKI_DIR:-/run/ssra-pki}/wal-archiver:/run/pki:ro
     networks:
       - sovereign_internal_net
+      - data_net
     depends_on:
       postgres:
         condition: service_healthy
@@ -99,6 +122,7 @@ services:
       - "8001"
     networks:
       - sovereign_internal_net
+      - ai_net
     healthcheck:
       test: ["CMD", "python", "-c", "import sys,urllib.request;sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8001/health', timeout=4).status == 200 else 1)"]
       interval: 15s
@@ -164,6 +188,7 @@ services:
         read_only: true
     networks:
       - sovereign_internal_net
+      - ai_net
     deploy:
       resources:
         limits:
@@ -184,9 +209,25 @@ services:
   api:
     environment:
       SSRA_RUNTIME_MODE: production
+      OPENBAO_ADDR: ${OPENBAO_ADDR:-https://openbao:8200}
+      OPENBAO_TOKEN_FILE: /run/secrets/openbao_token
+      SSRA_VALKEY_URL: rediss://valkey:6379
+      SSRA_VALKEY_USERNAME: ssra
+      SSRA_VALKEY_PASSWORD_FILE: /run/secrets/valkey_password
+      SSRA_VALKEY_CA_FILE: /run/pki/ca.crt
+      SSRA_VALKEY_CLIENT_CERT_FILE: /run/pki/client.crt
+      SSRA_VALKEY_CLIENT_KEY_FILE: /run/pki/client.key
     secrets:
       - postgres_password
       - openbao_transit_key
+      - openbao_token
+      - valkey_password
+    volumes:
+      - ${SSRA_PKI_DIR:-/run/ssra-pki}/api:/run/pki:ro
+    networks:
+      - edge_net
+      - sovereign_internal_net
+      - data_net
     deploy:
       resources:
         limits:
@@ -201,12 +242,13 @@ services:
     entrypoint:
       - "/bin/bash"
       - "-c"
-      - "export KC_DB_PASSWORD=\"$(cat /run/secrets/postgres_password)\" KC_BOOTSTRAP_ADMIN_PASSWORD=\"$(cat /run/secrets/keycloak_admin_password)\" && exec /opt/keycloak/bin/kc.sh \"$$@\""
+      - "set -eu; umask 077; cfg=/opt/keycloak/data/tmp/keycloak.conf; esc() { tr -d '\\r\\n' < \"$$1\" | sed 's/\\\\/\\\\\\\\/g; s/\\$$/\\\\\\$$/g'; }; printf 'db-password=%s\\nbootstrap-admin-password=%s\\n' \"$$(esc /run/secrets/postgres_password)\" \"$$(esc /run/secrets/keycloak_admin_password)\" > \"$$cfg\"; exec env -u KC_DB_PASSWORD -u KC_BOOTSTRAP_ADMIN_PASSWORD -u KEYCLOAK_ADMIN_PASSWORD /opt/keycloak/bin/kc.sh --config-file=\"$$cfg\" \"$$@\""
       - "--"
     command:
       - "start"
       - "--optimized"
       - "--import-realm"
+      - "--vault-dir=/run/secrets"
     user: "10001:10001"
     read_only: true
     tmpfs:
@@ -217,9 +259,14 @@ services:
       - keycloak_admin_password
     volumes:
       - ../keycloak/ssra-realm.json:/opt/keycloak/data/import/ssra-realm.json:ro
+      - ${SSRA_PKI_DIR:-/run/ssra-pki}/keycloak:/run/pki:ro
+    networks:
+      - edge_net
+      - auth_net
+      - data_net
     environment:
       KC_DB: postgres
-      KC_DB_URL: jdbc:postgresql://postgres:5432/ssra_cx?connectTimeout=10
+      KC_DB_URL: jdbc:postgresql://postgres:5432/ssra_cx?connectTimeout=10&sslmode=verify-full&sslrootcert=/run/pki/ca.crt
       KC_DB_USERNAME: ssra
       KC_DB_PASSWORD: ""
       KC_BOOTSTRAP_ADMIN_PASSWORD: ""
@@ -249,6 +296,22 @@ services:
           pids: 256
 
   agentgateway:
+    environment:
+      SSRA_RUNTIME_MODE: production
+      SSRA_VALKEY_URL: rediss://valkey:6379
+      SSRA_VALKEY_USERNAME: ssra
+      SSRA_VALKEY_PASSWORD_FILE: /run/secrets/valkey_password
+      SSRA_VALKEY_CA_FILE: /run/pki/ca.crt
+      SSRA_VALKEY_CLIENT_CERT_FILE: /run/pki/client.crt
+      SSRA_VALKEY_CLIENT_KEY_FILE: /run/pki/client.key
+    secrets:
+      - valkey_password
+    volumes:
+      - ${SSRA_PKI_DIR:-/run/ssra-pki}/agentgateway:/run/pki:ro
+    networks:
+      - sovereign_internal_net
+      - data_net
+      - ai_net
     deploy:
       resources:
         limits:
@@ -267,8 +330,24 @@ services:
   agent-runtime:
     environment:
       SSRA_RUNTIME_MODE: production
+      OPENBAO_ADDR: ${OPENBAO_ADDR:-https://openbao:8200}
+      OPENBAO_TOKEN_FILE: /run/secrets/openbao_token
+      SSRA_VALKEY_URL: rediss://valkey:6379
+      SSRA_VALKEY_USERNAME: ssra
+      SSRA_VALKEY_PASSWORD_FILE: /run/secrets/valkey_password
+      SSRA_VALKEY_CA_FILE: /run/pki/ca.crt
+      SSRA_VALKEY_CLIENT_CERT_FILE: /run/pki/client.crt
+      SSRA_VALKEY_CLIENT_KEY_FILE: /run/pki/client.key
     secrets:
       - openbao_transit_key
+      - openbao_token
+      - valkey_password
+    volumes:
+      - ${SSRA_PKI_DIR:-/run/ssra-pki}/agent-runtime:/run/pki:ro
+    networks:
+      - sovereign_internal_net
+      - data_net
+      - ai_net
     deploy:
       resources:
         limits:
@@ -287,6 +366,46 @@ services:
           pids: 256
 
   valkey:
+    command:
+      - "valkey-server"
+      - "--port"
+      - "0"
+      - "--tls-port"
+      - "6379"
+      - "--tls-cert-file"
+      - "/run/pki/valkey.crt"
+      - "--tls-key-file"
+      - "/run/pki/valkey.key"
+      - "--tls-ca-cert-file"
+      - "/run/pki/ca.crt"
+      - "--tls-protocols"
+      - "TLSv1.3"
+      - "--tls-auth-clients"
+      - "yes"
+      - "--dir"
+      - "/var/lib/valkey"
+      - "--appendonly"
+      - "yes"
+      - "--aclfile"
+      - "/run/secrets/valkey_acl"
+    secrets:
+      - valkey_acl
+      - valkey_password
+    volumes:
+      - valkey_data:/var/lib/valkey:rw
+      - ${SSRA_PKI_DIR:-/run/ssra-pki}/valkey:/run/pki:ro
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          "valkey-cli --tls --cacert /run/pki/ca.crt --cert /run/pki/valkey.crt --key /run/pki/valkey.key --user ssra --pass \"$(tr -d '\\r\\n' < /run/secrets/valkey_password)\" ping | grep -q PONG",
+        ]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+    networks:
+      - sovereign_internal_net
+      - data_net
     deploy:
       resources:
         limits:
@@ -295,12 +414,38 @@ services:
           pids: 256
 
   nats:
+    user: "10001:10001"
+    command:
+      - "-js"
+      - "-m"
+      - "8222"
+      - "--tls"
+      - "--tlscert=/run/pki/nats.crt"
+      - "--tlskey=/run/pki/nats.key"
+      - "--tlsverify"
+      - "--tlscacert=/run/pki/ca.crt"
+    volumes:
+      - ${SSRA_PKI_DIR:-/run/ssra-pki}/nats:/run/pki:ro
+    networks:
+      - sovereign_internal_net
+      - data_net
     deploy:
       resources:
         limits:
           cpus: "1.0"
           memory: 1G
           pids: 256
+
+networks:
+  data_net:
+    driver: bridge
+    internal: true
+  auth_net:
+    driver: bridge
+    internal: true
+  ai_net:
+    driver: bridge
+    internal: true
 
 secrets:
   postgres_password:
@@ -309,7 +454,17 @@ secrets:
     file: ${SSRA_KEYCLOAK_ADMIN_PASSWORD_FILE:-/run/ssra-secrets/keycloak_admin_password}
   openbao_transit_key:
     file: ${SSRA_OPENBAO_TRANSIT_KEY_FILE:-/run/ssra-secrets/openbao_transit_key}
+  openbao_token:
+    file: ${SSRA_OPENBAO_TOKEN_FILE:-/run/ssra-secrets/openbao_token}
+  valkey_acl:
+    file: ${SSRA_VALKEY_ACL_FILE:-/run/ssra-secrets/valkey_acl}
+  valkey_password:
+    file: ${SSRA_VALKEY_PASSWORD_FILE:-/run/ssra-secrets/valkey_password}
 
 volumes:
   wal_archive:
+    driver: local
+  wal_stream:
+    driver: local
+  valkey_data:
     driver: local

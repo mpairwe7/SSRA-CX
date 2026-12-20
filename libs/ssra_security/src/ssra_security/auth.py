@@ -16,6 +16,7 @@ from ssra_core import AuthLevel, McpErrorCode, RiskTier, SSRAError, new_id, utc_
 
 from ssra_security.audit import compute_canonical_digest
 from ssra_security.readiness import resolve_runtime_secret
+from ssra_security.replay_store import SecurityReplayStore, ceil_ttl_seconds
 
 
 class SubjectTokenClaims(BaseModel):
@@ -145,8 +146,13 @@ class ConfirmationTokenManager:
     Valkey `SET NX EX` or PostgreSQL `INSERT ... ON CONFLICT DO NOTHING` store.
     """
 
-    def __init__(self, ttl_seconds: int = 300, signing_secret: str | None = None) -> None:
-        """Initialise the confirmation token manager with a thread lock, TTL, and HMAC signing secret."""
+    def __init__(
+        self,
+        ttl_seconds: int = 300,
+        signing_secret: str | None = None,
+        replay_store: SecurityReplayStore | None = None,
+    ) -> None:
+        """Initialise the confirmation token manager with a thread lock, TTL, HMAC secret, and optional shared replay store."""
         self._ttl_seconds = ttl_seconds
         self._secret = resolve_runtime_secret(
             explicit_secret=signing_secret,
@@ -157,6 +163,7 @@ class ConfirmationTokenManager:
         self._lock = threading.Lock()
         self._records: dict[str, ConfirmationRecord] = {}
         self._idempotency_results: dict[str, dict[str, Any]] = {}
+        self._replay_store = replay_store
 
     def _sign_token(
         self,
@@ -182,6 +189,10 @@ class ConfirmationTokenManager:
         tag = hmac.new(self._secret, payload_bytes, hashlib.sha256).digest()
         return f"{token_id}.{_b64url_encode(payload_bytes)}.{_b64url_encode(tag)}"
 
+    @staticmethod
+    def _token_store_key(token: str) -> str:
+        return hashlib.sha256(token.encode("utf-8")).hexdigest()
+
     def _verify_stateless_signed_token(self, token: str) -> ConfirmationRecord | None:
         """Verify an HMAC-SHA256 signed confirmation token across worker replicas in constant time."""
         parts = token.split(".")
@@ -201,8 +212,13 @@ class ConfirmationTokenManager:
                 return None
             issued_at = datetime.fromisoformat(str(data["iat"]))
             expires_at = datetime.fromisoformat(str(data["exp"]))
-            with _SHARED_CONFIRM_LOCK:
-                is_consumed = token in _SHARED_CONSUMED_CONFIRMATIONS
+            if self._replay_store is not None:
+                is_consumed = self._replay_store.is_consumed(
+                    "confirm", self._token_store_key(token)
+                )
+            else:
+                with _SHARED_CONFIRM_LOCK:
+                    is_consumed = token in _SHARED_CONSUMED_CONFIRMATIONS
             return ConfirmationRecord(
                 token=token,
                 conversation_id=str(data["cid"]),
@@ -264,8 +280,13 @@ class ConfirmationTokenManager:
         with self._lock:
             rec = self._records.get(token)
             if rec is not None:
-                with _SHARED_CONFIRM_LOCK:
-                    is_consumed = token in _SHARED_CONSUMED_CONFIRMATIONS
+                if self._replay_store is not None:
+                    is_consumed = self._replay_store.is_consumed(
+                        "confirm", self._token_store_key(token)
+                    )
+                else:
+                    with _SHARED_CONFIRM_LOCK:
+                        is_consumed = token in _SHARED_CONSUMED_CONFIRMATIONS
                 if is_consumed and rec.used_at is None:
                     rec.used_at = rec.issued_at
                 return rec
@@ -302,8 +323,11 @@ class ConfirmationTokenManager:
                     "Invalid or unknown confirmation_token",
                     status_code=403,
                 )
-            with _SHARED_CONFIRM_LOCK:
-                is_consumed = token in _SHARED_CONSUMED_CONFIRMATIONS
+            if self._replay_store is None:
+                with _SHARED_CONFIRM_LOCK:
+                    is_consumed = token in _SHARED_CONSUMED_CONFIRMATIONS
+            else:
+                is_consumed = False
             if rec.used_at is not None or is_consumed:
                 rec.used_at = rec.used_at or current
                 raise SSRAError(
@@ -341,21 +365,42 @@ class ConfirmationTokenManager:
                     "idempotency_key does not match confirmed action",
                     status_code=400,
                 )
+            if self._replay_store is None:
+                with _SHARED_CONFIRM_LOCK:
+                    for k in [
+                        k
+                        for k, exp_at in _SHARED_CONSUMED_CONFIRMATIONS.items()
+                        if exp_at < current
+                    ]:
+                        del _SHARED_CONSUMED_CONFIRMATIONS[k]
+                    _SHARED_CONSUMED_CONFIRMATIONS[token] = rec.expires_at
+                rec.used_at = current
+                return rec
+        remaining_ttl = ceil_ttl_seconds(rec.expires_at, current)
+        if not self._replay_store.consume_single_use(
+            "confirm", self._token_store_key(token), remaining_ttl, now=current
+        ):
+            with self._lock:
+                rec.used_at = current
+            raise SSRAError(
+                McpErrorCode.NOT_AUTHORIZED,
+                "confirmation_token has already been used (single-use policy)",
+                status_code=403,
+            )
+        with self._lock:
             rec.used_at = current
-            with _SHARED_CONFIRM_LOCK:
-                for k in [
-                    k for k, exp_at in _SHARED_CONSUMED_CONFIRMATIONS.items() if exp_at < current
-                ]:
-                    del _SHARED_CONSUMED_CONFIRMATIONS[k]
-                _SHARED_CONSUMED_CONFIRMATIONS[token] = rec.expires_at
-            return rec
+        return rec
 
 
 class TokenExchangeService:
     """RFC 8693 OAuth 2.1 Token Exchange & RFC 9449 DPoP thumbprint helper used by agentgateway and MCP servers."""
 
-    def __init__(self, signing_secret: str | None = None) -> None:
-        """Initialise the token exchange service with an HMAC signing secret and shared JTI replay cache."""
+    def __init__(
+        self,
+        signing_secret: str | None = None,
+        replay_store: SecurityReplayStore | None = None,
+    ) -> None:
+        """Initialise the token exchange service with an HMAC signing secret and shared JTI replay store."""
         self._secret = resolve_runtime_secret(
             explicit_secret=signing_secret,
             env_var="SSRA_TOKEN_EXCHANGE_SECRET",
@@ -363,6 +408,7 @@ class TokenExchangeService:
             dev_fallback="ssra-dev-hmac-key",
         ).encode("utf-8")
         self._consumed_jtis = _SHARED_CONSUMED_JTIS
+        self._replay_store = replay_store
 
     def mint_exchanged_token(
         self,
@@ -516,24 +562,35 @@ class TokenExchangeService:
             )
 
         if enforce_single_use_jti:
-            with _SHARED_JTI_LOCK:
-                now_dt = utc_now()
-                active = {
-                    k: exp_dt for k, exp_dt in self._consumed_jtis.items() if now_dt <= exp_dt
-                }
-                self._consumed_jtis.clear()
-                self._consumed_jtis.update(active)
-                is_replayed_or_full = (
-                    claims.jti in self._consumed_jtis
-                    or len(self._consumed_jtis) >= MAX_CONFIRMATION_RECORDS
-                )
-                if is_replayed_or_full:
+            now_dt = utc_now()
+            if self._replay_store is not None:
+                ttl_sec = ceil_ttl_seconds(claims.exp, now_dt)
+                if not self._replay_store.consume_single_use(
+                    "exchanged_jti", claims.jti, ttl_sec, now=now_dt
+                ):
                     raise SSRAError(
-                        McpErrorCode.NOT_AUTHORIZED
-                        if claims.jti in self._consumed_jtis
-                        else McpErrorCode.RATE_LIMITED,
-                        f"Single-use exchanged token jti '{claims.jti}' replay or capacity blocked",
-                        status_code=401 if claims.jti in self._consumed_jtis else 429,
+                        McpErrorCode.NOT_AUTHORIZED,
+                        f"Single-use exchanged token jti '{claims.jti}' replay blocked",
+                        status_code=401,
                     )
-                self._consumed_jtis[claims.jti] = claims.exp
+            else:
+                with _SHARED_JTI_LOCK:
+                    active = {
+                        k: exp_dt for k, exp_dt in self._consumed_jtis.items() if now_dt <= exp_dt
+                    }
+                    self._consumed_jtis.clear()
+                    self._consumed_jtis.update(active)
+                    is_replayed_or_full = (
+                        claims.jti in self._consumed_jtis
+                        or len(self._consumed_jtis) >= MAX_CONFIRMATION_RECORDS
+                    )
+                    if is_replayed_or_full:
+                        raise SSRAError(
+                            McpErrorCode.NOT_AUTHORIZED
+                            if claims.jti in self._consumed_jtis
+                            else McpErrorCode.RATE_LIMITED,
+                            f"Single-use exchanged token jti '{claims.jti}' replay or capacity blocked",
+                            status_code=401 if claims.jti in self._consumed_jtis else 429,
+                        )
+                    self._consumed_jtis[claims.jti] = claims.exp
         return claims

@@ -465,6 +465,194 @@ export function verifyBackchannelLogoutJwt(
   }
 }
 
+export function createDurableRevocationStore(storePath, { maxEntries = 4096 } = {}) {
+  const entries = new Map();
+  const hasFile = Boolean(storePath && String(storePath).trim());
+  const lockPath = hasFile ? `${storePath}.lock` : "";
+  const sleepView = new Int32Array(new SharedArrayBuffer(4));
+
+  function purgeExpired(nowMs) {
+    for (const [k, expMs] of entries.entries()) {
+      if (nowMs >= expMs) entries.delete(k);
+    }
+  }
+
+  function syncDirectory(dirPath) {
+    let dirFd = null;
+    try {
+      dirFd = fs.openSync(dirPath, "r");
+      fs.fsyncSync(dirFd);
+    } catch {
+      // Directory fsync may be unsupported on some virtual filesystems.
+    } finally {
+      if (dirFd !== null) {
+        try {
+          fs.closeSync(dirFd);
+        } catch {}
+      }
+    }
+  }
+
+  function ensureParentDir(dirPath) {
+    if (fs.existsSync(dirPath)) return;
+    fs.mkdirSync(dirPath, { recursive: true });
+    syncDirectory(path.dirname(dirPath));
+    syncDirectory(dirPath);
+  }
+
+  function withFileLock(fn) {
+    if (!hasFile) return fn();
+    const dirPath = path.dirname(storePath);
+    try {
+      ensureParentDir(dirPath);
+    } catch {
+      return false;
+    }
+    const deadline = Date.now() + 2000;
+    let lockFd = null;
+    while (lockFd === null) {
+      try {
+        lockFd = fs.openSync(lockPath, "wx", 0o600);
+      } catch (err) {
+        if (err?.code !== "EEXIST") return false;
+        try {
+          const st = fs.statSync(lockPath);
+          if (Date.now() - st.mtimeMs > 10_000) {
+            try {
+              fs.unlinkSync(lockPath);
+            } catch {}
+            continue;
+          }
+        } catch {}
+        if (Date.now() >= deadline) return false;
+        Atomics.wait(sleepView, 0, 0, 5);
+      }
+    }
+    try {
+      fs.closeSync(lockFd);
+      lockFd = null;
+      return fn();
+    } finally {
+      if (lockFd !== null) {
+        try {
+          fs.closeSync(lockFd);
+        } catch {}
+      }
+      try {
+        fs.unlinkSync(lockPath);
+      } catch {}
+    }
+  }
+
+  function load(nowMs) {
+    if (!hasFile) return { ok: true };
+    try {
+      const raw = fs.readFileSync(storePath, "utf8");
+      const parsed = JSON.parse(raw);
+      if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+        return { ok: false };
+      }
+      entries.clear();
+      for (const [k, expMs] of Object.entries(parsed)) {
+        if (typeof k === "string" && typeof expMs === "number" && expMs > nowMs) {
+          entries.set(k, expMs);
+        }
+      }
+      return { ok: true };
+    } catch (err) {
+      if (err?.code === "ENOENT") {
+        entries.clear();
+        return { ok: true };
+      }
+      return { ok: false };
+    }
+  }
+
+  function persist() {
+    if (!hasFile) return true;
+    const dirPath = path.dirname(storePath);
+    const tmpPath = `${storePath}.tmp.${process.pid}.${crypto.randomBytes(4).toString("hex")}`;
+    let fd = null;
+    try {
+      ensureParentDir(dirPath);
+      const buf = Buffer.from(JSON.stringify(Object.fromEntries(entries.entries())), "utf8");
+      fd = fs.openSync(tmpPath, "w", 0o600);
+      let written = 0;
+      while (written < buf.length) {
+        const chunkWritten = fs.writeSync(fd, buf, written, buf.length - written);
+        if (chunkWritten <= 0) {
+          throw new Error("SHORT_WRITE");
+        }
+        written += chunkWritten;
+      }
+      fs.fsyncSync(fd);
+      fs.closeSync(fd);
+      fd = null;
+      fs.renameSync(tmpPath, storePath);
+      syncDirectory(dirPath);
+      return true;
+    } catch {
+      if (fd !== null) {
+        try {
+          fs.closeSync(fd);
+        } catch {}
+      }
+      try {
+        fs.unlinkSync(tmpPath);
+      } catch {}
+      return false;
+    }
+  }
+
+  load(Date.now());
+  return {
+    consumeOnce(key, ttlSeconds = 3600, nowMs = Date.now()) {
+      const cleaned = String(key ?? "").trim();
+      if (!cleaned) return false;
+      return withFileLock(() => {
+        if (!load(nowMs).ok) return false;
+        purgeExpired(nowMs);
+        if (entries.has(cleaned) || entries.size >= maxEntries) return false;
+        entries.set(cleaned, nowMs + Math.max(1, Number(ttlSeconds) || 1) * 1000);
+        if (!persist()) {
+          entries.delete(cleaned);
+          return false;
+        }
+        return true;
+      });
+    },
+    revoke(key, ttlSeconds = 3600, nowMs = Date.now()) {
+      const cleaned = String(key ?? "").trim();
+      if (!cleaned) return false;
+      return withFileLock(() => {
+        if (!load(nowMs).ok) return false;
+        purgeExpired(nowMs);
+        if (!entries.has(cleaned) && entries.size >= maxEntries) return false;
+        const prev = entries.get(cleaned);
+        entries.set(cleaned, nowMs + Math.max(1, Number(ttlSeconds) || 1) * 1000);
+        if (!persist()) {
+          if (prev === undefined) entries.delete(cleaned);
+          else entries.set(cleaned, prev);
+          return false;
+        }
+        return true;
+      });
+    },
+    isRevoked(key, nowMs = Date.now()) {
+      const cleaned = String(key ?? "").trim();
+      if (!cleaned) return false;
+      if (!load(nowMs).ok) return true;
+      purgeExpired(nowMs);
+      const expMs = entries.get(cleaned);
+      return typeof expMs === "number" && nowMs < expMs;
+    },
+    size() {
+      purgeExpired(Date.now());
+      return entries.size;
+    },
+  };
+}
+
 export function renderSessionHandoffHtml({ nonce, account, targetPath }) {
   const sessionObj = {
     role: account.role,

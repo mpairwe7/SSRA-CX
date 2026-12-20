@@ -24,6 +24,7 @@ import { loadEvalSummaryFromRepo } from "../../packages/ui/eval-summary.js";
 import { ICONS } from "../../packages/ui/icons.js";
 import { renderOpsDashboardHtml } from "../../packages/ui/ops-console.js";
 import {
+  createDurableRevocationStore,
   createEd25519OidcKeyMaterial,
   createRegisteredUsersStore,
   KEYCLOAK_CANONICAL_ISSUER,
@@ -7095,9 +7096,11 @@ const KEYCLOAK_USERS_STORE_PATH =
 const KEYCLOAK_USERS_STORE = createRegisteredUsersStore(KEYCLOAK_USERS_STORE_PATH);
 const KEYCLOAK_AUTH_CODES = new Map();
 const KEYCLOAK_ACCESS_TOKENS = new Map();
-const KEYCLOAK_REVOKED_JTIS = new Map();
-const KEYCLOAK_CONSUMED_LOGOUT_JTIS = new Map();
 const MAX_KEYCLOAK_JTIS = 4096;
+const KEYCLOAK_REVOCATION_STORE = createDurableRevocationStore(
+  process.env.SSRA_REVOCATION_STORE_PATH || "",
+  { maxEntries: MAX_KEYCLOAK_JTIS * 2 },
+);
 
 const KEYCLOAK_ALLOWED_CLIENT_IDS = new Set(["ssra-staff-console", "ssra-web-bff"]);
 const KEYCLOAK_STAFF_ALLOWED_ROUTES = new Set([
@@ -7268,17 +7271,8 @@ function validateKcRedirectUri(clientId, rawRedirectUri, scheme, hostHeader) {
 }
 
 function consumeWebLogoutJti(jti, nowSec, expSec) {
-  for (const [key, expiry] of KEYCLOAK_CONSUMED_LOGOUT_JTIS) {
-    if (expiry <= nowSec) KEYCLOAK_CONSUMED_LOGOUT_JTIS.delete(key);
-  }
-  if (
-    KEYCLOAK_CONSUMED_LOGOUT_JTIS.has(jti) ||
-    KEYCLOAK_CONSUMED_LOGOUT_JTIS.size >= MAX_KEYCLOAK_JTIS
-  ) {
-    return false;
-  }
-  KEYCLOAK_CONSUMED_LOGOUT_JTIS.set(jti, Math.max(expSec, nowSec + 120));
-  return true;
+  const ttlSeconds = Math.max(120, (Number(expSec) || nowSec + 120) - nowSec);
+  return KEYCLOAK_REVOCATION_STORE.consumeOnce(`logout:${jti}`, ttlSeconds, nowSec * 1000);
 }
 
 function verifyKeycloakJwt(token, { allowExpired = false } = {}) {
@@ -7289,11 +7283,8 @@ function verifyKeycloakJwt(token, { allowExpired = false } = {}) {
 }
 
 function isKeycloakJtiRevoked(jti) {
-  const nowSec = Math.floor(Date.now() / 1000);
-  for (const [k, exp] of KEYCLOAK_REVOKED_JTIS) {
-    if (exp <= nowSec) KEYCLOAK_REVOKED_JTIS.delete(k);
-  }
-  return Boolean(jti && KEYCLOAK_REVOKED_JTIS.has(jti));
+  if (!jti) return false;
+  return KEYCLOAK_REVOCATION_STORE.isRevoked(`revoked:${jti}`);
 }
 
 function resolveVerifiedKeycloakSession(token) {
@@ -7316,11 +7307,8 @@ function revokeKeycloakToken(token) {
   const pld = verifyKeycloakJwt(clean, { allowExpired: true });
   if (pld?.jti) {
     const nowSec = Math.floor(Date.now() / 1000);
-    if (KEYCLOAK_REVOKED_JTIS.size >= MAX_KEYCLOAK_JTIS) {
-      const oldest = KEYCLOAK_REVOKED_JTIS.keys().next().value;
-      if (oldest) KEYCLOAK_REVOKED_JTIS.delete(oldest);
-    }
-    KEYCLOAK_REVOKED_JTIS.set(pld.jti, Math.max(Number(pld.exp) || nowSec + 300, nowSec + 60));
+    const ttlSeconds = Math.max(60, (Number(pld.exp) || nowSec + 300) - nowSec);
+    KEYCLOAK_REVOCATION_STORE.revoke(`revoked:${pld.jti}`, ttlSeconds, nowSec * 1000);
   }
   return existed;
 }

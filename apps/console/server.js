@@ -14,6 +14,7 @@ import zlib from "node:zlib";
 import { loadEvalSummaryFromRepo } from "../../packages/ui/eval-summary.js";
 import { renderOpsDashboardHtml } from "../../packages/ui/ops-console.js";
 import {
+  createDurableRevocationStore,
   createRegisteredUsersStore,
   KEYCLOAK_CANONICAL_ISSUER,
   renderSessionHandoffHtml,
@@ -113,18 +114,15 @@ const PORT = Number.parseInt(process.env.PORT ?? "3001", 10);
 const HOSTNAME = process.env.HOSTNAME ?? "0.0.0.0";
 const VALID_HOST_RE = /^[A-Za-z0-9.[\]:-]+$/;
 const ALLOWED_METHODS = new Set(["GET", "HEAD", "POST", "OPTIONS"]);
-const CONSUMED_LOGOUT_JTIS = new Map();
 const MAX_LOGOUT_JTIS = 4096;
+const CONSOLE_REVOCATION_STORE = createDurableRevocationStore(
+  process.env.SSRA_REVOCATION_STORE_PATH || "",
+  { maxEntries: MAX_LOGOUT_JTIS },
+);
 
 function consumeLogoutJti(jti, nowSec, expSec) {
-  for (const [key, expiry] of CONSUMED_LOGOUT_JTIS) {
-    if (expiry <= nowSec) CONSUMED_LOGOUT_JTIS.delete(key);
-  }
-  if (CONSUMED_LOGOUT_JTIS.has(jti) || CONSUMED_LOGOUT_JTIS.size >= MAX_LOGOUT_JTIS) {
-    return false;
-  }
-  CONSUMED_LOGOUT_JTIS.set(jti, Math.max(expSec, nowSec + 120));
-  return true;
+  const ttlSeconds = Math.max(120, (Number(expSec) || nowSec + 120) - nowSec);
+  return CONSOLE_REVOCATION_STORE.consumeOnce(`console-logout:${jti}`, ttlSeconds, nowSec * 1000);
 }
 function denyStaffApi(res, secHeaders) {
   res.writeHead(403, {

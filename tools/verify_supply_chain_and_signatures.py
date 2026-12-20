@@ -461,6 +461,53 @@ def verify_dependabot_policy(repo_root: Path) -> None:
         )
 
 
+def verify_keycloak_prod_entrypoint(entrypoint: object, tmpfs: object) -> None:
+    """Verify Keycloak prod entrypoint writes 0600 tmpfs --config-file before subcommand with zero exported secret env vars."""
+    entry_str = (
+        " ".join(str(x) for x in entrypoint) if isinstance(entrypoint, list) else str(entrypoint)
+    )
+    tmpfs_items = [str(x) for x in tmpfs] if isinstance(tmpfs, list) else []
+    assert "export KC_DB_PASSWORD" not in entry_str, (
+        "docker-compose.prod.yml keycloak must not export KC_DB_PASSWORD in entrypoint"
+    )
+    assert "umask 077" in entry_str or "chmod 600" in entry_str, (
+        "docker-compose.prod.yml keycloak entrypoint must restrict config file permissions to 0600 (umask 077 or chmod 600)"
+    )
+    assert "/opt/keycloak/data/tmp/" in entry_str and any(
+        item.startswith("/opt/keycloak/data/tmp:") for item in tmpfs_items
+    ), (
+        "docker-compose.prod.yml keycloak must write generated config into /opt/keycloak/data/tmp tmpfs"
+    )
+    assert re.search(r"kc\.sh\s+--config-file=\"\$\$cfg\"\s+\"\$\$@\"", entry_str) is not None, (
+        "docker-compose.prod.yml keycloak must place --config-file before the kc.sh subcommand"
+    )
+
+
+def verify_tofu_encryption_config(tf_text: str) -> None:
+    """Verify OpenTofu 1.8+ encryption block enforces AES-GCM independently for both state and plan."""
+    method_match = re.search(r'method\s+"aes_gcm"\s+"([A-Za-z0-9_-]+)"', tf_text)
+    assert method_match is not None, (
+        "infra/tofu/main.tf must declare an OpenTofu 1.8+ aes_gcm encryption method"
+    )
+    method_name = method_match.group(1)
+    for block_name in ("state", "plan"):
+        block_match = re.search(
+            rf"\b{block_name}\s*\{{([^{{}}]*)\}}",
+            tf_text,
+            flags=re.DOTALL,
+        )
+        assert block_match is not None, (
+            f"infra/tofu/main.tf encryption must declare a '{block_name}' block"
+        )
+        block_body = block_match.group(1)
+        assert re.search(
+            rf"\bmethod\s*=\s*method\.aes_gcm\.{re.escape(method_name)}\b", block_body
+        ), f"infra/tofu/main.tf '{block_name}' block must reference method.aes_gcm.{method_name}"
+        assert re.search(r"\benforced\s*=\s*true\b", block_body), (
+            f"infra/tofu/main.tf '{block_name}' block must set enforced = true"
+        )
+
+
 def verify_uv_cooldown_policy(repo_root: Path) -> None:
     """Require the rolling uv cooldown with zero package-specific cooldown exceptions."""
     pyproj = tomllib.loads((repo_root / "pyproject.toml").read_text(encoding="utf-8"))
@@ -804,6 +851,25 @@ def main() -> None:
     assert "secrets" in prod_compose, (
         "docker-compose.prod.yml must define top-level file-based secrets"
     )
+    prod_networks = prod_compose.get("networks", {})
+    for seg_net in ("data_net", "auth_net", "ai_net"):
+        assert prod_networks.get(seg_net, {}).get("internal") is True, (
+            f"docker-compose.prod.yml must micro-segment internal network '{seg_net}' with internal: true"
+        )
+    kc_prod = prod_compose.get("services", {}).get("keycloak", {})
+    verify_keycloak_prod_entrypoint(kc_prod.get("entrypoint", []), kc_prod.get("tmpfs", []))
+    kc_prod_cmd = " ".join(str(x) for x in kc_prod.get("command", []))
+    assert "--vault=file" not in kc_prod_cmd, (
+        "docker-compose.prod.yml keycloak must not pass build-time --vault=file to start --optimized"
+    )
+    assert (ROOT / "infra" / "openbao" / "openbao-agent.hcl").is_file(), (
+        "Missing infra/openbao/openbao-agent.hcl tmpfs 0400 secret-rendering template"
+    )
+    assert (ROOT / "infra" / "tofu" / "modules" / "kms" / "main.tf").is_file(), (
+        "Missing infra/tofu/modules/kms/main.tf sovereign KMS/PKI module"
+    )
+    tofu_root = (ROOT / "infra" / "tofu" / "main.tf").read_text(encoding="utf-8")
+    verify_tofu_encryption_config(tofu_root)
     _digest_re = re.compile(r"^[^@\s]+@sha256:[0-9a-f]{64}$")
     for comp_name, comp_doc in (
         ("docker-compose.yml", base_compose),

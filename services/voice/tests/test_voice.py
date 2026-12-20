@@ -2145,3 +2145,158 @@ def test_noisy_telephony_8khz_g711_and_hallucination_on_noise_guards(
         consecutive_low_confidence_turns=2,
     )
     assert strike2.action == "WARM_TRANSFER_TO_OFFICER"
+
+
+def test_pt19_acoustic_prefilter_and_telephony_ani_boundary() -> None:
+    import io
+    import math
+    import struct
+    import wave
+
+    import pytest
+    from ssra_core import AuthLevel, RiskTier, SSRAError
+    from ssra_security import InMemorySecurityReplayStore
+    from ssra_voice import (
+        MAX_COMPRESSED_AUDIO_BYTES,
+        inspect_audio_for_acoustic_threats,
+        transcribe_with_cloudflare_fallback,
+        validate_telephony_auth_boundary,
+    )
+
+    def _make_wav(sample_rate: int, samples: list[int], *, channels: int = 1) -> bytes:
+        buf = io.BytesIO()
+        with wave.open(buf, "wb") as wf:
+            wf.setnchannels(channels)
+            wf.setsampwidth(2)
+            wf.setframerate(sample_rate)
+            wf.writeframes(struct.pack(f"<{len(samples)}h", *samples))
+        return buf.getvalue()
+
+    clean_440 = _make_wav(
+        48000, [int(12000 * math.sin(2.0 * math.pi * 440.0 * i / 48000.0)) for i in range(4800)]
+    )
+    ok_res = inspect_audio_for_acoustic_threats(clean_440)
+    assert ok_res.allowed is True and ok_res.reason == "OK"
+
+    clean_32k = _make_wav(
+        32000, [int(12000 * math.sin(2.0 * math.pi * 12000.0 * i / 32000.0)) for i in range(3200)]
+    )
+    assert inspect_audio_for_acoustic_threats(clean_32k).allowed is True
+
+    ultrasonic_20k = _make_wav(
+        48000, [int(16000 * math.sin(2.0 * math.pi * 20000.0 * i / 48000.0)) for i in range(4800)]
+    )
+    ultra_res = inspect_audio_for_acoustic_threats(ultrasonic_20k)
+    assert ultra_res.allowed is False and ultra_res.reason == "ULTRASONIC_ADVERSARIAL_CARRIER"
+
+    mixed_96k = _make_wav(
+        96000,
+        [
+            int(
+                6000 * math.sin(2.0 * math.pi * 440.0 * i / 96000.0)
+                + 14000 * math.sin(2.0 * math.pi * 20000.0 * i / 96000.0)
+            )
+            for i in range(9600)
+        ],
+    )
+    mixed_96k_res = inspect_audio_for_acoustic_threats(mixed_96k)
+    assert (
+        mixed_96k_res.allowed is False and mixed_96k_res.reason == "ULTRASONIC_ADVERSARIAL_CARRIER"
+    )
+
+    # Duration-boundary regression (320,000+ frames at 48 kHz -> stride=2 must NOT decimate ultrasonic screening)
+    one_cycle_20k = [
+        int(16000 * math.sin(2.0 * math.pi * 20000.0 * i / 48000.0)) for i in range(4800)
+    ]
+    long_ultra_48k = _make_wav(48000, one_cycle_20k * 67)
+    long_ultra_res = inspect_audio_for_acoustic_threats(long_ultra_48k)
+    assert (
+        long_ultra_res.allowed is False
+        and long_ultra_res.reason == "ULTRASONIC_ADVERSARIAL_CARRIER"
+    )
+
+    asr_called = False
+
+    def _should_not_run(_b: bytes, _l: str) -> str:
+        nonlocal asr_called
+        asr_called = True
+        return "ignored"
+
+    with pytest.raises(SSRAError, match="ULTRASONIC_ADVERSARIAL_CARRIER"):
+        transcribe_with_cloudflare_fallback(
+            ultrasonic_20k, locale=LocaleCode.EN, local_transcriber=_should_not_run, env={}
+        )
+    assert asr_called is False
+
+    clipped_wav = _make_wav(16000, [32767 if i % 2 == 0 else -32767 for i in range(1600)])
+    clip_res = inspect_audio_for_acoustic_threats(clipped_wav)
+    assert clip_res.allowed is False and clip_res.reason == "ADVERSARIAL_HARD_CLIPPING"
+
+    stereo_ch2_attack: list[int] = []
+    for i in range(1600):
+        stereo_ch2_attack.extend([0, 32767 if i % 2 == 0 else -32767])
+    stereo_clip = inspect_audio_for_acoustic_threats(
+        _make_wav(16000, stereo_ch2_attack, channels=2)
+    )
+    assert stereo_clip.allowed is False and stereo_clip.reason == "ADVERSARIAL_HARD_CLIPPING"
+
+    with pytest.raises(SSRAError) as exc_oversize:
+        inspect_audio_for_acoustic_threats(b"\x00" * (MAX_COMPRESSED_AUDIO_BYTES + 1))
+    assert exc_oversize.value.status_code == 413
+
+    replay_store = InMemorySecurityReplayStore()
+    assert inspect_audio_for_acoustic_threats(clean_440, replay_store=replay_store).allowed is True
+    replayed = inspect_audio_for_acoustic_threats(clean_440, replay_store=replay_store)
+    assert replayed.allowed is False and replayed.reason == "AUDIO_REPLAY_DETECTED"
+
+    silence_wav = _make_wav(16000, [0] * 1600)
+    assert (
+        inspect_audio_for_acoustic_threats(silence_wav, replay_store=replay_store).allowed is True
+    )
+    assert (
+        inspect_audio_for_acoustic_threats(silence_wav, replay_store=replay_store).allowed is True
+    )
+
+    non_wav = inspect_audio_for_acoustic_threats(b"RIFF\x00\x00\x00\x00WAVEbad")
+    assert non_wav.allowed is True and non_wav.sample_rate_hz is None
+
+    assert (
+        validate_telephony_auth_boundary(
+            requested_tier=RiskTier.T0,
+            auth_level=AuthLevel.ANONYMOUS,
+        )
+        is True
+    )
+    for tier in (RiskTier.T1, RiskTier.T2):
+        with pytest.raises(SSRAError) as exc_anon:
+            validate_telephony_auth_boundary(
+                requested_tier=tier,
+                auth_level=AuthLevel.ANONYMOUS,
+            )
+        assert exc_anon.value.status_code == 401
+        assert (
+            validate_telephony_auth_boundary(
+                requested_tier=tier,
+                auth_level=AuthLevel.T1_TIN_BOUND,
+            )
+            is True
+        )
+    with pytest.raises(SSRAError) as exc_t3_low:
+        validate_telephony_auth_boundary(
+            requested_tier=RiskTier.T3,
+            auth_level=AuthLevel.T1_TIN_BOUND,
+        )
+    assert exc_t3_low.value.status_code == 401
+    assert (
+        validate_telephony_auth_boundary(
+            requested_tier=RiskTier.T3,
+            auth_level=AuthLevel.T3_STEP_UP,
+        )
+        is True
+    )
+    with pytest.raises(SSRAError) as exc_t4:
+        validate_telephony_auth_boundary(
+            requested_tier=RiskTier.T4,
+            auth_level=AuthLevel.T3_STEP_UP,
+        )
+    assert exc_t4.value.status_code == 403

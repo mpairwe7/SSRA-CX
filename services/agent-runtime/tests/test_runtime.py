@@ -638,6 +638,41 @@ def test_agentgateway_mcp_dpop_verification() -> None:
         == 403
     )
 
+    from ssra_security import InMemorySecurityReplayStore
+
+    shared_store = InMemorySecurityReplayStore()
+    gw_a = AsgiTestClient(create_agentgateway_app(replay_store=shared_store))
+    gw_b = AsgiTestClient(create_agentgateway_app(replay_store=shared_store))
+    cross_proof = _mint_dpop(
+        dpop_priv, jti="dpop_gw_cross_replica_01", htu="http://testserver/mcp", token=tok_dpop
+    )
+    assert (
+        gw_a.post(
+            "/mcp",
+            headers={
+                "Mcp-Method": "tools/call",
+                "Mcp-Name": "tax-facts",
+                "Authorization": f"DPoP {tok_dpop}",
+                "DPoP": cross_proof,
+            },
+            json={"params": {"name": "list_tax_facts", "arguments": {}}},
+        ).status_code
+        == 200
+    )
+    assert (
+        gw_b.post(
+            "/mcp",
+            headers={
+                "Mcp-Method": "tools/call",
+                "Mcp-Name": "tax-facts",
+                "Authorization": f"DPoP {tok_dpop}",
+                "DPoP": cross_proof,
+            },
+            json={"params": {"name": "list_tax_facts", "arguments": {}}},
+        ).status_code
+        == 401
+    )
+
 
 def test_subject_preference_memory_store_forbids_free_text_and_supports_erasure() -> None:
     """Verify Tier 3 preference store persistence and per-subject erasure."""

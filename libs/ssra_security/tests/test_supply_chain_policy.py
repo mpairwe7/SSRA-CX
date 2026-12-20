@@ -432,3 +432,57 @@ def test_gguf_gate_rejects_nonblocking_trivy_oci_scan(tmp_path: Path) -> None:
     )
     with pytest.raises(AssertionError, match="blocking exit 1 gate"):
         gate_fn(tmp_path)
+
+
+def test_keycloak_entrypoint_and_tofu_encryption_verifiers_reject_regressions() -> None:
+    """Negative fixtures must fail when Keycloak config permissions or OpenTofu state/plan enforcement regress."""
+    verifier_path = REPOSITORY_ROOT / "tools" / "verify_supply_chain_and_signatures.py"
+    spec = importlib.util.spec_from_file_location("supply_chain_verifier_p3", verifier_path)
+    assert spec is not None and spec.loader is not None
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    check_kc = cast(Callable[[object, object], None], mod.verify_keycloak_prod_entrypoint)
+    check_tofu = cast(Callable[[str], None], mod.verify_tofu_encryption_config)
+
+    good_entry = [
+        "/bin/bash",
+        "-c",
+        'set -eu; umask 077; cfg=/opt/keycloak/data/tmp/keycloak.conf; exec /opt/keycloak/bin/kc.sh --config-file="$$cfg" "$$@"',
+        "--",
+    ]
+    good_tmpfs = ["/opt/keycloak/data/tmp:rw,noexec,nosuid,size=64m"]
+    check_kc(good_entry, good_tmpfs)
+
+    bad_umask = [s.replace("umask 077", "umask 022") for s in good_entry]
+    with pytest.raises(AssertionError, match="0600"):
+        check_kc(bad_umask, good_tmpfs)
+
+    with pytest.raises(AssertionError, match="tmpfs"):
+        check_kc(good_entry, ["/var/cache:rw,noexec,nosuid,size=64m"])
+
+    bad_order = [
+        s.replace('--config-file="$$cfg" "$$@"', '"$$@" --config-file="$$cfg"') for s in good_entry
+    ]
+    with pytest.raises(AssertionError, match="subcommand"):
+        check_kc(bad_order, good_tmpfs)
+
+    good_tofu = (REPOSITORY_ROOT / "infra" / "tofu" / "main.tf").read_text(encoding="utf-8")
+    check_tofu(good_tofu)
+
+    bad_plan = good_tofu.replace(
+        "plan {\n      method   = method.aes_gcm.state_cipher\n      enforced = true\n    }",
+        "plan {\n      method   = method.aes_gcm.state_cipher\n      enforced = false\n    }",
+        1,
+    )
+    assert bad_plan != good_tofu
+    with pytest.raises(AssertionError, match="'plan' block must set enforced = true"):
+        check_tofu(bad_plan)
+
+    bad_state = good_tofu.replace(
+        "state {\n      method   = method.aes_gcm.state_cipher\n      enforced = true\n    }",
+        "state {\n      method   = method.aes_gcm.state_cipher\n      enforced = false\n    }",
+        1,
+    )
+    assert bad_state != good_tofu
+    with pytest.raises(AssertionError, match="'state' block must set enforced = true"):
+        check_tofu(bad_state)
