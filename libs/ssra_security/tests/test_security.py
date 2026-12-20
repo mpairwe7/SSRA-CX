@@ -975,3 +975,297 @@ def test_http_openbao_transit_adapter_roundtrip_and_guards() -> None:
     )
     with pytest.raises(SSRAError):
         bad_shape.encrypt_field("x")
+
+
+def test_dpop_proof_jwt_verification_all_algs_and_negative_guards() -> None:
+    import base64
+    import hashlib
+    import json
+    import time
+    from collections.abc import Callable
+
+    from cryptography.hazmat.primitives import hashes, serialization
+    from cryptography.hazmat.primitives.asymmetric import ec, ed25519, padding, rsa
+    from cryptography.hazmat.primitives.asymmetric.utils import decode_dss_signature
+    from ssra_security import (
+        KeycloakOidcSecurityService,
+        TokenExchangeService,
+        compute_jwk_thumbprint,
+    )
+
+    def b64u(raw: bytes) -> str:
+        return base64.urlsafe_b64encode(raw).rstrip(b"=").decode("ascii")
+
+    def int_b64u(val: int, length: int | None = None) -> str:
+        size = length if length is not None else max(1, (val.bit_length() + 7) // 8)
+        return b64u(val.to_bytes(size, "big"))
+
+    def make_jws(
+        header: dict[str, object], payload: dict[str, object], sign_fn: Callable[[bytes], bytes]
+    ) -> str:
+        h_b64 = b64u(json.dumps(header, separators=(",", ":")).encode("utf-8"))
+        p_b64 = b64u(json.dumps(payload, separators=(",", ":")).encode("utf-8"))
+        sig = sign_fn(f"{h_b64}.{p_b64}".encode("ascii"))
+        return f"{h_b64}.{p_b64}.{b64u(sig)}"
+
+    kc = KeycloakOidcSecurityService()
+    access_tok = "eyJ_sample_bound_token_01"
+    expected_ath = b64u(hashlib.sha256(access_tok.encode("ascii")).digest())
+    now_ts = int(time.time())
+
+    ed_priv = ed25519.Ed25519PrivateKey.generate()
+    ed_pub_bytes = ed_priv.public_key().public_bytes(
+        serialization.Encoding.Raw, serialization.PublicFormat.Raw
+    )
+    ed_jwk: dict[str, object] = {"kty": "OKP", "crv": "Ed25519", "x": b64u(ed_pub_bytes)}
+    ed_jkt = compute_jwk_thumbprint(ed_jwk)
+    ed_jwt = make_jws(
+        {"typ": "dpop+jwt", "alg": "EdDSA", "jwk": ed_jwk},
+        {
+            "jti": "dpop_ed_0001",
+            "htm": "POST",
+            "htu": "HTTPS://MCP.SSRA.GOV.SS:443/mcp?ignored=1",
+            "iat": now_ts,
+            "ath": expected_ath,
+        },
+        ed_priv.sign,
+    )
+    verified_ed = kc.verify_dpop_proof_jwt(
+        ed_jwt,
+        expected_htm="POST",
+        expected_htu="https://mcp.ssra.gov.ss/mcp",
+        bound_access_token=access_tok,
+    )
+    assert verified_ed.cnf_jkt == ed_jkt
+    with pytest.raises(SSRAError):
+        kc.verify_dpop_proof_jwt(
+            ed_jwt,
+            expected_htm="POST",
+            expected_htu="https://mcp.ssra.gov.ss/mcp",
+            bound_access_token=access_tok,
+        )
+
+    ec_priv = ec.generate_private_key(ec.SECP256R1())
+    ec_nums = ec_priv.public_key().public_numbers()
+    ec_jwk: dict[str, object] = {
+        "kty": "EC",
+        "crv": "P-256",
+        "x": int_b64u(ec_nums.x, 32),
+        "y": int_b64u(ec_nums.y, 32),
+    }
+
+    def sign_es256(msg: bytes) -> bytes:
+        der = ec_priv.sign(msg, ec.ECDSA(hashes.SHA256()))
+        r_val, s_val = decode_dss_signature(der)
+        return r_val.to_bytes(32, "big") + s_val.to_bytes(32, "big")
+
+    ec_jwt = make_jws(
+        {"typ": "dpop+jwt", "alg": "ES256", "jwk": ec_jwk},
+        {
+            "jti": "dpop_ec_0001",
+            "htm": "POST",
+            "htu": "http://mcp.ssra.gov.ss:80/mcp",
+            "iat": now_ts,
+        },
+        sign_es256,
+    )
+    assert kc.verify_dpop_proof_jwt(
+        ec_jwt, expected_htm="POST", expected_htu="http://mcp.ssra.gov.ss/mcp"
+    ).cnf_jkt == compute_jwk_thumbprint(ec_jwk)
+
+    rsa_priv = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    rsa_nums = rsa_priv.public_key().public_numbers()
+    rsa_jwk: dict[str, object] = {
+        "kty": "RSA",
+        "n": int_b64u(rsa_nums.n),
+        "e": int_b64u(rsa_nums.e),
+    }
+    rs256_jwt = make_jws(
+        {"typ": "dpop+jwt", "alg": "RS256", "jwk": rsa_jwk},
+        {"jti": "dpop_rs_0001", "htm": "POST", "htu": "https://mcp.ssra.gov.ss/mcp", "iat": now_ts},
+        lambda m: rsa_priv.sign(m, padding.PKCS1v15(), hashes.SHA256()),
+    )
+    assert kc.verify_dpop_proof_jwt(
+        rs256_jwt, expected_htm="POST", expected_htu="https://mcp.ssra.gov.ss/mcp"
+    ).cnf_jkt == compute_jwk_thumbprint(rsa_jwk)
+    ps256_jwt = make_jws(
+        {"typ": "dpop+jwt", "alg": "PS256", "jwk": rsa_jwk},
+        {"jti": "dpop_ps_0001", "htm": "POST", "htu": "https://mcp.ssra.gov.ss/mcp", "iat": now_ts},
+        lambda m: rsa_priv.sign(
+            m,
+            padding.PSS(mgf=padding.MGF1(hashes.SHA256()), salt_length=32),
+            hashes.SHA256(),
+        ),
+    )
+    assert kc.verify_dpop_proof_jwt(
+        ps256_jwt, expected_htm="POST", expected_htu="https://mcp.ssra.gov.ss/mcp"
+    ).cnf_jkt == compute_jwk_thumbprint(rsa_jwk)
+
+    with pytest.raises(SSRAError):
+        compute_jwk_thumbprint({**ed_jwk, "d": "private_leak"})
+    with pytest.raises(SSRAError):
+        compute_jwk_thumbprint({"kty": "oct"})
+    with pytest.raises(SSRAError):
+        compute_jwk_thumbprint({"kty": "OKP", "crv": "Ed25519", "x": ""})
+
+    empty_jkt_proof = make_jws(
+        {"typ": "dpop+jwt", "alg": "EdDSA", "jwk": ed_jwk},
+        {
+            "jti": "dpop_empty_jkt",
+            "htm": "POST",
+            "htu": "https://mcp.ssra.gov.ss/mcp",
+            "iat": now_ts,
+        },
+        ed_priv.sign,
+    )
+    with pytest.raises(SSRAError):
+        kc.verify_dpop_proof_jwt(
+            empty_jkt_proof,
+            expected_htm="POST",
+            expected_htu="https://mcp.ssra.gov.ss/mcp",
+            expected_cnf_jkt="",
+        )
+    with pytest.raises(SSRAError):
+        kc.verify_dpop_proof_jwt(
+            empty_jkt_proof,
+            expected_htm="POST",
+            expected_htu="https://mcp.ssra.gov.ss/mcp",
+            bound_access_token="non-ascii-\xe9",
+        )
+
+    tok_svc = TokenExchangeService(signing_secret="d" * 32)
+    unbound_tok = tok_svc.mint_exchanged_token(
+        audience="mcp-tax-facts", auth_level=AuthLevel.ANONYMOUS
+    )
+    with pytest.raises(SSRAError):
+        tok_svc.verify_exchanged_token(
+            unbound_tok,
+            expected_audience="mcp-tax-facts",
+            required_tier=RiskTier.T0,
+            dpop_jkt_verifier=lambda _jkt: "unused",
+        )
+    bound_tok = tok_svc.mint_exchanged_token(
+        audience="mcp-tax-facts", auth_level=AuthLevel.ANONYMOUS, cnf_jkt=ed_jkt
+    )
+    with pytest.raises(SSRAError):
+        tok_svc.verify_exchanged_token(
+            bound_tok,
+            expected_audience="mcp-tax-facts",
+            required_tier=RiskTier.T0,
+            dpop_jkt_verifier=lambda _jkt: "mismatched_jkt",
+        )
+
+    bad_proofs = [
+        "",
+        "only.two",
+        "a" * 9000,
+        "!!!.!!!.!!!",
+        f"{b64u(b'{}')}==.{b64u(b'{}')}.{b64u(b'sig')}",
+        f"{b64u(b'[]')}.{b64u(b'{}')}.{b64u(b'sig')}",
+        "AB.CD.EF",
+        make_jws({"typ": "jwt", "alg": "EdDSA", "jwk": ed_jwk}, {"jti": "x"}, ed_priv.sign),
+        make_jws({"typ": "dpop+jwt", "alg": "HS256", "jwk": ed_jwk}, {"jti": "x"}, ed_priv.sign),
+        make_jws(
+            {"typ": "dpop+jwt", "alg": "EdDSA", "jwk": ed_jwk, "crit": ["exp"]},
+            {
+                "jti": "dpop_crit",
+                "htm": "POST",
+                "htu": "https://mcp.ssra.gov.ss/mcp",
+                "iat": now_ts,
+            },
+            ed_priv.sign,
+        ),
+        make_jws(
+            {"typ": "dpop+jwt", "alg": "EdDSA", "jwk": ed_jwk, "b64": False},
+            {"jti": "dpop_b64", "htm": "POST", "htu": "https://mcp.ssra.gov.ss/mcp", "iat": now_ts},
+            ed_priv.sign,
+        ),
+        make_jws({"typ": "dpop+jwt", "alg": "EdDSA", "jwk": ec_jwk}, {"jti": "x"}, ed_priv.sign),
+        make_jws({"typ": "dpop+jwt", "alg": "ES256", "jwk": ed_jwk}, {"jti": "x"}, ed_priv.sign),
+        make_jws(
+            {"typ": "dpop+jwt", "alg": "ES256", "jwk": {**ec_jwk, "x": b64u(b"short")}},
+            {"jti": "x"},
+            sign_es256,
+        ),
+        make_jws({"typ": "dpop+jwt", "alg": "RS256", "jwk": ed_jwk}, {"jti": "x"}, ed_priv.sign),
+        make_jws(
+            {
+                "typ": "dpop+jwt",
+                "alg": "RS256",
+                "jwk": {"kty": "RSA", "n": b64u(b"\x01" * 64), "e": int_b64u(65537)},
+            },
+            {"jti": "x"},
+            ed_priv.sign,
+        ),
+        make_jws(
+            {"typ": "dpop+jwt", "alg": "EdDSA", "jwk": ed_jwk},
+            {
+                "jti": "dpop_bad_sig",
+                "htm": "POST",
+                "htu": "https://mcp.ssra.gov.ss/mcp",
+                "iat": now_ts,
+            },
+            lambda _m: b"\x00" * 64,
+        ),
+        make_jws(
+            {"typ": "dpop+jwt", "alg": "EdDSA", "jwk": ed_jwk},
+            {
+                "jti": "dpop_bool_iat",
+                "htm": "POST",
+                "htu": "https://mcp.ssra.gov.ss/mcp",
+                "iat": True,
+            },
+            ed_priv.sign,
+        ),
+        make_jws(
+            {"typ": "dpop+jwt", "alg": "EdDSA", "jwk": ed_jwk},
+            {
+                "jti": 12345,
+                "htm": "POST",
+                "htu": "https://mcp.ssra.gov.ss/mcp",
+                "iat": now_ts,
+            },
+            ed_priv.sign,
+        ),
+        make_jws(
+            {"typ": "dpop+jwt", "alg": "EdDSA", "jwk": ed_jwk},
+            {
+                "jti": "dpop_bad_ath",
+                "htm": "POST",
+                "htu": "https://mcp.ssra.gov.ss/mcp",
+                "iat": now_ts,
+                "ath": 123,
+            },
+            ed_priv.sign,
+        ),
+        make_jws(
+            {"typ": "dpop+jwt", "alg": "EdDSA", "jwk": ed_jwk},
+            {
+                "jti": "dpop_bad_htu_bracket",
+                "htm": "POST",
+                "htu": "http://[bad/mcp",
+                "iat": now_ts,
+            },
+            ed_priv.sign,
+        ),
+        make_jws(
+            {"typ": "dpop+jwt", "alg": "EdDSA", "jwk": ed_jwk},
+            {
+                "jti": "dpop_bad_htu_scheme",
+                "htm": "POST",
+                "htu": "ftp://mcp.ssra.gov.ss/mcp",
+                "iat": now_ts,
+            },
+            ed_priv.sign,
+        ),
+        make_jws(
+            {"typ": "dpop+jwt", "alg": "EdDSA", "jwk": ed_jwk},
+            {"jti": "x", "htm": "POST", "htu": "https://mcp.ssra.gov.ss/mcp", "iat": now_ts},
+            ed_priv.sign,
+        ),
+    ]
+    for bad in bad_proofs:
+        with pytest.raises(SSRAError):
+            kc.verify_dpop_proof_jwt(
+                bad, expected_htm="POST", expected_htu="https://mcp.ssra.gov.ss/mcp"
+            )

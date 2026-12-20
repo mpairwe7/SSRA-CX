@@ -993,3 +993,71 @@ def test_orpheus_server_honors_request_timeout_seconds() -> None:
         server.ORPHEUS_CPU_MAX_CHARS = orig_cap
 
     assert captured == [1.0, 7.5, server.LLAMA_TIMEOUT_SECONDS, server.LLAMA_TIMEOUT_SECONDS]
+
+
+def test_orpheus_llama_api_key_auth_and_shell_entrypoint_hardening(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    from http.server import BaseHTTPRequestHandler
+
+    server = _server_module()
+    seen_auth: list[str | None] = []
+
+    class FakeLlama(BaseHTTPRequestHandler):
+        def do_POST(self) -> None:
+            seen_auth.append(self.headers.get("Authorization"))
+            _ = self.rfile.read(int(self.headers.get("Content-Length", "0")))
+            body = json.dumps({"tokens": [1, 2]}).encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, format: str, *args: Any) -> None:
+            _ = (format, args)
+            return
+
+    key_file = tmp_path / "orpheus.key"
+    key_file.write_text(
+        "# comment\norpheus_ephemeral_key_0123456789\nsecond_key\n", encoding="utf-8"
+    )
+    monkeypatch.delenv("SSRA_TTS_LLAMA_API_KEY", raising=False)
+    monkeypatch.setenv("SSRA_TTS_LLAMA_API_KEY_FILE", str(key_file))
+    httpd = server.ThreadingHTTPServer(("127.0.0.1", 0), FakeLlama)
+    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    pool = server._LlamaKeepAlivePool()
+    try:
+        status, parsed = pool.request_json(
+            "POST", "/tokenize", {"content": "hi"}, host="127.0.0.1", port=httpd.server_address[1]
+        )
+        assert status == 200 and parsed == {"tokens": [1, 2]}
+        assert seen_auth == ["Bearer orpheus_ephemeral_key_0123456789"]
+
+        monkeypatch.setenv("SSRA_TTS_LLAMA_API_KEY", "orpheus_env_key_0123456789")
+        status2, _ = pool.request_json(
+            "POST", "/tokenize", {"content": "hi"}, host="127.0.0.1", port=httpd.server_address[1]
+        )
+        assert status2 == 200
+        assert seen_auth[-1] == "Bearer orpheus_env_key_0123456789"
+    finally:
+        httpd.shutdown()
+        httpd.server_close()
+
+    monkeypatch.delenv("SSRA_TTS_LLAMA_API_KEY", raising=False)
+    monkeypatch.setenv("SSRA_TTS_LLAMA_API_KEY_FILE", str(tmp_path / "missing.key"))
+    assert server._read_llama_api_key() == ""
+
+    repo_root = Path(__file__).resolve().parents[3]
+    for rel in (
+        "services/llm-sunflower/entrypoint.sh",
+        "services/tts-orpheus/entrypoint.sh",
+        "infra/space/start.sh",
+    ):
+        text = (repo_root / rel).read_text(encoding="utf-8")
+        if rel.endswith("entrypoint.sh"):
+            assert "--cors-origins" in text
+            assert "--no-cors-credentials" in text
+            assert "--api-key-file" in text
+        else:
+            assert "ORPHEUS_API_KEY_FILE" in text and "SUNFLOWER_API_KEY_FILE" in text

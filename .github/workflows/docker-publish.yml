@@ -210,11 +210,11 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
 
   sign:
-    name: Sign and verify ${{ matrix.name }}
+    name: Scan, sign and verify ${{ matrix.name }}
     needs: image
     if: always() && !cancelled() && github.event_name != 'pull_request' && !(github.event_name == 'workflow_dispatch' && (inputs.revoke_gguf_artifacts || inputs.space_image == 'weightless'))
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 30
     permissions:
       contents: read
       id-token: write # keyless cosign signature bound to this workflow's OIDC identity
@@ -230,12 +230,19 @@ jobs:
       COSIGN_VERSION: v2.6.6
       # sha256 of cosign-linux-amd64 v2.6.6 (released 2026-12-03; matches cosign_checksums.txt, verified 2026-12-15)
       COSIGN_SHA256: 5fa3aa8eb78b8bdb29f129ee080a7581b411fa2240e270174f8b0ce18ef78905
+      TRIVY_VERSION: v0.69.3
+      TRIVY_SHA256: 1816b632dfe529869c740c0913e36bd1629cb7688bd5634f4a858c1d57c88b75
       DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
       COMMIT_SHA: ${{ github.sha }}
       CERT_IDENTITY: https://github.com/${{ github.repository }}/.github/workflows/docker-publish.yml@${{ github.ref }}
       IMAGE_NAME: ${{ matrix.name }}
     steps:
-      - name: Install pinned cosign
+      - name: Free runner disk for built OCI image scan
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL /usr/local/share/boost
+          sudo docker image prune --all --force
+
+      - name: Install pinned cosign and Trivy v0.69.3
         run: |
           set -euo pipefail
           curl --fail --silent --show-error --location --proto '=https' --tlsv1.2 -o "${RUNNER_TEMP}/cosign" \
@@ -243,6 +250,13 @@ jobs:
           echo "${COSIGN_SHA256}  ${RUNNER_TEMP}/cosign" | sha256sum --check --strict -
           chmod 0755 "${RUNNER_TEMP}/cosign"
           "${RUNNER_TEMP}/cosign" version
+          curl --fail --silent --show-error --location --proto '=https' --tlsv1.2 -o "${RUNNER_TEMP}/trivy.tar.gz" \
+            "https://github.com/aquasecurity/trivy/releases/download/${TRIVY_VERSION}/trivy_${TRIVY_VERSION#v}_Linux-64bit.tar.gz"
+          echo "${TRIVY_SHA256}  ${RUNNER_TEMP}/trivy.tar.gz" | sha256sum --check --strict -
+          tar -xzf "${RUNNER_TEMP}/trivy.tar.gz" -C "${RUNNER_TEMP}" trivy
+          chmod 0755 "${RUNNER_TEMP}/trivy"
+          rm -f "${RUNNER_TEMP}/trivy.tar.gz"
+          "${RUNNER_TEMP}/trivy" --version
 
       - name: Log in to Docker Hub
         uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
@@ -250,10 +264,11 @@ jobs:
           username: ${{ secrets.DOCKERHUB_USERNAME }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}
 
-      - name: Sign and verify each pushed digest
+      - name: Scan, sign and verify each pushed digest
         run: |
           set -euo pipefail
           cosign="${RUNNER_TEMP}/cosign"
+          trivy="${RUNNER_TEMP}/trivy"
           tag="sha-${COMMIT_SHA}"
           meta="$(curl --fail --silent --show-error --retry 5 --retry-all-errors --retry-delay 10 \
             --proto '=https' --tlsv1.2 \
@@ -264,11 +279,24 @@ jobs:
             exit 1
           fi
           ref="docker.io/${DOCKERHUB_USERNAME}/${IMAGE_NAME}@${digest}"
+          trivy_report="${RUNNER_TEMP}/trivy-image.json"
+          "${trivy}" image --timeout 15m --scanners vuln,secret --skip-dirs /opt/models \
+            --severity HIGH,CRITICAL --ignore-unfixed --skip-version-check \
+            --format json --output "${trivy_report}" "${ref}"
+          high_vulns="$(jq '[.Results[]?.Vulnerabilities[]? | select(.Severity == "HIGH")] | length' "${trivy_report}")"
+          crit_vulns="$(jq '[.Results[]?.Vulnerabilities[]? | select(.Severity == "CRITICAL")] | length' "${trivy_report}")"
+          secrets_found="$(jq '[.Results[]?.Secrets[]? | select(.Severity == "HIGH" or .Severity == "CRITICAL")] | length' "${trivy_report}")"
+          echo "Trivy OCI scan for ${ref}: fixable CRITICAL vulns=${crit_vulns}, fixable HIGH vulns=${high_vulns}, HIGH/CRITICAL secrets=${secrets_found}"
+          if [ "${crit_vulns}" -gt 0 ] || [ "${secrets_found}" -gt 0 ]; then
+            jq -r '.Results[]? | (.Vulnerabilities[]? | select(.Severity == "CRITICAL") | "CRITICAL VULN: \(.VulnerabilityID) \(.PkgName) \(.InstalledVersion) -> \(.FixedVersion // "none")"), (.Secrets[]? | select(.Severity == "HIGH" or .Severity == "CRITICAL") | "SECRET (\(.Severity)): \(.RuleID) \(.Title)")' "${trivy_report}"
+            echo "::error::Blocking Trivy OCI image scan failed for ${ref} (critical_vulns=${crit_vulns}, secrets=${secrets_found})."
+            exit 1
+          fi
           "${cosign}" sign --yes "${ref}"
           "${cosign}" verify "${ref}" \
             --certificate-identity "${CERT_IDENTITY}" \
             --certificate-oidc-issuer https://token.actions.githubusercontent.com > /dev/null
-          printf -- '- Signed and verified `%s`\n' "${ref}" >> "$GITHUB_STEP_SUMMARY"
+          printf -- '- Scanned, signed and verified `%s`\n' "${ref}" >> "$GITHUB_STEP_SUMMARY"
 
   revoke-gguf-artifacts:
     name: Revoke public GGUF image and cache artifacts

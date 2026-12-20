@@ -13,12 +13,19 @@ from __future__ import annotations
 import base64
 import hashlib
 import hmac
+import json
+import math
+import re
 import threading
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from typing import Any, Literal
 from urllib.parse import urlparse
 
-from pydantic import BaseModel, ConfigDict, Field
+from cryptography.exceptions import InvalidSignature
+from cryptography.hazmat.primitives import hashes
+from cryptography.hazmat.primitives.asymmetric import ec, ed25519, padding, rsa
+from cryptography.hazmat.primitives.asymmetric.utils import encode_dss_signature
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from ssra_core import McpErrorCode, SSRAError, new_id, utc_now
 
 ALLOWED_WEBAUTHN_ALGORITHMS: frozenset[str] = frozenset({"ES256", "EdDSA", "-7", "-8"})
@@ -237,6 +244,142 @@ def validate_keycloak_realm_export(
     return True
 
 
+_FORBIDDEN_JWK_PRIVATE_FIELDS: frozenset[str] = frozenset(
+    {"d", "p", "q", "dp", "dq", "qi", "oth", "k"}
+)
+_MAX_DPOP_PROOF_BYTES = 8192
+_B64URL_UNPADDED_RE = re.compile(r"^[A-Za-z0-9_-]+$")
+
+
+def _b64url_decode_strict(segment: str) -> bytes:
+    if not _B64URL_UNPADDED_RE.fullmatch(segment) or len(segment) % 4 == 1:
+        raise ValueError("invalid base64url segment")
+    padded = segment + "=" * (-len(segment) % 4)
+    decoded = base64.urlsafe_b64decode(padded.encode("ascii"))
+    if base64.urlsafe_b64encode(decoded).rstrip(b"=").decode("ascii") != segment:
+        raise ValueError("non-canonical base64url segment")
+    return decoded
+
+
+def _canonicalize_htu(uri: str) -> str:
+    try:
+        parsed = urlparse(uri.split("?", 1)[0].split("#", 1)[0])
+        port = parsed.port
+    except ValueError as exc:
+        raise SSRAError(
+            McpErrorCode.NOT_AUTHORIZED,
+            "Malformed RFC 9449 DPoP htu URI",
+            status_code=401,
+        ) from exc
+    scheme = parsed.scheme.lower()
+    host = (parsed.hostname or "").lower()
+    if scheme not in {"http", "https"} or not host:
+        raise SSRAError(
+            McpErrorCode.NOT_AUTHORIZED,
+            "RFC 9449 DPoP htu must be an http or https URI with a host",
+            status_code=401,
+        )
+    is_default_port = (scheme == "http" and port == 80) or (scheme == "https" and port == 443)
+    host_str = f"[{host}]" if ":" in host else host
+    netloc = host_str if (port is None or is_default_port) else f"{host_str}:{port}"
+    return f"{scheme}://{netloc}{parsed.path}"
+
+
+def compute_jwk_thumbprint(jwk: dict[str, Any]) -> str:
+    """Compute the RFC 7638 SHA-256 JWK thumbprint for a public EC, OKP, or RSA key."""
+    if _FORBIDDEN_JWK_PRIVATE_FIELDS.intersection(jwk):
+        raise SSRAError(
+            McpErrorCode.NOT_AUTHORIZED,
+            "RFC 9449 DPoP JWK must be a public key without private key fields",
+            status_code=401,
+        )
+    kty = jwk.get("kty")
+    required_by_kty: dict[str, tuple[str, ...]] = {
+        "EC": ("crv", "kty", "x", "y"),
+        "OKP": ("crv", "kty", "x"),
+        "RSA": ("e", "kty", "n"),
+    }
+    fields = required_by_kty.get(str(kty))
+    if fields is None:
+        raise SSRAError(
+            McpErrorCode.NOT_AUTHORIZED,
+            f"Unsupported RFC 9449 DPoP JWK key type '{kty}'",
+            status_code=401,
+        )
+    canonical: dict[str, str] = {}
+    for field_name in fields:
+        val = jwk.get(field_name)
+        if not isinstance(val, str) or not val:
+            raise SSRAError(
+                McpErrorCode.NOT_AUTHORIZED,
+                f"Malformed RFC 9449 DPoP JWK missing '{field_name}'",
+                status_code=401,
+            )
+        canonical[field_name] = val
+    raw = json.dumps(canonical, separators=(",", ":"), sort_keys=True).encode("utf-8")
+    return base64.urlsafe_b64encode(hashlib.sha256(raw).digest()).rstrip(b"=").decode("ascii")
+
+
+def _verify_dpop_jws_signature(
+    *,
+    alg: str,
+    jwk: dict[str, Any],
+    signing_input: bytes,
+    signature: bytes,
+) -> None:
+    try:
+        kty = jwk.get("kty")
+        if alg == "EdDSA":
+            if kty != "OKP" or jwk.get("crv") != "Ed25519":
+                raise ValueError("EdDSA requires OKP/Ed25519 JWK")
+            pub_ed = ed25519.Ed25519PublicKey.from_public_bytes(_b64url_decode_strict(jwk["x"]))
+            pub_ed.verify(signature, signing_input)
+            return
+        if alg == "ES256":
+            if kty != "EC" or jwk.get("crv") != "P-256" or len(signature) != 64:
+                raise ValueError("ES256 requires EC/P-256 JWK and 64-byte raw signature")
+            x_bytes = _b64url_decode_strict(jwk["x"])
+            y_bytes = _b64url_decode_strict(jwk["y"])
+            if len(x_bytes) != 32 or len(y_bytes) != 32:
+                raise ValueError("ES256 coordinates must be 32 bytes")
+            pub_ec = ec.EllipticCurvePublicNumbers(
+                int.from_bytes(x_bytes, "big"),
+                int.from_bytes(y_bytes, "big"),
+                ec.SECP256R1(),
+            ).public_key()
+            der_sig = encode_dss_signature(
+                int.from_bytes(signature[:32], "big"),
+                int.from_bytes(signature[32:], "big"),
+            )
+            pub_ec.verify(der_sig, signing_input, ec.ECDSA(hashes.SHA256()))
+            return
+        if alg in ("RS256", "PS256"):
+            if kty != "RSA":
+                raise ValueError("RS256/PS256 requires RSA JWK")
+            n_int = int.from_bytes(_b64url_decode_strict(jwk["n"]), "big")
+            e_int = int.from_bytes(_b64url_decode_strict(jwk["e"]), "big")
+            if n_int.bit_length() < 2048 or e_int < 3:
+                raise ValueError("RSA key modulus must be >= 2048 bits")
+            pub_rsa = rsa.RSAPublicNumbers(e_int, n_int).public_key()
+            pad: padding.AsymmetricPadding = (
+                padding.PKCS1v15()
+                if alg == "RS256"
+                else padding.PSS(
+                    mgf=padding.MGF1(hashes.SHA256()),
+                    salt_length=padding.PSS.DIGEST_LENGTH,
+                )
+            )
+            pub_rsa.verify(signature, signing_input, pad, hashes.SHA256())
+            return
+        raise ValueError(f"Unsupported alg '{alg}'")
+    except (InvalidSignature, KeyError, TypeError, ValueError) as exc:
+        raise SSRAError(
+            McpErrorCode.NOT_AUTHORIZED,
+            "Invalid RFC 9449 DPoP proof signature or public JWK",
+            status_code=401,
+        ) from exc
+
+
 class DpopProofClaims(BaseModel):
     """RFC 9449 §4.2 Demonstrating Proof-of-Possession (DPoP) JWT proof claims."""
 
@@ -317,6 +460,7 @@ class KeycloakOidcSecurityService:
         self.expected_issuer = expected_issuer
         self.allowed_idp_aliases = allowed_idp_aliases
         self.enabled_client_ids = enabled_client_ids
+        self._jti_lock = threading.Lock()
         self._consumed_jtis: dict[str, datetime] = {}
         self._par_requests: dict[str, ParRequestRecord] = {}
         self._webauthn_sign_counts = _SHARED_WEBAUTHN_SIGN_COUNTS
@@ -397,23 +541,24 @@ class KeycloakOidcSecurityService:
     ) -> None:
         """Atomically consume single-use refresh or WebAuthn action token jti, purging only expired entries and failing closed at capacity."""
         current = now or utc_now()
-        expired = [k for k, expires_at in self._consumed_jtis.items() if current > expires_at]
-        for k in expired:
-            self._consumed_jtis.pop(k, None)
+        with self._jti_lock:
+            expired = [k for k, expires_at in self._consumed_jtis.items() if current > expires_at]
+            for k in expired:
+                self._consumed_jtis.pop(k, None)
 
-        if jti in self._consumed_jtis:
-            raise SSRAError(
-                McpErrorCode.NOT_AUTHORIZED,
-                f"Replay of single-use token jti '{jti}' blocked",
-                status_code=401,
-            )
-        if len(self._consumed_jtis) >= MAX_CONSUMED_JTIS:
-            raise SSRAError(
-                McpErrorCode.RATE_LIMITED,
-                f"Single-use JTI replay cache capacity ({MAX_CONSUMED_JTIS}) saturated with unexpired tokens",
-                status_code=429,
-            )
-        self._consumed_jtis[jti] = exp or (current + timedelta(seconds=DEFAULT_JTI_TTL_SECONDS))
+            if jti in self._consumed_jtis:
+                raise SSRAError(
+                    McpErrorCode.NOT_AUTHORIZED,
+                    f"Replay of single-use token jti '{jti}' blocked",
+                    status_code=401,
+                )
+            if len(self._consumed_jtis) >= MAX_CONSUMED_JTIS:
+                raise SSRAError(
+                    McpErrorCode.RATE_LIMITED,
+                    f"Single-use JTI replay cache capacity ({MAX_CONSUMED_JTIS}) saturated with unexpired tokens",
+                    status_code=429,
+                )
+            self._consumed_jtis[jti] = exp or (current + timedelta(seconds=DEFAULT_JTI_TTL_SECONDS))
 
     def validate_keycloak_oidc_claims(
         self,
@@ -482,8 +627,8 @@ class KeycloakOidcSecurityService:
     ) -> DpopProofClaims:
         """Verify an RFC 9449 §4.2 DPoP proof (`htm`, `htu`, `iat` freshness, single-use `jti`, `ath`, and `cnf_jkt`)."""
         current = now or utc_now()
-        clean_htu = expected_htu.split("?", 1)[0].split("#", 1)[0]
-        proof_htu = proof.htu.split("?", 1)[0].split("#", 1)[0]
+        clean_htu = _canonicalize_htu(expected_htu)
+        proof_htu = _canonicalize_htu(proof.htu)
         if proof.htm.upper() != expected_htm.upper() or proof_htu != clean_htu:
             raise SSRAError(
                 McpErrorCode.NOT_AUTHORIZED,
@@ -504,10 +649,16 @@ class KeycloakOidcSecurityService:
                 status_code=403,
             )
         if bound_access_token is not None:
+            try:
+                tok_ascii = bound_access_token.encode("ascii")
+            except UnicodeEncodeError as exc:
+                raise SSRAError(
+                    McpErrorCode.NOT_AUTHORIZED,
+                    "Bound access token must be ASCII for RFC 9449 ath calculation",
+                    status_code=401,
+                ) from exc
             expected_ath = (
-                base64.urlsafe_b64encode(
-                    hashlib.sha256(bound_access_token.encode("ascii")).digest()
-                )
+                base64.urlsafe_b64encode(hashlib.sha256(tok_ascii).digest())
                 .rstrip(b"=")
                 .decode("ascii")
             )
@@ -523,6 +674,109 @@ class KeycloakOidcSecurityService:
             now=current,
         )
         return proof
+
+    def verify_dpop_proof_jwt(
+        self,
+        proof_jwt: str,
+        *,
+        expected_htm: str,
+        expected_htu: str,
+        bound_access_token: str | None = None,
+        expected_cnf_jkt: str | None = None,
+        max_clock_skew_seconds: int = 120,
+        now: datetime | None = None,
+    ) -> DpopProofClaims:
+        """Verify a compact RFC 9449 §4.2/§4.3 DPoP JWS proof header, asymmetric signature, JWK thumbprint, and claims."""
+        raw = proof_jwt.strip()
+        parts = raw.split(".")
+        if not raw or len(raw) > _MAX_DPOP_PROOF_BYTES or len(parts) != 3:
+            raise SSRAError(
+                McpErrorCode.NOT_AUTHORIZED,
+                "Malformed RFC 9449 DPoP proof JWT",
+                status_code=401,
+            )
+        header_b64, payload_b64, sig_b64 = parts
+        try:
+            header = json.loads(_b64url_decode_strict(header_b64).decode("utf-8"))
+            payload = json.loads(_b64url_decode_strict(payload_b64).decode("utf-8"))
+            sig_bytes = _b64url_decode_strict(sig_b64)
+        except (ValueError, UnicodeDecodeError) as exc:
+            raise SSRAError(
+                McpErrorCode.NOT_AUTHORIZED,
+                "Malformed RFC 9449 DPoP proof encoding",
+                status_code=401,
+            ) from exc
+        if not isinstance(header, dict) or not isinstance(payload, dict):
+            raise SSRAError(
+                McpErrorCode.NOT_AUTHORIZED,
+                "Malformed RFC 9449 DPoP proof JSON objects",
+                status_code=401,
+            )
+        typ = str(header.get("typ") or "").split(";", 1)[0].strip().lower()
+        alg = str(header.get("alg") or "")
+        jwk = header.get("jwk")
+        if (
+            "crit" in header
+            or "b64" in header
+            or typ != "dpop+jwt"
+            or alg not in ALLOWED_JWT_SIGNING_ALGORITHMS
+            or not isinstance(jwk, dict)
+        ):
+            raise SSRAError(
+                McpErrorCode.NOT_AUTHORIZED,
+                "RFC 9449 DPoP proof header must specify typ='dpop+jwt', asymmetric alg, and public jwk without unsupported extensions",
+                status_code=401,
+            )
+        cnf_jkt = compute_jwk_thumbprint(jwk)
+        _verify_dpop_jws_signature(
+            alg=alg,
+            jwk=jwk,
+            signing_input=f"{header_b64}.{payload_b64}".encode("ascii"),
+            signature=sig_bytes,
+        )
+        raw_jti = payload.get("jti")
+        raw_htm = payload.get("htm")
+        raw_htu = payload.get("htu")
+        raw_ath = payload.get("ath")
+        raw_iat = payload.get("iat")
+        if (
+            not isinstance(raw_jti, str)
+            or not isinstance(raw_htm, str)
+            or not isinstance(raw_htu, str)
+            or (raw_ath is not None and not isinstance(raw_ath, str))
+            or isinstance(raw_iat, bool)
+            or not isinstance(raw_iat, (int, float))
+            or not math.isfinite(raw_iat)
+        ):
+            raise SSRAError(
+                McpErrorCode.NOT_AUTHORIZED,
+                "RFC 9449 DPoP proof claims must have valid JSON types",
+                status_code=401,
+            )
+        try:
+            claims = DpopProofClaims(
+                jti=raw_jti,
+                htm=raw_htm,
+                htu=raw_htu,
+                iat=datetime.fromtimestamp(float(raw_iat), tz=UTC),
+                ath=raw_ath,
+                cnf_jkt=cnf_jkt,
+            )
+        except (ValidationError, OverflowError, OSError, ValueError) as exc:
+            raise SSRAError(
+                McpErrorCode.NOT_AUTHORIZED,
+                "RFC 9449 DPoP proof claims invalid",
+                status_code=401,
+            ) from exc
+        return self.verify_dpop_proof(
+            claims,
+            expected_htm=expected_htm,
+            expected_htu=expected_htu,
+            expected_cnf_jkt=expected_cnf_jkt if expected_cnf_jkt is not None else cnf_jkt,
+            bound_access_token=bound_access_token,
+            max_clock_skew_seconds=max_clock_skew_seconds,
+            now=now,
+        )
 
     def validate_backchannel_logout_token(
         self,

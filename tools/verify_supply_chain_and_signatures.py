@@ -206,6 +206,24 @@ def verify_gguf_publication_gate(root: Path) -> None:
         and "ssra-cx-rd" in sign_matrix_include
         and "inputs.space_image == 'weightless'" in str(sign_job.get("if", ""))
     ), "image digests must be signed independently, including after another target fails"
+    sign_env = sign_job.get("env")
+    sign_steps = _workflow_steps(
+        sign_job, root / ".github" / "workflows" / "docker-publish.yml", "sign"
+    )
+    sign_run = "\n".join(str(step.get("run", "")) for step in sign_steps)
+    assert (
+        isinstance(sign_env, dict)
+        and sign_env.get("TRIVY_VERSION") == "v0.69.3"
+        and sign_env.get("TRIVY_SHA256") == _TRIVY_ARCHIVE_SHA256
+        and _COMPROMISED_TRIVY_SHA256 not in sign_run
+        and "v0.69.4" not in sign_run
+        and '"${TRIVY_SHA256}  ${RUNNER_TEMP}/trivy.tar.gz" | sha256sum --check' in sign_run
+        and '"${trivy}" image' in sign_run
+        and "Blocking Trivy OCI image scan failed" in sign_run
+        and sign_run.index('"${trivy}" image') < sign_run.index('"${cosign}" sign')
+    ), (
+        "docker-publish sign job must run SHA-verified Trivy v0.69.3 built OCI image scan before cosign signing"
+    )
     web_runtime = (root / "apps" / "web" / "server.js").read_text(encoding="utf-8")
     assert (
         "const RND_DISCLOSURES = ${JSON.stringify(RND_DISCLOSURES)};" in web_runtime

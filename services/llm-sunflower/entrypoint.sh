@@ -24,7 +24,7 @@ fi
 # Avoid OpenMP active spin-wait contention when co-located with faster-whisper / ASGI on CPU.
 export OMP_WAIT_POLICY="${OMP_WAIT_POLICY:-PASSIVE}"
 export GOMP_SPINCOUNT="${GOMP_SPINCOUNT:-0}"
-exec "$server" \
+set -- \
   --model "$model" \
   --alias "${SUNFLOWER_MODEL:-ssra-sovereign/sunflower-qwen3.5-9b}" \
   --host "${SUNFLOWER_HOST:-0.0.0.0}" \
@@ -44,6 +44,16 @@ exec "$server" \
   --cont-batching \
   --slot-prompt-similarity "${SUNFLOWER_SLOT_PROMPT_SIMILARITY:-0.5}" \
   --parallel "${SUNFLOWER_PARALLEL:-1}" \
+  --cors-origins "${SUNFLOWER_CORS_ORIGINS:-localhost}" \
+  --no-cors-credentials \
   --no-webui \
   --jinja \
   --reasoning "${SUNFLOWER_REASONING:-off}"
+if [ -n "${SUNFLOWER_API_KEY_FILE:-}" ]; then
+  if [ ! -f "${SUNFLOWER_API_KEY_FILE}" ] || [ ! -s "${SUNFLOWER_API_KEY_FILE}" ]; then
+    echo "ERROR: SUNFLOWER_API_KEY_FILE is missing or empty: ${SUNFLOWER_API_KEY_FILE}" >&2
+    exit 1
+  fi
+  set -- "$@" --api-key-file "${SUNFLOWER_API_KEY_FILE}"
+fi
+exec "$server" "$@"

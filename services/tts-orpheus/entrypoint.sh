@@ -23,7 +23,7 @@ if [ -z "${GGML_BACKEND_PATH:-}" ] || [ -d "${GGML_BACKEND_PATH}" ]; then
 fi
 export OMP_WAIT_POLICY="${OMP_WAIT_POLICY:-PASSIVE}"
 export GOMP_SPINCOUNT="${GOMP_SPINCOUNT:-0}"
-exec "$server" \
+set -- \
   --model "$model" \
   --alias "${ORPHEUS_MODEL:-ssra-sovereign/orpheus-3b-tts-multilingual}" \
   --host "${ORPHEUS_LLAMA_HOST:-127.0.0.1}" \
@@ -43,4 +43,14 @@ exec "$server" \
   --cont-batching \
   --slot-prompt-similarity "${ORPHEUS_SLOT_PROMPT_SIMILARITY:-0.1}" \
   --parallel "${ORPHEUS_PARALLEL:-1}" \
+  --cors-origins "${ORPHEUS_CORS_ORIGINS:-localhost}" \
+  --no-cors-credentials \
   --no-webui
+if [ -n "${ORPHEUS_API_KEY_FILE:-}" ]; then
+  if [ ! -f "${ORPHEUS_API_KEY_FILE}" ] || [ ! -s "${ORPHEUS_API_KEY_FILE}" ]; then
+    echo "ERROR: ORPHEUS_API_KEY_FILE is missing or empty: ${ORPHEUS_API_KEY_FILE}" >&2
+    exit 1
+  fi
+  set -- "$@" --api-key-file "${ORPHEUS_API_KEY_FILE}"
+fi
+exec "$server" "$@"
