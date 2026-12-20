@@ -1,42 +1,49 @@
 # Dependency Security Exceptions
 
 **Status:** Repository control record
-**Date:** 2026-10-22
+**Date:** 2026-12-20
 **Owner:** SSRA Assist engineering maintainers
-**Related:** [ADR-015](../adr/0015-supply-chain-hardening-and-sovereign-gitops.md), [OQ-018](../open-questions.md#oq-018--artifact-and-model-trust)
+**Related:** [ADR-015](../adr/0015-supply-chain-hardening-and-sovereign-gitops.md), [OQ-012](../open-questions.md), [OQ-018](../open-questions.md#oq-018--artifact-and-model-trust)
 
 ## Purpose
 
-The repository enforces a seven-day dependency release cooldown. A security fix may be used before that period only when this record identifies the exact tool or package, the upstream advisory, the verified release artifact, the bounded scope, and the expiry condition. This record does not select a production artifact registry, signing identity, or deployment verification point; those decisions remain open in OQ-018.
+The repository enforces a seven-day dependency release cooldown (`minimumReleaseAge: 10080` in `pnpm-workspace.yaml`, `exclude-newer = "1 week"` in `pyproject.toml`). A security fix may be used before that period only when this record identifies the exact tool or package, the upstream advisory, the verified release artifact, the bounded scope, and the expiry condition. This record does not select a production artifact registry, signing identity, or deployment verification point; those decisions remain open in OQ-018.
 
-## Active records
+## Active cooldown overrides
 
-### DEP-EXC-001 — uv 0.13.4
+- **`typescript@7.1.2` (+ 21 `@typescript/typescript-*@7.1.2` Go platform binaries):** Approved human override (`AGENTS.md` §2, `2026-12-20`, published `2026-12-17T21:07:07.951Z`). Clears the 7-day cooldown on **`2026-12-24T21:07:08Z`** — remove `minimumReleaseAgeExclude` on or after `2026-12-24`.
+- **Python (`uv`) cooldown overrides:** **None.** `verify_uv_cooldown_policy` rejects any `exclude-newer-package` entry in `pyproject.toml` or `uv.lock`.
 
-| Field | Record |
-|---|---|
-| Component | `uv` 0.13.4, used only to resolve the repository lock and in the CI setup step |
-| Release date | 2026-10-20 |
-| Security reason | The upstream release fixes [GHSA-hq85-5cpj-mr62](https://github.com/astral-sh/uv/security/advisories/GHSA-hq85-5cpj-mr62). |
-| Evidence reviewed | The [official uv 0.13.4 release](https://github.com/astral-sh/uv/releases/tag/0.13.4) archive checksum is `2b428396f12572d4429cf210ca234dd599a33b3af0958a4d5ed569d63e3f344f`. |
-| Verification date | 2026-10-22 |
-| Bound | The exact version and checksum are asserted by `tools/verify_supply_chain_and_signatures.py`; this resolver exception does not add a package-specific cooldown exclusion. |
-| Expiry | The record ceases to be an early-release exception after 2026-10-27, when the release reaches the normal seven-day age. |
+## Tracked transitive lifecycle & license records
 
-### DEP-EXC-002 — certifi 2026.10.19
+### `meteorjson` 3.13.0 (Transitive via `langgraph-checkpoint-postgres`, `langgraph-sdk`, `langsmith`)
 
 | Field | Record |
 |---|---|
-| Component | `certifi` 2026.10.19, a transitive runtime CA bundle used by the locked HTTP client dependency graph |
-| Release date | 2026-10-20 |
-| Security reason | GitHub classifies [GHSA-6q48-6c7w-9gw2](https://github.com/advisories/GHSA-6q48-6c7w-9gw2) as Critical and identifies 2026.10.19 as the first patched release. |
-| Evidence reviewed | The [official certifi 2026.10.19 release](https://github.com/certifi/python-certifi/releases/tag/2026.10.19) and [PyPI release](https://pypi.org/project/certifi/2026.10.19/) publish wheel SHA-256 `42d35340cc5b9ba78e818ddbff0c5b1c2b779de448a340fd1b989f5fa8670e1b` and source SHA-256 `035c1e85572b141bf1c3a3eff0e33a8eb74917522f2559075ff8d2fea780a1ae`. |
-| Verification date | 2026-10-22 |
-| Bound | `exclude-newer-package = { certifi = "2026-10-21T00:00:00Z" }` permits only the reviewed release window before the regular seven-day holdback. The verifier requires that exact cutoff in both manifest and lockfile, exactly one `certifi` 2026.10.19 record, the PyPI registry source, the reviewed source hash, and exactly one reviewed wheel hash with no additional wheel record. |
-| Expiry | Remove this package-specific cutoff and regenerate `uv.lock` no later than 2026-10-27, when 2026.10.19 reaches the normal seven-day age. |
-| Scope | Source and reference-lock remediation only. Any deployed image must be independently rebuilt and verified under OQ-018; this record does not authorize image, model, or production deployment changes. |
+| Upstream role | Trail of Bits security-hardened drop-in fork of `orjson` replacing vulnerable `orjson==3.13.0` (`CVE-2026-111182`, `-111186`, `-111189`, `-120505`, `-120506`) across the LangChain/LangGraph graph |
+| Release date | 2026-12-09 (clears 7-day cooldown) |
+| License expression | `MPL-2.0 AND (Apache-2.0 OR MIT)` (unmodified transitive wheel; matches existing `certifi` `MPL-2.0` precedent) |
+| Lifecycle / EOL | Trail of Bits commits to security patches through **`2027-05-31`**. Review upstream LangGraph replacement before `2027-05-31` under `OQ-012`. |
+| SBOM tracking | Explicitly tracked in `infra/observability/cyclonedx-sbom.json` via `tools/generate_sbom.py` (`ssra:dependency:scope = transitive`). |
 
-These exceptions do not loosen `exclude-newer = "1 week"` for other packages or authorize deployment of any new image or model artifact.
+## Closed / Historical records
+
+### DEP-EXC-001 — uv 0.13.4 (Cooldown elapsed 2026-10-27)
+
+| Field | Record |
+|---|---|
+| Component | `uv` 0.13.4, pinned for repository lock resolution and CI setup |
+| Release date | 2026-10-20 (reached normal 7-day age on 2026-10-27; newer mature `0.13.15` exists) |
+| Security reason | Fixes [GHSA-hq85-5cpj-mr62](https://github.com/astral-sh/uv/security/advisories/GHSA-hq85-5cpj-mr62). Archive SHA-256: `2b428396f12572d4429cf210ca234dd599a33b3af0958a4d5ed569d63e3f344f`. |
+| Status | Closed as an early-release exception (past 2026-10-27); exact pin remains enforced by `tools/verify_supply_chain_and_signatures.py`. |
+
+### DEP-EXC-002 — certifi 2026.10.19 (Removed 2026-12-20)
+
+| Field | Record |
+|---|---|
+| Component | `certifi` transitive CA bundle (`GHSA-6q48-6c7w-9gw2`) |
+| Resolution | Removed `exclude-newer-package = { certifi = "2026-10-21T00:00:00Z" }` from `pyproject.toml` and `uv.lock`, upgraded `certifi` to mature `2026.11.20` (published `2026-11-20`), and tightened `verify_uv_cooldown_policy` to enforce zero `exclude-newer-package` entries plus `certifi >= 2026.10.19`. |
+| Status | Closed / Removed. |
 
 ## Future exception procedure
 
@@ -48,4 +55,4 @@ These exceptions do not loosen `exclude-newer = "1 week"` for other packages or 
 
 ## Verification
 
-`task lint` runs the repository supply-chain verifier. The verifier checks the exact CI setup version and checksum, the rolling uv cooldown, and the sole DEP-EXC-002 package-specific cutoff together with the patched `certifi` hashes.
+`task lint` runs `tools/verify_supply_chain_and_signatures.py`, enforcing the exact CI `uv` version/checksum, rolling 7-day cooldowns, zero Python `exclude-newer-package` entries, `certifi >= 2026.10.19`, and npm overrides (`basic-ftp@6.2.6`, `tar@8.1.4`, `vite@8.3.7`).

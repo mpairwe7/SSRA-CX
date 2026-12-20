@@ -41,9 +41,10 @@ blockExoticSubdeps: true
 # package is listed here with a true value.
 allowBuilds: {}
 
-# Remediate CVE-2026-102990 / GHSA-c475-qrg2-pj4r (basic-ftp <= 6.2.0 ReDoS in
-# transitive @go-task/cli -> proxy-agent -> get-uri dependency) using 6.2.3
-# (published 2026-10-09, satisfies the 7-day minimumReleaseAge policy).
+# Remediate CVE-2026-102990 / GHSA-c475-qrg2-pj4r (basic-ftp <= 6.2.0 ReDoS) and
+# Dependabot alert #7 (basic-ftp < 6.2.4 MLSD __proto__ DoS) in transitive
+# @go-task/cli -> proxy-agent -> get-uri using 6.2.6 (published 2026-11-04,
+# satisfies the 7-day minimumReleaseAge policy).
 #
 # Remediate CVE-2026-140118, CVE-2026-140119, CVE-2026-140229..140238 (node-tar
 # < 8.0.0 path traversal / DoS in transitive @go-task/cli -> tar dependency)
@@ -53,6 +54,6 @@ allowBuilds: {}
 # arbitrary file read / SSRF in transitive vitest -> vite dependency) using
 # 8.3.7 (published 2026-11-09, satisfies the 7-day minimumReleaseAge policy).
 overrides:
-  basic-ftp: "6.2.3"
+  basic-ftp: "6.2.6"
   tar: "8.1.4"
   vite: "8.3.7"

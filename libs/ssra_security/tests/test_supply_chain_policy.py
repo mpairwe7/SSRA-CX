@@ -84,38 +84,28 @@ def _uv_cooldown_policy_verifier() -> Callable[[Path], None]:
 def _write_uv_policy_fixture(
     tmp_path: Path,
     *,
-    package_name: str = "certifi",
-    wheel_hash: str = "42d35340cc5b9ba78e818ddbff0c5b1c2b779de448a340fd1b989f5fa8670e1b",
-    extra_wheel_hash: str | None = None,
+    pyproject_override: str = "",
+    lock_override: str = "",
+    certifi_version: str = "2026.11.20",
 ) -> None:
-    """Create the smallest lock pair that satisfies the reviewed uv exception."""
-    cutoff = "2026-10-21T00:00:00Z"
+    """Create the smallest lock pair that satisfies the zero-exception uv cooldown policy."""
     (tmp_path / "pyproject.toml").write_text(
-        f'''[tool.uv]
+        f"""[tool.uv]
 required-version = "==0.13.4"
 exclude-newer = "1 week"
-exclude-newer-package = {{ {package_name} = "{cutoff}" }}
-''',
+{pyproject_override}""",
         encoding="utf-8",
     )
-    wheels = f'{{ hash = "sha256:{wheel_hash}" }}'
-    if extra_wheel_hash is not None:
-        wheels += f', {{ hash = "sha256:{extra_wheel_hash}" }}'
     (tmp_path / "uv.lock").write_text(
         f'''version = 1
 
 [options]
 exclude-newer-span = "P1W"
-
-[options.exclude-newer-package]
-certifi = "{cutoff}"
-
+{lock_override}
 [[package]]
 name = "certifi"
-version = "2026.10.19"
+version = "{certifi_version}"
 source = {{ registry = "https://pypi.org/simple" }}
-sdist = {{ hash = "sha256:035c1e85572b141bf1c3a3eff0e33a8eb74917522f2559075ff8d2fea780a1ae" }}
-wheels = [{wheels}]
 ''',
         encoding="utf-8",
     )
@@ -223,27 +213,30 @@ def test_ci_policy_rejects_duplicate_pnpm_version_source(tmp_path: Path) -> None
         _ci_security_policy_verifier()(tmp_path)
 
 
-def test_uv_policy_rejects_an_unreviewed_package_cooldown_exception(tmp_path: Path) -> None:
-    """Only the short-lived, reviewed certifi cutoff may bypass uv's age holdback."""
-    _write_uv_policy_fixture(tmp_path, package_name="requests")
+def test_uv_policy_rejects_any_pyproject_package_cooldown_exception(tmp_path: Path) -> None:
+    _write_uv_policy_fixture(
+        tmp_path,
+        pyproject_override='exclude-newer-package = { requests = "2026-10-21T00:00:00Z" }\n',
+    )
 
-    with pytest.raises(AssertionError, match="DEP-EXC-002"):
+    with pytest.raises(AssertionError, match="exclude-newer-package"):
         _uv_cooldown_policy_verifier()(tmp_path)
 
 
-def test_uv_policy_rejects_an_unverified_certifi_wheel(tmp_path: Path) -> None:
-    """The exception must pin the reviewed certifi artifact, not merely its version."""
-    _write_uv_policy_fixture(tmp_path, wheel_hash="0" * 64)
+def test_uv_policy_rejects_any_lockfile_package_cooldown_exception(tmp_path: Path) -> None:
+    _write_uv_policy_fixture(
+        tmp_path,
+        lock_override='[options.exclude-newer-package]\ncertifi = "2026-10-21T00:00:00Z"\n',
+    )
 
-    with pytest.raises(AssertionError, match="reviewed artifact set"):
+    with pytest.raises(AssertionError, match="exclude-newer-package"):
         _uv_cooldown_policy_verifier()(tmp_path)
 
 
-def test_uv_policy_rejects_an_additional_certifi_wheel(tmp_path: Path) -> None:
-    """The reviewed exception permits exactly the expected certifi wheel artifact."""
-    _write_uv_policy_fixture(tmp_path, extra_wheel_hash="0" * 64)
+def test_uv_policy_rejects_vulnerable_certifi_version(tmp_path: Path) -> None:
+    _write_uv_policy_fixture(tmp_path, certifi_version="2026.10.18")
 
-    with pytest.raises(AssertionError, match="reviewed artifact set"):
+    with pytest.raises(AssertionError, match="GHSA-6q48-6c7w-9gw2"):
         _uv_cooldown_policy_verifier()(tmp_path)
 
 
