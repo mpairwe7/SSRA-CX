@@ -18,6 +18,7 @@ import {
   SSRA_PALETTE,
   SSRA_THEME_COLORS,
   SSRA_THEME_STORAGE_KEY,
+  SSRA_TOKENS_CSS,
 } from "./theme.js";
 
 const DARK = SSRA_PALETTE.dark;
@@ -667,31 +668,11 @@ export function renderOpsDashboardHtml(rawPathname, nonce, publicWebOrigin, opti
       font-display: swap;
     }
 
-    /* Design tokens shared with the public assistant (apps/web/server.js): IBM Plex Sans, white canvas with
-       an indigo top glow, #1E40AF rail, pill buttons with ghost hovers, and text-safe status inks. */
+    ${SSRA_TOKENS_CSS}
     :root,
     :root[data-theme="light"] {
       color-scheme: light;
-      --ops-font-sans: "IBM Plex Sans", "Aptos", "Avenir Next", "Segoe UI", -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
-      --ops-font-sans-rtl: "IBM Plex Sans Arabic", "Noto Sans Arabic", "Geeza Pro", "Segoe UI", Tahoma, sans-serif;
-      --ops-font-mono: "IBM Plex Mono", "Cascadia Code", "SFMono-Regular", "Fira Code", monospace;
-      --space-1: 4px; --space-2: 8px; --space-3: 12px; --space-4: 16px;
-      --space-5: 20px; --space-6: 24px; --space-8: 32px; --space-10: 40px; --space-12: 48px;
-      --offset-icon-text: 6px; --offset-badge-nudge: 2px; --offset-border-align: -1px;
-      --lh-tight: 1.15; --lh-heading: 1.25; --lh-section: 1.35; --lh-card: 1.4;
-      --lh-body: 1.45; --lh-data: 1.4; --lh-meta: 1.35; --lh-rtl-body: 1.65; --lh-rtl-data: 1.6; --lh-rtl-meta: 1.55;
       --ops-text-xl: clamp(1.5rem, 1.25rem + 0.7vw, 1.875rem);
-      --ops-band: 24px;
-      --ops-grid-gap: 16px;
-      --ops-cell-py: 10px;
-      --ops-cell-px: 16px;
-      --ops-row-h: 40px;
-      --ops-control-h: 40px;
-      --ops-topbar-h: 56px;
-      --ops-icon-size: 18px;
-      --ops-table-font: 0.8125rem;
-      --ops-card-pad: 16px 20px;
-      --ops-row-pad: 12px 14px;
       --ops-max-w: 1440px;
       --ops-danger-ink: #FFFFFF;
       --ops-dur-fast: 160ms;
@@ -701,15 +682,9 @@ export function renderOpsDashboardHtml(rawPathname, nonce, publicWebOrigin, opti
       --ops-ease-out: cubic-bezier(0.22, 1, 0.36, 1);
       --ops-spring: cubic-bezier(0.34, 1.35, 0.64, 1);
 
-      --bg-0: #FFFFFF;
       --border-0: rgba(0, 72, 145, 0.10);
       --border-1: rgba(0, 72, 145, 0.18);
       --border-2: rgba(0, 72, 145, 0.28);
-      --text-0: #0B192C;
-      --text-1: #1E293B;
-      --text-2: #334155;
-      --text-3: #475569;
-      --accent: #1E40AF;
       --accent-soft: #EEF2FF;
       --ssra-blue: #005DB4;
       --ssra-civic-green: #078930;
@@ -725,8 +700,6 @@ export function renderOpsDashboardHtml(rawPathname, nonce, publicWebOrigin, opti
       --btn-primary-hover: #1E3A8A;
       --btn-primary-ink: #FFFFFF;
 
-      --ops-panel: #FFFFFF;
-      --ops-inset: #F8FAFC;
       --ops-row-hover: rgba(15, 23, 42, 0.035);
       --ops-hairline: rgba(0, 72, 145, 0.08);
       --shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.04), 0 1px 3px rgba(0, 45, 98, 0.06);
@@ -749,11 +722,7 @@ export function renderOpsDashboardHtml(rawPathname, nonce, publicWebOrigin, opti
       --auth-card-shadow: 0 24px 64px rgba(15, 23, 42, 0.10), 0 1px 3px rgba(15, 23, 42, 0.05);
       --scrim: rgba(15, 23, 42, 0.32);
 
-      --ops-good-ink: #056824;
-      --ops-warn-ink: #853A06;
-      --ops-bad-ink: #B91C1C;
-      --ops-info-ink: #1E40AF;
-      --ops-focus: #005DB4;
+      --ops-info-ink: var(--accent);
       --ops-focus-rail: #FFD60A;
     }
 
@@ -865,32 +834,6 @@ export function renderOpsDashboardHtml(rawPathname, nonce, publicWebOrigin, opti
 
     *, *::before, *::after { box-sizing: border-box; }
     :root { --keyboard-inset: 0px; }
-    :root[data-density="compact"] {
-      --ops-band: 16px;
-      --ops-grid-gap: 12px;
-      --ops-cell-py: 6px;
-      --ops-cell-px: 12px;
-      --ops-row-h: 32px;
-      --ops-control-h: 32px;
-      --ops-topbar-h: 52px;
-      --ops-icon-size: 16px;
-      --ops-table-font: 0.75rem;
-      --ops-card-pad: 12px 16px;
-      --ops-row-pad: 8px 12px;
-    }
-    :root[data-density="comfortable"] {
-      --ops-band: 32px;
-      --ops-grid-gap: 20px;
-      --ops-cell-py: 14px;
-      --ops-cell-px: 20px;
-      --ops-row-h: 48px;
-      --ops-control-h: 44px;
-      --ops-topbar-h: 64px;
-      --ops-icon-size: 20px;
-      --ops-table-font: 0.875rem;
-      --ops-card-pad: 24px;
-      --ops-row-pad: 14px 16px;
-    }
     html { scroll-padding-top: calc(var(--ops-topbar-actual-h, var(--ops-topbar-h)) + var(--space-5)); }
     html, body {
       margin: 0; padding: 0; min-height: 100dvh;
@@ -1222,8 +1165,7 @@ export function renderOpsDashboardHtml(rawPathname, nonce, publicWebOrigin, opti
       transition: border-color var(--ops-dur-fast) var(--ops-ease), box-shadow var(--ops-dur-base) var(--ops-ease), transform 140ms var(--ops-spring);
     }
     @supports (grid-template-rows: subgrid) {
-      .ops-stat-grid:has(.ops-sparkline) .ops-stat { display: grid; grid-row: span 4; grid-template-rows: subgrid; row-gap: var(--offset-icon-text); }
-      .ops-stat-grid:not(:has(.ops-sparkline)) .ops-stat { display: grid; grid-row: span 3; grid-template-rows: subgrid; row-gap: var(--offset-icon-text); }
+      .ops-stat-grid:not(:has(.ops-stat-slot)) > .ops-stat { display: grid; grid-row: span 3; grid-template-rows: subgrid; row-gap: var(--offset-icon-text); }
     }
     a.ops-stat:hover { border-color: var(--border-1); box-shadow: var(--shadow-md); }
     a.ops-stat:active { transform: scale(0.99); }
@@ -1254,9 +1196,18 @@ export function renderOpsDashboardHtml(rawPathname, nonce, publicWebOrigin, opti
     .ops-delta.is-good { color: var(--ops-good-ink); }
     .ops-delta.is-bad { color: var(--ops-bad-ink); }
     .ops-stat-hint { font-size: 0.75rem; line-height: var(--lh-body); color: var(--text-3); font-variant-numeric: tabular-nums lining-nums; }
-    .ops-sparkline { display: block; width: 100%; height: 36px; margin-top: 6px; color: var(--accent); overflow: visible; }
+    .ops-sparkline { display: block; width: 100%; height: 42px; margin-top: 6px; color: var(--accent); overflow: visible; }
+    .ops-chart-gate { stroke: var(--ops-good-ink); stroke-width: 1.25; stroke-dasharray: 4 3; }
+    .ops-chart-band { fill: currentColor; fill-opacity: 0.14; stroke: none; }
+    .ops-stat-slot { display: flex; flex-direction: column; gap: 4px; min-width: 0; height: 100%; }
+    .ops-stat-slot > .ops-stat { flex: 1; }
+    .ops-chart-table { font-size: 0.75rem; color: var(--text-3); padding-inline: 4px; }
+    .ops-chart-table summary { cursor: pointer; display: inline-flex; align-items: center; min-height: 24px; color: var(--text-2); }
+    .ops-chart-table summary:hover { color: var(--accent); }
+    .ops-chart-table table { width: 100%; border-collapse: collapse; margin-top: 4px; font-variant-numeric: tabular-nums lining-nums; }
+    .ops-chart-table th, .ops-chart-table td { padding: 4px 6px; border-bottom: 1px solid var(--ops-hairline); text-align: start; }
+    .ops-chart-table .is-num { text-align: end; }
 
-    /* Cards, two-column layouts and card headers */
     .ov-cols { display: grid; grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr); gap: var(--ops-band); align-items: start; }
     @media (max-width: 1080px) { .ov-cols { grid-template-columns: minmax(0, 1fr); } }
     .ov-side { display: grid; gap: var(--ops-band); min-width: 0; }
@@ -2722,31 +2673,113 @@ export function renderOpsDashboardHtml(rawPathname, nonce, publicWebOrigin, opti
         }
       }
 
-      function renderSparklineSvg(points) {
-        if (!Array.isArray(points) || points.length < 2) return "";
-        const min = Math.min(...points);
-        const max = Math.max(...points);
-        const span = max - min || 1;
+      function renderSloTrendChart({ points, label, unit, domain, gate, ciBands }) {
+        if (!Array.isArray(points) || points.length < 2) return { svg: "", tableHtml: "" };
+        const clean = points.map((p) => (typeof p === "number" && Number.isFinite(p) ? p : null));
+        const valid = clean.filter((p) => p !== null);
+        if (valid.length < 2) return { svg: "", tableHtml: "" };
+        const hasValidDomain =
+          Array.isArray(domain) &&
+          Number.isFinite(domain[0]) &&
+          Number.isFinite(domain[1]) &&
+          domain[0] < domain[1];
+        const rawMin = Math.min(...valid);
+        const rawMax = Math.max(...valid);
+        const pad = rawMax > rawMin ? (rawMax - rawMin) * 0.1 : 1;
+        const dMin = hasValidDomain ? domain[0] : (rawMin >= 0 ? Math.min(0, rawMin) : rawMin - pad);
+        const dMax = hasValidDomain ? domain[1] : rawMax + (rawMax > rawMin ? pad : 1);
+        const span = dMax - dMin || 1;
         const w = 160;
-        const h = 36;
-        const coords = points.map((p, i) => {
-          const x = ((i / (points.length - 1)) * w).toFixed(1);
-          const y = (h - 4 - ((p - min) / span) * (h - 10)).toFixed(1);
-          return x + "," + y;
-        });
-        return '<svg class="ops-sparkline" viewBox="0 0 ' + w + " " + h + '" preserveAspectRatio="none" aria-hidden="true">' +
-          '<polygon fill="currentColor" fill-opacity="0.08" stroke="none" points="0,' + h + " " + coords.join(" ") + " " + w + "," + h + '" />' +
-          '<polyline fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke" points="' + coords.join(" ") + '" />' +
-        "</svg>";
+        const h = 42;
+        const yFor = (val) => (h - 5 - ((Math.min(dMax, Math.max(dMin, val)) - dMin) / span) * (h - 10)).toFixed(1);
+        const xFor = (i) => ((i / (points.length - 1)) * w).toFixed(1);
+        const runs = [];
+        let activeRun = [];
+        for (let i = 0; i < clean.length; i++) {
+          if (clean[i] !== null) {
+            activeRun.push([xFor(i), yFor(clean[i])]);
+          } else if (activeRun.length) {
+            runs.push(activeRun);
+            activeRun = [];
+          }
+        }
+        if (activeRun.length) runs.push(activeRun);
+        const fillParts = [];
+        const strokeParts = [];
+        for (const run of runs) {
+          if (run.length >= 2) {
+            const firstX = run[0][0];
+            const lastX = run[run.length - 1][0];
+            const pts = run.map((pt) => pt[0] + "," + pt[1]).join(" ");
+            const d = run.map((pt, idx) => (idx === 0 ? "M" : "L") + pt[0] + "," + pt[1]).join(" ");
+            fillParts.push(
+              '<polygon fill="currentColor" fill-opacity="0.06" stroke="none" points="' + firstX + "," + h + " " + pts + " " + lastX + "," + h + '" />',
+            );
+            strokeParts.push(
+              '<path fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke" d="' + d + '" />',
+            );
+          } else {
+            strokeParts.push('<circle cx="' + run[0][0] + '" cy="' + run[0][1] + '" r="2" fill="currentColor" />');
+          }
+        }
+        const hasFiniteGate = typeof gate === "number" && Number.isFinite(gate);
+        const gateInDomain = hasFiniteGate && gate >= dMin && gate <= dMax;
+        const gateSvg = gateInDomain
+          ? '<line class="ops-chart-gate" x1="0" y1="' + yFor(gate) + '" x2="' + w + '" y2="' + yFor(gate) + '" vector-effect="non-scaling-stroke" />'
+          : "";
+        const bandParts = [];
+        if (Array.isArray(ciBands) && ciBands.length === clean.length) {
+          let bandRun = [];
+          const flushBand = () => {
+            if (bandRun.length >= 2) {
+              const upper = bandRun.map((item) => item.x + "," + item.hi);
+              const lower = bandRun.slice().reverse().map((item) => item.x + "," + item.lo);
+              bandParts.push('<polygon class="ops-chart-band" points="' + upper.concat(lower).join(" ") + '" />');
+            }
+            bandRun = [];
+          };
+          for (let i = 0; i < ciBands.length; i++) {
+            const b = ciBands[i];
+            if (clean[i] !== null && Array.isArray(b) && Number.isFinite(b[0]) && Number.isFinite(b[1])) {
+              bandRun.push({ x: xFor(i), lo: yFor(Math.min(b[0], b[1])), hi: yFor(Math.max(b[0], b[1])) });
+            } else {
+              flushBand();
+            }
+          }
+          flushBand();
+        }
+        const firstVal = valid[0];
+        const lastVal = valid[valid.length - 1];
+        const u = typeof unit === "string" && unit.trim() ? " " + unit.trim() : "";
+        const chartLabel = label || "Metric";
+        const ariaLabel =
+          chartLabel +
+          " trend (domain " + dMin + " to " + dMax + u + "): start " + firstVal + u +
+          ", latest " + lastVal + u +
+          (hasFiniteGate ? ", target gate " + gate + u + (gateInDomain ? "" : " (unplotted)") : "");
+        const svg =
+          '<svg class="ops-sparkline" viewBox="0 0 ' + w + " " + h + '" preserveAspectRatio="none" role="img" aria-label="' + escapeHtml(ariaLabel) + '">' +
+            bandParts.join("") +
+            fillParts.join("") +
+            strokeParts.join("") +
+            gateSvg +
+          "</svg>";
+        const rows = clean.map((p, i) => "<tr><td>T-" + (clean.length - 1 - i) + '</td><td class="is-num">' + (p !== null ? escapeHtml(String(p) + u) : "—") + "</td></tr>").join("");
+        const tableHtml =
+          '<details class="ops-chart-table"><summary>View data for ' + escapeHtml(chartLabel) + '</summary><table><thead><tr><th>Period</th><th class="is-num">Value</th></tr></thead><tbody>' +
+            rows +
+          "</tbody></table></details>";
+        return { svg, tableHtml };
       }
 
-      function renderStatCard({ label, figure, unit, deltaText, deltaGood, deltaDirection, hint, sparkline, href }) {
+      function renderStatCard({ label, figure, unit, deltaText, deltaGood, deltaDirection, hint, sparkline, domain, gate, ciBands, href }) {
         const tag = href ? "a" : "div";
         const hrefAttr = href ? ' href="' + escapeHtml(href) + '" data-nav="' + escapeHtml(href) + '"' : "";
         const deltaCls = deltaGood === true ? " is-good" : deltaGood === false ? " is-bad" : "";
         const inferredDir = deltaDirection || (/^[+][0-9]/.test(deltaText || "") ? "up" : /^[\u2212-][0-9]/.test(deltaText || "") ? "down" : "flat");
         const trendIcon = inferredDir === "up" ? ICONS.trendUp : inferredDir === "down" ? ICONS.trendDown : "";
-        return "<" + tag + ' class="ops-stat"' + hrefAttr + ">" +
+        const chart = sparkline ? renderSloTrendChart({ points: sparkline, label, unit, domain, gate, ciBands }) : { svg: "", tableHtml: "" };
+        const cardHtml = "<" + tag + ' class="ops-stat"' + hrefAttr + ">" +
           '<span class="ops-stat-label"><span>' + escapeHtml(label) + "</span>" +
             (href ? '<span class="ops-stat-go" aria-hidden="true">' + ICONS.arrowUpRight + "</span>" : "") +
           "</span>" +
@@ -2755,8 +2788,9 @@ export function renderOpsDashboardHtml(rawPathname, nonce, publicWebOrigin, opti
             (deltaText ? '<span class="ops-delta' + deltaCls + '">' + trendIcon + escapeHtml(deltaText) + "</span>" : "") +
           "</span>" +
           (hint ? '<span class="ops-stat-hint">' + escapeHtml(hint) + "</span>" : "") +
-          (sparkline ? renderSparklineSvg(sparkline) : "") +
+          chart.svg +
         "</" + tag + ">";
+        return chart.tableHtml ? '<div class="ops-stat-slot">' + cardHtml + chart.tableHtml + "</div>" : cardHtml;
       }
 
       function renderAuthenticatedPageHeader(eyebrow, title, desc) {
@@ -3272,6 +3306,8 @@ export function renderOpsDashboardHtml(rawPathname, nonce, publicWebOrigin, opti
             deltaText: "ILLUSTRATIVE_FALLBACK",
             hint: "Sample preview only · 94.2% satisfied across en, pga, ar, din · vs previous " + state.periodDays + "d",
             sparkline: [88, 90, 91, 92, 93, 94.2],
+            domain: [0, 100],
+            gate: 90,
             href: "/admin/quality",
           }) +
           renderStatCard({
@@ -3281,6 +3317,8 @@ export function renderOpsDashboardHtml(rawPathname, nonce, publicWebOrigin, opti
             deltaText: "ILLUSTRATIVE_FALLBACK",
             hint: "Sample preview only · Sunbird/faster-whisper-51-african-languages + Orpheus-3B Q4_K_M",
             sparkline: [78, 80, 81, 82.5, 83.4, 84.0],
+            domain: [0, 100],
+            gate: 80,
             href: "/calls",
           }) +
           renderStatCard({
@@ -3290,6 +3328,8 @@ export function renderOpsDashboardHtml(rawPathname, nonce, publicWebOrigin, opti
             deltaText: "ILLUSTRATIVE_FALLBACK",
             hint: "Sample preview only · median first response target <= 15m",
             sparkline: [96, 97, 97.5, 98, 98.2, 98.6],
+            domain: [0, 100],
+            gate: 95,
             href: "/agent",
           }) +
           renderStatCard({
@@ -3300,6 +3340,8 @@ export function renderOpsDashboardHtml(rawPathname, nonce, publicWebOrigin, opti
             deltaGood: true,
             hint: "Enforced by numeric_provenance output validator (see /analytics/evaluation)",
             sparkline: [100, 100, 100, 100, 100, 100],
+            domain: [0, 100],
+            gate: 100,
             href: "/analytics/evaluation",
           }) +
           renderStatCard({

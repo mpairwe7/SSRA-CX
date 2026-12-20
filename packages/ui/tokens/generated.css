@@ -1,0 +1,76 @@
+:root {
+  --ops-font-sans: "IBM Plex Sans", Aptos, "Avenir Next", "Segoe UI", -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+  --ops-font-sans-rtl: "IBM Plex Sans Arabic", "Noto Sans Arabic", "Geeza Pro", "Segoe UI", Tahoma, sans-serif;
+  --ops-font-mono: "IBM Plex Mono", "Cascadia Code", SFMono-Regular, "Fira Code", monospace;
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-10: 40px;
+  --space-12: 48px;
+  --offset-icon-text: 6px;
+  --offset-badge-nudge: 2px;
+  --offset-border-align: -1px;
+  --lh-tight: 1.15;
+  --lh-heading: 1.25;
+  --lh-section: 1.35;
+  --lh-card: 1.4;
+  --lh-body: 1.45;
+  --lh-data: 1.4;
+  --lh-meta: 1.35;
+  --lh-rtl-body: 1.65;
+  --lh-rtl-data: 1.6;
+  --lh-rtl-meta: 1.55;
+  --bg-0: #FFFFFF;
+  --ops-panel: #FFFFFF;
+  --ops-inset: #F8FAFC;
+  --text-0: #0B192C;
+  --text-1: #1E293B;
+  --text-2: #334155;
+  --text-3: #475569;
+  --ops-good-ink: #146C43;
+  --ops-warn-ink: #7C4A03;
+  --ops-bad-ink: #B42318;
+  --accent: #0F47AF;
+  --ops-focus: #8A6500;
+  --ops-band: 24px;
+  --ops-grid-gap: 16px;
+  --ops-card-pad: 16px 20px;
+  --ops-row-pad: 12px 14px;
+  --ops-row-h: 40px;
+  --ops-cell-py: 10px;
+  --ops-cell-px: 16px;
+  --ops-control-h: 40px;
+  --ops-topbar-h: 56px;
+  --ops-icon-size: 18px;
+  --ops-table-font: 0.8125rem;
+}
+:root[data-density="compact"] {
+  --ops-band: 16px;
+  --ops-grid-gap: 12px;
+  --ops-card-pad: 12px 16px;
+  --ops-row-pad: 8px 12px;
+  --ops-row-h: 32px;
+  --ops-cell-py: 6px;
+  --ops-cell-px: 12px;
+  --ops-control-h: 32px;
+  --ops-topbar-h: 52px;
+  --ops-icon-size: 16px;
+  --ops-table-font: 0.75rem;
+}
+:root[data-density="comfortable"] {
+  --ops-band: 32px;
+  --ops-grid-gap: 20px;
+  --ops-card-pad: 24px 24px;
+  --ops-row-pad: 14px 16px;
+  --ops-row-h: 48px;
+  --ops-cell-py: 14px;
+  --ops-cell-px: 20px;
+  --ops-control-h: 44px;
+  --ops-topbar-h: 64px;
+  --ops-icon-size: 20px;
+  --ops-table-font: 0.875rem;
+}
