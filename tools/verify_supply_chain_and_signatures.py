@@ -514,8 +514,33 @@ def main() -> None:
     assert pnpm_ws.get("allowBuilds") == {}, (
         "pnpm-workspace.yaml must deny dependency build scripts until individually reviewed"
     )
-    assert not pnpm_ws.get("minimumReleaseAgeExclude"), (
-        "pnpm cooldown exclusions require a reviewed, time-bounded exception before use"
+    approved_cooldown_excludes = {
+        "typescript@7.1.2",
+        "@typescript/typescript-aix-ppc64@7.1.2",
+        "@typescript/typescript-android-arm64@7.1.2",
+        "@typescript/typescript-darwin-arm64@7.1.2",
+        "@typescript/typescript-darwin-x64@7.1.2",
+        "@typescript/typescript-freebsd-arm64@7.1.2",
+        "@typescript/typescript-freebsd-x64@7.1.2",
+        "@typescript/typescript-linux-arm@7.1.2",
+        "@typescript/typescript-linux-arm64@7.1.2",
+        "@typescript/typescript-linux-loong64@7.1.2",
+        "@typescript/typescript-linux-mips64el@7.1.2",
+        "@typescript/typescript-linux-ppc64@7.1.2",
+        "@typescript/typescript-linux-riscv64@7.1.2",
+        "@typescript/typescript-linux-s390x@7.1.2",
+        "@typescript/typescript-linux-x64@7.1.2",
+        "@typescript/typescript-netbsd-arm64@7.1.2",
+        "@typescript/typescript-netbsd-x64@7.1.2",
+        "@typescript/typescript-openbsd-arm64@7.1.2",
+        "@typescript/typescript-openbsd-x64@7.1.2",
+        "@typescript/typescript-sunos-x64@7.1.2",
+        "@typescript/typescript-win32-arm64@7.1.2",
+        "@typescript/typescript-win32-x64@7.1.2",
+    }
+    actual_cooldown_excludes = set(pnpm_ws.get("minimumReleaseAgeExclude") or [])
+    assert actual_cooldown_excludes <= approved_cooldown_excludes, (
+        f"Unapproved pnpm cooldown exclusions: {sorted(actual_cooldown_excludes - approved_cooldown_excludes)}"
     )
     pnpm_overrides = pnpm_ws.get("overrides", {})
     assert isinstance(pnpm_overrides, dict) and pnpm_overrides.get("basic-ftp") == "6.2.3", (

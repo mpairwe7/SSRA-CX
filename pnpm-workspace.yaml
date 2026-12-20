@@ -5,6 +5,33 @@ packages:
 # Section 12.4: Enforce a dependency cooldown of at least 7 days (10080 minutes)
 minimumReleaseAge: 10080
 
+# Explicitly approved human override (AGENTS.md §2, 2026-12-20): typescript@7.1.2
+# published 2026-12-17T21:07:07.951Z (sha512-cdQgy9zeZD9/O33DgeCRmRCC2Krndfwy28I/iE3smiIe94nXIxVHOHTWDa/uVFOXVjsUlc6IWAgtn7cGAVIEog==).
+# Clears the 7-day cooldown on 2026-12-24T21:07:08Z — remove this entry on/after 2026-12-24.
+minimumReleaseAgeExclude:
+  - "typescript@7.1.2"
+  - "@typescript/typescript-aix-ppc64@7.1.2"
+  - "@typescript/typescript-android-arm64@7.1.2"
+  - "@typescript/typescript-darwin-arm64@7.1.2"
+  - "@typescript/typescript-darwin-x64@7.1.2"
+  - "@typescript/typescript-freebsd-arm64@7.1.2"
+  - "@typescript/typescript-freebsd-x64@7.1.2"
+  - "@typescript/typescript-linux-arm@7.1.2"
+  - "@typescript/typescript-linux-arm64@7.1.2"
+  - "@typescript/typescript-linux-loong64@7.1.2"
+  - "@typescript/typescript-linux-mips64el@7.1.2"
+  - "@typescript/typescript-linux-ppc64@7.1.2"
+  - "@typescript/typescript-linux-riscv64@7.1.2"
+  - "@typescript/typescript-linux-s390x@7.1.2"
+  - "@typescript/typescript-linux-x64@7.1.2"
+  - "@typescript/typescript-netbsd-arm64@7.1.2"
+  - "@typescript/typescript-netbsd-x64@7.1.2"
+  - "@typescript/typescript-openbsd-arm64@7.1.2"
+  - "@typescript/typescript-openbsd-x64@7.1.2"
+  - "@typescript/typescript-sunos-x64@7.1.2"
+  - "@typescript/typescript-win32-arm64@7.1.2"
+  - "@typescript/typescript-win32-x64@7.1.2"
+
 # Supply-chain policy requires pnpm >= 10.26. These settings are explicit so
 # a future package-manager default cannot weaken repository policy.
 trustPolicy: no-downgrade

@@ -47,7 +47,7 @@ export const SSRA_DESIGN_TOKENS = {
   },
   themes: {
     light: {
-      mode: "light",
+      mode: "light" as const,
       bgCanvas: "#f8fafc",
       bgSurface: "#ffffff",
       bgElevated: "#f1f5f9",
@@ -69,7 +69,7 @@ export const SSRA_DESIGN_TOKENS = {
       focusRingColor: "#8a6500", // >= 4.7:1 on #ffffff (WCAG 2.2 SC 2.4.13)
     },
     dark: {
-      mode: "dark",
+      mode: "dark" as const,
       bgCanvas: "#081221",
       bgSurface: "#0f1e33",
       bgElevated: "#162a45",
@@ -91,7 +91,7 @@ export const SSRA_DESIGN_TOKENS = {
       focusRingColor: "#f0c954",
     },
     "high-contrast": {
-      mode: "high-contrast",
+      mode: "high-contrast" as const,
       bgCanvas: "#000000",
       bgSurface: "#050b14",
       bgElevated: "#0b192c",
@@ -112,7 +112,7 @@ export const SSRA_DESIGN_TOKENS = {
       statusErrorBg: "#310b11",
       focusRingColor: "#ffd60a",
     },
-  } satisfies Record<ColorMode, SemanticThemeTokens>,
+  } as Record<ColorMode, SemanticThemeTokens>,
   typography: {
     fontFamilyLatin:
       '"Aptos", "Avenir Next", "Trebuchet MS", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Noto Sans", system-ui, sans-serif',

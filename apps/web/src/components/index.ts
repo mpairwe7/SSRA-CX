@@ -2,13 +2,15 @@
  * Taxpayer Web PWA UI Components & Streaming Turn Metadata Continuity (`apps/web/src/components/index.ts` — Section 9.3, 16).
  */
 
-import { renderGenerativeUICard } from "@ssra/chat-ui";
+import { type RenderedChatCard, renderGenerativeUICard } from "@ssra/chat-ui";
 import type { Answer, Citation, LocaleCode } from "@ssra/contracts";
 import {
+  type AccessibleBannerDescriptor,
   buildOfficialHeaderBanner,
   type ColorMode,
   extractOfficerHours,
   type OfficerDutyHours,
+  type ResolvedSurfaceDesignContext,
   resolveSurfaceDesignContext,
 } from "@ssra/ui";
 
@@ -20,12 +22,21 @@ export interface TaxpayerTurnState {
   readonly escalationRequired: boolean;
 }
 
+export interface TaxpayerChatTurnView {
+  readonly header: AccessibleBannerDescriptor;
+  readonly designContext: ResolvedSurfaceDesignContext;
+  readonly card: RenderedChatCard;
+  readonly citations: readonly Citation[];
+  readonly isEstimate: boolean;
+  readonly abstained: boolean;
+}
+
 export function buildTaxpayerChatTurnView(
   answer: Answer,
   locale: LocaleCode,
   lowDataMode = false,
   mode: ColorMode = "light",
-) {
+): TaxpayerChatTurnView {
   const header = buildOfficialHeaderBanner(locale);
   const designContext = resolveSurfaceDesignContext({ locale, mode, lowDataMode });
   const fullText = answer.segments.map((s) => s.text).join(" ");

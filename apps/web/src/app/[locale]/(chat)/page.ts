@@ -2,10 +2,18 @@
  * Chat route group (`apps/web/src/app/[locale]/(chat)/page.ts`)
  */
 
-import { resolveGenerativeUIComponent } from "@ssra/chat-ui";
-import type { Answer } from "@ssra/contracts";
+import { type ResolvedGenerativeUI, resolveGenerativeUIComponent } from "@ssra/chat-ui";
+import type { Answer, Citation } from "@ssra/contracts";
 
-export function presentTurnAnswerForWeb(answer: Answer, lowDataMode = false) {
+export interface WebTurnPresentation {
+  readonly text: string;
+  readonly citations: readonly Citation[];
+  readonly isEstimate: boolean;
+  readonly abstained: boolean;
+  readonly ui: ResolvedGenerativeUI;
+}
+
+export function presentTurnAnswerForWeb(answer: Answer, lowDataMode = false): WebTurnPresentation {
   const fullText = answer.segments.map((s) => s.text).join(" ");
   const ui = resolveGenerativeUIComponent(answer.ui_component, fullText, { lowDataMode });
   return {
