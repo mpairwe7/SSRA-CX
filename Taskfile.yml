@@ -31,6 +31,7 @@ tasks:
       - uv run basedpyright
       - uv run lint-imports
       - uv run python tools/verify_opa_policy_parity.py
+      - uv run python tools/verify_prompt_registry_eval_slices.py
       - uv run python tools/validate_schemas.py
       - uv run python tools/check_openapi_diff.py
       - uv run python tools/verify_frontend_budgets_and_a11y.py

@@ -1,5 +1,16 @@
 """SSRA Assist security library."""
 
+from ssra_security.a2a_contract import (
+    A2A_JWS_ALG,
+    A2A_JWS_TYP,
+    A2A_PROTOCOL_VERSION,
+    A2AAgentCardVerificationResult,
+    A2ATaskLifecycleMachine,
+    A2ATaskState,
+    A2ATaskTransitionRecord,
+    sign_a2a_agent_card_jws,
+    verify_a2a_agent_card_jws,
+)
 from ssra_security.audit import (
     GENESIS_HASH,
     AuditChainIntegrityError,
@@ -71,6 +82,9 @@ from ssra_security.verifiable_credentials import (
 )
 
 __all__ = [
+    "A2A_JWS_ALG",
+    "A2A_JWS_TYP",
+    "A2A_PROTOCOL_VERSION",
     "ALLOWED_IDP_ALIASES",
     "ALLOWED_JWT_SIGNING_ALGORITHMS",
     "ALLOWED_TOKEN_EXCHANGE_ACTORS",
@@ -82,6 +96,10 @@ __all__ = [
     "SOVEREIGN_ENDPOINT_ENV_VARS",
     "SSRA_VC_QR_PREFIX",
     "W3C_VC_V2_CONTEXT",
+    "A2AAgentCardVerificationResult",
+    "A2ATaskLifecycleMachine",
+    "A2ATaskState",
+    "A2ATaskTransitionRecord",
     "AiGovernanceComplianceReport",
     "AuditChainIntegrityError",
     "AuditEvent",
@@ -123,8 +141,10 @@ __all__ = [
     "issue_verifiable_credential",
     "mask_tin",
     "redact_pii",
+    "sign_a2a_agent_card_jws",
     "validate_inter_model_handoff",
     "validate_keycloak_realm_export",
+    "verify_a2a_agent_card_jws",
     "verify_mcp_scope_sufficiency",
     "verify_vc_qr_payload",
     "verify_verifiable_credential",

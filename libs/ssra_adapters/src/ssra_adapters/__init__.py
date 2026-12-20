@@ -1,5 +1,12 @@
 """SSRA Assist anti-corruption adapters library."""
 
+from ssra_adapters.conformance import (
+    verify_bank_reconciliation_port_conformance,
+    verify_eborder_exemption_port_conformance,
+    verify_ecustoms_port_conformance,
+    verify_etax_port_conformance,
+    verify_tax_admin_30_port_conformance,
+)
 from ssra_adapters.fde_ports import (
     B2BEInvoiceValidationRequest,
     B2BEInvoiceValidationResult,
@@ -21,6 +28,7 @@ from ssra_adapters.ports import (
     BoSSOfficialFxRate,
     CustomsDeclarationSummary,
     CustomsTariffItem,
+    ECustomsPort,
     ETaxPort,
     LedgerBalanceRecord,
     MockBoSSAdapter,
@@ -41,6 +49,7 @@ __all__ = [
     "CustomsTariffItem",
     "EAuditCaseStatusRecord",
     "EBorderAndExemptionPort",
+    "ECustomsPort",
     "ETaxPort",
     "EpermitVerificationRecord",
     "ExemptionNoObjectionRecord",
@@ -58,4 +67,9 @@ __all__ = [
     "TaxAdmin30InteroperabilityPort",
     "TaxpayerProfileMasked",
     "evaluate_fde_deployment_readiness",
+    "verify_bank_reconciliation_port_conformance",
+    "verify_eborder_exemption_port_conformance",
+    "verify_ecustoms_port_conformance",
+    "verify_etax_port_conformance",
+    "verify_tax_admin_30_port_conformance",
 ]

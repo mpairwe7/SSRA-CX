@@ -1,7 +1,4 @@
 # Hugging Face Space keep-alive (free-tier Spaces sleep after ~48h without traffic).
-# Pings the unauthenticated web liveness probe (`apps/web/server.js` GET /healthz) every
-# 6 hours. If the Space is asleep or paused-by-sleep and an `HF_TOKEN` secret is set, it
-# asks the Hub to restart it, then waits for /healthz to answer 200.
 # Supply-chain rule: no third-party actions; only runner-provided curl/jq.
 
 name: hf-space-keepalive
@@ -24,7 +21,6 @@ jobs:
     timeout-minutes: 15
     permissions: {}
     env:
-      # Override with repository variables HF_SPACE_ID / HF_SPACE_URL if the Space moves.
       SPACE_ID: ${{ vars.HF_SPACE_ID || 'landwind22/ssra-assist' }}
       SPACE_URL: ${{ vars.HF_SPACE_URL || 'https://landwind22-ssra-assist.hf.space' }}
       HF_TOKEN: ${{ secrets.HF_TOKEN }}
@@ -65,12 +61,13 @@ jobs:
           auth=()
           # Private Spaces need the token on *.hf.space too; public Spaces ignore it.
           if [ -n "${HF_TOKEN:-}" ]; then auth=(-H "Authorization: Bearer ${HF_TOKEN}"); fi
+          out_file="${RUNNER_TEMP:-/tmp}/healthz.json"
           for attempt in $(seq 1 20); do
-            code="$(curl --silent --output /tmp/healthz.json --write-out '%{http_code}' \
+            code="$(curl --silent --output "$out_file" --write-out '%{http_code}' \
               --max-time 30 --proto '=https' --tlsv1.2 "${auth[@]}" \
-              -H 'User-Agent: ssra-cx-keepalive' "${SPACE_URL%/}/healthz" || echo 000)"
+              -H 'User-Agent: ssra-cx-keepalive' "${SPACE_URL%/}/healthz")" || code="000"
             if [ "$code" = "200" ]; then
-              echo "Attempt ${attempt}: HTTP 200 $(head -c 200 /tmp/healthz.json)"
+              echo "Attempt ${attempt}: HTTP 200 $(head -c 200 "$out_file")"
               exit 0
             fi
             echo "Attempt ${attempt}: HTTP ${code}; Space may be building or waking. Retrying in 30s."
@@ -78,3 +75,81 @@ jobs:
           done
           echo "::error::${SPACE_URL}/healthz did not return 200 within ~10 minutes."
           exit 1
+
+      - name: Probe synthetic voice readiness (/api/voice/status)
+        run: |
+          set -euo pipefail
+          auth=()
+          if [ -n "${HF_TOKEN:-}" ]; then auth=(-H "Authorization: Bearer ${HF_TOKEN}"); fi
+          out_file="${RUNNER_TEMP:-/tmp}/voice-status.json"
+          parsed=""
+          for attempt in $(seq 1 6); do
+            : > "$out_file"
+            parsed=""
+            code="$(curl --silent --output "$out_file" --write-out '%{http_code}' \
+              --max-time 30 --proto '=https' --tlsv1.2 "${auth[@]}" \
+              -H 'User-Agent: ssra-cx-keepalive' "${SPACE_URL%/}/api/voice/status")" || code="000"
+            if [ "$code" = "200" ]; then
+              if parsed="$(jq -er '
+                select(
+                  (type == "object")
+                  and (.fallback_chain | type == "object")
+                  and (.fallback_chain.asr_chain | type == "array" and length >= 3)
+                  and (.fallback_chain.tts_chain | type == "array" and length >= 4)
+                  and (.local_health | type == "object")
+                  and (.speech_engines | type == "object")
+                )
+                | (
+                    ((.local_health.stt.configured // false) == true
+                      and (.local_health.stt.ready // false) == true
+                      and ((.local_health.stt.circuit_state // "closed") != "open")) as $stt_live
+                    | (
+                        ((.local_health.tts.configured // false) == true
+                          and (.local_health.tts.ready // false) == true
+                          and ((.local_health.tts.circuit_state // "closed") != "open"))
+                        or ((.local_health.tts_tier2.configured // false) == true
+                          and (.local_health.tts_tier2.ready // false) == true
+                          and ((.local_health.tts_tier2.circuit_state // "closed") != "open"))
+                      ) as $tts_live
+                    | ((.speech_engines.stt.cloud_fallback // false) == true) as $stt_cloud
+                    | ((.speech_engines.tts.cloud_fallback // false) == true) as $tts_cloud
+                    | ((.local_health.stt.configured // .speech_engines.stt.local // false) == true) as $stt_cfg
+                    | ((.local_health.tts.configured // .local_health.tts_tier2.configured // .speech_engines.tts.local // false) == true) as $tts_cfg
+                    | [
+                        ($stt_live or $stt_cloud),
+                        ($tts_live or $tts_cloud),
+                        $stt_live,
+                        $tts_live,
+                        $stt_cfg,
+                        $tts_cfg
+                      ] | map(tostring) | join(" ")
+                  )
+              ' "$out_file" 2>/dev/null)"; then
+                read -r stt_eff tts_eff stt_live tts_live stt_cfg tts_cfg <<< "$parsed"
+                if [ "$stt_eff" = "true" ] && [ "$tts_eff" = "true" ] \
+                  && { [ "$stt_cfg" != "true" ] || [ "$stt_live" = "true" ]; } \
+                  && { [ "$tts_cfg" != "true" ] || [ "$tts_live" = "true" ]; }; then
+                  break
+                fi
+                echo "Attempt ${attempt}: HTTP 200 but speech engines still warming (stt_eff=${stt_eff}, tts_eff=${tts_eff}, stt_live=${stt_live}, tts_live=${tts_live})."
+              else
+                echo "Attempt ${attempt}: HTTP 200 with invalid/warming JSON ($(head -c 160 "$out_file"))."
+              fi
+            else
+              echo "Attempt ${attempt}: /api/voice/status returned HTTP ${code}; runtime may still be booting."
+            fi
+            if [ "$attempt" -lt 6 ]; then sleep 15; fi
+          done
+          if [ -z "$parsed" ]; then
+            echo "::error::${SPACE_URL}/api/voice/status did not return a valid readiness payload within 6 attempts (last HTTP ${code}: $(head -c 200 "$out_file"))."
+            exit 1
+          fi
+          read -r stt_eff tts_eff stt_live tts_live stt_cfg tts_cfg <<< "$parsed"
+          echo "Voice readiness: stt_effective=${stt_eff} (local_live=${stt_live}, local_cfg=${stt_cfg}), tts_effective=${tts_eff} (local_live=${tts_live}, local_cfg=${tts_cfg})"
+          if [ "$stt_eff" != "true" ] || [ "$tts_eff" != "true" ]; then
+            echo "::error::Voice subsystem unavailable on ${SPACE_URL}: stt_effective=${stt_eff} tts_effective=${tts_eff}"
+            exit 1
+          fi
+          if { [ "$stt_cfg" = "true" ] && [ "$stt_live" != "true" ]; } || { [ "$tts_cfg" = "true" ] && [ "$tts_live" != "true" ]; }; then
+            echo "::warning::Local sovereign speech engine degraded on ${SPACE_URL} (stt_local_live=${stt_live}, tts_local_live=${tts_live}); cloud fallback chain active."
+          fi
