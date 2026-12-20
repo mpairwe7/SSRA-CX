@@ -23,7 +23,7 @@
   "eventsEnabled": true,
   "eventsListeners": ["jboss-logging"],
   "adminEventsEnabled": true,
-  "adminEventsDetailsEnabled": true,
+  "adminEventsDetailsEnabled": false,
   "attributes": {
     "acr.loa.map": "{\"urn:ssra:acr:otp-t1\":1,\"urn:ssra:acr:t3-step-up\":3,\"urn:ssra:acr:passkey\":3}",
     "parRequestUriLifespan": "60",
@@ -86,13 +86,14 @@
         "useJwksUrl": "true",
         "pkceEnabled": "true",
         "pkceMethod": "S256",
-        "syncMode": "FORCE"
+        "syncMode": "IMPORT"
       }
     }
   ],
   "clients": [
     {
       "clientId": "ssra-web-bff",
+      "clientAuthenticatorType": "client-jwt",
       "enabled": true,
       "publicClient": false,
       "standardFlowEnabled": true,
@@ -136,6 +137,7 @@
     },
     {
       "clientId": "ssra-staff-console",
+      "clientAuthenticatorType": "client-jwt",
       "enabled": true,
       "publicClient": false,
       "standardFlowEnabled": true,
@@ -208,6 +210,7 @@
     },
     {
       "clientId": "ssra-api",
+      "clientAuthenticatorType": "client-jwt",
       "enabled": true,
       "publicClient": false,
       "standardFlowEnabled": false,
@@ -225,6 +228,7 @@
     },
     {
       "clientId": "ssra-agentgateway",
+      "clientAuthenticatorType": "client-jwt",
       "enabled": true,
       "publicClient": false,
       "standardFlowEnabled": false,
@@ -388,6 +392,7 @@
     {
       "client": "ssra-staff-console",
       "clientId": "ssra-staff-console",
+      "clientAuthenticatorType": "client-jwt",
       "roles": [
         "ssra_staff",
         "ssra_admin",

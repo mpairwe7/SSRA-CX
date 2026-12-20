@@ -29,7 +29,11 @@ from ssra_security.auth import (
     compute_least_privilege_mcp_scope,
     verify_mcp_scope_sufficiency,
 )
-from ssra_security.encryption import OpenBaoTransitEncryptor
+from ssra_security.encryption import (
+    HttpOpenBaoTransitAdapter,
+    OpenBaoTransitEncryptor,
+    OpenBaoTransitPort,
+)
 from ssra_security.governance import (
     AiGovernanceComplianceReport,
     evaluate_iso42001_nist_ai600_compliance,
@@ -117,11 +121,13 @@ __all__ = [
     "DpopProofClaims",
     "Ed25519IssuerKeyPair",
     "HashChainedAuditLedger",
+    "HttpOpenBaoTransitAdapter",
     "IssuerTrustRegistry",
     "KeycloakOidcClaims",
     "KeycloakOidcSecurityService",
     "OcsfSecurityEvent",
     "OpenBaoTransitEncryptor",
+    "OpenBaoTransitPort",
     "ParRequestRecord",
     "RedactionResult",
     "SiemSeverity",

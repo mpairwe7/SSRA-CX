@@ -13,13 +13,20 @@ import hmac
 import os
 import re
 import unicodedata
+from typing import Any, Protocol
+from urllib.parse import urlparse
 
+import httpx
 from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 from ssra_core import McpErrorCode, SSRAError
 
-from ssra_security.readiness import resolve_runtime_secret
+from ssra_security.readiness import (
+    is_allowed_sovereign_host,
+    read_secret_file,
+    resolve_runtime_secret,
+)
 
 _ENVELOPE_RE = re.compile(r"^vault:v(\d+):(.+)$")
 _ARABIC_INDIC_DIGITS = str.maketrans("٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹", "01234567890123456789")
@@ -118,3 +125,113 @@ class OpenBaoTransitEncryptor:
             unicodedata.normalize("NFKC", plaintext).translate(_ARABIC_INDIC_DIGITS).strip()
         )
         return hmac.new(self._blind_index_key, normalised.encode("utf-8"), "sha256").hexdigest()
+
+
+class OpenBaoTransitPort(Protocol):
+    def encrypt_field(self, plaintext: str, *, context: str = "ssra-identity-link") -> str: ...
+    def decrypt_field(self, ciphertext: str, *, context: str = "ssra-identity-link") -> str: ...
+    def rewrap_ciphertext(self, ciphertext: str, *, context: str = "ssra-identity-link") -> str: ...
+    def blind_index(self, plaintext: str) -> str: ...
+
+
+class HttpOpenBaoTransitAdapter:
+    """OpenBao Transit HTTP client enforcing sovereign-host validation and token-file auth."""
+
+    def __init__(
+        self,
+        *,
+        addr: str | None = None,
+        token: str | None = None,
+        key_name: str = "ssra-pii-tin",
+        mount: str = "transit",
+        transport: httpx.BaseTransport | None = None,
+        timeout_seconds: float = 5.0,
+    ) -> None:
+        raw_addr = (addr or os.environ.get("OPENBAO_ADDR") or "").strip().rstrip("/")
+        parsed = urlparse(raw_addr)
+        if parsed.scheme not in {"http", "https"} or not is_allowed_sovereign_host(
+            parsed.hostname, allow_host_docker_internal=False
+        ):
+            raise SSRAError(
+                McpErrorCode.NOT_AUTHORIZED,
+                "OPENBAO_ADDR must be an http/https sovereign endpoint",
+                status_code=403,
+            )
+        raw_tok = (token or os.environ.get("OPENBAO_TOKEN") or "").strip()
+        if not raw_tok:
+            tok_file = (os.environ.get("OPENBAO_TOKEN_FILE") or "").strip()
+            raw_tok = read_secret_file(tok_file) if tok_file else ""
+        if not raw_tok:
+            raise SSRAError(
+                McpErrorCode.NOT_AUTHORIZED,
+                "OPENBAO_TOKEN or OPENBAO_TOKEN_FILE is required for HttpOpenBaoTransitAdapter",
+                status_code=401,
+            )
+        self._base_url = raw_addr
+        self._token = raw_tok
+        self._key_name = key_name
+        self._mount = mount.strip("/")
+        self._transport = transport
+        self._timeout = timeout_seconds
+
+    def _post(self, action: str, payload: dict[str, Any]) -> dict[str, Any]:
+        url = f"{self._base_url}/v1/{self._mount}/{action}/{self._key_name}"
+        with httpx.Client(trust_env=False, timeout=self._timeout, transport=self._transport) as cli:
+            resp = cli.post(url, json=payload, headers={"X-Vault-Token": self._token})
+        if resp.status_code != 200:
+            raise SSRAError(
+                McpErrorCode.UPSTREAM_UNAVAILABLE,
+                f"OpenBao transit {action} failed with HTTP {resp.status_code}",
+                status_code=503,
+            )
+        data = resp.json()
+        inner = data.get("data") if isinstance(data, dict) else None
+        if not isinstance(inner, dict):
+            raise SSRAError(
+                McpErrorCode.UPSTREAM_UNAVAILABLE,
+                "OpenBao transit returned malformed payload",
+                status_code=503,
+            )
+        return inner
+
+    def encrypt_field(self, plaintext: str, *, context: str = "ssra-identity-link") -> str:
+        res = self._post(
+            "encrypt",
+            {
+                "plaintext": base64.b64encode(plaintext.encode("utf-8")).decode("ascii"),
+                "context": base64.b64encode(context.encode("utf-8")).decode("ascii"),
+            },
+        )
+        return str(res["ciphertext"])
+
+    def decrypt_field(self, ciphertext: str, *, context: str = "ssra-identity-link") -> str:
+        res = self._post(
+            "decrypt",
+            {
+                "ciphertext": ciphertext,
+                "context": base64.b64encode(context.encode("utf-8")).decode("ascii"),
+            },
+        )
+        return base64.b64decode(str(res["plaintext"]).encode("ascii")).decode("utf-8")
+
+    def rewrap_ciphertext(self, ciphertext: str, *, context: str = "ssra-identity-link") -> str:
+        res = self._post(
+            "rewrap",
+            {
+                "ciphertext": ciphertext,
+                "context": base64.b64encode(context.encode("utf-8")).decode("ascii"),
+            },
+        )
+        return str(res["ciphertext"])
+
+    def blind_index(self, plaintext: str) -> str:
+        normalised = (
+            unicodedata.normalize("NFKC", plaintext).translate(_ARABIC_INDIC_DIGITS).strip()
+        )
+        res = self._post(
+            "hmac",
+            {
+                "input": base64.b64encode(normalised.encode("utf-8")).decode("ascii"),
+            },
+        )
+        return str(res["hmac"])
