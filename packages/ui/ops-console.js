@@ -2072,7 +2072,7 @@ export function renderOpsDashboardHtml(rawPathname, nonce, publicWebOrigin, opti
       const initialSession = readStoredSession();
 
       const DENSITY_STORAGE_KEY = "ssra-ops-density";
-      const DENSITY_MODES = ["compact", "default", "comfortable"];
+      const DENSITY_MODES = ["default", "compact", "comfortable"];
       function normalizeDensity(raw) {
         return DENSITY_MODES.includes(raw) ? raw : "default";
       }
