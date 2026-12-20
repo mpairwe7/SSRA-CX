@@ -122,18 +122,6 @@
       "version": "3.13.0"
     },
     {
-      "name": "orjson",
-      "properties": [
-        {
-          "name": "ssra:dependency:scope",
-          "value": "transitive"
-        }
-      ],
-      "purl": "pkg:pypi/orjson@3.13.0",
-      "type": "library",
-      "version": "3.13.0"
-    },
-    {
       "name": "@biomejs/biome",
       "purl": "pkg:npm/@biomejs/biome@2.6.11",
       "type": "library",

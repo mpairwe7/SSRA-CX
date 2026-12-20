@@ -5,6 +5,14 @@
 **Current Status:** Phases 0–4 contain reference implementations; Gates R0 and R1 are approved for non-production remediation. Production readiness remains blocked by provider, staff identity, analytics provenance, durable-state questions, artifact/model trust, and later phase gates. Local verification is separate from production approval.
 **Single Source of Truth:** [`docs/00-master-prompt.md`](./00-master-prompt.md)
 
+## 0.57 Residual Transitive Dependency Remediation — `orjson` Eliminated, Dependabot Alerts #7/#8 Closed, `DEP-EXC-002` Removed & `meteorjson` Recorded (2026-12-20)
+
+- **Eliminated `orjson==3.13.0` (`CVE-2026-111182`, `-111186`, `-111189`, `-120505`, `-120506`) (`uv.lock`, `tools/generate_sbom.py`, `infra/observability/cyclonedx-sbom.json`):** Upgraded transitive `langsmith` `0.14.7 -> 0.16.12` (published `2026-12-10`, clears 7-day cooldown), which switches from `orjson>=3.9.14` to `meteorjson>=3.13.0`. Removed `orjson` completely from `uv.lock`, `_TRACKED_TRANSITIVE_PYPI`, and the CycloneDX 1.6 SBOM (`49` pinned components).
+- **Closed Open GitHub Dependabot Medium Alerts (`uv.lock`, `pnpm-workspace.yaml`, `pnpm-lock.yaml`, `tools/verify_supply_chain_and_signatures.py`):**
+  - **Alert #8 (`opentelemetry-api`):** Upgraded `1.45.1 -> 1.46.1` (`2026-12-04`; quadratic-time `traceparent` parsing DoS patched in `1.45.2`).
+  - **Alert #7 (`basic-ftp`):** Bumped `overrides.basic-ftp` `6.2.3 -> 6.2.6` (`2026-11-04`; MLSD `__proto__` DoS patched in `6.2.4`) and updated verifier pin to `6.2.6`.
+- **Removed Expired `DEP-EXC-002` & Hardened `uv` Cooldown Policy (`pyproject.toml`, `uv.lock`, `tools/verify_supply_chain_and_signatures.py`, `libs/ssra_security/tests/test_supply_chain_policy.py`, `docs/runbooks/dependency-security-exceptions.md`):** Deleted expired `exclude-newer-package = { certifi = "2026-10-21T00:00:00Z" }`, upgraded `certifi` `2026.10.19 -> 2026.11.20` (`2026-11-20`), updated `verify_uv_cooldown_policy` to reject **any** `exclude-newer-package` entry while enforcing `certifi >= 2026.10.19` (`GHSA-6q48-6c7w-9gw2`), closed `DEP-EXC-001`/`DEP-EXC-002` as historical, and documented `meteorjson 3.13.0` (`MPL-2.0 AND (Apache-2.0 OR MIT)`, matching `certifi` `MPL-2.0` precedent, Trail of Bits EOL `2027-05-31`, tracked under `OQ-012`).
+
 ## 0.56 Mature December 2026 Dependency Upgrades, Biome 2.6 Preset Migration, FastAPI 0.168 Refactor & Direct `orjson` Removal (2026-12-20)
 
 - **Supply-Chain-Safe Upgrades (7-day cooldowns strictly intact; `trustPolicy: no-downgrade` enforced; verified `2026-12-20`):**
