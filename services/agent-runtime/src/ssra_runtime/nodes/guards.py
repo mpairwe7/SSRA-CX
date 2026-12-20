@@ -298,8 +298,15 @@ def output_guard_node(state: ConversationGraphState) -> dict[str, Any]:
 
     grounding_res = validate_grounding(answer, tool_artifacts=artifacts)
     num_res = validate_numeric_provenance(answer, tool_artifacts=artifacts)
+    allowed_currency_vals = (
+        tuple(n.value for n in answer.numbers if n.unit.value in ("SSP", "USD"))
+        if num_res.passed
+        else ()
+    )
     pii_res = verify_no_cross_subject_or_unmasked_pii(
-        full_text, allowed_masked_tin=allowed_masked_tin
+        full_text,
+        allowed_masked_tin=allowed_masked_tin,
+        allowed_currency_values=allowed_currency_vals,
     )
     neutral_res = validate_neutrality_and_promises(full_text)
 

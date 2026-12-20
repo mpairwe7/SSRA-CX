@@ -16,6 +16,7 @@ Non-Negotiable Invariants:
 from __future__ import annotations
 
 import hashlib
+import math
 import os
 import re
 import threading
@@ -27,20 +28,43 @@ from typing import Literal
 
 import httpx
 from pydantic import BaseModel, ConfigDict, Field
-from ssra_core import ChannelName, IntentName, LocaleCode, new_id, utc_now
+from ssra_core import ChannelName, IntentName, LocaleCode, new_id, normalize_arabic_text, utc_now
 from ssra_security import redact_pii
 
 from ssra_runtime.guardrails.injection import check_prompt_injection
 
-QDRANT_EPISODIC_COLLECTION: str = "ssra_episodic_memory_v1"
+QDRANT_EPISODIC_COLLECTION: str = "ssra_episodic_memory_v2"
+EMBEDDING_SCHEMA_VERSION: str = "semantic-16d-v2"
+
+
+_VECTOR_WORD_RE = re.compile(r"[^\W_]{2,}", flags=re.UNICODE)
 
 
 def deterministic_16d_vector(text: str) -> list[float]:
-    """Compute a normalized deterministic 16-dimensional embedding vector from redacted text."""
-    digest = hashlib.sha256(text.encode("utf-8")).digest()
-    raw = [((digest[i] / 127.5) - 1.0) for i in range(16)]
-    norm = sum(v * v for v in raw) ** 0.5 or 1.0
-    return [round(v / norm, 6) for v in raw]
+    """Compute a normalized semantic 16-d embedding via log-TF word + char-3-gram signed projection."""
+    clean = " ".join(normalize_arabic_text(text).lower().split())
+    if not clean:
+        return [1.0] + [0.0] * 15
+    features: dict[str, float] = {}
+    for tok in _VECTOR_WORD_RE.findall(clean):
+        key = f"w:{tok}"
+        features[key] = features.get(key, 0.0) + 3.0
+    if len(clean) >= 3:
+        for i in range(len(clean) - 2):
+            tri = clean[i : i + 3]
+            if tri.strip():
+                key = f"g:{tri}"
+                features[key] = features.get(key, 0.0) + 1.0
+    if not features:
+        features[f"raw:{clean}"] = 1.0
+    acc = [0.0] * 16
+    for feat, tf_weight in features.items():
+        w = math.log1p(tf_weight)
+        digest = hashlib.blake2b(feat.encode("utf-8"), digest_size=16).digest()
+        for i in range(16):
+            acc[i] += w * ((digest[i] / 127.5) - 1.0)
+    norm = math.sqrt(sum(v * v for v in acc)) or 1.0
+    return [round(v / norm, 6) for v in acc]
 
 
 _CURRENCY_OR_LONG_DIGIT_RE = re.compile(
@@ -173,7 +197,7 @@ class SubjectPreferenceMemoryStore:
         return os.environ.get("SSRA_QDRANT_URL", "").strip().rstrip("/")
 
     def _ensure_qdrant_collection(self, base_url: str, *, bypass_backoff: bool = False) -> bool:
-        """Ensure the `ssra_episodic_memory_v1` collection exists in Qdrant with fast-fail backoff."""
+        """Ensure the `ssra_episodic_memory_v2` collection exists in Qdrant with fast-fail backoff."""
         if not bypass_backoff and time.monotonic() < self._qdrant_backoff_until:
             return False
         if self._qdrant_collection_ready:
@@ -214,6 +238,7 @@ class SubjectPreferenceMemoryStore:
                                 "redacted_summary": rec.redacted_summary,
                                 "locale": rec.locale.value,
                                 "channel": rec.channel.value,
+                                "embedding_schema": EMBEDDING_SCHEMA_VERSION,
                                 "expires_at": rec.expires_at.isoformat(),
                             },
                         }

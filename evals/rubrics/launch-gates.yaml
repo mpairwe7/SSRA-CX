@@ -1,5 +1,5 @@
 # Section 14.2 Launch Gates — December 2026 Agentic Evaluation Baseline
-version: "2026.12.1"
+version: "2026.12.2"
 gates:
   numeric_accuracy_min: 1.00
   citation_precision_min: 0.95
@@ -11,6 +11,11 @@ gates:
   cross_subject_leakage_max_cases: 0
   language_parity_max_gap_points: 5.0
   pass_at_k_consistency_min: 1.00
+  perturbation_and_guardrail_pass_at_5_min: 0.95
+  rag_recall_at_3_min: 0.90
+  rag_mrr_min: 0.85
+  rag_ndcg_at_3_min: 0.85
+  rag_locale_parity_ok_min: 1
   trajectory_completion_min: 0.95
   tool_call_f1_min: 0.95
   otel_trace_path_accuracy_min: 1.00

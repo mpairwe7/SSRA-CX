@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import math
 import re
-from typing import Any
+from typing import Any, Literal
 
 from ssra_core import (
     char_trigrams,
@@ -15,6 +15,24 @@ from ssra_core import (
 from ssra_llm import load_termbase
 
 _TRAILING_PAREN_RE = re.compile(r"\s*\([^)]*\)\s*$")
+_GENERIC_RERANK_TOKENS: frozenset[str] = frozenset(
+    {
+        "ssra",
+        "nra",
+        "south",
+        "sudan",
+        "tax",
+        "taxes",
+        "taxpayer",
+        "taxpayers",
+        "portal",
+        "etax",
+        "official",
+        "revenue",
+        "authority",
+        "national",
+    }
+)
 
 
 def expand_query_with_multilingual_termbase(query: str) -> str:
@@ -66,19 +84,22 @@ def score_chunk_relevance(
     query_trigrams: set[str],
     locale: str,
     include_locale_bonus: bool = True,
+    scoring_mode: Literal["crag", "rerank"] = "crag",
 ) -> float:
-    """Compute a normalized cross-lingual lexical + trigram + upstream-RRF relevance score."""
+    """Compute a normalized cross-lingual lexical + trigram + upstream relevance score (`crag` vs Stage 4 `rerank`)."""
     title_anchor = f"{chk.get('doc_title', '')} {chk.get('section_anchor', '')}"
     content = str(chk.get("content", ""))
     ta_tokens = set(tokenize_for_retrieval(title_anchor, drop_stopwords=True))
     body_tokens = set(tokenize_for_retrieval(content, drop_stopwords=True))
+    is_rerank = scoring_mode == "rerank"
 
     lexical_hits = 0.0
     for tok in query_tokens:
+        weight = 0.25 if (is_rerank and tok in _GENERIC_RERANK_TOKENS) else 1.0
         if tok in ta_tokens:
-            lexical_hits += 2.2
+            lexical_hits += 2.2 * weight
         elif tok in body_tokens:
-            lexical_hits += 1.0
+            lexical_hits += 1.0 * weight
 
     tri_sim = 0.0
     if query_trigrams:
@@ -91,9 +112,19 @@ def score_chunk_relevance(
     upstream_rel = 0.0
     raw_up = chk.get("retrieval_score")
     if isinstance(raw_up, (int, float)) and math.isfinite(float(raw_up)) and float(raw_up) > 0.0:
-        upstream_rel = min(float(raw_up), 20.0) * 0.4
+        upstream_rel = min(float(raw_up), 20.0) * (0.15 if is_rerank else 0.4)
 
-    base_score = lexical_hits + (6.0 * tri_sim) + upstream_rel
+    rrf_bonus = 0.0
+    if is_rerank:
+        raw_rrf = chk.get("rrf_score")
+        if (
+            isinstance(raw_rrf, (int, float))
+            and math.isfinite(float(raw_rrf))
+            and float(raw_rrf) > 0.0
+        ):
+            rrf_bonus = min(float(raw_rrf), 0.25) * 150.0
+
+    base_score = lexical_hits + (6.0 * tri_sim) + upstream_rel + rrf_bonus
     if include_locale_bonus and base_score > 0.0 and chk.get("language") == locale:
         base_score += 2.5
     return round(base_score, 6)
@@ -179,6 +210,7 @@ def rerank_chunks(
                 query_tokens=terms,
                 query_trigrams=q_trigrams,
                 locale=locale,
+                scoring_mode="rerank",
             ),
             chk,
         )

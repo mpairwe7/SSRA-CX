@@ -37,6 +37,9 @@ _ORTHOGRAPHY_FOLD_MAP: dict[str, str] = {
     "\u0331": "",
     "\u0308": "",
     "\u0303": "",
+    "\u2018": "'",
+    "\u2019": "'",
+    "\u02bc": "'",
 }
 
 
@@ -67,7 +70,18 @@ _VERNACULAR_TO_CANONICAL_EN: tuple[tuple[tuple[str, ...], str, str], ...] = (
         "register tin taxpayer identification number",
     ),
     (("gamarik", "bidaa"), "pga", "customs duties tariff declaration"),
-    (("hisab", "gurush kam", "medyun"), "pga", "check my tax balance"),
+    (
+        (
+            "hisab bita'i",
+            "hisab bitai",
+            "hisab ta dariba bita'i",
+            "hisab ta dariba bitai",
+            "gurush kam",
+            "medyun",
+        ),
+        "pga",
+        "check my tax balance",
+    ),
     # Arabic (`ar`)
     (("ضريبة الدخل", "ضريبة المرتبات"), "ar", "calculate paye salary tax"),
     (("شهادة الامتثال",), "ar", "tax compliance certificate tcc"),

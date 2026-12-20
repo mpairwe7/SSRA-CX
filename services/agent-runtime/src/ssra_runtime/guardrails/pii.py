@@ -4,11 +4,19 @@ from __future__ import annotations
 
 import re
 import unicodedata
+from collections.abc import Iterable
 from dataclasses import dataclass
+from decimal import Decimal, InvalidOperation
 
 from ssra_security import mask_tin, redact_pii
 
 _UNMASKED_TIN_RE = re.compile(r"\b(?:[0-9]{9,12}|[0-9]{3}[-\s][0-9]{3}[-\s]?[0-9]{4})\b")
+_TIN_LABEL_PREFIX_RE = re.compile(
+    r"(?:\b(?:tin|nra|ssra|namba|taxpayer\s+id(?:entification)?)\b|"
+    r"الرقم\s+الضريبي|رقم\s+ضريبي)[\s:#\-]*(?:(?:is|no\.?)\s+)?$",
+    flags=re.IGNORECASE,
+)
+_CURRENCY_SUFFIX_RE = re.compile(r"^(?P<frac>\.\d+)?\s+(?:SSP|USD)\b", flags=re.IGNORECASE)
 _UNMASKED_PASSPORT_RE = re.compile(
     r"(?<![A-Za-z0-9_])[RP][0-9]{7,8}(?![A-Za-z0-9_])",
     flags=re.IGNORECASE,
@@ -47,10 +55,54 @@ class PiiGuardResult:
     reason: str | None = None
 
 
+def _normalise_currency_token(raw: str) -> str | None:
+    cleaned = _normalise_unicode_digits(raw).replace(",", "").strip()
+    if not cleaned:
+        return None
+    try:
+        dec = Decimal(cleaned)
+        if not dec.is_finite():
+            return None
+        if dec == dec.to_integral_value():
+            return str(int(dec))
+        return format(dec.normalize(), "f")
+    except InvalidOperation:
+        return None
+
+
+def normalise_verified_currency_values(values: Iterable[str] | None) -> set[str]:
+    verified: set[str] = set()
+    if not values:
+        return verified
+    for raw_val in values:
+        norm_val = _normalise_currency_token(str(raw_val))
+        if norm_val is not None:
+            verified.add(norm_val)
+    return verified
+
+
+def is_verified_currency_span(
+    text: str,
+    start: int,
+    end: int,
+    token: str,
+    verified_vals: set[str],
+) -> bool:
+    if not verified_vals:
+        return False
+    suffix_match = _CURRENCY_SUFFIX_RE.match(text[end:])
+    if suffix_match is None:
+        return False
+    prefix = text[max(0, start - 40) : start]
+    full_num = _normalise_currency_token(token + (suffix_match.group("frac") or ""))
+    return full_num in verified_vals and _TIN_LABEL_PREFIX_RE.search(prefix) is None
+
+
 def verify_no_cross_subject_or_unmasked_pii(
     text: str,
     *,
     allowed_masked_tin: str | None = None,
+    allowed_currency_values: Iterable[str] | None = None,
 ) -> PiiGuardResult:
     """Verify model output contains zero unmasked TINs, National IDs, personal +211 phones, secrets, or cross-subject masked TINs."""
     normalised = _normalise_unicode_digits(text)
@@ -65,7 +117,12 @@ def verify_no_cross_subject_or_unmasked_pii(
             passed=False,
             reason="Output contains an unmasked personal +211 South Sudan phone number",
         )
-    if _UNMASKED_TIN_RE.search(scrubbed_helpdesk):
+    verified_vals = normalise_verified_currency_values(allowed_currency_values)
+    for match in _UNMASKED_TIN_RE.finditer(scrubbed_helpdesk):
+        if is_verified_currency_span(
+            scrubbed_helpdesk, match.start(), match.end(), match.group(0), verified_vals
+        ):
+            continue
         return PiiGuardResult(
             passed=False,
             reason="Output contains an unmasked 9-12 digit TIN identifier",
@@ -92,4 +149,11 @@ def verify_no_cross_subject_or_unmasked_pii(
     return PiiGuardResult(passed=True)
 
 
-__all__ = ["PiiGuardResult", "mask_tin", "redact_pii", "verify_no_cross_subject_or_unmasked_pii"]
+__all__ = [
+    "PiiGuardResult",
+    "is_verified_currency_span",
+    "mask_tin",
+    "normalise_verified_currency_values",
+    "redact_pii",
+    "verify_no_cross_subject_or_unmasked_pii",
+]

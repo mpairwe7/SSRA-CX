@@ -1008,13 +1008,14 @@ def compose_node(state: ConversationGraphState) -> dict[str, Any]:
             and intent_name == IntentName.KNOWLEDGE_QA
         ):
             max_compound = min(len(decomposed_subqueries), 3)
+            raw_hydrated = (state.get("retrieval_diagnostics") or {}).get("hydrated_anchors") or ()
+            hydrated_anchors: set[str] = {str(a) for a in raw_hydrated if a}
             seen_anchors = {str(top.get("section_anchor", ""))}
-            # `results` uses U-shaped Lost-in-the-Middle ordering ([1st, 3rd, ..., 2nd]),
-            # so prioritize the tail (2nd highest-ranked) before middle items when selecting top-N.
-            ranked_extras = [results[-1], *results[1:-1]] if len(results) >= 3 else results[1:]
-            for extra in ranked_extras:
+            for extra in results[1:]:
                 extra_anchor = str(extra.get("section_anchor", ""))
                 if extra_anchor and extra_anchor in seen_anchors:
+                    continue
+                if hydrated_anchors and extra_anchor and extra_anchor not in hydrated_anchors:
                     continue
                 if extra_anchor:
                     seen_anchors.add(extra_anchor)
@@ -1095,6 +1096,11 @@ def compose_node(state: ConversationGraphState) -> dict[str, Any]:
             if llm_outcome.text is not None:
                 content_text = llm_outcome.text
                 llm_phrased = True
+        retrieval_diag = state.get("retrieval_diagnostics") or {}
+        skipped_anchors = [str(a) for a in (retrieval_diag.get("skipped_anchors") or ()) if a]
+        if skipped_anchors:
+            ui_props["partial_coverage"] = True
+            ui_props["skipped_anchors"] = skipped_anchors
         wf_stack = state.get("workflow_stack") or []
         if wf_stack:
             ui_props["resumable_workflow"] = wf_stack[-1]
@@ -1109,11 +1115,17 @@ def compose_node(state: ConversationGraphState) -> dict[str, Any]:
             if raw_kn_preamble and len(raw_kn_preamble) + len(content_text) <= capabilities.max_len
             else ""
         )
+        partial_note = (
+            " Note: Additional statutory sections for this multi-part question were deferred due to "
+            "per-turn verification limits; please ask a follow-up question for the remaining topic."
+            if skipped_anchors
+            else ""
+        )
         if llm_phrased or len(selected_chunks) == 1:
             segments_out = [
                 AnswerSegment(
                     text=fit_and_structure_answer_text(
-                        f"{kn_preamble}{content_text}",
+                        f"{kn_preamble}{content_text}{partial_note}",
                         capabilities.max_len,
                     ),
                     citation_ids=[c.id for c in citations_out],
@@ -1130,6 +1142,8 @@ def compose_node(state: ConversationGraphState) -> dict[str, Any]:
                 seg_body = str(chk["content"])
                 if idx == 0 and kn_preamble:
                     seg_body = f"{kn_preamble}{seg_body}"
+                if idx == len(selected_chunks) - 1 and partial_note:
+                    seg_body = f"{seg_body}{partial_note}"
                 segments_out.append(
                     AnswerSegment(
                         text=fit_and_structure_answer_text(seg_body, per_seg_cap),
