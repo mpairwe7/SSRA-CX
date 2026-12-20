@@ -49,6 +49,7 @@ from ssra_security.keycloak import (
     KeycloakOidcClaims,
     KeycloakOidcSecurityService,
     ParRequestRecord,
+    compute_jwk_thumbprint,
     validate_keycloak_realm_export,
 )
 from ssra_security.readiness import (
@@ -142,6 +143,7 @@ __all__ = [
     "compute_action_digest",
     "compute_audit_event_hash",
     "compute_canonical_digest",
+    "compute_jwk_thumbprint",
     "compute_least_privilege_mcp_scope",
     "compute_merkle_root",
     "decode_vc_qr_payload",

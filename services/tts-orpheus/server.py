@@ -480,6 +480,28 @@ def _is_loopback_host(host: str) -> bool:
     return host.strip().lower() in {"127.0.0.1", "localhost", "::1"}
 
 
+def _first_key_line(raw: str) -> str:
+    for line in raw.splitlines():
+        cleaned = line.strip()
+        if cleaned and not cleaned.startswith("#"):
+            return cleaned
+    return ""
+
+
+def _read_llama_api_key() -> str:
+    direct = (os.environ.get("SSRA_TTS_LLAMA_API_KEY") or "").strip()
+    if direct:
+        return _first_key_line(direct)
+    key_file = (os.environ.get("SSRA_TTS_LLAMA_API_KEY_FILE") or "").strip()
+    if not key_file:
+        return ""
+    try:
+        return _first_key_line(Path(key_file).read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError) as exc:
+        log.warning("Unable to read SSRA_TTS_LLAMA_API_KEY_FILE: %s", type(exc).__name__)
+        return ""
+
+
 class _LlamaKeepAlivePool:
     """Thread-safe persistent HTTP/1.1 connection to the loopback Orpheus llama-server."""
 
@@ -513,6 +535,9 @@ class _LlamaKeepAlivePool:
         headers = {"Connection": "keep-alive"}
         if body is not None:
             headers["Content-Type"] = "application/json"
+        api_key = _read_llama_api_key()
+        if api_key:
+            headers["Authorization"] = f"Bearer {api_key}"
 
         deadline = time.monotonic() + max(0.5, timeout)
         with self._lock:

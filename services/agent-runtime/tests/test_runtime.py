@@ -473,6 +473,172 @@ def test_agentgateway_stateless_mcp_routing_spend_cap_and_a2a_stub() -> None:
     )
 
 
+def test_agentgateway_mcp_dpop_verification() -> None:
+    """Verify RFC 9449 DPoP proof enforcement, scheme separation, and anti-DoS ordering on /mcp."""
+    import base64
+    import hashlib
+    import json
+    import time
+
+    from cryptography.hazmat.primitives import serialization
+    from cryptography.hazmat.primitives.asymmetric import ed25519
+    from ssra_security import TokenExchangeService, compute_jwk_thumbprint
+
+    def _b64u(raw: bytes) -> str:
+        return base64.urlsafe_b64encode(raw).rstrip(b"=").decode("ascii")
+
+    def _mint_dpop(priv: ed25519.Ed25519PrivateKey, *, jti: str, htu: str, token: str) -> str:
+        pub = priv.public_key().public_bytes(
+            serialization.Encoding.Raw, serialization.PublicFormat.Raw
+        )
+        jwk = {"kty": "OKP", "crv": "Ed25519", "x": _b64u(pub)}
+        h_b64 = _b64u(
+            json.dumps(
+                {"typ": "dpop+jwt", "alg": "EdDSA", "jwk": jwk}, separators=(",", ":")
+            ).encode("utf-8")
+        )
+        ath = _b64u(hashlib.sha256(token.encode("ascii")).digest())
+        p_b64 = _b64u(
+            json.dumps(
+                {"jti": jti, "htm": "POST", "htu": htu, "iat": int(time.time()), "ath": ath},
+                separators=(",", ":"),
+            ).encode("utf-8")
+        )
+        sig = priv.sign(f"{h_b64}.{p_b64}".encode("ascii"))
+        return f"{h_b64}.{p_b64}.{_b64u(sig)}"
+
+    gw = AsgiTestClient(create_agentgateway_app())
+    dpop_priv = ed25519.Ed25519PrivateKey.generate()
+    dpop_pub = dpop_priv.public_key().public_bytes(
+        serialization.Encoding.Raw, serialization.PublicFormat.Raw
+    )
+    dpop_jkt = compute_jwk_thumbprint({"kty": "OKP", "crv": "Ed25519", "x": _b64u(dpop_pub)})
+    tok_dpop = TokenExchangeService().mint_exchanged_token(
+        audience="mcp-tax-facts",
+        auth_level=AuthLevel.T1_TIN_BOUND,
+        subject_ref="sub_taxpayer_amina_01",
+        cnf_jkt=dpop_jkt,
+    )
+    valid_proof = _mint_dpop(
+        dpop_priv, jti="dpop_gw_0001", htu="http://testserver/mcp", token=tok_dpop
+    )
+    bogus_tok_proof = _mint_dpop(
+        dpop_priv, jti="dpop_gw_0001", htu="http://testserver/mcp", token="bogus.token"
+    )
+    assert (
+        gw.post(
+            "/mcp",
+            headers={
+                "Mcp-Method": "tools/call",
+                "Mcp-Name": "tax-facts",
+                "Authorization": "DPoP bogus.token",
+                "DPoP": bogus_tok_proof,
+            },
+            json={"params": {"name": "list_tax_facts", "arguments": {}}},
+        ).status_code
+        == 401
+    )
+    dpop_ok = gw.post(
+        "/mcp",
+        headers={
+            "Mcp-Method": "tools/call",
+            "Mcp-Name": "tax-facts",
+            "Authorization": f"DPoP {tok_dpop}",
+            "DPoP": valid_proof,
+        },
+        json={"params": {"name": "list_tax_facts", "arguments": {}}},
+    )
+    assert dpop_ok.status_code == 200
+    assert (
+        gw.post(
+            "/mcp",
+            headers={
+                "Mcp-Method": "tools/call",
+                "Mcp-Name": "tax-facts",
+                "Authorization": f"DPoP {tok_dpop}",
+                "DPoP": valid_proof,
+            },
+            json={"params": {"name": "list_tax_facts", "arguments": {}}},
+        ).status_code
+        == 401
+    )
+    fresh_proof = _mint_dpop(
+        dpop_priv, jti="dpop_gw_scheme_downgrade", htu="http://testserver/mcp", token=tok_dpop
+    )
+    for bad_headers in (
+        {"Authorization": f"Bearer {tok_dpop}"},
+        {"Authorization": f"Bearer {tok_dpop}", "DPoP": fresh_proof},
+        {"Authorization": f"DPoP {tok_dpop}"},
+        {"DPoP": fresh_proof},
+        {"Authorization": "Basic dXNlcjpwYXNz"},
+        {"Authorization": "MalformedNoToken"},
+        {
+            "Authorization": f"DPoP {tok_dpop}",
+            "DPoP": _mint_dpop(
+                dpop_priv, jti="dpop_gw_bad_htu", htu="http://[bad/mcp", token=tok_dpop
+            ),
+        },
+    ):
+        assert (
+            gw.post(
+                "/mcp",
+                headers={"Mcp-Method": "tools/call", "Mcp-Name": "tax-facts", **bad_headers},
+                json={"params": {"name": "list_tax_facts", "arguments": {}}},
+            ).status_code
+            == 401
+        )
+    assert (
+        gw.post(
+            "/mcp",
+            headers={
+                "Mcp-Method": "tools/call",
+                "Mcp-Name": "tax-facts",
+                "Authorization": f"DPoP {tok_dpop}",
+                "DPoP": _mint_dpop(
+                    ed25519.Ed25519PrivateKey.generate(),
+                    jti="dpop_gw_wrong_key",
+                    htu="http://testserver/mcp",
+                    token=tok_dpop,
+                ),
+            },
+            json={"params": {"name": "list_tax_facts", "arguments": {}}},
+        ).status_code
+        == 403
+    )
+    assert (
+        gw.post(
+            "/mcp",
+            headers={"Mcp-Method": "tools/list", "Mcp-Name": "tax-facts", "DPoP": fresh_proof},
+        ).status_code
+        == 401
+    )
+    read_only_cases_tok = TokenExchangeService().mint_exchanged_token(
+        audience="mcp-cases",
+        auth_level=AuthLevel.T1_TIN_BOUND,
+        subject_ref="sub_taxpayer_amina_01",
+        scope="mcp:cases:read",
+        cnf_jkt=dpop_jkt,
+    )
+    assert (
+        gw.post(
+            "/mcp",
+            headers={
+                "Mcp-Method": "tools/call",
+                "Mcp-Name": "cases",
+                "Authorization": f"DPoP {read_only_cases_tok}",
+                "DPoP": _mint_dpop(
+                    dpop_priv,
+                    jti="dpop_gw_scope_narrow",
+                    htu="http://testserver/mcp",
+                    token=read_only_cases_tok,
+                ),
+            },
+            json={"params": {"name": "create_case", "arguments": {}}},
+        ).status_code
+        == 403
+    )
+
+
 def test_subject_preference_memory_store_forbids_free_text_and_supports_erasure() -> None:
     """Verify Tier 3 preference store persistence and per-subject erasure."""
     from ssra_core import LocaleCode

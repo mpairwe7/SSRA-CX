@@ -7,6 +7,7 @@ import hashlib
 import hmac
 import json
 import threading
+from collections.abc import Callable
 from datetime import datetime, timedelta
 from typing import Any
 
@@ -416,6 +417,7 @@ class TokenExchangeService:
         required_tier: RiskTier,
         expected_resource: str | None = None,
         expected_dpop_jkt: str | None = None,
+        dpop_jkt_verifier: Callable[[str], str] | None = None,
         enforce_single_use_jti: bool = False,
     ) -> SubjectTokenClaims:
         """Verify RFC 8693 token signature, audience, RFC 8707 resource, scope, RFC 9449 DPoP thumbprint, and T3 step-up freshness."""
@@ -443,7 +445,21 @@ class TokenExchangeService:
         if utc_now() > claims.exp:
             raise SSRAError(McpErrorCode.NOT_AUTHORIZED, "Bearer token expired", status_code=401)
 
-        if expected_dpop_jkt is not None or claims.cnf_jkt is not None:
+        if dpop_jkt_verifier is not None:
+            if not claims.cnf_jkt:
+                raise SSRAError(
+                    McpErrorCode.NOT_AUTHORIZED,
+                    "RFC 9449 DPoP scheme requires a cnf.jkt-bound token",
+                    status_code=401,
+                )
+            verified_jkt = dpop_jkt_verifier(claims.cnf_jkt)
+            if not hmac.compare_digest(claims.cnf_jkt, verified_jkt):
+                raise SSRAError(
+                    McpErrorCode.NOT_AUTHORIZED,
+                    "RFC 9449 DPoP sender-constrained cnf.jkt thumbprint mismatch (ASVS 5.0 V10.3.5)",
+                    status_code=401,
+                )
+        elif expected_dpop_jkt is not None or claims.cnf_jkt is not None:
             dpop_ok = bool(
                 claims.cnf_jkt
                 and expected_dpop_jkt

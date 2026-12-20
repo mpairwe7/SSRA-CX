@@ -22,6 +22,24 @@ SINGLE="OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 OMP_WAIT_POLI
 # shellcheck disable=SC2086 # ${SINGLE} below is intentionally split into env assignments
 echo "CPU budget: ${NPROC} vCPU(s); ASR threads=${ASR_THREADS} beam=${SSRA_ASR_BEAM_SIZE:-auto}; text model threads=${SUNFLOWER_THREADS:-${NPROC}} ctx=${SUNFLOWER_MAX_MODEL_LEN:-2048}" >&2
 
+mint_ephemeral_key_file() {
+  template="$1"
+  explicit_key="${2:-}"
+  created="$(umask 077 && mktemp "$template")" || return 1
+  if [ -n "$explicit_key" ]; then
+    if ! printf '%s\n' "$explicit_key" > "$created"; then
+      rm -f "$created" 2>/dev/null || true
+      return 1
+    fi
+  else
+    if ! python3 -c 'import secrets; print(secrets.token_hex(32))' > "$created"; then
+      rm -f "$created" 2>/dev/null || true
+      return 1
+    fi
+  fi
+  printf '%s\n' "$created"
+}
+
 env ${SINGLE} uvicorn ssra_api.main:app --host 127.0.0.1 --port 8000 --no-access-log &
 API_PID=$!
 
@@ -30,12 +48,25 @@ API_PID=$!
 # weights page in cleanly without 3-way disk/CPU thrashing on 2-vCPU Spaces.
 TTS_LLAMA_PID=""
 TTS_PID=""
+ORPHEUS_EPHEMERAL_KEY_FILE=""
 case "${SSRA_LOCAL_TTS_ENABLED:-0}" in
   1|true|yes|on)
     if [ -x /usr/local/bin/orpheus-llama-serve ] && [ -s "${ORPHEUS_MODEL_PATH:-/opt/models/orpheus-3b-tts-multilingual.Q4_K_M.gguf}" ]; then
-      nice -n 5 /usr/local/bin/orpheus-llama-serve &
+      if [ -z "${ORPHEUS_API_KEY_FILE:-}" ]; then
+        if ORPHEUS_EPHEMERAL_KEY_FILE="$(mint_ephemeral_key_file /tmp/ssra-orpheus-llama.XXXXXX "${SSRA_TTS_LLAMA_API_KEY:-}")"; then
+          ORPHEUS_KEY_FILE="$ORPHEUS_EPHEMERAL_KEY_FILE"
+        else
+          echo "ERROR: failed to mint ephemeral Orpheus llama API key file" >&2
+          exit 1
+        fi
+      else
+        ORPHEUS_KEY_FILE="${ORPHEUS_API_KEY_FILE}"
+      fi
+      ORPHEUS_API_KEY_FILE="${ORPHEUS_KEY_FILE}" nice -n 5 /usr/local/bin/orpheus-llama-serve &
       TTS_LLAMA_PID=$!
-      SSRA_TTS_CPU_THREADS="${ASR_THREADS}" OMP_NUM_THREADS="${ASR_THREADS}" \
+      env -u SSRA_TTS_LLAMA_API_KEY \
+        SSRA_TTS_LLAMA_API_KEY_FILE="${ORPHEUS_KEY_FILE}" \
+        SSRA_TTS_CPU_THREADS="${ASR_THREADS}" OMP_NUM_THREADS="${ASR_THREADS}" \
         OMP_WAIT_POLICY=PASSIVE GOMP_SPINCOUNT=0 ORT_DISABLE_ALL_TELEMETRY=1 PYTHONPATH="" \
         nice -n 5 /opt/asr-venv/bin/python /app/services/tts-orpheus/server.py &
       TTS_PID=$!
@@ -96,15 +127,27 @@ esac
 
 LLM_PID=""
 GW_PID=""
+SUNFLOWER_EPHEMERAL_KEY_FILE=""
 case "${SSRA_SUNFLOWER_ENABLED:-1}" in
   0|false|no|off)
     echo "Sunflower TTT model disabled (SSRA_SUNFLOWER_ENABLED=${SSRA_SUNFLOWER_ENABLED}); answers stay retrieval-only" >&2
     unset SSRA_LLM_GATEWAY_URL
     ;;
   *)
+    if [ -z "${SUNFLOWER_API_KEY_FILE:-}" ]; then
+      if SUNFLOWER_EPHEMERAL_KEY_FILE="$(mint_ephemeral_key_file /tmp/ssra-sunflower-llama.XXXXXX "${SSRA_LLM_UPSTREAM_API_KEY:-}")"; then
+        SUNFLOWER_KEY_FILE="$SUNFLOWER_EPHEMERAL_KEY_FILE"
+      else
+        echo "ERROR: failed to mint ephemeral Sunflower llama API key file" >&2
+        exit 1
+      fi
+    else
+      SUNFLOWER_KEY_FILE="${SUNFLOWER_API_KEY_FILE}"
+    fi
     # Start governed agentgateway immediately; stagger heavy 5.5 GB Sunflower GGUF load until
     # Orpheus (:8005) finishes paging in (up to 24 s) so 2-vCPU boot stays contention-free.
-    env ${SINGLE} uvicorn ssra_runtime.gateway_server:gateway_app --host 127.0.0.1 --port 8090 --no-access-log &
+    env -u SSRA_LLM_UPSTREAM_API_KEY ${SINGLE} SSRA_LLM_UPSTREAM_API_KEY_FILE="${SUNFLOWER_KEY_FILE}" \
+      uvicorn ssra_runtime.gateway_server:gateway_app --host 127.0.0.1 --port 8090 --no-access-log &
     GW_PID=$!
     if [ -n "$TTS_LLAMA_PID" ]; then
       (
@@ -114,11 +157,11 @@ case "${SSRA_SUNFLOWER_ENABLED:-1}" in
           python3 -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8005/health', timeout=1)" >/dev/null 2>&1 && break
           sleep 2
         done
-        exec nice -n 5 /usr/local/bin/sunflower-serve
+        exec env SUNFLOWER_API_KEY_FILE="${SUNFLOWER_KEY_FILE}" nice -n 5 /usr/local/bin/sunflower-serve
       ) &
       LLM_PID=$!
     else
-      nice -n 5 /usr/local/bin/sunflower-serve &
+      SUNFLOWER_API_KEY_FILE="${SUNFLOWER_KEY_FILE}" nice -n 5 /usr/local/bin/sunflower-serve &
       LLM_PID=$!
     fi
     ;;
@@ -135,6 +178,8 @@ stop_all() {
   kill -TERM "$API_PID" "$RT_PID" "$WEB_PID" $GW_PID $LLM_PID $ASR_PID $TTS_PID $TTS_LLAMA_PID $TTS_TIER2_PID 2>/dev/null || true
   # shellcheck disable=SC2086
   wait "$API_PID" "$RT_PID" "$WEB_PID" $GW_PID $LLM_PID $ASR_PID $TTS_PID $TTS_LLAMA_PID $TTS_TIER2_PID 2>/dev/null || true
+  [ -n "$ORPHEUS_EPHEMERAL_KEY_FILE" ] && rm -f "$ORPHEUS_EPHEMERAL_KEY_FILE" 2>/dev/null || true
+  [ -n "$SUNFLOWER_EPHEMERAL_KEY_FILE" ] && rm -f "$SUNFLOWER_EPHEMERAL_KEY_FILE" 2>/dev/null || true
 }
 trap 'stop_all; exit 0' TERM INT
 

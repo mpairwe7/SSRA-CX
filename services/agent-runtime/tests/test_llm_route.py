@@ -173,6 +173,78 @@ def test_gateway_llm_route_hides_upstream_errors(monkeypatch: pytest.MonkeyPatch
     assert "0x7f" not in resp.text
 
 
+def test_gateway_llm_route_forwards_upstream_api_key_without_leaking_gateway_token(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Any
+) -> None:
+    seen_auth: list[str | None] = []
+
+    def upstream(request: httpx.Request) -> httpx.Response:
+        seen_auth.append(request.headers.get("authorization"))
+        return httpx.Response(200, json=_completion("secured"))
+
+    key_file = tmp_path / "sunflower.key"
+    key_file.write_text(
+        "# comment line\nup_key_from_file_0123456789abcdef\nsecond_key\n", encoding="utf-8"
+    )
+    monkeypatch.setenv("SSRA_LLM_UPSTREAM_URL", "http://127.0.0.1:8002/v1")
+    monkeypatch.setenv("SSRA_LLM_MODEL", "repo@rev")
+    monkeypatch.setenv("SSRA_GATEWAY_INTERNAL_TOKEN", "gw_internal_secret_0123456789abcdef")
+    monkeypatch.delenv("SSRA_LLM_UPSTREAM_API_KEY", raising=False)
+    monkeypatch.setenv("SSRA_LLM_UPSTREAM_API_KEY_FILE", str(key_file))
+    gw = AsgiTestClient(create_agentgateway_app(llm_transport=httpx.MockTransport(upstream)))
+    body = build_grounded_chat_request(system_prompt="s", user_prompt="q", max_tokens=8)
+
+    resp = gw.post(
+        "/v1/chat/completions",
+        json=body,
+        headers={
+            "X-SSRA-Risk-Tier": "T0",
+            "Authorization": "Bearer gw_internal_secret_0123456789abcdef",
+        },
+    )
+    assert resp.status_code == 200
+    assert seen_auth == ["Bearer up_key_from_file_0123456789abcdef"]
+
+    monkeypatch.setenv("SSRA_LLM_UPSTREAM_API_KEY_FILE", str(tmp_path / "missing.key"))
+    missing_resp = gw.post(
+        "/v1/chat/completions",
+        json=body,
+        headers={
+            "X-SSRA-Risk-Tier": "T0",
+            "Authorization": "Bearer gw_internal_secret_0123456789abcdef",
+        },
+    )
+    assert missing_resp.status_code == 503
+
+    bad_utf8 = tmp_path / "binary.key"
+    bad_utf8.write_bytes(b"\xff\xfe\xfd")
+    monkeypatch.setenv("SSRA_LLM_UPSTREAM_API_KEY_FILE", str(bad_utf8))
+    assert (
+        gw.post(
+            "/v1/chat/completions",
+            json=body,
+            headers={
+                "X-SSRA-Risk-Tier": "T0",
+                "Authorization": "Bearer gw_internal_secret_0123456789abcdef",
+            },
+        ).status_code
+        == 503
+    )
+
+    monkeypatch.setenv("SSRA_GATEWAY_INTERNAL_TOKEN", "#hash_prefixed_internal_secret_012345")
+    monkeypatch.setenv("SSRA_LLM_UPSTREAM_API_KEY", "up_key_from_env_0123456789abcdef")
+    resp2 = gw.post(
+        "/v1/chat/completions",
+        json=body,
+        headers={
+            "X-SSRA-Risk-Tier": "T0",
+            "Authorization": "Bearer #hash_prefixed_internal_secret_012345",
+        },
+    )
+    assert resp2.status_code == 200
+    assert seen_auth[-1] == "Bearer up_key_from_env_0123456789abcdef"
+
+
 # --- runtime client ---------------------------------------------------------------------------
 
 

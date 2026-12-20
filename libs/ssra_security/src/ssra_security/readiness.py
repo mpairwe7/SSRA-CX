@@ -93,7 +93,7 @@ def read_secret_file(path_value: str) -> str:
     try:
         with open(cleaned, encoding="utf-8") as fh:
             return fh.read().strip()
-    except OSError as exc:
+    except (OSError, UnicodeDecodeError) as exc:
         raise RuntimeError(f"Configured secret file '{cleaned}' could not be read: {exc}") from exc
 
 

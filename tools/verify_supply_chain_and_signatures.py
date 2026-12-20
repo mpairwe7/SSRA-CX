@@ -206,6 +206,31 @@ def verify_gguf_publication_gate(root: Path) -> None:
         and "ssra-cx-rd" in sign_matrix_include
         and "inputs.space_image == 'weightless'" in str(sign_job.get("if", ""))
     ), "image digests must be signed independently, including after another target fails"
+    sign_env = sign_job.get("env")
+    sign_steps = _workflow_steps(
+        sign_job, root / ".github" / "workflows" / "docker-publish.yml", "sign"
+    )
+    sign_run = "\n".join(str(step.get("run", "")) for step in sign_steps)
+    trivy_gate_re = re.compile(
+        r'if \[ "\$\{crit_vulns\}" -gt 0 \] \|\| \[ "\$\{secrets_found\}" -gt 0 \]; then[\s\S]*?\bexit 1\b[\s\S]*?fi'
+    )
+    trivy_pos = sign_run.find('"${trivy}" image')
+    cosign_pos = sign_run.find('"${cosign}" sign')
+    gate_match = trivy_gate_re.search(sign_run)
+    assert (
+        isinstance(sign_env, dict)
+        and sign_env.get("TRIVY_VERSION") == "v0.69.3"
+        and sign_env.get("TRIVY_SHA256") == _TRIVY_ARCHIVE_SHA256
+        and _COMPROMISED_TRIVY_SHA256 not in sign_run
+        and "v0.69.4" not in sign_run
+        and '"${TRIVY_SHA256}  ${RUNNER_TEMP}/trivy.tar.gz" | sha256sum --check' in sign_run
+        and trivy_pos >= 0
+        and cosign_pos > trivy_pos
+        and gate_match is not None
+        and trivy_pos < gate_match.start() < gate_match.end() < cosign_pos
+    ), (
+        "docker-publish sign job must run SHA-verified Trivy v0.69.3 built OCI image scan with a blocking exit 1 gate before cosign signing"
+    )
     web_runtime = (root / "apps" / "web" / "server.js").read_text(encoding="utf-8")
     assert (
         "const RND_DISCLOSURES = ${JSON.stringify(RND_DISCLOSURES)};" in web_runtime
