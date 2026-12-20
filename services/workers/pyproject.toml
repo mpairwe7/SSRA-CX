@@ -4,8 +4,8 @@ version = "0.1.0"
 description = "SSRA Assist Temporal Background Workers (knowledge release, re-index, eval gate, SLA timers)"
 requires-python = ">=3.12,<3.16"
 dependencies = [
-    "temporalio==1.34.0",
-    "pydantic==2.14.0",
+    "temporalio==1.38.0",
+    "pydantic==2.14.4",
     "ssra-core",
     "ssra-security",
 ]

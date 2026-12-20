@@ -37,9 +37,9 @@ def create_api_app() -> FastAPI:
     app = FastAPI(
         title="SSRA Assist Core API",
         version="0.1.0",
-        openapi_version="3.1.0",
         description="Modular monolith API for SSRA Assist (South Sudan Revenue Authority).",
     )
+    app.openapi_version = "3.1.0"
     install_api_conventions_middleware(app)
 
     @app.middleware("http")

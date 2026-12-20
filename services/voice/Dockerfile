@@ -17,7 +17,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 RUN --mount=type=cache,target=/root/.cache/pip,sharing=locked \
     groupadd --gid 10001 ssra && \
     useradd --uid 10001 --gid 10001 --shell /usr/sbin/nologin --no-create-home ssra && \
-    pip install --disable-pip-version-check "pydantic==2.14.0" "pydantic-settings==2.15.0" "pyyaml==6.0.2" "structlog==26.1.0" "stamina==26.1.0" "tenacity==9.2.1" "orjson==3.13.0" "cryptography==50.0.2"
+    pip install --disable-pip-version-check "pydantic==2.14.4" "pydantic-settings==2.16.4" "pyyaml==6.0.4" "structlog==26.1.0" "stamina==26.2.0" "tenacity==9.2.1" "cryptography==50.0.2"
 
 WORKDIR /app
 COPY --chown=10001:10001 pyproject.toml uv.lock ./

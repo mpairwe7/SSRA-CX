@@ -271,8 +271,8 @@ def create_runtime_app(
     app = FastAPI(
         title="SSRA Assist Agent Runtime",
         version="0.1.0",
-        openapi_version="3.1.0",
     )
+    app.openapi_version = "3.1.0"
     install_logging("ssra-agent-runtime")
     active_runtime = runtime or SSRAConversationRuntime()
     active_tts_cache = tts_phrase_cache if tts_phrase_cache is not None else TtsPhraseCache()

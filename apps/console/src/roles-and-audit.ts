@@ -211,13 +211,7 @@ export function staffDestinationsFor(role: string | undefined | null): StaffDest
 
 export type CallDeskTab = "desk" | "callbacks" | "history" | "performance";
 export type CallWorkspaceState =
-  | "mine"
-  | "wrap_up"
-  | "waiting"
-  | "claimed"
-  | "ai"
-  | "officer"
-  | "ended";
+  "mine" | "wrap_up" | "waiting" | "claimed" | "ai" | "officer" | "ended";
 
 /**
  * Officer Call Desk & Workspace (`calls/page.tsx` & `CallWorkspace.tsx` §3.3):

@@ -4,9 +4,9 @@ version = "0.1.0"
 description = "Stateless MCP 2026-07-28 server framework with OAuth 2.1 subject binding, JSON Schema 2020-12 validation, confirmation tokens, and provenance envelopes"
 requires-python = ">=3.12,<3.16"
 dependencies = [
-    "fastapi==0.139.2",
-    "pydantic==2.14.0",
-    "jsonschema==4.25.1",
+    "fastapi==0.168.0",
+    "pydantic==2.14.4",
+    "jsonschema==4.26.0",
     "ssra-core",
     "ssra-security",
 ]
