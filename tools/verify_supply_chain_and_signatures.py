@@ -804,6 +804,27 @@ def main() -> None:
     assert "secrets" in prod_compose, (
         "docker-compose.prod.yml must define top-level file-based secrets"
     )
+    prod_networks = prod_compose.get("networks", {})
+    for seg_net in ("data_net", "auth_net", "ai_net"):
+        assert prod_networks.get(seg_net, {}).get("internal") is True, (
+            f"docker-compose.prod.yml must micro-segment internal network '{seg_net}' with internal: true"
+        )
+    kc_prod_entry = " ".join(
+        str(x) for x in prod_compose.get("services", {}).get("keycloak", {}).get("entrypoint", [])
+    )
+    assert "export KC_DB_PASSWORD" not in kc_prod_entry and "--config-file=" in kc_prod_entry, (
+        "docker-compose.prod.yml keycloak must pass secrets via 0600 tmpfs --config-file, not exported env vars"
+    )
+    assert (ROOT / "infra" / "openbao" / "openbao-agent.hcl").is_file(), (
+        "Missing infra/openbao/openbao-agent.hcl tmpfs 0400 secret-rendering template"
+    )
+    assert (ROOT / "infra" / "tofu" / "modules" / "kms" / "main.tf").is_file(), (
+        "Missing infra/tofu/modules/kms/main.tf sovereign KMS/PKI module"
+    )
+    tofu_root = (ROOT / "infra" / "tofu" / "main.tf").read_text(encoding="utf-8")
+    assert 'method "aes_gcm"' in tofu_root and "enforced = true" in tofu_root, (
+        "infra/tofu/main.tf must enforce OpenTofu 1.8+ AES-GCM state & plan encryption"
+    )
     _digest_re = re.compile(r"^[^@\s]+@sha256:[0-9a-f]{64}$")
     for comp_name, comp_doc in (
         ("docker-compose.yml", base_compose),

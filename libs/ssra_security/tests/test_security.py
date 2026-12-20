@@ -1310,3 +1310,375 @@ def test_dpop_proof_jwt_verification_all_algs_and_negative_guards() -> None:
         bad_utf8.flush()
         with pytest.raises(RuntimeError, match="could not be read"):
             read_secret_file(bad_utf8.name)
+
+
+def test_security_replay_store_in_memory_and_valkey_wire_protocol(tmp_path: object) -> None:
+    import socket
+    import threading
+    from datetime import UTC, datetime, timedelta
+    from pathlib import Path
+
+    from ssra_security import (
+        ConfirmationTokenManager,
+        InMemorySecurityReplayStore,
+        KeycloakOidcSecurityService,
+        TokenExchangeService,
+        ValkeySecurityReplayStore,
+    )
+
+    mem = InMemorySecurityReplayStore(max_entries=2)
+    t0 = datetime(2026, 12, 20, 12, 0, 0, tzinfo=UTC)
+    assert mem.consume_single_use("jti", "k1", 60, now=t0) is True
+    assert mem.consume_single_use("jti", "k1", 60, now=t0) is False
+    assert mem.is_consumed("jti", "k1", now=t0) is True
+    assert mem.consume_single_use("jti", "k2", 60, now=t0) is True
+    with pytest.raises(SSRAError):
+        mem.consume_single_use("jti", "k3", 60, now=t0)
+    assert mem.consume_single_use("jti", "k3", 60, now=t0 + timedelta(seconds=61)) is True
+    mem.store_once("par", "p1", "payload1", 60, now=t0)
+    with pytest.raises(SSRAError) as exc_dup_mem:
+        mem.store_once("par", "p1", "payload_dup", 60, now=t0)
+    assert exc_dup_mem.value.status_code == 409
+    mem.store_once("par", "p2", "payload2", 60, now=t0)
+    with pytest.raises(SSRAError):
+        mem.store_once("par", "p3", "payload3", 60, now=t0)
+    assert mem.pop_once("par", "p1", now=t0) == "payload1"
+    assert mem.pop_once("par", "p1", now=t0) is None
+    assert mem.pop_once("par", "p2", now=t0 + timedelta(seconds=61)) is None
+    with pytest.raises(SSRAError) as exc_neg_mem:
+        mem.advance_monotonic_counter("wa", "cred1", -1)
+    assert exc_neg_mem.value.status_code == 403
+    assert mem.advance_monotonic_counter("wa", "cred1", 0) == 0
+    assert mem.advance_monotonic_counter("wa", "cred1", 1) == 1
+    with pytest.raises(SSRAError):
+        mem.advance_monotonic_counter("wa", "cred1", 1)
+    assert mem.advance_monotonic_counter("wa", "cred2", 1) == 1
+    with pytest.raises(SSRAError) as exc_cap_ctr:
+        mem.advance_monotonic_counter("wa", "cred3", 1)
+    assert exc_cap_ctr.value.status_code == 429
+
+    corrupt_par_store = InMemorySecurityReplayStore(max_entries=4)
+    corrupt_par_store.store_once("kc_par", "urn:ietf:params:oauth:request_uri:corrupt", "{bad", 60)
+    kc_corrupt = KeycloakOidcSecurityService(replay_store=corrupt_par_store)
+    with pytest.raises(SSRAError) as exc_corrupt_par:
+        kc_corrupt.consume_par_request_uri(
+            "urn:ietf:params:oauth:request_uri:corrupt",
+            realm="ssra",
+            client_id="ssra-staff-console",
+        )
+    assert exc_corrupt_par.value.status_code == 400
+
+    with pytest.raises(SSRAError):
+        ValkeySecurityReplayStore(url="http://127.0.0.1:6379")
+    with pytest.raises(SSRAError):
+        ValkeySecurityReplayStore(url="redis://evil.example:6379")
+    assert ValkeySecurityReplayStore.from_env({}) is None
+
+    kv_data: dict[str, str] = {}
+    stop_evt = threading.Event()
+    srv_sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    srv_sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    srv_sock.bind(("127.0.0.1", 0))
+    port = int(srv_sock.getsockname()[1])
+    srv_sock.listen(16)
+    srv_sock.settimeout(0.2)
+
+    def _read_resp_args(conn: socket.socket) -> list[str] | None:
+        buf = b""
+        while b"\r\n" not in buf:
+            chunk = conn.recv(4096)
+            if not chunk:
+                return None
+            buf += chunk
+        hdr, rest = buf.split(b"\r\n", 1)
+        argc = int(hdr[1:])
+        args: list[str] = []
+        for _ in range(argc):
+            while b"\r\n" not in rest:
+                rest += conn.recv(4096)
+            sz_line, rest = rest.split(b"\r\n", 1)
+            sz = int(sz_line[1:])
+            while len(rest) < sz + 2:
+                rest += conn.recv(4096)
+            args.append(rest[:sz].decode("utf-8"))
+            rest = rest[sz + 2 :]
+        return args
+
+    def _serve_fake_valkey() -> None:
+        while not stop_evt.is_set():
+            try:
+                conn, _ = srv_sock.accept()
+            except TimeoutError:
+                continue
+            with conn:
+                conn.settimeout(1.0)
+                while not stop_evt.is_set():
+                    try:
+                        args = _read_resp_args(conn)
+                    except TimeoutError:
+                        break
+                    if not args:
+                        break
+                    cmd = args[0].upper()
+                    if cmd == "AUTH":
+                        if args[-1] != "valkey_secret_0123456789":
+                            conn.sendall(b"-WRONGPASS invalid credentials\r\n")
+                            break
+                        conn.sendall(b"+OK\r\n")
+                    elif cmd == "SET":
+                        key, val = args[1], args[2]
+                        if "NX" in args[3:] and key in kv_data:
+                            conn.sendall(b"$-1\r\n")
+                        else:
+                            kv_data[key] = val
+                            conn.sendall(b"+OK\r\n")
+                        if key.endswith(":drop_conn"):
+                            break
+                    elif cmd == "EXISTS":
+                        conn.sendall(f":{1 if args[1] in kv_data else 0}\r\n".encode("ascii"))
+                    elif cmd == "GETDEL":
+                        val_opt = kv_data.pop(args[1], None)
+                        if val_opt is None:
+                            conn.sendall(b"$-1\r\n")
+                        else:
+                            raw = val_opt.encode("utf-8")
+                            conn.sendall(f"${len(raw)}\r\n".encode("ascii") + raw + b"\r\n")
+                    elif cmd == "EVAL":
+                        key = args[3]
+                        nxt = int(args[4])
+                        prev_s = kv_data.get(key)
+                        if prev_s is not None:
+                            prev = int(prev_s)
+                            if nxt <= prev and (prev > 0 or nxt > 0):
+                                conn.sendall(b":-1\r\n")
+                                continue
+                        stored = max(0, nxt)
+                        kv_data[key] = str(stored)
+                        conn.sendall(f":{stored}\r\n".encode("ascii"))
+                    else:
+                        conn.sendall(b"-ERR unknown\r\n")
+
+    worker = threading.Thread(target=_serve_fake_valkey, daemon=True)
+    worker.start()
+    try:
+        pw_file = Path(str(tmp_path)) / "valkey.pw"
+        pw_file.write_text("valkey_secret_0123456789\n", encoding="utf-8")
+        store = ValkeySecurityReplayStore.from_env(
+            {
+                "SSRA_VALKEY_URL": f"redis://127.0.0.1:{port}",
+                "SSRA_VALKEY_USERNAME": "ssra",
+                "SSRA_VALKEY_PASSWORD_FILE": str(pw_file),
+            }
+        )
+        assert store is not None
+
+        mgr_a = ConfirmationTokenManager(signing_secret="a" * 32, replay_store=store)
+        mgr_b = ConfirmationTokenManager(signing_secret="a" * 32, replay_store=store)
+        issued = mgr_a.issue_token(
+            conversation_id="thr_vk_01",
+            tool_name="create_case",
+            arguments={"topic": "TCC"},
+            subject_ref="sub_01",
+            idempotency_key="idem_vk_01",
+        )
+        assert mgr_b.get_record(issued.token) is not None
+        assert (
+            mgr_b.consume_token(
+                token=issued.token,
+                tool_name="create_case",
+                arguments={"topic": "TCC"},
+                subject_ref="sub_01",
+                idempotency_key="idem_vk_01",
+                conversation_id="thr_vk_01",
+            ).used_at
+            is not None
+        )
+        rec_a = mgr_a.get_record(issued.token)
+        assert rec_a is not None and rec_a.used_at is not None
+        with pytest.raises(SSRAError):
+            mgr_a.consume_token(
+                token=issued.token,
+                tool_name="create_case",
+                arguments={"topic": "TCC"},
+                subject_ref="sub_01",
+                idempotency_key="idem_vk_01",
+                conversation_id="thr_vk_01",
+            )
+
+        tok_a = TokenExchangeService(signing_secret="b" * 32, replay_store=store)
+        tok_b = TokenExchangeService(signing_secret="b" * 32, replay_store=store)
+        exchanged = tok_a.mint_exchanged_token(
+            audience="mcp-tax-facts", auth_level=AuthLevel.ANONYMOUS
+        )
+        assert (
+            tok_b.verify_exchanged_token(
+                exchanged,
+                expected_audience="mcp-tax-facts",
+                required_tier=RiskTier.T0,
+                enforce_single_use_jti=True,
+            ).aud
+            == "mcp-tax-facts"
+        )
+        with pytest.raises(SSRAError):
+            tok_a.verify_exchanged_token(
+                exchanged,
+                expected_audience="mcp-tax-facts",
+                required_tier=RiskTier.T0,
+                enforce_single_use_jti=True,
+            )
+
+        kc_a = KeycloakOidcSecurityService(replay_store=store)
+        kc_b = KeycloakOidcSecurityService(replay_store=store)
+        kc_a.consume_single_use_jti("jti_cross_replica_01")
+        with pytest.raises(SSRAError):
+            kc_b.consume_single_use_jti("jti_cross_replica_01")
+        par = kc_a.issue_and_bind_par_request_uri(
+            realm="ssra", client_id="ssra-staff-console", code_challenge_s256="ch_01"
+        )
+        assert (
+            kc_b.consume_par_request_uri(
+                par.request_uri, realm="ssra", client_id="ssra-staff-console"
+            ).request_uri
+            == par.request_uri
+        )
+        with pytest.raises(SSRAError):
+            kc_a.consume_par_request_uri(
+                par.request_uri, realm="ssra", client_id="ssra-staff-console"
+            )
+        assert kc_a.verify_webauthn_sign_count("cred_vk_1", 1, user_verified=True) == 1
+        assert kc_b.verify_webauthn_sign_count("cred_vk_1", 2, user_verified=True) == 2
+        with pytest.raises(SSRAError):
+            kc_a.verify_webauthn_sign_count("cred_vk_1", 2, user_verified=True)
+        with pytest.raises(SSRAError) as exc_neg_vk:
+            store.advance_monotonic_counter("wa", "cred_vk_1", -1)
+        assert exc_neg_vk.value.status_code == 403
+
+        store.store_once("par", "dup_vk", "payload_a", 30)
+        with pytest.raises(SSRAError) as exc_dup_vk:
+            store.store_once("par", "dup_vk", "payload_b", 30)
+        assert exc_dup_vk.value.status_code == 409
+
+        # Pooled stale socket retry-once succeeds transparently when server closes idle conn.
+        store.store_once("par", "drop_conn", "payload_retry", 30)
+        assert store.pop_once("par", "drop_conn") == "payload_retry"
+        assert store.pop_once("par", "dup_vk") == "payload_a"
+        store.close()
+
+        # URL-encoded password in redis:// URI works cleanly.
+        url_store = ValkeySecurityReplayStore(
+            url=f"redis://ssra:valkey_secret_0123456789@127.0.0.1:{port}"
+        )
+        assert url_store.consume_single_use("jti", "url_cred_key", 30) is True
+        url_store.close()
+
+        bad_pw_store = ValkeySecurityReplayStore(
+            url=f"redis://127.0.0.1:{port}", password="wrong_password"
+        )
+        with pytest.raises(SSRAError) as exc_auth:
+            bad_pw_store.consume_single_use("jti", "x", 30)
+        assert exc_auth.value.status_code == 503
+    finally:
+        stop_evt.set()
+        worker.join(timeout=2.0)
+        srv_sock.close()
+
+    down_store = ValkeySecurityReplayStore(url=f"redis://127.0.0.1:{port}", timeout_seconds=0.3)
+    with pytest.raises(SSRAError) as exc_down:
+        down_store.is_consumed("jti", "x")
+    assert exc_down.value.status_code == 503
+
+
+def test_valkey_resp_parser_edge_cases_and_tls_cleanup(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: object,
+) -> None:
+    import socket
+    import ssl
+    import threading
+    from pathlib import Path
+
+    from ssra_security import ValkeySecurityReplayStore
+
+    malformed_replies = [
+        b"",
+        b"\r\n",
+        b"!bad\r\n",
+        b"$-2\r\n",
+        b"$10\r\nabc",
+        b"$3\r\nabcXX",
+        b"x" * 70_000,
+    ]
+    srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    srv.bind(("127.0.0.1", 0))
+    malformed_port = int(srv.getsockname()[1])
+    srv.listen(16)
+    srv.settimeout(2.0)
+
+    def _serve_malformed() -> None:
+        for raw_reply in malformed_replies:
+            try:
+                conn, _ = srv.accept()
+            except TimeoutError:
+                break
+            with conn:
+                conn.settimeout(1.0)
+                _ = conn.recv(4096)
+                if raw_reply:
+                    conn.sendall(raw_reply)
+
+    t = threading.Thread(target=_serve_malformed, daemon=True)
+    t.start()
+    try:
+        for idx in range(len(malformed_replies)):
+            bad_store = ValkeySecurityReplayStore(
+                url=f"redis://127.0.0.1:{malformed_port}", timeout_seconds=1.0
+            )
+            with pytest.raises(SSRAError) as exc_bad:
+                bad_store.is_consumed("jti", f"bad_{idx}")
+            assert exc_bad.value.status_code == 503
+    finally:
+        t.join(timeout=2.0)
+        srv.close()
+
+    class _RawSock:
+        def __init__(self) -> None:
+            self.closed = False
+
+        def close(self) -> None:
+            self.closed = True
+
+    raw_sock = _RawSock()
+
+    class _FakeCtx:
+        minimum_version = ssl.TLSVersion.TLSv1_2
+        cert_loaded = False
+
+        def load_cert_chain(self, *, certfile: str, keyfile: str) -> None:
+            self.cert_loaded = bool(certfile and keyfile)
+
+        def wrap_socket(self, _sock: object, *, server_hostname: str) -> object:
+            raise ssl.SSLError(f"handshake failed for {server_hostname}")
+
+    fake_ctx = _FakeCtx()
+
+    def _fake_create_conn(*_args: object, **_kwargs: object) -> _RawSock:
+        return raw_sock
+
+    def _fake_create_ctx(**_kwargs: object) -> _FakeCtx:
+        return fake_ctx
+
+    monkeypatch.setattr(socket, "create_connection", _fake_create_conn)
+    monkeypatch.setattr(ssl, "create_default_context", _fake_create_ctx)
+
+    cert_dir = Path(str(tmp_path))
+    tls_store = ValkeySecurityReplayStore(
+        url="rediss://127.0.0.1:6379",
+        cert_file=str(cert_dir / "client.crt"),
+        key_file=str(cert_dir / "client.key"),
+    )
+    with pytest.raises(SSRAError) as exc_tls:
+        tls_store.is_consumed("jti", "tls_probe")
+    assert exc_tls.value.status_code == 503
+    assert fake_ctx.cert_loaded is True
+    assert raw_sock.closed is True

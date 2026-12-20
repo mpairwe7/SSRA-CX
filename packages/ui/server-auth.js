@@ -465,6 +465,108 @@ export function verifyBackchannelLogoutJwt(
   }
 }
 
+export function createDurableRevocationStore(storePath, { maxEntries = 4096 } = {}) {
+  const entries = new Map();
+  const hasFile = Boolean(storePath && String(storePath).trim());
+
+  function purgeExpired(nowMs) {
+    for (const [k, expMs] of entries.entries()) {
+      if (nowMs >= expMs) entries.delete(k);
+    }
+  }
+
+  function load(nowMs) {
+    if (!hasFile) return { ok: true };
+    if (!fs.existsSync(storePath)) return { ok: true };
+    try {
+      const parsed = JSON.parse(fs.readFileSync(storePath, "utf8"));
+      if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+        return { ok: false };
+      }
+      entries.clear();
+      for (const [k, expMs] of Object.entries(parsed)) {
+        if (typeof k === "string" && typeof expMs === "number" && expMs > nowMs) {
+          entries.set(k, expMs);
+        }
+      }
+      return { ok: true };
+    } catch {
+      return { ok: false };
+    }
+  }
+
+  function persist() {
+    if (!hasFile) return true;
+    const tmpPath = `${storePath}.tmp.${process.pid}.${crypto.randomBytes(4).toString("hex")}`;
+    let fd = null;
+    try {
+      fs.mkdirSync(path.dirname(storePath), { recursive: true });
+      const payload = JSON.stringify(Object.fromEntries(entries.entries()));
+      fd = fs.openSync(tmpPath, "w", 0o600);
+      fs.writeSync(fd, payload, 0, "utf8");
+      fs.fsyncSync(fd);
+      fs.closeSync(fd);
+      fd = null;
+      fs.renameSync(tmpPath, storePath);
+      return true;
+    } catch {
+      if (fd !== null) {
+        try {
+          fs.closeSync(fd);
+        } catch {}
+      }
+      try {
+        if (fs.existsSync(tmpPath)) fs.unlinkSync(tmpPath);
+      } catch {}
+      return false;
+    }
+  }
+
+  load(Date.now());
+  return {
+    consumeOnce(key, ttlSeconds = 3600, nowMs = Date.now()) {
+      const cleaned = String(key ?? "").trim();
+      if (!cleaned) return false;
+      if (!load(nowMs).ok) return false;
+      purgeExpired(nowMs);
+      if (entries.has(cleaned) || entries.size >= maxEntries) return false;
+      entries.set(cleaned, nowMs + Math.max(1, Number(ttlSeconds) || 1) * 1000);
+      if (!persist()) {
+        entries.delete(cleaned);
+        return false;
+      }
+      return true;
+    },
+    revoke(key, ttlSeconds = 3600, nowMs = Date.now()) {
+      const cleaned = String(key ?? "").trim();
+      if (!cleaned) return false;
+      if (!load(nowMs).ok) return false;
+      purgeExpired(nowMs);
+      if (!entries.has(cleaned) && entries.size >= maxEntries) return false;
+      const prev = entries.get(cleaned);
+      entries.set(cleaned, nowMs + Math.max(1, Number(ttlSeconds) || 1) * 1000);
+      if (!persist()) {
+        if (prev === undefined) entries.delete(cleaned);
+        else entries.set(cleaned, prev);
+        return false;
+      }
+      return true;
+    },
+    isRevoked(key, nowMs = Date.now()) {
+      const cleaned = String(key ?? "").trim();
+      if (!cleaned) return false;
+      if (!load(nowMs).ok) return true;
+      purgeExpired(nowMs);
+      const expMs = entries.get(cleaned);
+      return typeof expMs === "number" && nowMs < expMs;
+    },
+    size() {
+      purgeExpired(Date.now());
+      return entries.size;
+    },
+  };
+}
+
 export function renderSessionHandoffHtml({ nonce, account, targetPath }) {
   const sessionObj = {
     role: account.role,

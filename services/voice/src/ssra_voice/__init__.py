@@ -8,6 +8,7 @@ import contextlib
 import difflib
 import hashlib
 import hmac
+import io
 import json
 import math
 import os
@@ -19,6 +20,7 @@ import threading
 import time
 import unicodedata
 import uuid
+import wave
 from collections import OrderedDict
 from collections.abc import Callable, Generator, Mapping
 from dataclasses import dataclass, field
@@ -28,8 +30,10 @@ from typing import Any, Literal, Protocol, cast
 
 from ssra_core import (
     MAX_SPOKEN_SENTENCES,
+    AuthLevel,
     LocaleCode,
     McpErrorCode,
+    RiskTier,
     SSRAError,
     compose_spoken_reply,
     count_sms_segments,
@@ -37,7 +41,7 @@ from ssra_core import (
     sms_encoding,
 )
 from ssra_core import split_sentences as split_tts_sentences
-from ssra_security import redact_pii
+from ssra_security import SecurityReplayStore, redact_pii
 
 # Launch a language on voice only after its word-error rate on SSRA test sets meets the gate (<= 0.12)
 MAX_VOICE_WER_GATE: float = 0.12
@@ -5891,6 +5895,175 @@ def get_local_asr_transcriber(
     return LocalWhisperAsrClient(url, timeout_seconds=capped or DEFAULT_LOCAL_ASR_TIMEOUT_SECONDS)
 
 
+@dataclass(frozen=True)
+class AcousticSecurityAssessment:
+    """Result of pre-Whisper acoustic integrity, ultrasonic carrier, clipping, and replay screening (PT-19)."""
+
+    allowed: bool
+    reason: str
+    sample_rate_hz: int | None
+    high_freq_ratio: float
+    clip_ratio: float
+    audio_sha256: str
+
+
+def _biquad_highpass_energy_ratio(
+    samples: list[float], sample_rate_hz: int, cutoff_hz: float
+) -> float:
+    w0 = 2.0 * math.pi * cutoff_hz / float(sample_rate_hz)
+    cos_w0 = math.cos(w0)
+    alpha = math.sin(w0) / math.sqrt(2.0)
+    a0 = 1.0 + alpha
+    b0 = ((1.0 + cos_w0) * 0.5) / a0
+    b1 = (-(1.0 + cos_w0)) / a0
+    b2 = b0
+    a1 = (-2.0 * cos_w0) / a0
+    a2 = (1.0 - alpha) / a0
+    x1 = x2 = y1 = y2 = 0.0
+    total_sq = 0.0
+    hp_sq = 0.0
+    for x0 in samples:
+        total_sq += x0 * x0
+        y0 = b0 * x0 + b1 * x1 + b2 * x2 - a1 * y1 - a2 * y2
+        hp_sq += y0 * y0
+        x2, x1 = x1, x0
+        y2, y1 = y1, y0
+    if total_sq <= 1e-12:
+        return 0.0
+    return min(1.0, hp_sq / total_sq)
+
+
+def inspect_audio_for_acoustic_threats(
+    audio_bytes: bytes,
+    *,
+    replay_store: SecurityReplayStore | None = None,
+    replay_ttl_seconds: int = 300,
+) -> AcousticSecurityAssessment:
+    """Screen raw PCM16 WAV audio ahead of Whisper for ultrasonic >16 kHz carriers, hard-clipping saturation, and clip replay."""
+    if len(audio_bytes) > MAX_COMPRESSED_AUDIO_BYTES:
+        raise SSRAError(
+            McpErrorCode.VALIDATION_FAILED,
+            f"Audio payload exceeds maximum {MAX_COMPRESSED_AUDIO_BYTES} bytes",
+            status_code=413,
+        )
+    audio_sha256 = hashlib.sha256(audio_bytes).hexdigest()
+    sample_rate_hz: int | None = None
+    hf_ratio = 0.0
+    clip_ratio = 0.0
+    rms = 0.0
+
+    if audio_bytes.startswith(b"RIFF") and audio_bytes[8:12] == b"WAVE":
+        try:
+            with wave.open(io.BytesIO(audio_bytes), "rb") as wf:
+                sample_rate_hz = wf.getframerate()
+                channels = wf.getnchannels()
+                sampwidth = wf.getsampwidth()
+                max_frames = min(wf.getnframes(), sample_rate_hz * 120)
+                raw_frames = wf.readframes(max_frames)
+            if sampwidth == 2 and channels >= 1 and len(raw_frames) >= 2 * channels:
+                pcm = array.array("h")
+                pcm.frombytes(raw_frames[: (len(raw_frames) // 2) * 2])
+                if sys.byteorder != "little":
+                    pcm.byteswap()
+                frame_count = len(pcm) // channels
+                stride = max(1, frame_count // 160_000)
+                mixed: list[float] = []
+                sq_sum = 0.0
+                clipped = 0
+                for f_idx in range(0, frame_count, stride):
+                    base = f_idx * channels
+                    ch_peak = 0
+                    ch_sum = 0.0
+                    for ch in range(channels):
+                        val = pcm[base + ch]
+                        ch_sum += val
+                        if abs(val) > ch_peak:
+                            ch_peak = abs(val)
+                    fs = (ch_sum / channels) / 32768.0
+                    mixed.append(fs)
+                    sq_sum += fs * fs
+                    if ch_peak >= 32700:
+                        clipped += 1
+                if mixed:
+                    rms = math.sqrt(sq_sum / len(mixed))
+                    clip_ratio = clipped / len(mixed)
+                    eff_rate = sample_rate_hz // stride
+                    if eff_rate >= 36000 and rms >= 0.01:
+                        hf_ratio = _biquad_highpass_energy_ratio(mixed, eff_rate, 16000.0)
+        except (wave.Error, EOFError, struct.error, ValueError):
+            sample_rate_hz = None
+
+    if sample_rate_hz is not None and sample_rate_hz >= 36000 and rms >= 0.01 and hf_ratio >= 0.35:
+        return AcousticSecurityAssessment(
+            allowed=False,
+            reason="ULTRASONIC_ADVERSARIAL_CARRIER",
+            sample_rate_hz=sample_rate_hz,
+            high_freq_ratio=round(hf_ratio, 4),
+            clip_ratio=round(clip_ratio, 4),
+            audio_sha256=audio_sha256,
+        )
+    if rms >= 0.05 and clip_ratio >= 0.50:
+        return AcousticSecurityAssessment(
+            allowed=False,
+            reason="ADVERSARIAL_HARD_CLIPPING",
+            sample_rate_hz=sample_rate_hz,
+            high_freq_ratio=round(hf_ratio, 4),
+            clip_ratio=round(clip_ratio, 4),
+            audio_sha256=audio_sha256,
+        )
+    if replay_store is not None and sample_rate_hz is not None and rms >= 0.005:
+        if not replay_store.consume_single_use(
+            "voice_audio_replay", audio_sha256, max(1, replay_ttl_seconds)
+        ):
+            return AcousticSecurityAssessment(
+                allowed=False,
+                reason="AUDIO_REPLAY_DETECTED",
+                sample_rate_hz=sample_rate_hz,
+                high_freq_ratio=round(hf_ratio, 4),
+                clip_ratio=round(clip_ratio, 4),
+                audio_sha256=audio_sha256,
+            )
+    return AcousticSecurityAssessment(
+        allowed=True,
+        reason="OK",
+        sample_rate_hz=sample_rate_hz,
+        high_freq_ratio=round(hf_ratio, 4),
+        clip_ratio=round(clip_ratio, 4),
+        audio_sha256=audio_sha256,
+    )
+
+
+def validate_telephony_auth_boundary(
+    *,
+    requested_tier: RiskTier,
+    auth_level: AuthLevel,
+) -> bool:
+    """Enforce PT-19: telephony sessions require verified AuthLevel (out-of-band OTP/passkey), never Caller-ID/ANI."""
+    if requested_tier == RiskTier.T0:
+        return True
+    if requested_tier == RiskTier.T4:
+        raise SSRAError(
+            McpErrorCode.NOT_AUTHORIZED,
+            "Tier T4 actions require human SSRA officer handling",
+            status_code=403,
+        )
+    if requested_tier == RiskTier.T3:
+        if auth_level != AuthLevel.T3_STEP_UP:
+            raise SSRAError(
+                McpErrorCode.STEP_UP_REQUIRED,
+                "Tier T3 telephony actions require T3_STEP_UP authentication (PT-19)",
+                status_code=401,
+            )
+        return True
+    if auth_level not in {AuthLevel.T1_TIN_BOUND, AuthLevel.T3_STEP_UP, AuthLevel.STAFF_PASSKEY}:
+        raise SSRAError(
+            McpErrorCode.NOT_AUTHORIZED,
+            "Telephony T1-T2 actions require verified out-of-band OTP or passkey AuthLevel (PT-19)",
+            status_code=401,
+        )
+    return True
+
+
 def transcribe_with_cloudflare_fallback(
     audio_bytes: bytes,
     *,
@@ -5898,6 +6071,7 @@ def transcribe_with_cloudflare_fallback(
     duration_seconds: float = 5.0,
     local_transcriber: Callable[[bytes, str], str] | None = None,
     env: Mapping[str, str] | None = None,
+    replay_store: SecurityReplayStore | None = None,
 ) -> dict[str, Any]:
     """Transcribe speech preferring local sovereign ASR first, falling back to Cloudflare Workers AI (`@cf/openai/whisper-large-v3-turbo` -> `@cf/openai/whisper`)."""
     import httpx
@@ -5906,6 +6080,13 @@ def transcribe_with_cloudflare_fallback(
         compressed_bytes=len(audio_bytes),
         duration_seconds=duration_seconds,
     )
+    acoustic = inspect_audio_for_acoustic_threats(audio_bytes, replay_store=replay_store)
+    if not acoustic.allowed:
+        raise SSRAError(
+            McpErrorCode.NOT_AUTHORIZED,
+            f"Audio rejected by acoustic security pre-filter ({acoustic.reason})",
+            status_code=400,
+        )
 
     # Shared deadline budget across Tier-1 local ASR + Cloudflare + Gemini inside the 45 s BFF cap.
     chain_deadline = time.monotonic() + ASR_CHAIN_DEADLINE_BUDGET_SECONDS
@@ -6233,6 +6414,7 @@ __all__ = [
     "WHISPER_COMPRESSION_RATIO_THRESHOLD",
     "WHISPER_LOGPROB_THRESHOLD",
     "WHISPER_NO_SPEECH_THRESHOLD",
+    "AcousticSecurityAssessment",
     "BargeInDirective",
     "BriefClaim",
     "CallLanguagePolicy",
@@ -6302,6 +6484,7 @@ __all__ = [
     "get_local_tts_synthesizer",
     "get_localized_tool_wait_filler",
     "has_audible_tts_audio",
+    "inspect_audio_for_acoustic_threats",
     "is_backchannel_utterance",
     "is_callback_request",
     "is_goodbye_request",
@@ -6342,6 +6525,7 @@ __all__ = [
     "transcribe_with_cloudflare_fallback",
     "validate_audio_pcm_expansion_budget",
     "validate_call_wrap_up",
+    "validate_telephony_auth_boundary",
     "verbalize_statutory_figures_for_tts",
     "verify_call_resume_ticket",
     "verify_call_to_web_carryover",

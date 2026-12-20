@@ -44,7 +44,9 @@ from ssra_mcp_taxpayer import create_taxpayer_mcp_server
 from ssra_mcp_tcc import create_tcc_mcp_server
 from ssra_security import (
     ConfirmationTokenManager,
+    SecurityReplayStore,
     TokenExchangeService,
+    ValkeySecurityReplayStore,
     compute_least_privilege_mcp_scope,
 )
 
@@ -117,6 +119,7 @@ class GovernedMcpGatewayClient:
         *,
         token_service: TokenExchangeService | None = None,
         confirmation_manager: ConfirmationTokenManager | None = None,
+        replay_store: SecurityReplayStore | None = None,
         allow_open_world: bool = False,
         write_tools_enabled: bool = True,
         tool_lock_path: Path | None = None,
@@ -125,8 +128,13 @@ class GovernedMcpGatewayClient:
         http_timeout_seconds: float = 10.0,
         allow_env_http_transport: bool = True,
     ) -> None:
-        self.token_service = token_service or TokenExchangeService()
-        self.confirmation_manager = confirmation_manager or ConfirmationTokenManager()
+        effective_store = (
+            replay_store if replay_store is not None else ValkeySecurityReplayStore.from_env()
+        )
+        self.token_service = token_service or TokenExchangeService(replay_store=effective_store)
+        self.confirmation_manager = confirmation_manager or ConfirmationTokenManager(
+            replay_store=effective_store
+        )
         self.allow_open_world = allow_open_world
         self.write_tools_enabled = write_tools_enabled
         self._disabled_tools: set[str] = set()

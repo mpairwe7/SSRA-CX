@@ -66,6 +66,12 @@ from ssra_security.readiness import (
     resolve_runtime_secret,
 )
 from ssra_security.redaction import RedactionResult, mask_tin, redact_pii
+from ssra_security.replay_store import (
+    DEFAULT_MAX_IN_MEMORY_ENTRIES,
+    InMemorySecurityReplayStore,
+    SecurityReplayStore,
+    ValkeySecurityReplayStore,
+)
 from ssra_security.siem import (
     OcsfSecurityEvent,
     SiemSeverity,
@@ -100,6 +106,7 @@ __all__ = [
     "ALLOWED_TOKEN_EXCHANGE_ACTORS",
     "ALLOWED_WEBAUTHN_ALGORITHMS",
     "COMMERCIAL_CLOUD_KEY_ENV_VARS",
+    "DEFAULT_MAX_IN_MEMORY_ENTRIES",
     "DEV_RUNTIME_ENVS",
     "GENESIS_HASH",
     "INSECURE_DEFAULT_SECRETS",
@@ -123,6 +130,7 @@ __all__ = [
     "Ed25519IssuerKeyPair",
     "HashChainedAuditLedger",
     "HttpOpenBaoTransitAdapter",
+    "InMemorySecurityReplayStore",
     "IssuerTrustRegistry",
     "KeycloakOidcClaims",
     "KeycloakOidcSecurityService",
@@ -131,9 +139,11 @@ __all__ = [
     "OpenBaoTransitPort",
     "ParRequestRecord",
     "RedactionResult",
+    "SecurityReplayStore",
     "SiemSeverity",
     "SubjectTokenClaims",
     "TokenExchangeService",
+    "ValkeySecurityReplayStore",
     "VcCredentialType",
     "VcVerificationResult",
     "VcVerificationStatus",

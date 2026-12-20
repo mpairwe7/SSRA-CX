@@ -28,6 +28,8 @@ from cryptography.hazmat.primitives.asymmetric.utils import encode_dss_signature
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from ssra_core import McpErrorCode, SSRAError, new_id, utc_now
 
+from ssra_security.replay_store import SecurityReplayStore, ceil_ttl_seconds
+
 ALLOWED_WEBAUTHN_ALGORITHMS: frozenset[str] = frozenset({"ES256", "EdDSA", "-7", "-8"})
 ALLOWED_JWT_SIGNING_ALGORITHMS: frozenset[str] = frozenset({"ES256", "RS256", "PS256", "EdDSA"})
 ALLOWED_IDP_ALIASES: frozenset[str] = frozenset({"ssra-national-idp", "keycloak-local"})
@@ -455,6 +457,7 @@ class KeycloakOidcSecurityService:
         expected_issuer: str = "https://sso.ssra.gov.ss/realms/ssra",
         allowed_idp_aliases: frozenset[str] = ALLOWED_IDP_ALIASES,
         enabled_client_ids: frozenset[str] = REQUIRED_KEYCLOAK_CLIENTS,
+        replay_store: SecurityReplayStore | None = None,
     ) -> None:
         """Initialise the Keycloak OIDC security service with JTI replay, enabled clients, and WebAuthn signCount trackers."""
         self.expected_issuer = expected_issuer
@@ -464,6 +467,7 @@ class KeycloakOidcSecurityService:
         self._consumed_jtis: dict[str, datetime] = {}
         self._par_requests: dict[str, ParRequestRecord] = {}
         self._webauthn_sign_counts = _SHARED_WEBAUTHN_SIGN_COUNTS
+        self._replay_store = replay_store
 
     def verify_webauthn_sign_count(
         self,
@@ -478,6 +482,10 @@ class KeycloakOidcSecurityService:
                 McpErrorCode.NOT_AUTHORIZED,
                 "WebAuthn passkey assertion requires user_verified=True (uv flag)",
                 status_code=403,
+            )
+        if self._replay_store is not None:
+            return self._replay_store.advance_monotonic_counter(
+                "webauthn_sign_count", credential_id, new_sign_count
             )
         with _WEBAUTHN_SIGN_COUNT_LOCK:
             prev = self._webauthn_sign_counts.get(credential_id)
@@ -541,6 +549,16 @@ class KeycloakOidcSecurityService:
     ) -> None:
         """Atomically consume single-use refresh or WebAuthn action token jti, purging only expired entries and failing closed at capacity."""
         current = now or utc_now()
+        if self._replay_store is not None:
+            expires_at = exp or (current + timedelta(seconds=DEFAULT_JTI_TTL_SECONDS))
+            ttl_sec = ceil_ttl_seconds(expires_at, current)
+            if not self._replay_store.consume_single_use("oidc_jti", jti, ttl_sec, now=current):
+                raise SSRAError(
+                    McpErrorCode.NOT_AUTHORIZED,
+                    f"Replay of single-use token jti '{jti}' blocked",
+                    status_code=401,
+                )
+            return
         with self._jti_lock:
             expired = [k for k, expires_at in self._consumed_jtis.items() if current > expires_at]
             for k in expired:
@@ -826,14 +844,6 @@ class KeycloakOidcSecurityService:
     ) -> ParRequestRecord:
         """Mint an RFC 9126 PAR `request_uri` bound to `(realm, client_id, code_challenge_s256)` (`#50135`)."""
         current = now or utc_now()
-        for k in [k for k, r in self._par_requests.items() if current > r.expires_at]:
-            self._par_requests.pop(k, None)
-        if len(self._par_requests) >= MAX_CONSUMED_JTIS:
-            raise SSRAError(
-                McpErrorCode.RATE_LIMITED,
-                f"PAR request_uri cache capacity ({MAX_CONSUMED_JTIS}) saturated with unexpired requests",
-                status_code=429,
-            )
         req_uri = f"urn:ietf:params:oauth:request_uri:{new_id('par')}"
         rec = ParRequestRecord(
             request_uri=req_uri,
@@ -842,6 +852,19 @@ class KeycloakOidcSecurityService:
             code_challenge_s256=code_challenge_s256,
             expires_at=current + timedelta(seconds=ttl_seconds),
         )
+        if self._replay_store is not None:
+            self._replay_store.store_once(
+                "par_uri", req_uri, rec.model_dump_json(), max(1, ttl_seconds), now=current
+            )
+            return rec
+        for k in [k for k, r in self._par_requests.items() if current > r.expires_at]:
+            self._par_requests.pop(k, None)
+        if len(self._par_requests) >= MAX_CONSUMED_JTIS:
+            raise SSRAError(
+                McpErrorCode.RATE_LIMITED,
+                f"PAR request_uri cache capacity ({MAX_CONSUMED_JTIS}) saturated with unexpired requests",
+                status_code=429,
+            )
         self._par_requests[req_uri] = rec
         return rec
 
@@ -856,7 +879,14 @@ class KeycloakOidcSecurityService:
     ) -> ParRequestRecord:
         """Atomically consume a single-use PAR `request_uri`, blocking cross-realm/client reuse (`#50135`) and `prompt=none` bypass (`CVE-2026-96446`)."""
         current = now or utc_now()
-        rec = self._par_requests.pop(request_uri, None)
+        if self._replay_store is not None:
+            raw_rec = self._replay_store.pop_once("par_uri", request_uri, now=current)
+            try:
+                rec = ParRequestRecord.model_validate_json(raw_rec) if raw_rec is not None else None
+            except ValidationError:
+                rec = None
+        else:
+            rec = self._par_requests.pop(request_uri, None)
         is_valid = (
             rec is not None
             and rec.realm == realm

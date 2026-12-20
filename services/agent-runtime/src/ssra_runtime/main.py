@@ -42,6 +42,7 @@ from ssra_core import (
 )
 from ssra_core.deployment import is_reference_mode
 from ssra_security import (
+    ValkeySecurityReplayStore,
     assert_sovereign_and_production_readiness,
     evaluate_sovereign_and_production_readiness,
 )
@@ -276,6 +277,7 @@ def create_runtime_app(
     install_logging("ssra-agent-runtime")
     active_runtime = runtime or SSRAConversationRuntime()
     active_tts_cache = tts_phrase_cache if tts_phrase_cache is not None else TtsPhraseCache()
+    voice_replay_store = ValkeySecurityReplayStore.from_env()
     voice_call_sessions: dict[str, VoiceCallSession] = {}
     voice_call_session_tokens: dict[str, str] = {}
     voice_call_opening_prompts: dict[str, list[str]] = {}
@@ -860,6 +862,7 @@ def create_runtime_app(
             locale=body.locale,
             duration_seconds=body.duration_seconds,
             local_transcriber=local_asr_transcriber,
+            replay_store=voice_replay_store,
         )
         asr_elapsed_ms = (time.perf_counter() - asr_started) * 1000.0
         asr_outcome = (

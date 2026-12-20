@@ -54,7 +54,9 @@ from ssra_mcp import (
 )
 from ssra_security import (
     KeycloakOidcSecurityService,
+    SecurityReplayStore,
     SubjectTokenClaims,
+    ValkeySecurityReplayStore,
     compute_least_privilege_mcp_scope,
     is_allowed_sovereign_host,
     read_secret_file,
@@ -141,12 +143,18 @@ def create_agentgateway_app(
     *,
     daily_usd_cap: float = 150.0,
     llm_transport: httpx.AsyncBaseTransport | None = None,
+    replay_store: SecurityReplayStore | None = None,
 ) -> FastAPI:
     """Create the governed AI Gateway FastAPI application enforcing MCP 2026-07-28 and spend caps."""
     install_logging("ssra-agentgateway")
     app = FastAPI(title="SSRA Assist AI Gateway (agentgateway)", version="1.0.0")
-    gateway = GovernedMcpGatewayClient(allow_env_http_transport=False)
-    oidc_security = KeycloakOidcSecurityService()
+    effective_replay_store = (
+        replay_store if replay_store is not None else ValkeySecurityReplayStore.from_env()
+    )
+    gateway = GovernedMcpGatewayClient(
+        allow_env_http_transport=False, replay_store=effective_replay_store
+    )
+    oidc_security = KeycloakOidcSecurityService(replay_store=effective_replay_store)
     tools_list_cache: dict[str, tuple[float, str, dict[str, Any]]] = {}
     state: dict[str, Any] = {"daily_spend_usd": 0.0, "spend_date": _today_juba()}
     record_gateway_spend(daily_spend_usd=0.0, daily_usd_cap=daily_usd_cap)
