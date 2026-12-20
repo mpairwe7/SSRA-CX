@@ -293,6 +293,7 @@ test("the header is lean and hovers stay neutral", async ({ page }) => {
 });
 
 test("the composer placeholder rotates only while idle", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "no-preference" });
   await page.clock.install();
   await page.goto("/en");
   const input = page.getByRole("textbox", { name: "Ask SSRA Assist" });
@@ -430,14 +431,12 @@ test("one theme choice applies to the chat and the staff console", async ({ page
   const html = page.locator("html");
   await expect(html).toHaveAttribute("data-theme", "dark");
   // Dark: Gemini's #1F1F1F sidebar beside a #0A0A0A canvas carrying the light theme's top glow in indigo.
-  const chat = await page.evaluate(() => ({
-    rail: getComputedStyle(document.querySelector(".rail-wrap") as Element).backgroundColor,
-    canvas: getComputedStyle(document.querySelector(".app-main-col") as Element).backgroundColor,
-    glow: getComputedStyle(document.querySelector(".ssra-main-gradient") as Element).backgroundImage,
-  }));
-  expect(chat.rail).toBe("rgb(31, 31, 31)");
-  expect(chat.canvas).toBe("rgb(10, 10, 10)");
-  expect(chat.glow).toMatch(/^radial-gradient\(125% 125% at 50% -50%, rgba\(99, 102, 241, 0\.2\d*\) 40%/);
+  await expect(page.locator(".rail-wrap")).toHaveCSS("background-color", "rgb(31, 31, 31)");
+  await expect(page.locator(".app-main-col")).toHaveCSS("background-color", "rgb(10, 10, 10)");
+  await expect(page.locator(".ssra-main-gradient")).toHaveCSS(
+    "background-image",
+    /^radial-gradient\(125% 125% at 50% -50%, rgba\(99, 102, 241, 0\.2\d*\) 40%/,
+  );
 
   await page.goto("/admin");
   await expect(html).toHaveAttribute("data-theme", "dark");
