@@ -26,7 +26,7 @@ ARG SNAC_ONNX_SHA256=9e2991fce96c3b49c508304e656052f4f6b860fe8432164fcd976eee195
 # Local Tier-2 CPU TTS fallback (ADR-039 Amendment): MIT SpeechT5 ONNX (pure 81-char vocab,
 # zero GPL espeak-ng, zero new deps) pinned inline and embedded exclusively in `space-rd` while OQ-018 is open.
 
-FROM node:24.23.0-trixie-slim@sha256:83079001d4ca6bf276035aa1c7b819b9542fc87a858a4fdc52ccc014bbf92143 AS node_runtime
+FROM node:26.15.0-trixie-slim@sha256:d1bc497dd8ceb2b022365a924f667bca16d1cfe64079911ede70f426a8346818 AS node_runtime
 RUN mkdir -p /opt/node-libs && cp -a /usr/lib/*/libstdc++.so.6* /opt/node-libs/
 
 # Extract the server and CPU backend libraries from the official, attested b12464 release archive.
