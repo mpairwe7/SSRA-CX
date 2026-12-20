@@ -1276,4 +1276,56 @@ describe("@ssra/console ASVS L3 Passkey & Knowledge Release Workflow", () => {
     expect(xssHtml).toContain("ssra_episodic_memory_v2");
     expect(xssHtml).not.toContain("ssra_episodic_memory_v1");
   });
+
+  it("renders locked-domain accessible SLO trend charts with gate line and table disclosure (Phase B)", () => {
+    const html = renderOpsDashboardHtml("/admin", "nonce-phase-b", "/en");
+    expect(html).not.toContain(
+      'class="ops-sparkline" viewBox="0 0 160 36" preserveAspectRatio="none" aria-hidden="true"',
+    );
+    expect(html).toContain("renderSloTrendChart");
+    expect(html).toContain("ops-chart-gate");
+    expect(html).toContain("ops-chart-band");
+    expect(html).toContain("ops-chart-table");
+    expect(html).toContain('role="img"');
+    expect(html).toContain("#B5B9BE");
+    expect(html).toContain("#A8B0B8");
+    expect(html).toContain(".ops-stat-grid:not(:has(.ops-stat-slot))>.ops-stat");
+    expect(html).not.toContain("grid-row:span 4");
+    expect(html).not.toMatch(/\.ops-chart-gate\{[^}]*opacity:/);
+    expect(html).toContain("View data for ");
+
+    const fnMatch = html.match(
+      /function renderSloTrendChart\(\{[\s\S]*?return\s*\{\s*svg,\s*tableHtml\s*\};\s*\}/,
+    );
+    expect(fnMatch).not.toBeNull();
+    const escapeHtml = (s: string) =>
+      String(s)
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;");
+    const renderChart = new Function("escapeHtml", `${fnMatch?.[0]}; return renderSloTrendChart;`)(
+      escapeHtml,
+    ) as (args: {
+      points: (number | null)[];
+      label?: string;
+      unit?: string;
+      domain?: [number, number];
+      gate?: number;
+      ciBands?: ([number, number] | null)[];
+    }) => { svg: string; tableHtml: string };
+
+    const gapped = renderChart({
+      points: [10, 20, null, 40, 50],
+      label: "Gap metric",
+      unit: "%",
+      domain: [100, 0],
+      gate: 200,
+      ciBands: [[12, 8], [22, 18], null, [38, 42], [48, 52]],
+    });
+    expect(gapped.svg.match(/<path /g)?.length).toBe(2);
+    expect(gapped.svg.match(/class="ops-chart-band"/g)?.length).toBe(2);
+    expect(gapped.svg).toContain("(unplotted)");
+    expect(gapped.tableHtml).toContain("View data for Gap metric");
+  });
 });

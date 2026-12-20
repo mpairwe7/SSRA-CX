@@ -4,6 +4,8 @@
 from __future__ import annotations
 
 import gzip
+import importlib.util
+import json
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -340,7 +342,6 @@ def main() -> None:
         # Verify Keycloak 26.4.11 /realms/ssra OIDC + PKCE S256 Sign-In & Registration flows on apps/web/server.js
         import base64
         import hashlib
-        import json
         import urllib.parse
 
         conn = http.client.HTTPConnection("127.0.0.1", 39123, timeout=2.0)
@@ -886,6 +887,38 @@ def main() -> None:
     finally:
         console_proc.terminate()
         console_proc.wait(timeout=5)
+
+    spec = importlib.util.spec_from_file_location(
+        "build_design_tokens", ROOT / "tools" / "build_design_tokens.py"
+    )
+    assert spec is not None and spec.loader is not None, (
+        "Failed to load tools/build_design_tokens.py"
+    )
+    build_design_tokens = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(build_design_tokens)
+
+    dtcg_tokens = json.loads(build_design_tokens.TOKENS_PATH.read_text(encoding="utf-8"))
+    contrast_failures = build_design_tokens.verify_dual_contrast(dtcg_tokens)
+    assert not contrast_failures, f"DTCG contrast check failed: {contrast_failures}"
+    expected_js, expected_dts, expected_css = build_design_tokens.render_outputs(dtcg_tokens)
+    for out_path, expected_content in (
+        (build_design_tokens.OUT_JS, expected_js),
+        (build_design_tokens.OUT_DTS, expected_dts),
+        (build_design_tokens.OUT_CSS, expected_css),
+    ):
+        assert out_path.exists() and out_path.read_text(encoding="utf-8") == expected_content, (
+            f"Design token drift detected in {out_path.relative_to(ROOT)}; run tools/build_design_tokens.py"
+        )
+    theme_src = (ROOT / "packages" / "ui" / "theme.js").read_text(encoding="utf-8")
+    assert "./tokens/generated.js" in theme_src, (
+        "packages/ui/theme.js must re-export W3C DTCG tokens from ./tokens/generated.js"
+    )
+    assert (
+        "renderSloTrendChart" in ops_ui_src
+        and "ops-chart-gate" in ops_ui_src
+        and "ops-chart-table" in ops_ui_src
+        and 'role="img"' in ops_ui_src
+    ), "Accessible locked-domain SLO trend chart missing in packages/ui/ops-console.js"
 
     print(
         f"Frontend budget & WCAG 2.2 AA check passed (FE-G1..FE-G8 verified): public gzip size={gzip_kb:.2f} KB (<= {TARGET_FIRST_LOAD_JS_GZIP_KB} KB target)."
