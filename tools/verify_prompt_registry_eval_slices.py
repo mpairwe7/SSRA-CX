@@ -1,0 +1,180 @@
+"""CI verification gate for `ai/prompts/registry.yaml` eval slices and layered invariants (`FLOW-G10`)."""
+
+from __future__ import annotations
+
+import ast
+import re
+import sys
+from pathlib import Path
+from typing import Any
+
+import yaml
+from ssra_core import ChannelCapabilities, LocaleCode
+from ssra_llm import PromptRegistry
+
+ROOT = Path(__file__).resolve().parents[1]
+DEFAULT_REGISTRY_PATH = ROOT / "ai" / "prompts" / "registry.yaml"
+
+_SEMVER_RE = re.compile(r"^\d+\.\d+\.\d+$")
+_REQUIRED_L0_MARKERS: tuple[str, ...] = (
+    "Grounded or silent",
+    "https://etax.nra.gov.ss/",
+    "T4",
+)
+_ALLOWED_EVAL_SUBDIRS: tuple[tuple[str, ...], ...] = (
+    ("evals", "suites"),
+    ("evals", "redteam"),
+)
+
+
+def _require_non_empty_str(value: Any, label: str) -> str:
+    if not isinstance(value, str) or not value.strip():
+        raise ValueError(f"{label} must be a non-empty string")
+    return value.strip()
+
+
+def _has_collectable_pytest_test(path: Path) -> bool:
+    try:
+        tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+    except SyntaxError as exc:
+        raise ValueError(f"Eval slice has invalid Python syntax ({path.name}): {exc}") from exc
+
+    for node in tree.body:
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name.startswith(
+            "test_"
+        ):
+            return True
+        if isinstance(node, ast.ClassDef) and node.name.startswith("Test"):
+            has_init = any(
+                isinstance(item, (ast.FunctionDef, ast.AsyncFunctionDef))
+                and item.name == "__init__"
+                for item in node.body
+            )
+            if not has_init and any(
+                isinstance(item, (ast.FunctionDef, ast.AsyncFunctionDef))
+                and item.name.startswith("test_")
+                for item in node.body
+            ):
+                return True
+    return False
+
+
+def verify_prompt_registry(
+    registry_path: Path = DEFAULT_REGISTRY_PATH,
+    *,
+    repo_root: Path = ROOT,
+) -> list[str]:
+    """Validate prompt registry schema, immutable layers, and pytest-collectable eval slices."""
+    if not registry_path.is_file():
+        raise ValueError(f"Prompt registry not found: {registry_path}")
+
+    try:
+        raw: Any = yaml.safe_load(registry_path.read_text(encoding="utf-8"))
+    except yaml.YAMLError as exc:
+        raise ValueError(f"Prompt registry YAML parse error: {exc}") from exc
+    if not isinstance(raw, dict):
+        raise ValueError("Prompt registry YAML must deserialize to a mapping")
+
+    version = _require_non_empty_str(raw.get("version"), "Prompt registry top-level version")
+    if not _SEMVER_RE.fullmatch(version):
+        raise ValueError(f"Prompt registry top-level version must match X.Y.Z: {version!r}")
+
+    _require_non_empty_str(raw.get("owner"), "Prompt registry top-level owner")
+
+    layers = raw.get("layers")
+    if not isinstance(layers, dict):
+        raise ValueError("Prompt registry must declare a 'layers' mapping")
+    l0 = _require_non_empty_str(layers.get("L0_immutable_policy"), "layers.L0_immutable_policy")
+    l2 = _require_non_empty_str(layers.get("L2_persona_and_tone"), "layers.L2_persona_and_tone")
+    for marker in _REQUIRED_L0_MARKERS:
+        if marker not in l0:
+            raise ValueError(
+                f"Prompt registry layers.L0_immutable_policy is missing required invariant {marker!r}"
+            )
+
+    prompts = raw.get("prompts")
+    if not isinstance(prompts, dict) or not prompts:
+        raise ValueError("Prompt registry must declare a non-empty 'prompts' mapping")
+
+    root_resolved = repo_root.resolve()
+    allowed_dirs = tuple(
+        (root_resolved.joinpath(*parts)).resolve() for parts in _ALLOWED_EVAL_SUBDIRS
+    )
+    registry = PromptRegistry(raw)
+    verified_ids: list[str] = []
+
+    for prompt_id, spec in prompts.items():
+        pid = _require_non_empty_str(prompt_id, "Prompt ID")
+        if not isinstance(spec, dict):
+            raise ValueError(f"Prompt '{pid}' specification must be a mapping")
+
+        p_ver = _require_non_empty_str(spec.get("version"), f"Prompt '{pid}' version")
+        if not _SEMVER_RE.fullmatch(p_ver):
+            raise ValueError(f"Prompt '{pid}' version must match X.Y.Z: {p_ver!r}")
+
+        _require_non_empty_str(spec.get("owner"), f"Prompt '{pid}' owner")
+        instruction = _require_non_empty_str(
+            spec.get("task_instruction"), f"Prompt '{pid}' task_instruction"
+        )
+        eval_slice_raw = _require_non_empty_str(
+            spec.get("eval_slice"), f"Prompt '{pid}' eval_slice"
+        )
+
+        slice_rel = Path(eval_slice_raw)
+        if slice_rel.is_absolute():
+            raise ValueError(
+                f"Prompt '{pid}' eval_slice must be repository-relative: {eval_slice_raw!r}"
+            )
+        slice_resolved = (root_resolved / slice_rel).resolve()
+        if not slice_resolved.is_relative_to(root_resolved):
+            raise ValueError(
+                f"Prompt '{pid}' eval_slice escapes repository root: {eval_slice_raw!r}"
+            )
+        if not any(slice_resolved.is_relative_to(allowed_dir) for allowed_dir in allowed_dirs):
+            raise ValueError(
+                f"Prompt '{pid}' eval_slice must reside under evals/suites or evals/redteam: {eval_slice_raw!r}"
+            )
+        name = slice_resolved.name
+        if not slice_resolved.is_file() or not (
+            (name.startswith("test_") and name.endswith(".py")) or name.endswith("_test.py")
+        ):
+            raise ValueError(
+                f"Prompt '{pid}' eval_slice must point to an existing pytest file (test_*.py or *_test.py): {eval_slice_raw!r}"
+            )
+        if not _has_collectable_pytest_test(slice_resolved):
+            raise ValueError(
+                f"Prompt '{pid}' eval_slice defines no pytest-collectable tests: {eval_slice_raw!r}"
+            )
+
+        envelope = registry.build_layered_prompt(
+            prompt_id=pid,
+            locale=LocaleCode.EN,
+            capabilities=ChannelCapabilities(max_len=2000),
+            user_input_redacted="How do I register for a TIN?",
+            retrieved_evidence=[],
+            tool_artifacts=[],
+        )
+        if (
+            envelope.prompt_version != p_ver
+            or l0 not in envelope.system_instructions
+            or l2 not in envelope.system_instructions
+            or instruction not in envelope.system_instructions
+        ):
+            raise ValueError(f"Prompt '{pid}' failed PromptRegistry layered build parity")
+        verified_ids.append(pid)
+
+    return sorted(verified_ids)
+
+
+def main() -> int:
+    try:
+        verified = verify_prompt_registry()
+    except ValueError as exc:
+        print(f"Prompt registry eval-slice gate FAILED: {exc}", file=sys.stderr)
+        return 1
+    print(f"Prompt registry eval-slice gate passed ({len(verified)} prompts): {verified}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

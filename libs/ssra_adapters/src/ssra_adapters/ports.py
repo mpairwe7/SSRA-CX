@@ -418,6 +418,11 @@ class CustomsTariffItem(BaseModel):
     as_of: datetime
 
 
+class ECustomsPort(Protocol):
+    def lookup_tariff(self, hs_code: str) -> CustomsTariffItem: ...
+    def get_declaration_status(self, *, subject_ref: str) -> CustomsDeclarationSummary: ...
+
+
 class MockECustomsAdapter:
     """Synthetic e-Customs adapter (`OQ-002`) using official BoSS exchange rate feed."""
 

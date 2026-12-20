@@ -4,6 +4,15 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from ssra_workers.audit_sampling import (
+    AuditSampleBatch,
+    AuditSampleCandidate,
+    OnlineDriftAlert,
+    OnlineDriftReport,
+    WindowEvalMetrics,
+    detect_online_eval_drift,
+    sample_turns_for_human_audit,
+)
 from ssra_workers.campaigns import (
     CampaignDispatchSummary,
     ReminderCandidate,
@@ -53,19 +62,26 @@ def get_worker_health_status() -> dict[str, object]:
 __all__ = [
     "APPROVED_CONTINUATION_TEMPLATES",
     "SLA_HOURS_BY_PRIORITY",
+    "AuditSampleBatch",
+    "AuditSampleCandidate",
     "CampaignDispatchSummary",
     "CaseSlaEvaluation",
     "GoalContinuationCandidate",
     "GoalContinuationDispatchSummary",
     "KnowledgeReleaseJob",
     "LegalChunk",
+    "OnlineDriftAlert",
+    "OnlineDriftReport",
     "ReminderCandidate",
+    "WindowEvalMetrics",
     "build_continuation_candidates_from_outbox_events",
     "build_continuation_message",
     "chunk_legal_document_by_structure",
+    "detect_online_eval_drift",
     "evaluate_case_sla",
     "get_worker_health_status",
     "run_consent_checked_filing_reminder_campaign",
     "run_post_interaction_goal_continuation",
+    "sample_turns_for_human_audit",
     "verify_knowledge_release_gate",
 ]
