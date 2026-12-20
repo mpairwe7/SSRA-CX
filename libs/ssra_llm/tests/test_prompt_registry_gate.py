@@ -151,6 +151,16 @@ def test_prompt_registry_gate_rejects_broken_or_uncollectable_eval_slices(tmp_pa
         "class TestNew:\n    def __new__(cls): return super().__new__(cls)\n    def test_ok(self) -> None:\n        assert True\n",
         encoding="utf-8",
     )
+    fn_disabled = tmp_path / "evals" / "suites" / "test_fn_disabled.py"
+    fn_disabled.write_text(
+        "def test_ok() -> None:\n    assert True\ntest_ok.__test__ = False\n",
+        encoding="utf-8",
+    )
+    method_disabled = tmp_path / "evals" / "suites" / "test_method_disabled.py"
+    method_disabled.write_text(
+        "class TestMethodDisabled:\n    def test_a(self) -> None:\n        assert True\n    test_a.__test__ = False\n    def test_b(self) -> None:\n        assert True\nTestMethodDisabled.test_b.__test__ = False\n",
+        encoding="utf-8",
+    )
 
     prompt_bad_cases: list[tuple[str, dict[str, Any]]] = [
         ("X.Y.Z", {"version": "v1"}),
@@ -166,6 +176,8 @@ def test_prompt_registry_gate_rejects_broken_or_uncollectable_eval_slices(tmp_pa
         ("pytest-collectable tests", {"eval_slice": "evals/suites/test_mod_disabled.py"}),
         ("pytest-collectable tests", {"eval_slice": "evals/suites/test_cls_disabled.py"}),
         ("pytest-collectable tests", {"eval_slice": "evals/suites/test_cls_new.py"}),
+        ("pytest-collectable tests", {"eval_slice": "evals/suites/test_fn_disabled.py"}),
+        ("pytest-collectable tests", {"eval_slice": "evals/suites/test_method_disabled.py"}),
         ("invalid Python syntax", {"eval_slice": "evals/suites/test_broken_syntax.py"}),
     ]
     for pattern, override in prompt_bad_cases:

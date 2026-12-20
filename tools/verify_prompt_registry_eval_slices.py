@@ -33,24 +33,49 @@ def _require_non_empty_str(value: Any, label: str) -> str:
     return value.strip()
 
 
-def _sets_dunder_test_false(body: list[ast.stmt]) -> bool:
+def _iter_false_assigned_targets(body: list[ast.stmt]) -> list[ast.expr]:
+    targets: list[ast.expr] = []
     for stmt in body:
         if (
             isinstance(stmt, ast.Assign)
             and isinstance(stmt.value, ast.Constant)
             and stmt.value.value is False
         ):
-            if any(isinstance(t, ast.Name) and t.id == "__test__" for t in stmt.targets):
-                return True
-        if (
+            targets.extend(stmt.targets)
+        elif (
             isinstance(stmt, ast.AnnAssign)
-            and isinstance(stmt.target, ast.Name)
-            and stmt.target.id == "__test__"
             and isinstance(stmt.value, ast.Constant)
             and stmt.value.value is False
         ):
-            return True
-    return False
+            targets.append(stmt.target)
+    return targets
+
+
+def _sets_dunder_test_false(body: list[ast.stmt]) -> bool:
+    return any(
+        isinstance(t, ast.Name) and t.id == "__test__" for t in _iter_false_assigned_targets(body)
+    )
+
+
+def _disabled_test_names(body: list[ast.stmt]) -> set[str]:
+    disabled: set[str] = set()
+    for t in _iter_false_assigned_targets(body):
+        if isinstance(t, ast.Attribute) and t.attr == "__test__" and isinstance(t.value, ast.Name):
+            disabled.add(t.value.id)
+    return disabled
+
+
+def _disabled_class_methods(body: list[ast.stmt]) -> set[tuple[str, str]]:
+    disabled: set[tuple[str, str]] = set()
+    for t in _iter_false_assigned_targets(body):
+        if (
+            isinstance(t, ast.Attribute)
+            and t.attr == "__test__"
+            and isinstance(t.value, ast.Attribute)
+            and isinstance(t.value.value, ast.Name)
+        ):
+            disabled.add((t.value.value.id, t.value.attr))
+    return disabled
 
 
 def _has_collectable_pytest_test(path: Path) -> bool:
@@ -62,14 +87,20 @@ def _has_collectable_pytest_test(path: Path) -> bool:
     if _sets_dunder_test_false(tree.body):
         return False
 
+    disabled_top = _disabled_test_names(tree.body)
+    disabled_cls_methods = _disabled_class_methods(tree.body)
+
     for node in tree.body:
-        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name.startswith(
-            "test"
+        if (
+            isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+            and node.name.startswith("test")
+            and node.name not in disabled_top
         ):
             return True
         if isinstance(node, ast.ClassDef) and node.name.startswith("Test"):
-            if _sets_dunder_test_false(node.body):
+            if node.name in disabled_top or _sets_dunder_test_false(node.body):
                 continue
+            disabled_in_cls = _disabled_test_names(node.body)
             has_blocked_ctor = any(
                 isinstance(item, (ast.FunctionDef, ast.AsyncFunctionDef))
                 and item.name in ("__init__", "__new__")
@@ -78,6 +109,8 @@ def _has_collectable_pytest_test(path: Path) -> bool:
             if not has_blocked_ctor and any(
                 isinstance(item, (ast.FunctionDef, ast.AsyncFunctionDef))
                 and item.name.startswith("test")
+                and item.name not in disabled_in_cls
+                and (node.name, item.name) not in disabled_cls_methods
                 for item in node.body
             ):
                 return True
