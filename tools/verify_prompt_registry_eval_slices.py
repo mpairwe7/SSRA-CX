@@ -33,26 +33,51 @@ def _require_non_empty_str(value: Any, label: str) -> str:
     return value.strip()
 
 
+def _sets_dunder_test_false(body: list[ast.stmt]) -> bool:
+    for stmt in body:
+        if (
+            isinstance(stmt, ast.Assign)
+            and isinstance(stmt.value, ast.Constant)
+            and stmt.value.value is False
+        ):
+            if any(isinstance(t, ast.Name) and t.id == "__test__" for t in stmt.targets):
+                return True
+        if (
+            isinstance(stmt, ast.AnnAssign)
+            and isinstance(stmt.target, ast.Name)
+            and stmt.target.id == "__test__"
+            and isinstance(stmt.value, ast.Constant)
+            and stmt.value.value is False
+        ):
+            return True
+    return False
+
+
 def _has_collectable_pytest_test(path: Path) -> bool:
     try:
         tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
     except SyntaxError as exc:
         raise ValueError(f"Eval slice has invalid Python syntax ({path.name}): {exc}") from exc
 
+    if _sets_dunder_test_false(tree.body):
+        return False
+
     for node in tree.body:
         if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name.startswith(
-            "test_"
+            "test"
         ):
             return True
         if isinstance(node, ast.ClassDef) and node.name.startswith("Test"):
-            has_init = any(
+            if _sets_dunder_test_false(node.body):
+                continue
+            has_blocked_ctor = any(
                 isinstance(item, (ast.FunctionDef, ast.AsyncFunctionDef))
-                and item.name == "__init__"
+                and item.name in ("__init__", "__new__")
                 for item in node.body
             )
-            if not has_init and any(
+            if not has_blocked_ctor and any(
                 isinstance(item, (ast.FunctionDef, ast.AsyncFunctionDef))
-                and item.name.startswith("test_")
+                and item.name.startswith("test")
                 for item in node.body
             ):
                 return True

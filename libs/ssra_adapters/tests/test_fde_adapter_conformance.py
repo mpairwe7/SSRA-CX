@@ -142,6 +142,22 @@ def test_fde_conformance_catches_non_conformant_adapters(
     with pytest.raises(AssertionError, match="Negative invoice amounts"):
         verify_tax_admin_30_port_conformance(_NegativeAcceptingTa30Adapter())
 
+    class _CollapsedFlagTa30Adapter(MockTaxAdmin30Adapter):
+        def validate_b2b_einvoice(
+            self, req: B2BEInvoiceValidationRequest
+        ) -> B2BEInvoiceValidationResult:
+            res = super().validate_b2b_einvoice(req)
+            return res.model_copy(
+                update={
+                    "syntax_ok": res.valid,
+                    "arithmetic_ok": res.valid,
+                    "exemption_ref_ok": res.valid,
+                }
+            )
+
+    with pytest.raises(AssertionError, match="isolate arithmetic_ok=False"):
+        verify_tax_admin_30_port_conformance(_CollapsedFlagTa30Adapter())
+
     class _BadFxCustomsAdapter(MockECustomsAdapter):
         def lookup_tariff(self, hs_code: str) -> CustomsTariffItem:
             rec = super().lookup_tariff(hs_code)

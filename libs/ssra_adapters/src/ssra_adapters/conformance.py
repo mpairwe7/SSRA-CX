@@ -246,8 +246,11 @@ def verify_tax_admin_30_port_conformance(
         )
     )
     _require(
-        not arith_only.valid and not arith_only.arithmetic_ok,
-        f"Arithmetic-only B2B mismatch must fail closed: {arith_only}",
+        not arith_only.valid
+        and arith_only.syntax_ok
+        and not arith_only.arithmetic_ok
+        and arith_only.exemption_ref_ok,
+        f"Arithmetic-only B2B mismatch must isolate arithmetic_ok=False: {arith_only}",
     )
 
     lno_only = adapter.validate_b2b_einvoice(
@@ -264,8 +267,11 @@ def verify_tax_admin_30_port_conformance(
         )
     )
     _require(
-        not lno_only.valid and not lno_only.exemption_ref_ok,
-        f"Missing exemption LNO ref must fail closed: {lno_only}",
+        not lno_only.valid
+        and lno_only.syntax_ok
+        and lno_only.arithmetic_ok
+        and not lno_only.exemption_ref_ok,
+        f"Missing exemption LNO ref must isolate exemption_ref_ok=False: {lno_only}",
     )
 
     neg_syntax = adapter.validate_b2b_einvoice(
@@ -281,8 +287,11 @@ def verify_tax_admin_30_port_conformance(
         )
     )
     _require(
-        not neg_syntax.valid and not neg_syntax.syntax_ok,
-        f"Negative invoice amounts must fail closed: {neg_syntax}",
+        not neg_syntax.valid
+        and not neg_syntax.syntax_ok
+        and not neg_syntax.arithmetic_ok
+        and neg_syntax.exemption_ref_ok,
+        f"Negative invoice amounts must isolate syntax_ok=False: {neg_syntax}",
     )
 
     eaudit = adapter.get_eaudit_case_status(subject_ref=known_subject_ref)

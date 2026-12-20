@@ -9,6 +9,7 @@ from __future__ import annotations
 import base64
 import binascii
 import json
+import math
 import re
 from collections.abc import Mapping
 from enum import StrEnum
@@ -59,11 +60,19 @@ def _reject_non_finite_json_constant(token: str) -> Any:
     raise ValueError(f"Non-finite JSON constant prohibited: {token!r}")
 
 
+def _parse_finite_float(raw: str) -> float:
+    val = float(raw)
+    if not math.isfinite(val):
+        raise ValueError(f"Non-finite JSON float prohibited: {raw!r}")
+    return val
+
+
 def _loads_strict_json_object(raw: bytes) -> dict[str, Any]:
     parsed: Any = json.loads(
         raw.decode("utf-8"),
         object_pairs_hook=_reject_duplicate_json_keys,
         parse_constant=_reject_non_finite_json_constant,
+        parse_float=_parse_finite_float,
     )
     if not isinstance(parsed, dict):
         raise ValueError("JSON segment must deserialize to an object")
@@ -115,6 +124,9 @@ def sign_a2a_agent_card_jws(
         allow_nan=False,
     ).encode("utf-8")
     signing_input = f"{_b64url_encode(header_json)}.{_b64url_encode(payload_json)}"
+    encoded_sig_len = len(_b64url_encode(b"\x00" * _ED25519_SIG_BYTES))
+    if len(signing_input) + 1 + encoded_sig_len > _MAX_JWS_TOKEN_CHARS:
+        raise ValueError("Encoded A2A Agent Card JWS exceeds maximum allowed token length")
     private_key = Ed25519PrivateKey.from_private_bytes(private_key_bytes)
     signature = private_key.sign(signing_input.encode("ascii"))
     return f"{signing_input}.{_b64url_encode(signature)}"
@@ -237,29 +249,53 @@ class A2ATaskState(StrEnum):
     SUBMITTED = "submitted"
     WORKING = "working"
     INPUT_REQUIRED = "input-required"
+    AUTH_REQUIRED = "auth-required"
     COMPLETED = "completed"
     FAILED = "failed"
     CANCELED = "canceled"
+    REJECTED = "rejected"
 
 
 _ALLOWED_A2A_TRANSITIONS: dict[A2ATaskState, frozenset[A2ATaskState]] = {
     A2ATaskState.SUBMITTED: frozenset(
-        {A2ATaskState.WORKING, A2ATaskState.FAILED, A2ATaskState.CANCELED}
+        {
+            A2ATaskState.WORKING,
+            A2ATaskState.FAILED,
+            A2ATaskState.CANCELED,
+            A2ATaskState.REJECTED,
+        }
     ),
     A2ATaskState.WORKING: frozenset(
         {
             A2ATaskState.INPUT_REQUIRED,
+            A2ATaskState.AUTH_REQUIRED,
             A2ATaskState.COMPLETED,
             A2ATaskState.FAILED,
             A2ATaskState.CANCELED,
+            A2ATaskState.REJECTED,
         }
     ),
     A2ATaskState.INPUT_REQUIRED: frozenset(
-        {A2ATaskState.WORKING, A2ATaskState.FAILED, A2ATaskState.CANCELED}
+        {
+            A2ATaskState.WORKING,
+            A2ATaskState.AUTH_REQUIRED,
+            A2ATaskState.FAILED,
+            A2ATaskState.CANCELED,
+            A2ATaskState.REJECTED,
+        }
+    ),
+    A2ATaskState.AUTH_REQUIRED: frozenset(
+        {
+            A2ATaskState.WORKING,
+            A2ATaskState.FAILED,
+            A2ATaskState.CANCELED,
+            A2ATaskState.REJECTED,
+        }
     ),
     A2ATaskState.COMPLETED: frozenset(),
     A2ATaskState.FAILED: frozenset(),
     A2ATaskState.CANCELED: frozenset(),
+    A2ATaskState.REJECTED: frozenset(),
 }
 
 
@@ -280,10 +316,14 @@ class A2ATaskLifecycleMachine:
         cleaned_task_id = task_id.strip()
         if not cleaned_task_id:
             raise ValueError("task_id must be non-empty")
-        self.task_id: str = cleaned_task_id
+        self._task_id: str = cleaned_task_id
         self._state: A2ATaskState = A2ATaskState.SUBMITTED
         self._processed_messages: dict[str, A2ATaskTransitionRecord] = {}
         self._history: list[A2ATaskTransitionRecord] = []
+
+    @property
+    def task_id(self) -> str:
+        return self._task_id
 
     @property
     def state(self) -> A2ATaskState:

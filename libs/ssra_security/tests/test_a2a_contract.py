@@ -113,6 +113,19 @@ def test_a2a_agent_card_stub_jws_signing_and_tamper_rejection() -> None:
         ).valid
         is False
     )
+    inf_overflow_payload = (
+        b'{"protocolVersion":"1.0.0","name":"ssra-assist","enabled":false,"x":1e309}'
+    )
+    assert (
+        verify_a2a_agent_card_jws(
+            _raw_sign_bytes(std_hdr, inf_overflow_payload, kp.private_key_bytes), trust_map
+        ).valid
+        is False
+    )
+    finite_float_jws = sign_a2a_agent_card_jws(
+        {**card, "timeoutSeconds": 12.5}, kp.private_key_bytes, key_id=kp.key_id
+    )
+    assert verify_a2a_agent_card_jws(finite_float_jws, trust_map).valid is True
 
     assert verify_a2a_agent_card_jws("only.two", trust_map).valid is False
     assert verify_a2a_agent_card_jws("bad!b64.bad!b64.bad!b64", trust_map).valid is False
@@ -162,6 +175,10 @@ def test_a2a_agent_card_stub_jws_signing_and_tamper_rejection() -> None:
         sign_a2a_agent_card_jws({**card, "name": ""}, kp.private_key_bytes, key_id="k")
     with pytest.raises(ValueError, match="enabled"):
         sign_a2a_agent_card_jws({**card, "enabled": "false"}, kp.private_key_bytes, key_id="k")
+    with pytest.raises(ValueError, match="maximum allowed token length"):
+        sign_a2a_agent_card_jws(
+            {**card, "note": "x" * 50_000}, kp.private_key_bytes, key_id=kp.key_id
+        )
 
 
 def test_a2a_task_lifecycle_transitions_terminal_locks_and_idempotency() -> None:
@@ -188,10 +205,21 @@ def test_a2a_task_lifecycle_transitions_terminal_locks_and_idempotency() -> None
         machine.transition(A2ATaskState.CANCELED, message_id="msg_1")
 
     machine.transition(A2ATaskState.INPUT_REQUIRED, message_id="msg_2")
+    machine.transition(A2ATaskState.AUTH_REQUIRED, message_id="msg_2b")
     machine.transition(A2ATaskState.WORKING, message_id="msg_3")
     machine.transition(A2ATaskState.COMPLETED, message_id="msg_4")
     assert machine.is_terminal is True
-    assert len(machine.history) == 4
+    assert len(machine.history) == 5
+
+    rejected_machine = A2ATaskLifecycleMachine("a2a_task_rejected")
+    rejected_machine.transition(A2ATaskState.REJECTED, message_id="msg_rej")
+    assert rejected_machine.is_terminal is True
+    with pytest.raises(ValueError, match="Illegal A2A task transition"):
+        rejected_machine.transition(A2ATaskState.WORKING, message_id="msg_rej_2")
+
+    for readonly_attr in ("task_id", "state"):
+        with pytest.raises(AttributeError):
+            setattr(machine, readonly_attr, "other")
 
     with pytest.raises(ValueError, match="Illegal A2A task transition"):
         machine.transition(A2ATaskState.WORKING, message_id="msg_5")
