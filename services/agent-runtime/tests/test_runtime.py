@@ -2632,6 +2632,16 @@ def test_p0_gateway_internal_auth_and_llm_spend_accounting(
     assert gw_seen_auth == [f"Bearer {token}"]
     assert seen_auth == [""]
 
+    import tempfile
+
+    with tempfile.NamedTemporaryFile("w", encoding="utf-8", delete=True) as tmp:
+        tmp.write(token + "\n")
+        tmp.flush()
+        monkeypatch.delenv("SSRA_GATEWAY_INTERNAL_TOKEN", raising=False)
+        monkeypatch.setenv("SSRA_GATEWAY_INTERNAL_TOKEN_FILE", tmp.name)
+        assert llm_cli.complete(system_prompt="s", user_prompt="q", tier=RiskTier.T0).text == "ok"
+        assert gw_seen_auth[-1] == f"Bearer {token}"
+
     @given(
         in_tok=st.integers(min_value=0, max_value=10_000),
         out_tok=st.integers(min_value=0, max_value=10_000),

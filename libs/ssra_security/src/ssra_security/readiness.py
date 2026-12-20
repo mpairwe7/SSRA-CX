@@ -180,6 +180,19 @@ def _is_world_writable(path: str) -> bool:
         return False
 
 
+def _read_env_or_file(env: Mapping[str, str], env_var: str) -> str:
+    val = (env.get(env_var) or "").strip()
+    if val:
+        return val
+    file_path = (env.get(f"{env_var}_FILE") or "").strip()
+    if not file_path:
+        return ""
+    try:
+        return read_secret_file(file_path)
+    except RuntimeError:
+        return ""
+
+
 def evaluate_sovereign_and_production_readiness(
     env: Mapping[str, str] | None = None,
     *,
@@ -227,14 +240,7 @@ def evaluate_sovereign_and_production_readiness(
             "SSRA_CHANNEL_WEBHOOK_SECRET",
             "SSRA_METRICS_TOKEN",
         ):
-            val = (active_env.get(sec_var) or "").strip()
-            if not val:
-                sec_file = (active_env.get(f"{sec_var}_FILE") or "").strip()
-                if sec_file:
-                    try:
-                        val = read_secret_file(sec_file)
-                    except RuntimeError:
-                        val = ""
+            val = _read_env_or_file(active_env, sec_var)
             if (
                 not val
                 or val in _INSECURE_DEFAULT_SECRETS
@@ -243,14 +249,7 @@ def evaluate_sovereign_and_production_readiness(
                 errors.append(
                     f"PRODUCTION_SAFETY: {sec_var} (or {sec_var}_FILE) must be set to a strong (>= {MIN_PRODUCTION_SECRET_CHARS} char) non-default secret in production."
                 )
-        transit_key = (active_env.get("SSRA_OPENBAO_TRANSIT_KEY") or "").strip()
-        if not transit_key:
-            transit_file = (active_env.get("SSRA_OPENBAO_TRANSIT_KEY_FILE") or "").strip()
-            if transit_file:
-                try:
-                    transit_key = read_secret_file(transit_file)
-                except RuntimeError:
-                    transit_key = ""
+        transit_key = _read_env_or_file(active_env, "SSRA_OPENBAO_TRANSIT_KEY")
         openbao_addr = (active_env.get("OPENBAO_ADDR") or "").strip()
         if not openbao_addr and (
             not transit_key
@@ -260,15 +259,7 @@ def evaluate_sovereign_and_production_readiness(
             errors.append(
                 f"PRODUCTION_SAFETY: set OPENBAO_ADDR or a strong (>= {MIN_PRODUCTION_SECRET_CHARS} char) SSRA_OPENBAO_TRANSIT_KEY (or _FILE) in production."
             )
-        oidc_pem = (active_env.get("SSRA_OIDC_SIGNING_PRIVATE_KEY_PEM") or "").strip()
-        if not oidc_pem:
-            oidc_file = (active_env.get("SSRA_OIDC_SIGNING_PRIVATE_KEY_PEM_FILE") or "").strip()
-            if oidc_file:
-                try:
-                    oidc_pem = read_secret_file(oidc_file)
-                except RuntimeError:
-                    oidc_pem = ""
-        if not oidc_pem:
+        if not _read_env_or_file(active_env, "SSRA_OIDC_SIGNING_PRIVATE_KEY_PEM"):
             errors.append(
                 "PRODUCTION_SAFETY: SSRA_OIDC_SIGNING_PRIVATE_KEY_PEM must be configured in production."
             )

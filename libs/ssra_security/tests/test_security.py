@@ -857,3 +857,56 @@ def test_p0_fail_closed_crypto_and_realm_split(monkeypatch: pytest.MonkeyPatch) 
     assert enc.decrypt_field(legacy_env) == "1002009999"
     rewrapped = enc.rewrap_ciphertext(legacy_env)
     assert enc.decrypt_field(rewrapped) == "1002009999"
+
+    import tempfile
+
+    from ssra_security import (
+        evaluate_sovereign_and_production_readiness,
+        read_secret_file,
+        resolve_runtime_secret,
+    )
+
+    assert read_secret_file("   ") == ""
+    with tempfile.NamedTemporaryFile("w", encoding="utf-8", delete=True) as tmp:
+        tmp.write("s" * 40 + "\n")
+        tmp.flush()
+        assert (
+            resolve_runtime_secret(
+                env_var="SSRA_TEST_SECRET",
+                file_env_var="SSRA_TEST_SECRET_FILE",
+                env={"SSRA_ENV": "production", "SSRA_TEST_SECRET_FILE": tmp.name},
+            )
+            == "s" * 40
+        )
+        assert (
+            evaluate_sovereign_and_production_readiness(
+                {
+                    "SSRA_ENV": "production",
+                    "SSRA_CONFIRM_HMAC_SECRET_FILE": tmp.name,
+                    "SSRA_FLAG_HMAC_SECRET_FILE": tmp.name,
+                    "SSRA_TOKEN_EXCHANGE_SECRET_FILE": tmp.name,
+                    "SSRA_CHANNEL_WEBHOOK_SECRET_FILE": tmp.name,
+                    "SSRA_METRICS_TOKEN_FILE": tmp.name,
+                    "SSRA_OPENBAO_TRANSIT_KEY_FILE": tmp.name,
+                    "SSRA_OIDC_SIGNING_PRIVATE_KEY_PEM_FILE": tmp.name,
+                }
+            )
+            == []
+        )
+    assert any(
+        "SSRA_CONFIRM_HMAC_SECRET" in e
+        for e in evaluate_sovereign_and_production_readiness(
+            {
+                "SSRA_ENV": "production",
+                "SSRA_CONFIRM_HMAC_SECRET_FILE": "/nonexistent/ssra_secret_file",
+            }
+        )
+    )
+    with pytest.raises(RuntimeError, match="could not be read"):
+        read_secret_file("/nonexistent/ssra_secret_file")
+    with pytest.raises(RuntimeError, match="must be configured"):
+        resolve_runtime_secret(
+            env_var="SSRA_TEST_SECRET",
+            file_env_var="SSRA_TEST_SECRET_FILE",
+            env={"SSRA_ENV": "development"},
+        )
