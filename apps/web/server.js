@@ -8626,6 +8626,33 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
+  if (isGetOrHead && pathname === "/.well-known/security.txt") {
+    const body = [
+      "Contact: mailto:security@ssra.gov.ss",
+      "Expires: 2027-12-20T00:00:00.000Z",
+      "Preferred-Languages: en, ar",
+      "Policy: https://ssra.gov.ss/security-policy",
+      "",
+    ].join("\n");
+    res.writeHead(200, {
+      "Content-Type": "text/plain; charset=utf-8",
+      "Cache-Control": "public, max-age=86400",
+      ...secHeaders,
+    });
+    res.end(method === "HEAD" ? undefined : body);
+    return;
+  }
+
+  if (pathname === "/metrics" || pathname === "/openapi.json") {
+    res.writeHead(404, {
+      "Content-Type": "application/json",
+      "Cache-Control": "no-store",
+      ...secHeaders,
+    });
+    res.end(method === "HEAD" ? undefined : JSON.stringify({ error: "NOT_FOUND" }));
+    return;
+  }
+
   if (isGetOrHead && pathname === "/sw.js") {
     res.writeHead(200, {
       "Content-Type": "application/javascript; charset=utf-8",

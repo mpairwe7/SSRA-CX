@@ -910,3 +910,68 @@ def test_p0_fail_closed_crypto_and_realm_split(monkeypatch: pytest.MonkeyPatch) 
             file_env_var="SSRA_TEST_SECRET_FILE",
             env={"SSRA_ENV": "development"},
         )
+
+
+def test_http_openbao_transit_adapter_roundtrip_and_guards() -> None:
+    import base64
+    import json
+
+    import httpx
+    from ssra_security import HttpOpenBaoTransitAdapter
+
+    with pytest.raises(SSRAError):
+        HttpOpenBaoTransitAdapter(addr="https://evil.example", token="tok")
+    with pytest.raises(SSRAError):
+        HttpOpenBaoTransitAdapter(addr="http://127.0.0.1:8200", token="")
+
+    def fake_openbao(req: httpx.Request) -> httpx.Response:
+        assert req.headers.get("X-Vault-Token") == "bao-tok"
+        body = json.loads(req.content.decode("utf-8"))
+        if req.url.path.endswith("/encrypt/ssra-pii-tin"):
+            return httpx.Response(
+                200, json={"data": {"ciphertext": f"vault:v2:{body['plaintext']}"}}
+            )
+        if req.url.path.endswith("/decrypt/ssra-pii-tin"):
+            return httpx.Response(
+                200,
+                json={"data": {"plaintext": str(body["ciphertext"]).removeprefix("vault:v2:")}},
+            )
+        if req.url.path.endswith("/rewrap/ssra-pii-tin"):
+            return httpx.Response(
+                200, json={"data": {"ciphertext": str(body["ciphertext"]).replace("v1:", "v2:")}}
+            )
+        if req.url.path.endswith("/hmac/ssra-pii-tin"):
+            return httpx.Response(
+                200,
+                json={
+                    "data": {"hmac": "vault:v2:" + base64.b64decode(body["input"]).decode("utf-8")}
+                },
+            )
+        return httpx.Response(500, json={"errors": ["boom"]})
+
+    adapter = HttpOpenBaoTransitAdapter(
+        addr="http://127.0.0.1:8200",
+        token="bao-tok",
+        transport=httpx.MockTransport(fake_openbao),
+    )
+    ct = adapter.encrypt_field("1002001234")
+    assert ct.startswith("vault:v2:")
+    assert adapter.decrypt_field(ct) == "1002001234"
+    assert adapter.rewrap_ciphertext("vault:v1:abc") == "vault:v2:abc"
+    assert adapter.blind_index(" ١٠٠٢٠٠١٢٣٤ ") == "vault:v2:1002001234"
+
+    bad_status = HttpOpenBaoTransitAdapter(
+        addr="http://127.0.0.1:8200",
+        token="bao-tok",
+        transport=httpx.MockTransport(lambda _r: httpx.Response(503)),
+    )
+    with pytest.raises(SSRAError):
+        bad_status.encrypt_field("x")
+
+    bad_shape = HttpOpenBaoTransitAdapter(
+        addr="http://127.0.0.1:8200",
+        token="bao-tok",
+        transport=httpx.MockTransport(lambda _r: httpx.Response(200, json={"unexpected": True})),
+    )
+    with pytest.raises(SSRAError):
+        bad_shape.encrypt_field("x")
