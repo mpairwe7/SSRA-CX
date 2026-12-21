@@ -294,7 +294,7 @@ services:
 
   ssra-qdrant:
     <<: *hardened-gpu-defaults
-    image: qdrant/qdrant:v1.19.0@sha256:057ee3a8da769fe7310dd3537b4dc7583bf87a95ce8ac43c0af5a46bc580d1fc
+    image: qdrant/qdrant:v1.20.3@sha256:688a2aad51c5d5321b475f797ba54d706c712988b80a20d4a56bc70b321f3649
     container_name: ssra-qdrant
     ports:
       - "127.0.0.1:${SSRA_QDRANT_HOST_PORT:-26333}:6333"
