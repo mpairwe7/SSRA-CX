@@ -217,6 +217,7 @@ services:
       SSRA_VALKEY_CA_FILE: /run/pki/ca.crt
       SSRA_VALKEY_CLIENT_CERT_FILE: /run/pki/client.crt
       SSRA_VALKEY_CLIENT_KEY_FILE: /run/pki/client.key
+      OTEL_EXPORTER_OTLP_ENDPOINT: https://otel-collector:4318
       OTEL_EXPORTER_OTLP_CERTIFICATE: /run/pki/ca.crt
       OTEL_EXPORTER_OTLP_CLIENT_CERTIFICATE: /run/pki/client.crt
       OTEL_EXPORTER_OTLP_CLIENT_KEY: /run/pki/client.key
@@ -341,6 +342,7 @@ services:
       SSRA_VALKEY_CA_FILE: /run/pki/ca.crt
       SSRA_VALKEY_CLIENT_CERT_FILE: /run/pki/client.crt
       SSRA_VALKEY_CLIENT_KEY_FILE: /run/pki/client.key
+      OTEL_EXPORTER_OTLP_ENDPOINT: https://otel-collector:4318
       OTEL_EXPORTER_OTLP_CERTIFICATE: /run/pki/ca.crt
       OTEL_EXPORTER_OTLP_CLIENT_CERTIFICATE: /run/pki/client.crt
       OTEL_EXPORTER_OTLP_CLIENT_KEY: /run/pki/client.key

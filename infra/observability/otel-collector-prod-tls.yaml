@@ -4,6 +4,7 @@ receivers:
       grpc:
         endpoint: 0.0.0.0:4317
         tls:
+          reload_interval: 1h
           cert_file: /run/pki/client.crt
           key_file: /run/pki/client.key
           client_ca_file: /run/pki/ca.crt
@@ -11,6 +12,7 @@ receivers:
       http:
         endpoint: 0.0.0.0:4318
         tls:
+          reload_interval: 1h
           cert_file: /run/pki/client.crt
           key_file: /run/pki/client.key
           client_ca_file: /run/pki/ca.crt
@@ -82,6 +84,7 @@ exporters:
   otlp/tempo:
     endpoint: tempo:4317
     tls:
+      reload_interval: 1h
       insecure: false
       ca_file: /run/pki/ca.crt
       cert_file: /run/pki/client.crt
@@ -90,6 +93,7 @@ exporters:
   otlphttp/loki:
     endpoint: https://loki:3100/otlp
     tls:
+      reload_interval: 1h
       insecure: false
       ca_file: /run/pki/ca.crt
       cert_file: /run/pki/client.crt

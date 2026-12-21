@@ -2259,6 +2259,9 @@ def test_pt19_acoustic_prefilter_and_telephony_ani_boundary() -> None:
 
     non_wav = inspect_audio_for_acoustic_threats(b"RIFF\x00\x00\x00\x00WAVEbad")
     assert non_wav.allowed is True and non_wav.sample_rate_hz is None
+    # These bytes are legitimate PCM16 sample values, not a ZIP container marker.
+    marker_samples = inspect_audio_for_acoustic_threats(_make_wav(16000, [0x4B50, 0x0403]))
+    assert marker_samples.allowed is True and marker_samples.sample_rate_hz == 16000
 
     antiphase_stereo: list[int] = []
     for _ in range(1600):
@@ -2327,6 +2330,11 @@ def test_pt19_acoustic_prefilter_and_telephony_ani_boundary() -> None:
 
     bad_dec = inspect_audio_for_acoustic_threats(webm_stub, compressed_decoder=_boom_decoder)
     assert bad_dec.allowed is False and bad_dec.reason == "UNSUPPORTED_OR_MALFORMED_AUDIO_CONTAINER"
+    malformed_dec = inspect_audio_for_acoustic_threats(
+        webm_stub, compressed_decoder=lambda _b: b"RIFF\x00\x00\x00\x00WAVEbad"
+    )
+    assert malformed_dec.allowed is False
+    assert malformed_dec.reason == "UNSUPPORTED_OR_MALFORMED_AUDIO_CONTAINER"
     from ssra_voice import MAX_DECODED_PCM_BYTES
 
     with pytest.raises(SSRAError) as exc_dec_big:

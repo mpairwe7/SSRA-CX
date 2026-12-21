@@ -72,6 +72,7 @@
 ### OQ-014 — Staff Console Identity, Role Mapping & Session Authorization
 - **Blocks:** Phase 2 (Operational Staff Console)
 - **Context:** The current server-rendered console has no verified staff session. A browser-selected role or caller-supplied staff ID cannot prove identity or permission. Staff screens remain a navigation preview and staff API routes fail closed until this decision is approved.
+- **Current deployment wiring:** Production Compose keeps frontend and console revocation records in separate persistent volumes and selects each file with `SSRA_REVOCATION_STORE_PATH`. Durable revocation storage does not answer the identity-provider, role-mapping, or step-up approval questions below.
 - **Specific Questions for SSRA ICT, SecOps & Operations:**
   1. Which staff identity provider is authoritative, and how will the console validate its issuer, audience, signature, expiry, session revocation and step-up state server-side?
   2. Which approved role claims map to read, reply, audit, feature-flag, kill-switch, and knowledge-release permissions, and which approval/publish/rollback actions require maker-checker separation?

@@ -1,6 +1,6 @@
 # SSRA Assist — Threat Model v1 & Controls Matrix (`docs/security/threat-model.md`)
 
-**Status:** v1.15 (Phase 0–4 Reference Baseline + Dec 2026 Security & Secrets Hardening `PT-01`–`PT-20` + Observability TLS 1.3 mTLS + Strict BFF Method/Route Fail-Closed; external gates `OQ-003`, `OQ-014`, `OQ-015`, `OQ-018`, `OQ-021` remain open)
+**Status:** v1.16 (Phase 0–4 Reference Baseline + Dec 2026 Security & Secrets Hardening `PT-01`–`PT-20` + Observability TLS 1.3 mTLS + Strict BFF Method/Route Fail-Closed; external gates `OQ-003`, `OQ-014`, `OQ-015`, `OQ-018`, `OQ-021` remain open)
 **Date:** 2026-12-21
 **Frameworks:** STRIDE, OWASP Top 10 for Agentic Applications 2026 (`ASI01`–`ASI10`), OWASP Top 10 for LLM Applications 2025, OWASP MCP Top 10, NSA AI Security Center MCP Guidance (May 2026), OWASP ASVS 5.0 (L2/L3), RFC 10017 (BCP 212), RFC 9700 (BCP 240), OpenID FAPI 2.0, RFC 9207, SLSA v1 Build Level 3
 **References:** [`docs/00-master-prompt.md`](../00-master-prompt.md) Sections 4, 8.2, 12.1–12.4
@@ -19,6 +19,8 @@
 ---
 
 ## 2. STRIDE Threat Analysis by Architectural Component
+
+The custom OTLP/HTTP exporter now authenticates to the TLS-only production collector with the configured CA and client identity. Collector and Tempo reload the OpenBao-issued 24-hour certificates hourly. Residual risk: a missing or invalid certificate still causes background export failure, so deployment monitoring must confirm collector ingestion. BFF revocation files remain isolated by service-specific persistent volumes and `SSRA_REVOCATION_STORE_PATH` values.
 
 | Component | Spoofing | Tampering | Repudiation | Information Disclosure | Denial of Service | Elevation of Privilege |
 |---|---|---|---|---|---|---|

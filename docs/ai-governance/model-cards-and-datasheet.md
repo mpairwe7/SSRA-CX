@@ -40,6 +40,7 @@
 - Public chat fallback text does not claim a KnowledgeSnapshot citation while offline. A response can claim source support only when the runtime supplies the approved citation metadata.
 - The runtime uses process-local `InMemorySaver` and therefore returns 503 outside explicit local/test reference mode. Chat completion, checkpoint continuity, identity verification, document guidance, appointments, staff inbox/actions, knowledge publication, service status, and operational analytics must not be represented as production capabilities until their providers, trusted authorization, provenance, and persistence are approved (OQ-005, OQ-013–OQ-017).
 - Model revisions recorded here identify reference artifacts only. OQ-018 remains open for the registry, signing identity, trust root, revocation process, and verification point required before a model can be treated as a production-approved artifact.
+- Production telemetry for `api` and `agent-runtime` uses the custom OTLP/HTTP exporter with the Compose-provided CA and client certificate/key paths (`OTEL_EXPORTER_OTLP_*`) over HTTPS to the TLS-only collector. Production BFF revocation files are separately bound to `frontend_revocation_state` and `console_revocation_state` through `SSRA_REVOCATION_STORE_PATH`; these paths describe deployment wiring and do not establish staff authorization or production readiness.
 
 ---
 

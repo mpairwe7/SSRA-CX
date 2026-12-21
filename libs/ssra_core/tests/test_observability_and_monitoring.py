@@ -958,3 +958,48 @@ def test_phase3_otel_genai_v010_otlp_exporter_and_collector_redaction() -> None:
         assert svc in compose_cfg["services"]
         assert "observability" in compose_cfg["services"][svc]["profiles"]
         assert "@sha256:" in compose_cfg["services"][svc]["image"]
+
+
+def test_otlp_https_exporter_loads_configured_mtls_material(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from ssra_core.telemetry import OtlpHttpTelemetryExporter
+
+    calls: list[tuple[str | None, str | None, str | None]] = []
+
+    class _TlsContext:
+        def load_cert_chain(self, certfile: str, keyfile: str | None = None) -> None:
+            calls.append((None, certfile, keyfile))
+
+    class _Response:
+        status = 200
+
+        def read(self) -> bytes:
+            return b""
+
+    class _Connection:
+        def __init__(self, host: str, port: int | None, *, timeout: float, context: object) -> None:
+            assert host == "otel-collector"
+            assert port == 4318 and timeout == 1.5 and context is tls_context
+
+        def request(self, *_args: object, **_kwargs: object) -> None:
+            return
+
+        def getresponse(self) -> _Response:
+            return _Response()
+
+        def close(self) -> None:
+            return
+
+    tls_context = _TlsContext()
+    monkeypatch.setenv("OTEL_EXPORTER_OTLP_CERTIFICATE", "/pki/ca.crt")
+    monkeypatch.setenv("OTEL_EXPORTER_OTLP_CLIENT_CERTIFICATE", "/pki/client.crt")
+    monkeypatch.setenv("OTEL_EXPORTER_OTLP_CLIENT_KEY", "/pki/client.key")
+    monkeypatch.setattr(
+        "ssra_core.telemetry.ssl.create_default_context",
+        lambda *, cafile: calls.append((cafile, None, None)) or tls_context,
+    )
+    monkeypatch.setattr("ssra_core.telemetry.http.client.HTTPSConnection", _Connection)
+    exporter = OtlpHttpTelemetryExporter(endpoint="https://otel-collector:4318", synchronous=True)
+    assert exporter.emit_span(name="mtls.test", attributes={}) is True
+    assert calls == [("/pki/ca.crt", None, None), (None, "/pki/client.crt", "/pki/client.key")]

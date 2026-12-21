@@ -9,6 +9,7 @@ import math
 import os
 import re
 import secrets
+import ssl
 import threading
 import time
 from collections.abc import Callable, Generator, Mapping
@@ -305,7 +306,16 @@ class OtlpHttpTelemetryExporter:
             conn_cls = (
                 http.client.HTTPSConnection if scheme == "https" else http.client.HTTPConnection
             )
-            conn = conn_cls(hostname, port, timeout=1.5)
+            kwargs: dict[str, Any] = {"timeout": 1.5}
+            if scheme == "https":
+                ca_file = os.getenv("OTEL_EXPORTER_OTLP_CERTIFICATE", "").strip()
+                cert_file = os.getenv("OTEL_EXPORTER_OTLP_CLIENT_CERTIFICATE", "").strip()
+                key_file = os.getenv("OTEL_EXPORTER_OTLP_CLIENT_KEY", "").strip()
+                context = ssl.create_default_context(cafile=ca_file or None)
+                if cert_file:
+                    context.load_cert_chain(certfile=cert_file, keyfile=key_file or None)
+                kwargs["context"] = context
+            conn = conn_cls(hostname, port, **kwargs)
             try:
                 conn.request(
                     "POST",

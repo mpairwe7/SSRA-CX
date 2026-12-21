@@ -5974,6 +5974,27 @@ def _detect_audio_container(audio_bytes: bytes) -> str | None:
     return None
 
 
+def _wav_data_offset(audio_bytes: bytes) -> int | None:
+    """Return the first PCM payload offset for a structurally bounded RIFF/WAVE file."""
+    if len(audio_bytes) < 12 or audio_bytes[:4] != b"RIFF" or audio_bytes[8:12] != b"WAVE":
+        return None
+    riff_end = int.from_bytes(audio_bytes[4:8], "little") + 8
+    if riff_end > len(audio_bytes) or riff_end < 12:
+        return None
+    offset = 12
+    while offset + 8 <= riff_end:
+        chunk_id = audio_bytes[offset : offset + 4]
+        chunk_size = int.from_bytes(audio_bytes[offset + 4 : offset + 8], "little")
+        chunk_start = offset + 8
+        chunk_end = chunk_start + chunk_size
+        if chunk_end > riff_end:
+            return None
+        if chunk_id == b"data":
+            return chunk_start
+        offset = chunk_end + (chunk_size & 1)
+    return None
+
+
 def inspect_audio_for_acoustic_threats(
     audio_bytes: bytes,
     *,
@@ -5992,9 +6013,7 @@ def inspect_audio_for_acoustic_threats(
     head_bytes = audio_bytes[3:] if audio_bytes.startswith(b"\xef\xbb\xbf") else audio_bytes
     head_norm = head_bytes[:32].lstrip().lower()
     scan_window = head_bytes[:1024].lower()
-    if any(head_norm.startswith(sig) for sig in _DISALLOWED_NON_AUDIO_PREFIXES) or any(
-        marker in scan_window for marker in _EMBEDDED_POLYGLOT_MARKERS
-    ):
+    if any(head_norm.startswith(sig) for sig in _DISALLOWED_NON_AUDIO_PREFIXES):
         return AcousticSecurityAssessment(
             allowed=False,
             reason="UNSUPPORTED_OR_MALFORMED_AUDIO_CONTAINER",
@@ -6005,7 +6024,24 @@ def inspect_audio_for_acoustic_threats(
         )
 
     container = _detect_audio_container(audio_bytes)
+    # WAV sample bytes are untrusted audio data, so scan only structurally bounded
+    # RIFF metadata; if its structure is malformed, retain the prefix scan.
+    wav_data_offset = _wav_data_offset(audio_bytes) if container == "wav" else None
+    marker_scan = (
+        audio_bytes[:wav_data_offset].lower() if wav_data_offset is not None else scan_window
+    )
+    if any(marker in marker_scan for marker in _EMBEDDED_POLYGLOT_MARKERS):
+        return AcousticSecurityAssessment(
+            allowed=False,
+            reason="UNSUPPORTED_OR_MALFORMED_AUDIO_CONTAINER",
+            sample_rate_hz=None,
+            high_freq_ratio=0.0,
+            clip_ratio=0.0,
+            audio_sha256=audio_sha256,
+        )
+
     wav_bytes: bytes | None = audio_bytes if container == "wav" else None
+    decoded_wav = False
     if container in _COMPRESSED_AUDIO_CONTAINERS and compressed_decoder is not None:
         try:
             decoded = compressed_decoder(audio_bytes)
@@ -6027,6 +6063,7 @@ def inspect_audio_for_acoustic_threats(
                 status_code=413,
             )
         wav_bytes = decoded
+        decoded_wav = True
 
     sample_rate_hz: int | None = None
     hf_ratio = 0.0
@@ -6042,6 +6079,8 @@ def inspect_audio_for_acoustic_threats(
                 sampwidth = wf.getsampwidth()
                 max_frames = min(wf.getnframes(), sample_rate_hz * 120)
                 raw_frames = wf.readframes(max_frames)
+            if decoded_wav and (sampwidth != 2 or channels < 1 or len(raw_frames) < 2 * channels):
+                raise ValueError("decoded audio is not analyzable PCM16 WAV")
             if sampwidth == 2 and channels >= 1 and len(raw_frames) >= 2 * channels:
                 pcm = array.array("h")
                 pcm.frombytes(raw_frames[: (len(raw_frames) // 2) * 2])
@@ -6100,6 +6139,15 @@ def inspect_audio_for_acoustic_threats(
                                 if win_ratio > hf_ratio:
                                     hf_ratio = win_ratio
         except (wave.Error, EOFError, struct.error, ValueError):
+            if decoded_wav:
+                return AcousticSecurityAssessment(
+                    allowed=False,
+                    reason="UNSUPPORTED_OR_MALFORMED_AUDIO_CONTAINER",
+                    sample_rate_hz=None,
+                    high_freq_ratio=0.0,
+                    clip_ratio=0.0,
+                    audio_sha256=audio_sha256,
+                )
             sample_rate_hz = None
 
     if sample_rate_hz is not None and sample_rate_hz >= 36000 and rms >= 0.01 and hf_ratio >= 0.35:
