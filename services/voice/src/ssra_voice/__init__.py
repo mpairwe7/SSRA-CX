@@ -5974,14 +5974,16 @@ def _detect_audio_container(audio_bytes: bytes) -> str | None:
     return None
 
 
-def _wav_data_offset(audio_bytes: bytes) -> int | None:
-    """Return the first PCM payload offset for a structurally bounded RIFF/WAVE file."""
+def _wav_non_audio_chunks(audio_bytes: bytes) -> bytes | None:
+    """Return WAV chunk headers and metadata, excluding every PCM data payload."""
     if len(audio_bytes) < 12 or audio_bytes[:4] != b"RIFF" or audio_bytes[8:12] != b"WAVE":
         return None
     riff_end = int.from_bytes(audio_bytes[4:8], "little") + 8
     if riff_end > len(audio_bytes) or riff_end < 12:
         return None
     offset = 12
+    metadata: list[bytes] = []
+    found_data = False
     while offset + 8 <= riff_end:
         chunk_id = audio_bytes[offset : offset + 4]
         chunk_size = int.from_bytes(audio_bytes[offset + 4 : offset + 8], "little")
@@ -5990,9 +5992,13 @@ def _wav_data_offset(audio_bytes: bytes) -> int | None:
         if chunk_end > riff_end:
             return None
         if chunk_id == b"data":
-            return chunk_start
+            found_data = True
+        else:
+            metadata.extend((audio_bytes[offset:chunk_start], audio_bytes[chunk_start:chunk_end]))
         offset = chunk_end + (chunk_size & 1)
-    return None
+    if offset != riff_end or not found_data:
+        return None
+    return b"".join(metadata)
 
 
 def inspect_audio_for_acoustic_threats(
@@ -6024,12 +6030,10 @@ def inspect_audio_for_acoustic_threats(
         )
 
     container = _detect_audio_container(audio_bytes)
-    # WAV sample bytes are untrusted audio data, so scan only structurally bounded
-    # RIFF metadata; if its structure is malformed, retain the prefix scan.
-    wav_data_offset = _wav_data_offset(audio_bytes) if container == "wav" else None
-    marker_scan = (
-        audio_bytes[:wav_data_offset].lower() if wav_data_offset is not None else scan_window
-    )
+    # WAV sample bytes are untrusted audio data, so scan all structurally bounded
+    # RIFF chunk headers and metadata, including chunks after the PCM payload.
+    wav_metadata = _wav_non_audio_chunks(audio_bytes) if container == "wav" else None
+    marker_scan = wav_metadata.lower() if wav_metadata is not None else scan_window
     if any(marker in marker_scan for marker in _EMBEDDED_POLYGLOT_MARKERS):
         return AcousticSecurityAssessment(
             allowed=False,

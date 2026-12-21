@@ -20,7 +20,7 @@
 
 ## 2. STRIDE Threat Analysis by Architectural Component
 
-The custom OTLP/HTTP exporter now authenticates to the TLS-only production collector with the configured CA and client identity. Collector and Tempo reload the OpenBao-issued 24-hour certificates hourly. Residual risk: a missing or invalid certificate still causes background export failure, so deployment monitoring must confirm collector ingestion. BFF revocation files remain isolated by service-specific persistent volumes and `SSRA_REVOCATION_STORE_PATH` values.
+The custom OTLP/HTTP exporter now authenticates to the TLS-only production collector with the configured CA and client identity. Compose activates the collector, Loki, and Tempo through both the `prod` and `dr` profiles, and they reload OpenBao-issued 24-hour certificates hourly. Residual risk: a missing or invalid certificate still causes background export failure, so deployment monitoring must confirm collector ingestion. BFF revocation files remain isolated by service-specific persistent volumes and `SSRA_REVOCATION_STORE_PATH` values.
 
 | Component | Spoofing | Tampering | Repudiation | Information Disclosure | Denial of Service | Elevation of Privilege |
 |---|---|---|---|---|---|---|

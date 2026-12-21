@@ -958,6 +958,14 @@ def test_phase3_otel_genai_v010_otlp_exporter_and_collector_redaction() -> None:
         assert svc in compose_cfg["services"]
         assert "observability" in compose_cfg["services"][svc]["profiles"]
         assert "@sha256:" in compose_cfg["services"][svc]["image"]
+    prod_compose = yaml.safe_load(
+        (ROOT / "infra" / "compose" / "docker-compose.prod.yml").read_text(encoding="utf-8")
+    )
+    for svc in ("otel-collector", "loki", "tempo"):
+        assert {"prod", "dr"} <= set(prod_compose["services"][svc]["profiles"])
+    for svc in ("api", "agent-runtime"):
+        env = prod_compose["services"][svc]["environment"]
+        assert env["OTEL_EXPORTER_OTLP_ENDPOINT"] == "https://otel-collector:4318"
 
 
 def test_otlp_https_exporter_loads_configured_mtls_material(

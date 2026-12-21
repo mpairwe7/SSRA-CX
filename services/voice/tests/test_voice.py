@@ -2262,6 +2262,17 @@ def test_pt19_acoustic_prefilter_and_telephony_ani_boundary() -> None:
     # These bytes are legitimate PCM16 sample values, not a ZIP container marker.
     marker_samples = inspect_audio_for_acoustic_threats(_make_wav(16000, [0x4B50, 0x0403]))
     assert marker_samples.allowed is True and marker_samples.sample_rate_hz == 16000
+    base_wav = _make_wav(16000, [0, 0])
+    trailing_metadata = b"JUNK" + len(b"<script>").to_bytes(4, "little") + b"<script>"
+    wav_with_trailing_metadata = (
+        base_wav[:4]
+        + (len(base_wav) + len(trailing_metadata) - 8).to_bytes(4, "little")
+        + base_wav[8:]
+        + trailing_metadata
+    )
+    trailing_metadata_res = inspect_audio_for_acoustic_threats(wav_with_trailing_metadata)
+    assert trailing_metadata_res.allowed is False
+    assert trailing_metadata_res.reason == "UNSUPPORTED_OR_MALFORMED_AUDIO_CONTAINER"
     malformed_riff = (
         b"RIFF"
         + (16).to_bytes(4, "little")

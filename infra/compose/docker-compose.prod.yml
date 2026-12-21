@@ -475,6 +475,7 @@ services:
           pids: 128
 
   otel-collector:
+    profiles: ["observability", "prod", "dr"]
     command: ["--config=/etc/otelcol/config-prod-tls.yaml"]
     volumes:
       - ../observability/otel-collector-prod-tls.yaml:/etc/otelcol/config-prod-tls.yaml:ro
@@ -483,6 +484,7 @@ services:
       - data_net
 
   loki:
+    profiles: ["observability", "prod", "dr"]
     command: ["-config.file=/etc/loki/prod-tls.yaml"]
     volumes:
       - ../observability/loki-prod-tls.yaml:/etc/loki/prod-tls.yaml:ro
@@ -491,6 +493,7 @@ services:
       - data_net
 
   tempo:
+    profiles: ["observability", "prod", "dr"]
     command: ["-config.file=/etc/tempo/prod-tls.yaml"]
     volumes:
       - ../observability/tempo-prod-tls.yaml:/etc/tempo/prod-tls.yaml:ro
