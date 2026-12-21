@@ -157,7 +157,7 @@ services:
   #     --scale sunflower-llm=0 up -d
   # `--guided-decoding-backend` was removed upstream; vLLM's structured-output backend defaults to xgrammar.
   vllm-sovereign:
-    image: vllm/vllm-openai:v0.33.0@sha256:d825baf9ce4b1b6bfc5ecc7b79880c7e6748c65a72d697ce3d47607aafa84c6e
+    image: vllm/vllm-openai:v0.35.0@sha256:626d4b152473e627bf5e90e91e4e37a654e9e3701c27926e89acec55a6cc3c56
     profiles: ["vllm-fp8"]
     command:
       - "--model"
