@@ -637,9 +637,32 @@ def _run_node_bff_live_dast(repo_root: Path) -> None:
             if code == 403:
                 assert "PUBLIC_BFF_ROUTE_NOT_ALLOWED" in body
 
-        # 2. Disallowed HTTP methods (PUT on web BFF, DELETE on console BFF) rejected with 405
-        put_code, _, _ = _http_probe(f"{web_base}/healthz", method="PUT")
-        assert put_code == 405, f"DAST-10 failed: public BFF PUT /healthz returned {put_code}"
+        for bad_method, target_path in (
+            ("PUT", "/healthz"),
+            ("DELETE", "/api/turns"),
+            ("GET", "/api/turns"),
+        ):
+            m_code, _, _ = _http_probe(f"{web_base}{target_path}", method=bad_method)
+            assert m_code == 405, (
+                f"DAST-10 failed: public BFF {bad_method} {target_path} returned {m_code}"
+            )
+        opt_api_code, opt_api_hdrs, _ = _http_probe(f"{web_base}/api/turns", method="OPTIONS")
+        assert opt_api_code == 204 and opt_api_hdrs.get("allow") == "POST, OPTIONS", (
+            f"DAST-10 failed: OPTIONS /api/turns returned {opt_api_code} Allow={opt_api_hdrs.get('allow')}"
+        )
+        opt_spa_code, opt_spa_hdrs, _ = _http_probe(f"{web_base}/en", method="OPTIONS")
+        assert opt_spa_code == 204 and opt_spa_hdrs.get("allow") == "GET, HEAD, OPTIONS", (
+            f"DAST-10 failed: OPTIONS /en returned {opt_spa_code} Allow={opt_spa_hdrs.get('allow')}"
+        )
+        for hidden_method, hidden_path in (
+            ("POST", "/mcp"),
+            ("GET", "/a2a/v1"),
+            ("GET", "/api/nonexistent"),
+        ):
+            h_code, h_hdrs, _ = _http_probe(f"{web_base}{hidden_path}", method=hidden_method)
+            assert h_code == 404 and "application/json" in h_hdrs.get("content-type", ""), (
+                f"DAST-10 failed: public BFF {hidden_method} {hidden_path} returned {h_code} ({h_hdrs.get('content-type')})"
+            )
         con_del_code, _, _ = _http_probe(f"{con_base}/healthz", method="DELETE")
         assert con_del_code == 405, (
             f"DAST-10 failed: console BFF DELETE /healthz returned {con_del_code}"

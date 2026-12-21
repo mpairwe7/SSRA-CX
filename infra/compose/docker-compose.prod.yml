@@ -217,6 +217,10 @@ services:
       SSRA_VALKEY_CA_FILE: /run/pki/ca.crt
       SSRA_VALKEY_CLIENT_CERT_FILE: /run/pki/client.crt
       SSRA_VALKEY_CLIENT_KEY_FILE: /run/pki/client.key
+      OTEL_EXPORTER_OTLP_ENDPOINT: https://otel-collector:4318
+      OTEL_EXPORTER_OTLP_CERTIFICATE: /run/pki/ca.crt
+      OTEL_EXPORTER_OTLP_CLIENT_CERTIFICATE: /run/pki/client.crt
+      OTEL_EXPORTER_OTLP_CLIENT_KEY: /run/pki/client.key
     secrets:
       - postgres_password
       - openbao_transit_key
@@ -225,9 +229,9 @@ services:
     volumes:
       - ${SSRA_PKI_DIR:-/run/ssra-pki}/api:/run/pki:ro
     networks:
-      - edge_net
-      - sovereign_internal_net
-      - data_net
+      edge_net: {}
+      sovereign_internal_net: {}
+      data_net: {}
     deploy:
       resources:
         limits:
@@ -338,6 +342,10 @@ services:
       SSRA_VALKEY_CA_FILE: /run/pki/ca.crt
       SSRA_VALKEY_CLIENT_CERT_FILE: /run/pki/client.crt
       SSRA_VALKEY_CLIENT_KEY_FILE: /run/pki/client.key
+      OTEL_EXPORTER_OTLP_ENDPOINT: https://otel-collector:4318
+      OTEL_EXPORTER_OTLP_CERTIFICATE: /run/pki/ca.crt
+      OTEL_EXPORTER_OTLP_CLIENT_CERTIFICATE: /run/pki/client.crt
+      OTEL_EXPORTER_OTLP_CLIENT_KEY: /run/pki/client.key
     secrets:
       - openbao_transit_key
       - openbao_token
@@ -345,9 +353,9 @@ services:
     volumes:
       - ${SSRA_PKI_DIR:-/run/ssra-pki}/agent-runtime:/run/pki:ro
     networks:
-      - sovereign_internal_net
-      - data_net
-      - ai_net
+      sovereign_internal_net: {}
+      data_net: {}
+      ai_net: {}
     deploy:
       resources:
         limits:
@@ -436,16 +444,87 @@ services:
           memory: 1G
           pids: 256
 
+  frontend:
+    environment:
+      SSRA_REVOCATION_STORE_PATH: /var/run/ssra-revocations/web-revocations.json
+    volumes:
+      - frontend_revocation_state:/var/run/ssra-revocations:rw
+    networks:
+      edge_net: {}
+      auth_net: {}
+    deploy:
+      resources:
+        limits:
+          cpus: "1.0"
+          memory: 512M
+          pids: 128
+
+  console:
+    environment:
+      SSRA_REVOCATION_STORE_PATH: /var/run/ssra-revocations/console-revocations.json
+    volumes:
+      - console_revocation_state:/var/run/ssra-revocations:rw
+    networks:
+      - edge_net
+      - auth_net
+    deploy:
+      resources:
+        limits:
+          cpus: "1.0"
+          memory: 512M
+          pids: 128
+
+  otel-collector:
+    profiles: ["observability", "prod", "dr"]
+    command: ["--config=/etc/otelcol/config-prod-tls.yaml"]
+    volumes:
+      - ../observability/otel-collector-prod-tls.yaml:/etc/otelcol/config-prod-tls.yaml:ro
+      - ${SSRA_PKI_DIR:-/run/ssra-pki}/otel-collector:/run/pki:ro
+    networks:
+      - data_net
+
+  loki:
+    profiles: ["observability", "prod", "dr"]
+    command: ["-config.file=/etc/loki/prod-tls.yaml"]
+    volumes:
+      - ../observability/loki-prod-tls.yaml:/etc/loki/prod-tls.yaml:ro
+      - ${SSRA_PKI_DIR:-/run/ssra-pki}/loki:/run/pki:ro
+    networks:
+      - data_net
+
+  tempo:
+    profiles: ["observability", "prod", "dr"]
+    command: ["-config.file=/etc/tempo/prod-tls.yaml"]
+    volumes:
+      - ../observability/tempo-prod-tls.yaml:/etc/tempo/prod-tls.yaml:ro
+      - ${SSRA_PKI_DIR:-/run/ssra-pki}/tempo:/run/pki:ro
+    networks:
+      - data_net
+
+  prometheus:
+    networks:
+      - data_net
+
 networks:
+  edge_net:
+    driver: bridge
+    driver_opts:
+      com.docker.network.bridge.name: br-edge
   data_net:
     driver: bridge
     internal: true
+    driver_opts:
+      com.docker.network.bridge.name: br-data
   auth_net:
     driver: bridge
     internal: true
+    driver_opts:
+      com.docker.network.bridge.name: br-auth
   ai_net:
     driver: bridge
     internal: true
+    driver_opts:
+      com.docker.network.bridge.name: br-ai
 
 secrets:
   postgres_password:
@@ -467,4 +546,8 @@ volumes:
   wal_stream:
     driver: local
   valkey_data:
+    driver: local
+  frontend_revocation_state:
+    driver: local
+  console_revocation_state:
     driver: local

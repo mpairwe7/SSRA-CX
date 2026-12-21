@@ -99,3 +99,21 @@ template {
   perms       = "0444"
   contents    = "{{ with pkiCert \"pki_int/issue/ssra-internal-24h\" \"common_name=ssra\" \"ttl=24h\" }}{{ .Cert }}\n{{ .CA }}{{ .Key | writeToFile \"/run/ssra-pki/wal-archiver/wal-archiver.key\" \"999\" \"999\" \"0400\" }}{{ .CA | writeToFile \"/run/ssra-pki/wal-archiver/ca.crt\" \"\" \"\" \"0444\" }}{{ end }}"
 }
+
+template {
+  destination = "/run/ssra-pki/otel-collector/client.crt"
+  perms       = "0444"
+  contents    = "{{ with pkiCert \"pki_int/issue/ssra-internal-24h\" \"common_name=otel-collector\" \"ttl=24h\" }}{{ .Cert }}\n{{ .CA }}{{ .Key | writeToFile \"/run/ssra-pki/otel-collector/client.key\" \"10001\" \"10001\" \"0400\" }}{{ .CA | writeToFile \"/run/ssra-pki/otel-collector/ca.crt\" \"\" \"\" \"0444\" }}{{ end }}"
+}
+
+template {
+  destination = "/run/ssra-pki/loki/loki.crt"
+  perms       = "0444"
+  contents    = "{{ with pkiCert \"pki_int/issue/ssra-internal-24h\" \"common_name=loki\" \"ttl=24h\" }}{{ .Cert }}\n{{ .CA }}{{ .Key | writeToFile \"/run/ssra-pki/loki/loki.key\" \"10001\" \"10001\" \"0400\" }}{{ .CA | writeToFile \"/run/ssra-pki/loki/ca.crt\" \"\" \"\" \"0444\" }}{{ end }}"
+}
+
+template {
+  destination = "/run/ssra-pki/tempo/tempo.crt"
+  perms       = "0444"
+  contents    = "{{ with pkiCert \"pki_int/issue/ssra-internal-24h\" \"common_name=tempo\" \"ttl=24h\" }}{{ .Cert }}\n{{ .CA }}{{ .Key | writeToFile \"/run/ssra-pki/tempo/tempo.key\" \"10001\" \"10001\" \"0400\" }}{{ .CA | writeToFile \"/run/ssra-pki/tempo/ca.crt\" \"\" \"\" \"0444\" }}{{ end }}"
+}

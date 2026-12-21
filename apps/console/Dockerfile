@@ -14,7 +14,10 @@ ENV NODE_ENV=production \
     INTERNAL_API_URL=$INTERNAL_API_URL
 
 RUN addgroup -g 10001 -S ssra && \
-    adduser -u 10001 -S ssra -G ssra
+    adduser -u 10001 -S ssra -G ssra && \
+    mkdir -p /var/run/ssra-revocations && \
+    chown 10001:10001 /var/run/ssra-revocations && \
+    chmod 0700 /var/run/ssra-revocations
 
 WORKDIR /app
 COPY --chown=10001:10001 package.json pnpm-lock.yaml pnpm-workspace.yaml ./
