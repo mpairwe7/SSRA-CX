@@ -19,10 +19,11 @@ uv run python tools/run_dr_restore_drill.py
 
 ## 2. Production NCA Quarterly Docker Compose Restore Procedure
 
-1. **Pre-Restore Secrets, PKI & OpenTofu Prerequisites (`PT-06`, `PT-09`):**
-   - Start OpenBao Agent (`infra/openbao/openbao-agent.hcl`) via SPIFFE JWT auth to render `0400` file secrets under `${SSRA_SECRETS_DIR:-/run/ssra-secrets}` (`postgres_password`, `keycloak_admin_password`, `openbao_transit_key`, `openbao_token`, `valkey_password`, `valkey_acl`) and short-lived 24 h TLS 1.3 leaf certs + consumer-owned `0400` keys under `${SSRA_PKI_DIR:-/run/ssra-pki}/{postgres,wal-archiver,valkey,nats,api,agent-runtime,agentgateway,keycloak}`.
+1. **Pre-Restore Secrets, PKI, Firewall & OpenTofu Prerequisites (`PT-06`, `PT-09`):**
+   - Start OpenBao Agent (`infra/openbao/openbao-agent.hcl`) via SPIFFE JWT auth to render `0400` file secrets under `${SSRA_SECRETS_DIR:-/run/ssra-secrets}` (`postgres_password`, `keycloak_admin_password`, `openbao_transit_key`, `openbao_token`, `valkey_password`, `valkey_acl`) and short-lived 24 h TLS 1.3 leaf certs + consumer-owned `0400` keys under `${SSRA_PKI_DIR:-/run/ssra-pki}/{postgres,wal-archiver,valkey,nats,api,agent-runtime,agentgateway,keycloak,otel-collector,loki,tempo}`.
+   - Validate and load the host micro-segmentation policy (`nft -c -f infra/edge/nftables-sovereign.conf && nft -f infra/edge/nftables-sovereign.conf`) matching the pinned Compose bridge interfaces (`br-edge`, `br-data`, `br-auth`, `br-ai`).
    - Supply an HSM/OpenBao-managed `TF_VAR_state_encryption_passphrase` (minimum 32 characters) before running OpenTofu 1.8+ `plan`/`apply` against `infra/tofu/main.tf` (AES-GCM `state` & `plan` encryption enforced).
-   - Ensure `valkey_data` mounts at `/var/lib/valkey` (matching `--dir /var/lib/valkey --appendonly yes` in `docker-compose.prod.yml`) so Valkey replay/revocation state survives container restarts without colliding with the dev `/data` tmpfs.
+   - Ensure `valkey_data` mounts at `/var/lib/valkey` (matching `--dir /var/lib/valkey --appendonly yes` in `docker-compose.prod.yml`) and isolated `frontend_revocation_state` / `console_revocation_state` volumes mount at `/var/run/ssra-revocations` (pre-created `10001:10001` `0700` in the BFF Dockerfiles) so replay and logout revocation state survive container restarts.
 2. **Provision Secondary NCA Host & Verify Signed Container Images (`infra/compose/docker-compose.prod.yml`):**
    - Verify Cosign image digests and the CycloneDX 1.6 Software + AI/ML-BOM (`infra/observability/cyclonedx-sbom.json`), then start the standby Docker Compose stack on the secondary NCA host:
      ```bash

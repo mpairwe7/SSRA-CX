@@ -2260,6 +2260,84 @@ def test_pt19_acoustic_prefilter_and_telephony_ani_boundary() -> None:
     non_wav = inspect_audio_for_acoustic_threats(b"RIFF\x00\x00\x00\x00WAVEbad")
     assert non_wav.allowed is True and non_wav.sample_rate_hz is None
 
+    antiphase_stereo: list[int] = []
+    for _ in range(1600):
+        antiphase_stereo.extend([32767, -32767])
+    antiphase_res = inspect_audio_for_acoustic_threats(
+        _make_wav(16000, antiphase_stereo, channels=2)
+    )
+    assert antiphase_res.allowed is False and antiphase_res.reason == "ADVERSARIAL_HARD_CLIPPING"
+
+    for polyglot in (
+        b"  <script>alert(1)</script>",
+        b"\xef\xbb\xbf<script>alert(1)</script>",
+        b"<?xml version='1.0'?><svg/>",
+        b"%PDF-1.7\n",
+        b"\x7fELF\x02\x01\x01",
+        b"PK\x03\x04zip",
+        b"ID3" + (b"\x00" * 16) + b"%PDF-1.7",
+    ):
+        poly_res = inspect_audio_for_acoustic_threats(polyglot)
+        assert poly_res.allowed is False
+        assert poly_res.reason == "UNSUPPORTED_OR_MALFORMED_AUDIO_CONTAINER"
+
+    ogg_stub = b"OggS" + (b"\x01" * 128)
+    webm_stub = b"\x1a\x45\xdf\xa3" + (b"\x02" * 128)
+    flac_stub = b"fLaC" + (b"\x03" * 128)
+    mp3_stub = b"ID3" + (b"\x04" * 128)
+    mp4_stub = b"\x00\x00\x00\x18ftypM4A " + (b"\x05" * 128)
+    for stub in (webm_stub, flac_stub, mp3_stub, mp4_stub):
+        assert inspect_audio_for_acoustic_threats(stub).allowed is True
+    assert inspect_audio_for_acoustic_threats(ogg_stub, replay_store=replay_store).allowed is True
+    ogg_replay = inspect_audio_for_acoustic_threats(ogg_stub, replay_store=replay_store)
+    assert ogg_replay.allowed is False and ogg_replay.reason == "AUDIO_REPLAY_DETECTED"
+    decoded_ultra = inspect_audio_for_acoustic_threats(
+        webm_stub, compressed_decoder=lambda _b: ultrasonic_20k
+    )
+    assert (
+        decoded_ultra.allowed is False and decoded_ultra.reason == "ULTRASONIC_ADVERSARIAL_CARRIER"
+    )
+    with pytest.raises(SSRAError, match="ULTRASONIC_ADVERSARIAL_CARRIER"):
+        transcribe_with_cloudflare_fallback(
+            webm_stub,
+            locale=LocaleCode.EN,
+            local_transcriber=_should_not_run,
+            env={},
+            compressed_decoder=lambda _b: ultrasonic_20k,
+        )
+    decoded_clean = inspect_audio_for_acoustic_threats(
+        mp4_stub, compressed_decoder=lambda _b: clean_440
+    )
+    assert decoded_clean.allowed is True and decoded_clean.sample_rate_hz == 48000
+    assert (
+        inspect_audio_for_acoustic_threats(
+            mp4_stub, replay_store=replay_store, compressed_decoder=lambda _b: silence_wav
+        ).allowed
+        is True
+    )
+    assert (
+        inspect_audio_for_acoustic_threats(
+            mp4_stub, replay_store=replay_store, compressed_decoder=lambda _b: silence_wav
+        ).allowed
+        is True
+    )
+
+    def _boom_decoder(_b: bytes) -> bytes | None:
+        raise ValueError("corrupt frame")
+
+    bad_dec = inspect_audio_for_acoustic_threats(webm_stub, compressed_decoder=_boom_decoder)
+    assert bad_dec.allowed is False and bad_dec.reason == "UNSUPPORTED_OR_MALFORMED_AUDIO_CONTAINER"
+    from ssra_voice import MAX_DECODED_PCM_BYTES
+
+    with pytest.raises(SSRAError) as exc_dec_big:
+        inspect_audio_for_acoustic_threats(
+            webm_stub,
+            compressed_decoder=lambda _b: (
+                b"RIFF\x00\x00\x00\x00WAVE" + (b"\x00" * MAX_DECODED_PCM_BYTES)
+            ),
+        )
+    assert exc_dec_big.value.status_code == 413
+
     assert (
         validate_telephony_auth_boundary(
             requested_tier=RiskTier.T0,

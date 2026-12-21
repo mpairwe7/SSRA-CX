@@ -5933,13 +5933,55 @@ def _biquad_highpass_energy_ratio(
     return min(1.0, hp_sq / total_sq)
 
 
+_COMPRESSED_AUDIO_CONTAINERS = frozenset({"ogg", "webm", "flac", "mp3", "mp4"})
+_MP4_AUDIO_BRANDS = frozenset({b"M4A ", b"M4B ", b"mp41", b"mp42", b"isom"})
+_DISALLOWED_NON_AUDIO_PREFIXES = (
+    b"<!doctype",
+    b"<html",
+    b"<script",
+    b"<svg",
+    b"<?xml",
+    b"#!/",
+    b"%pdf-",
+    b"\x7felf",
+    b"pk\x03\x04",
+    b"mz",
+)
+_EMBEDDED_POLYGLOT_MARKERS = (b"%pdf-", b"<script", b"pk\x03\x04")
+
+
+def _detect_audio_container(audio_bytes: bytes) -> str | None:
+    if len(audio_bytes) >= 12 and audio_bytes[:4] == b"RIFF" and audio_bytes[8:12] == b"WAVE":
+        return "wav"
+    if audio_bytes.startswith(b"OggS"):
+        return "ogg"
+    if audio_bytes.startswith(b"\x1a\x45\xdf\xa3"):
+        return "webm"
+    if audio_bytes.startswith(b"fLaC"):
+        return "flac"
+    if audio_bytes.startswith(b"ID3") or (
+        len(audio_bytes) >= 2
+        and audio_bytes[0] == 0xFF
+        and (audio_bytes[1] & 0xE6) in (0xE2, 0xE4, 0xE6, 0xF2, 0xF4, 0xF6)
+    ):
+        return "mp3"
+    if (
+        len(audio_bytes) >= 12
+        and audio_bytes[4:8] == b"ftyp"
+        and audio_bytes[8:12] in _MP4_AUDIO_BRANDS
+    ):
+        return "mp4"
+    return None
+
+
 def inspect_audio_for_acoustic_threats(
     audio_bytes: bytes,
     *,
     replay_store: SecurityReplayStore | None = None,
     replay_ttl_seconds: int = 300,
+    compressed_decoder: Callable[[bytes], bytes | None] | None = None,
 ) -> AcousticSecurityAssessment:
-    """Screen raw PCM16 WAV audio ahead of Whisper for ultrasonic >16 kHz carriers, hard-clipping saturation, and clip replay."""
+    """Screen WAV and decoded compressed audio ahead of Whisper for polyglots, ultrasonic >16 kHz carriers, hard clipping, and replay."""
     if len(audio_bytes) > MAX_COMPRESSED_AUDIO_BYTES:
         raise SSRAError(
             McpErrorCode.VALIDATION_FAILED,
@@ -5947,14 +5989,54 @@ def inspect_audio_for_acoustic_threats(
             status_code=413,
         )
     audio_sha256 = hashlib.sha256(audio_bytes).hexdigest()
+    head_bytes = audio_bytes[3:] if audio_bytes.startswith(b"\xef\xbb\xbf") else audio_bytes
+    head_norm = head_bytes[:32].lstrip().lower()
+    scan_window = head_bytes[:1024].lower()
+    if any(head_norm.startswith(sig) for sig in _DISALLOWED_NON_AUDIO_PREFIXES) or any(
+        marker in scan_window for marker in _EMBEDDED_POLYGLOT_MARKERS
+    ):
+        return AcousticSecurityAssessment(
+            allowed=False,
+            reason="UNSUPPORTED_OR_MALFORMED_AUDIO_CONTAINER",
+            sample_rate_hz=None,
+            high_freq_ratio=0.0,
+            clip_ratio=0.0,
+            audio_sha256=audio_sha256,
+        )
+
+    container = _detect_audio_container(audio_bytes)
+    wav_bytes: bytes | None = audio_bytes if container == "wav" else None
+    if container in _COMPRESSED_AUDIO_CONTAINERS and compressed_decoder is not None:
+        try:
+            decoded = compressed_decoder(audio_bytes)
+        except Exception:
+            decoded = None
+        if not decoded or _detect_audio_container(decoded) != "wav":
+            return AcousticSecurityAssessment(
+                allowed=False,
+                reason="UNSUPPORTED_OR_MALFORMED_AUDIO_CONTAINER",
+                sample_rate_hz=None,
+                high_freq_ratio=0.0,
+                clip_ratio=0.0,
+                audio_sha256=audio_sha256,
+            )
+        if len(decoded) > MAX_DECODED_PCM_BYTES:
+            raise SSRAError(
+                McpErrorCode.VALIDATION_FAILED,
+                f"Decoded audio payload exceeds maximum {MAX_DECODED_PCM_BYTES} bytes",
+                status_code=413,
+            )
+        wav_bytes = decoded
+
     sample_rate_hz: int | None = None
     hf_ratio = 0.0
     clip_ratio = 0.0
     rms = 0.0
+    peak_rms = 0.0
 
-    if audio_bytes.startswith(b"RIFF") and audio_bytes[8:12] == b"WAVE":
+    if wav_bytes is not None:
         try:
-            with wave.open(io.BytesIO(audio_bytes), "rb") as wf:
+            with wave.open(io.BytesIO(wav_bytes), "rb") as wf:
                 sample_rate_hz = wf.getframerate()
                 channels = wf.getnchannels()
                 sampwidth = wf.getsampwidth()
@@ -5968,6 +6050,7 @@ def inspect_audio_for_acoustic_threats(
                 frame_count = len(pcm) // channels
                 stride = max(1, frame_count // 160_000)
                 sq_sum = 0.0
+                peak_sq_sum = 0.0
                 clipped = 0
                 sampled_count = 0
                 mixed: list[float] = []
@@ -5981,14 +6064,17 @@ def inspect_audio_for_acoustic_threats(
                         if abs(val) > ch_peak:
                             ch_peak = abs(val)
                     fs = (ch_sum / channels) / 32768.0
+                    pk = ch_peak / 32768.0
                     if stride == 1:
                         mixed.append(fs)
                     sq_sum += fs * fs
+                    peak_sq_sum += pk * pk
                     if ch_peak >= 32700:
                         clipped += 1
                     sampled_count += 1
                 if sampled_count:
                     rms = math.sqrt(sq_sum / sampled_count)
+                    peak_rms = math.sqrt(peak_sq_sum / sampled_count)
                     clip_ratio = clipped / sampled_count
                     if sample_rate_hz >= 36000 and rms >= 0.01:
                         if stride == 1:
@@ -6025,7 +6111,7 @@ def inspect_audio_for_acoustic_threats(
             clip_ratio=round(clip_ratio, 4),
             audio_sha256=audio_sha256,
         )
-    if rms >= 0.05 and clip_ratio >= 0.50:
+    if peak_rms >= 0.05 and clip_ratio >= 0.50:
         return AcousticSecurityAssessment(
             allowed=False,
             reason="ADVERSARIAL_HARD_CLIPPING",
@@ -6034,7 +6120,12 @@ def inspect_audio_for_acoustic_threats(
             clip_ratio=round(clip_ratio, 4),
             audio_sha256=audio_sha256,
         )
-    if replay_store is not None and sample_rate_hz is not None and rms >= 0.005:
+    replay_eligible = (
+        rms >= 0.005
+        if sample_rate_hz is not None
+        else (container in _COMPRESSED_AUDIO_CONTAINERS and len(audio_bytes) >= 64)
+    )
+    if replay_store is not None and replay_eligible:
         if not replay_store.consume_single_use(
             "voice_audio_replay", audio_sha256, max(1, replay_ttl_seconds)
         ):
@@ -6095,6 +6186,7 @@ def transcribe_with_cloudflare_fallback(
     local_transcriber: Callable[[bytes, str], str] | None = None,
     env: Mapping[str, str] | None = None,
     replay_store: SecurityReplayStore | None = None,
+    compressed_decoder: Callable[[bytes], bytes | None] | None = None,
 ) -> dict[str, Any]:
     """Transcribe speech preferring local sovereign ASR first, falling back to Cloudflare Workers AI (`@cf/openai/whisper-large-v3-turbo` -> `@cf/openai/whisper`)."""
     import httpx
@@ -6103,7 +6195,11 @@ def transcribe_with_cloudflare_fallback(
         compressed_bytes=len(audio_bytes),
         duration_seconds=duration_seconds,
     )
-    acoustic = inspect_audio_for_acoustic_threats(audio_bytes, replay_store=replay_store)
+    acoustic = inspect_audio_for_acoustic_threats(
+        audio_bytes,
+        replay_store=replay_store,
+        compressed_decoder=compressed_decoder,
+    )
     if not acoustic.allowed:
         raise SSRAError(
             McpErrorCode.NOT_AUTHORIZED,

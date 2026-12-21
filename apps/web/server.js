@@ -112,7 +112,17 @@ const RND_DISCLOSURES = Object.freeze({
 });
 const VALID_HOST_RE = /^[A-Za-z0-9.[\]:-]+$/;
 const VALID_OPAQUE_HEADER_RE = /^[\x21-\x7e]{1,128}$/;
-const ALLOWED_METHODS = new Set(["GET", "HEAD", "POST", "DELETE", "OPTIONS"]);
+const ALLOWED_METHODS = new Set(["GET", "HEAD", "POST", "OPTIONS"]);
+const KNOWN_WEB_API_METHODS = Object.freeze({
+  "/api/status": "GET, HEAD",
+  "/api/voice/status": "GET, HEAD",
+  "/api/turns": "POST",
+  "/api/chat/stream": "POST",
+  "/api/voice/tts": "POST",
+  "/api/voice/asr": "POST",
+  "/api/voice/receptionist/turn": "POST",
+  "/api/auth/backchannel-logout": "POST",
+});
 // Mirrors the runtime's thread-id rule so malformed ids fail here with a 400.
 const SAFE_THREAD_ID_RE = /^[A-Za-z0-9_:-]{1,128}$/;
 
@@ -7778,7 +7788,8 @@ const server = http.createServer(async (req, res) => {
   if (!ALLOWED_METHODS.has(method)) {
     res.writeHead(405, {
       "Content-Type": "application/json",
-      Allow: "GET, HEAD, POST, DELETE, OPTIONS",
+      Allow: "GET, HEAD, POST, OPTIONS",
+      "Cache-Control": "no-store",
       ...secHeaders,
     });
     res.end(JSON.stringify({ error: "METHOD_NOT_ALLOWED" }));
@@ -8631,7 +8642,16 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
-  if (pathname === "/metrics" || pathname === "/openapi.json") {
+  if (
+    pathname === "/metrics" ||
+    pathname === "/openapi.json" ||
+    pathname === "/mcp" ||
+    pathname.startsWith("/mcp/") ||
+    pathname === "/a2a" ||
+    pathname.startsWith("/a2a/") ||
+    pathname === "/internal" ||
+    pathname.startsWith("/internal/")
+  ) {
     res.writeHead(404, {
       "Content-Type": "application/json",
       "Cache-Control": "no-store",
@@ -8929,8 +8949,15 @@ const server = http.createServer(async (req, res) => {
   }
 
   if (pathname.startsWith("/v1/")) {
-    // The public browser may submit feedback only. Chat requests go through the
-    // subject-stripping /api/turns BFF; other runtime and staff paths are private.
+    if (pathname === "/v1/analytics/feedback" && method === "OPTIONS") {
+      res.writeHead(204, {
+        Allow: "POST, OPTIONS",
+        "Cache-Control": "no-store",
+        ...secHeaders,
+      });
+      res.end();
+      return;
+    }
     if (pathname !== "/v1/analytics/feedback" || method !== "POST") {
       res.writeHead(403, {
         "Content-Type": "application/json",
@@ -8976,6 +9003,58 @@ const server = http.createServer(async (req, res) => {
       res.writeHead(code, { "Content-Type": "application/json", ...secHeaders });
       res.end(JSON.stringify({ error: "UPSTREAM_V1_PROXY_ERROR" }));
     }
+    return;
+  }
+
+  if (pathname === "/api" || pathname.startsWith("/api/")) {
+    const allowedApiMethods = KNOWN_WEB_API_METHODS[pathname];
+    if (allowedApiMethods) {
+      const allowHeader = `${allowedApiMethods}, OPTIONS`;
+      if (method === "OPTIONS") {
+        res.writeHead(204, {
+          Allow: allowHeader,
+          "Cache-Control": "no-store",
+          ...secHeaders,
+        });
+        res.end();
+        return;
+      }
+      res.writeHead(405, {
+        "Content-Type": "application/json",
+        Allow: allowHeader,
+        "Cache-Control": "no-store",
+        ...secHeaders,
+      });
+      res.end(method === "HEAD" ? undefined : JSON.stringify({ error: "METHOD_NOT_ALLOWED" }));
+      return;
+    }
+    res.writeHead(404, {
+      "Content-Type": "application/json",
+      "Cache-Control": "no-store",
+      ...secHeaders,
+    });
+    res.end(method === "HEAD" ? undefined : JSON.stringify({ error: "API_ROUTE_NOT_FOUND" }));
+    return;
+  }
+
+  if (method === "OPTIONS") {
+    res.writeHead(204, {
+      Allow: "GET, HEAD, OPTIONS",
+      "Cache-Control": "no-store",
+      ...secHeaders,
+    });
+    res.end();
+    return;
+  }
+
+  if (!isGetOrHead) {
+    res.writeHead(405, {
+      "Content-Type": "application/json",
+      Allow: "GET, HEAD, OPTIONS",
+      "Cache-Control": "no-store",
+      ...secHeaders,
+    });
+    res.end(JSON.stringify({ error: "METHOD_NOT_ALLOWED" }));
     return;
   }
 

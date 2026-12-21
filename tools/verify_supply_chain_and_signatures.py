@@ -870,6 +870,69 @@ def main() -> None:
     )
     tofu_root = (ROOT / "infra" / "tofu" / "main.tf").read_text(encoding="utf-8")
     verify_tofu_encryption_config(tofu_root)
+
+    rev_paths: set[str] = set()
+    for bff_svc in ("frontend", "console"):
+        svc_env = prod_compose.get("services", {}).get(bff_svc, {}).get("environment", {})
+        rev_path = str(svc_env.get("SSRA_REVOCATION_STORE_PATH", ""))
+        assert rev_path.startswith("/var/run/ssra-revocations/"), (
+            f"docker-compose.prod.yml service '{bff_svc}' must configure durable SSRA_REVOCATION_STORE_PATH"
+        )
+        rev_paths.add(rev_path)
+    assert len(rev_paths) == 2, (
+        "frontend and console must use isolated SSRA_REVOCATION_STORE_PATH files"
+    )
+    space_start_txt = (ROOT / "infra" / "space" / "start.sh").read_text(encoding="utf-8")
+    assert "SSRA_REVOCATION_STORE_PATH=" in space_start_txt, (
+        "infra/space/start.sh must wire SSRA_REVOCATION_STORE_PATH into apps/web/server.js"
+    )
+    nft_path = ROOT / "infra" / "edge" / "nftables-sovereign.conf"
+    nft_text = nft_path.read_text(encoding="utf-8")
+    assert (
+        nft_path.is_file()
+        and "chain ssra_tier_isolation" in nft_text
+        and "counter drop" in nft_text
+        and "flush table inet ssra_sovereign_segmentation" in nft_text
+    ), (
+        "infra/edge/nftables-sovereign.conf must define idempotent ssra_tier_isolation with counter drop"
+    )
+    otel_prod_cfg = yaml.safe_load(
+        (ROOT / "infra" / "observability" / "otel-collector-prod-tls.yaml").read_text(
+            encoding="utf-8"
+        )
+    )
+    assert "memory_limiter" in otel_prod_cfg.get("processors", {}), (
+        "otel-collector-prod-tls.yaml must configure memory_limiter processor"
+    )
+    assert (
+        otel_prod_cfg.get("exporters", {}).get("otlphttp/loki", {}).get("endpoint")
+        == "https://loki:3100/otlp"
+        and otel_prod_cfg.get("exporters", {})
+        .get("otlphttp/loki", {})
+        .get("tls", {})
+        .get("min_version")
+        == "1.3"
+        and otel_prod_cfg.get("exporters", {})
+        .get("otlp/tempo", {})
+        .get("tls", {})
+        .get("min_version")
+        == "1.3"
+    ), "otel-collector-prod-tls.yaml must enforce TLS 1.3 mTLS for both Loki and Tempo exporters"
+    for obs_name in ("loki-prod-tls.yaml", "tempo-prod-tls.yaml"):
+        obs_cfg = yaml.safe_load(
+            (ROOT / "infra" / "observability" / obs_name).read_text(encoding="utf-8")
+        )
+        srv_cfg = obs_cfg.get("server", {})
+        tls_cfg = srv_cfg.get("http_tls_config", {})
+        assert srv_cfg.get("tls_min_version") == "VersionTLS13", (
+            f"{obs_name} must set server.tls_min_version: VersionTLS13"
+        )
+        assert "min_version" not in tls_cfg, (
+            f"{obs_name} must not nest min_version inside server.http_tls_config (invalid dskit key)"
+        )
+        assert tls_cfg.get("client_auth_type") == "RequireAndVerifyClientCert", (
+            f"{obs_name} must require mTLS client certificates"
+        )
     _digest_re = re.compile(r"^[^@\s]+@sha256:[0-9a-f]{64}$")
     for comp_name, comp_doc in (
         ("docker-compose.yml", base_compose),

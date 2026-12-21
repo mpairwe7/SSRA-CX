@@ -170,7 +170,7 @@ esac
 env ${SINGLE} uvicorn ssra_runtime.main:app --host 127.0.0.1 --port 8001 --no-access-log &
 RT_PID=$!
 
-env ${SINGLE} node apps/web/server.js &
+env ${SINGLE} SSRA_REVOCATION_STORE_PATH="${SSRA_REVOCATION_STORE_PATH:-/tmp/ssra-web-revocations.json}" node apps/web/server.js &
 WEB_PID=$!
 
 stop_all() {
