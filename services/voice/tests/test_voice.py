@@ -2262,6 +2262,17 @@ def test_pt19_acoustic_prefilter_and_telephony_ani_boundary() -> None:
     # These bytes are legitimate PCM16 sample values, not a ZIP container marker.
     marker_samples = inspect_audio_for_acoustic_threats(_make_wav(16000, [0x4B50, 0x0403]))
     assert marker_samples.allowed is True and marker_samples.sample_rate_hz == 16000
+    malformed_riff = (
+        b"RIFF"
+        + (16).to_bytes(4, "little")
+        + b"WAVE"
+        + b"JUNK"
+        + (0xFFFF).to_bytes(4, "little")
+        + b"PK\x03\x04"
+    )
+    malformed_riff_res = inspect_audio_for_acoustic_threats(malformed_riff)
+    assert malformed_riff_res.allowed is False
+    assert malformed_riff_res.reason == "UNSUPPORTED_OR_MALFORMED_AUDIO_CONTAINER"
 
     antiphase_stereo: list[int] = []
     for _ in range(1600):
@@ -2335,6 +2346,18 @@ def test_pt19_acoustic_prefilter_and_telephony_ani_boundary() -> None:
     )
     assert malformed_dec.allowed is False
     assert malformed_dec.reason == "UNSUPPORTED_OR_MALFORMED_AUDIO_CONTAINER"
+
+    decoded_8bit_buf = io.BytesIO()
+    with wave.open(decoded_8bit_buf, "wb") as decoded_8bit:
+        decoded_8bit.setnchannels(1)
+        decoded_8bit.setsampwidth(1)
+        decoded_8bit.setframerate(16000)
+        decoded_8bit.writeframes(b"\x80")
+    decoded_8bit_res = inspect_audio_for_acoustic_threats(
+        webm_stub, compressed_decoder=lambda _b: decoded_8bit_buf.getvalue()
+    )
+    assert decoded_8bit_res.allowed is False
+    assert decoded_8bit_res.reason == "UNSUPPORTED_OR_MALFORMED_AUDIO_CONTAINER"
     from ssra_voice import MAX_DECODED_PCM_BYTES
 
     with pytest.raises(SSRAError) as exc_dec_big:
