@@ -995,9 +995,14 @@ def test_otlp_https_exporter_loads_configured_mtls_material(
     monkeypatch.setenv("OTEL_EXPORTER_OTLP_CERTIFICATE", "/pki/ca.crt")
     monkeypatch.setenv("OTEL_EXPORTER_OTLP_CLIENT_CERTIFICATE", "/pki/client.crt")
     monkeypatch.setenv("OTEL_EXPORTER_OTLP_CLIENT_KEY", "/pki/client.key")
+
+    def _create_context(*, cafile: str | None) -> _TlsContext:
+        calls.append((cafile, None, None))
+        return tls_context
+
     monkeypatch.setattr(
         "ssra_core.telemetry.ssl.create_default_context",
-        lambda *, cafile: calls.append((cafile, None, None)) or tls_context,
+        _create_context,
     )
     monkeypatch.setattr("ssra_core.telemetry.http.client.HTTPSConnection", _Connection)
     exporter = OtlpHttpTelemetryExporter(endpoint="https://otel-collector:4318", synchronous=True)
