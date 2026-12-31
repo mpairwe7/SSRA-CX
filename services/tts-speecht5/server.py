@@ -2,7 +2,7 @@
 
 Serves SHA-256-pinned `Xenova/speecht5_tts` (base `microsoft/speecht5_tts`, MIT):
 - `encoder_model_int8.onnx` (87.8 MB)
-- `decoder_model_merged_q4.onnx` (42.8 MB native MatMulNBits Q4 CPU decoder)
+- `decoder_model_merged.onnx` (244.5 MB FP32 decoder; the 4-bit one slurs words, ADR-050)
 - `decoder_postnet_and_vocoder.onnx` (55.4 MB FP32 HiFi-GAN vocoder)
 - `tokenizer.json` (81-token pure character vocabulary — zero GPL `espeak-ng`)
 - `speaker_embeddings.bin` (2 KB CMU Arctic float32 x-vector)
@@ -25,6 +25,7 @@ import sys
 import threading
 import time
 from datetime import UTC, datetime
+from functools import partial
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
@@ -538,6 +539,13 @@ def pcm_float32_to_wav_bytes(samples: Any, *, sample_rate: int = SAMPLE_RATE) ->
     return header + pcm_bytes
 
 
+class RunOnSpeechError(RuntimeError):
+    """The model did not end this piece of text within its step limit."""
+
+    def __init__(self) -> None:
+        super().__init__("speecht5_max_steps_exceeded")
+
+
 def _synthesize_single_chunk(
     chunk: str,
     *,
@@ -607,7 +615,7 @@ def _synthesize_single_chunk(
             break
 
     if max_steps_override is None and not stopped:
-        raise RuntimeError("speecht5_max_steps_exceeded")
+        raise RunOnSpeechError
     if time.monotonic() >= deadline:
         raise TimeoutError("speecht5_deadline_exceeded")
     mel_cat = np.concatenate(mels, axis=0).astype(np.float32)
@@ -645,16 +653,22 @@ def synthesize_speech_with_metrics(
 
     deadline = time.monotonic() + max(1.0, timeout_seconds)
     pcm_chunks: list[Any] = []
+    speak = partial(
+        _synthesize_single_chunk,
+        encoder=enc_s,
+        decoder=dec_s,
+        vocoder=voc_s,
+        vocab=voc_map,
+        speaker=spk,
+        deadline=deadline,
+    )
     for chunk in chunks:
-        raw_wav = _synthesize_single_chunk(
-            chunk,
-            encoder=enc_s,
-            decoder=dec_s,
-            vocoder=voc_s,
-            vocab=voc_map,
-            speaker=spk,
-            deadline=deadline,
-        )
+        try:
+            raw_wav = speak(chunk)
+        except RunOnSpeechError:
+            # The model draws random numbers, so the same piece usually ends on the next draw.
+            log.warning("speecht5 piece did not end, speaking it once more")
+            raw_wav = speak(chunk)
         polished, chunk_rms = _polish_and_normalize_pcm(
             raw_wav,
             sample_rate=SAMPLE_RATE,
@@ -704,7 +718,7 @@ def _load_models() -> None:
         import numpy as np
 
         enc_path = MODEL_DIR / "encoder_model_int8.onnx"
-        dec_path = MODEL_DIR / "decoder_model_merged_q4.onnx"
+        dec_path = MODEL_DIR / "decoder_model_merged.onnx"
         voc_path = MODEL_DIR / "decoder_postnet_and_vocoder.onnx"
         tok_path = MODEL_DIR / "tokenizer.json"
         spk_path = MODEL_DIR / "speaker_embeddings.bin"

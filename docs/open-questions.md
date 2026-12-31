@@ -35,7 +35,7 @@
 | **OQ-024** | **BoSS / Commercial Bank TSA Block-Account Receipt Reconciliation API:** live bank settlement webhook/API schema, receipt identifier format, and automated escalation routing for prohibited manual-cash receipts under Presidential Order No. 35/2025 (ADR-037) | Phase 2 / Finance Go-Live | SSRA Finance, BoSS & SecOps | 🔴 Open | Define `BankPaymentReconciliationPort` in `libs/ssra_adapters/fde_ports.py` with synthetic reference fixtures (`MockBankPaymentReconciliationAdapter`) rejecting manual cash receipts; return HTTP `503` in production mode and route roadblock/cash demands via USSD option `7` and `report_scam`. |
 | **OQ-025** | **Tax Administration 3.0 B2B e-Invoice CTC & Electronic Tax-Audit Module APIs:** live structured invoice clearance schema, Peppol/regional interoperability profile, and authenticated e-Audit case API (ADR-037) | Phase 3 / Tax Admin 3.0 | SSRA Domestic Tax, Audit & ICT | 🔴 Open | Define `TaxAdmin30InteroperabilityPort` in `libs/ssra_adapters/fde_ports.py` providing deterministic `Decimal` syntax/arithmetic/exemption pre-validation locally; keep `get_eaudit_case_status` fail-closed (`503`) in production mode until live e-Audit APIs are approved. |
 | **OQ-026** | **Decision model for retrieved evidence:** may anonymous questions go to TypeSafe AI's hosted Jev API, or must a self-hosted server with the same interface be used (ADR-041)? | Turning on `SSRA_DECISION_MODE` in production | SSRA Management, Legal, SecOps & AI Governance | 🔴 Open | Off by default. The gateway refuses the hosted API outside reference mode. Retrieval works without it. |
-| **OQ-027** | **Proxies in front of a Hugging Face Space:** how many proxies stand in front of a Space, does each add one entry to `X-Forwarded-For`, and is that number stable? | The value of `SSRA_TRUSTED_PROXY_HOPS` on the Space | SSRA ICT & SecOps | 🔴 Open | Leave `SSRA_TRUSTED_PROXY_HOPS` unset on the Space until the answer is known. |
+| **OQ-027** | **Proxies in front of a Hugging Face Space:** how many proxies stand in front of a Space, does each add one entry to `X-Forwarded-For`, and is that number stable? | The value of `SSRA_TRUSTED_PROXY_HOPS` on the Space | SSRA ICT & SecOps | 🔴 Open: is it stable? Counted on 2026-12-31: one proxy, one entry | The Space images set `SSRA_TRUSTED_PROXY_HOPS=1`. Count again when many visitors get the answer 429. |
 
 ---
 
@@ -237,7 +237,8 @@
 
 ### OQ-027 — Proxies in Front of a Hugging Face Space
 - **Blocks:** the value of `SSRA_TRUSTED_PROXY_HOPS` on a Hugging Face Space ([ADR-048](./adr/0048-limits-for-visitors-and-verified-callers.md)).
-- **Context:** The web server takes the client address from `X-Forwarded-For` only when `SSRA_TRUSTED_PROXY_HOPS` states how many proxies to trust. The default is to leave it unset until the answer is known. The [reference-mode runbook](./runbooks/reference-mode-readiness.md#client-addresses-behind-proxies) describes how to count the entries.
+- **Context:** The web server takes the client address from `X-Forwarded-For` only when `SSRA_TRUSTED_PROXY_HOPS` states how many proxies to trust. The [reference-mode runbook](./runbooks/reference-mode-readiness.md#client-addresses-behind-proxies) describes how to count the entries.
+- **Counted on 2026-12-31:** A public Space that shows request headers received one entry, the address of the visitor. When the request brought one or two entries of its own, the address of the visitor came last. So the number is 1.
 - **Specific Questions for SSRA ICT & SecOps:**
-  1. How many proxies stand in front of a Hugging Face Space, and does each add one entry to `X-Forwarded-For`?
+  1. Answered by the count above: how many proxies stand in front of a Hugging Face Space, and does each add one entry to `X-Forwarded-For`?
   2. Is that number stable enough to configure?

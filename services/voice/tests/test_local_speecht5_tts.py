@@ -5,6 +5,7 @@ from __future__ import annotations
 import importlib.util
 import io
 import math
+import re
 import struct
 import threading
 import wave
@@ -345,6 +346,38 @@ def test_speecht5_server_normalization_chunking_and_audio_math() -> None:
         assert wf.getnframes() == 7
 
 
+def test_a_piece_that_does_not_end_is_spoken_once_more(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The model draws random numbers. One unlucky draw must not cost the caller the whole reply."""
+    server = _server_module()
+    loud_wave = [0.25 * math.sin(2 * math.pi * i / 32.0) for i in range(640)]
+    spoken: list[str] = []
+    draws_without_end = 1
+
+    def draw(chunk: str, **_kwargs: Any) -> list[float]:
+        spoken.append(chunk)
+        if spoken.count(chunk) <= draws_without_end:
+            raise server.RunOnSpeechError
+        return loud_wave
+
+    monkeypatch.setattr(server, "_synthesize_single_chunk", draw)
+    models: dict[str, Any] = {
+        "encoder": object(),
+        "decoder": object(),
+        "vocoder": object(),
+        "vocab": {"<unk>": 3},
+        "speaker": [0.0] * 512,
+    }
+    _wav, pieces, rms = server.synthesize_speech_with_metrics("Pay on time.", **models)
+    assert (pieces, len(spoken)) == (1, 2)
+    assert rms >= server.MIN_OUTPUT_RMS
+
+    spoken.clear()
+    draws_without_end = 2
+    with pytest.raises(server.RunOnSpeechError, match="speecht5_max_steps_exceeded"):
+        server.synthesize_speech_with_metrics("Pay on time.", **models)
+    assert len(spoken) == 2
+
+
 def test_speecht5_server_http_contract_with_stubs(monkeypatch: pytest.MonkeyPatch) -> None:
     server = _server_module()
 
@@ -625,7 +658,7 @@ def test_speecht5_single_chunk_kv_cache_stop_token_and_load_models(
     assert dec_ok.seen_enc_keys[1] == ["ek_0_0"]
     assert dec_ok.seen_enc_keys[-1] == ["ek_0_0"]
 
-    with pytest.raises(RuntimeError, match="speecht5_max_steps_exceeded"):
+    with pytest.raises(server.RunOnSpeechError, match="speecht5_max_steps_exceeded"):
         server._synthesize_single_chunk(
             "Hi.",
             encoder=StubEncoder(),
@@ -655,7 +688,7 @@ def test_speecht5_single_chunk_kv_cache_stop_token_and_load_models(
 
     for fname in (
         "encoder_model_int8.onnx",
-        "decoder_model_merged_q4.onnx",
+        "decoder_model_merged.onnx",
         "decoder_postnet_and_vocoder.onnx",
     ):
         (tmp_path / fname).write_bytes(b"onnx-stub")
@@ -714,3 +747,20 @@ def test_tts_chain_budget_exhaustion_skips_and_forwards_timeout_seconds() -> Non
     assert len(seen_bodies) == 1
     assert 1.0 <= float(seen_bodies[0]["timeout_seconds"]) <= 12.0
     t2.close()
+
+
+def test_the_image_the_start_script_and_the_server_name_the_same_model_files() -> None:
+    """A name that differs would leave the demo without this voice, and only a log line would say so."""
+    root = Path(__file__).resolve().parents[3]
+    needed = set(
+        re.findall(
+            r'MODEL_DIR / "([^"]+)"',
+            (root / "services/tts-speecht5/server.py").read_text(encoding="utf-8"),
+        )
+    )
+    stage = (root / "Dockerfile").read_text(encoding="utf-8").split("AS speecht5_model\n")[1]
+    packed = set(re.findall(r"^    /(\S+)$", stage.split("\nFROM ")[0], flags=re.MULTILINE))
+    start = (root / "infra/space/start.sh").read_text(encoding="utf-8")
+    checked = set(re.findall(r'\$\{SPEECHT5_DIR\}/([^"]+)"', start))
+    assert len(needed) == 5
+    assert needed == packed == checked
