@@ -5,6 +5,12 @@
 **Current Status:** Phases 0–4 contain reference implementations; Gates R0 and R1 are approved for non-production remediation. Production readiness remains blocked by provider, staff identity, analytics provenance, durable-state questions, artifact/model trust, and later phase gates. Local verification is separate from production approval.
 **Single Source of Truth:** [`docs/00-master-prompt.md`](./00-master-prompt.md)
 
+## 0.68 Orchestrated Changes (2026-12-31)
+
+- **Skill (ADR-046; `.agents/skills/orchestrate-changes`, `.claude/agents/change-*.md`):** `/orchestrate-changes <the change>` starts a planner on Opus 5.6 that hands the parts of a change to executors on Opus 5.6 and Sonnet 5.6, checks each result and commits on a branch.
+- **Check (`tools/verify_supply_chain_and_signatures.py`):** Fails when an agent file names another model or when the skill cannot be found.
+- **Threat-model delta:** None. It is a developer tool and no part of the service. Executors have no web tools and no tool to start further agents. Their shell can reach the network as far as the computer allows it.
+
 ## 0.67 Gap Closure, Phase 4 — Preparing the Decision Trial & the Language Review (2026-12-31)
 
 - **Decision trial (ADR-041; `tools/eval_retrieval.py --decisions`):** Handles the labelled questions with and without the evidence decisions and prints `BETTER`, `NOT BETTER` or `INCOMPLETE`. Tested against simulated servers only. The check stays off, and OQ-004 and OQ-026 stay open.

@@ -2,6 +2,7 @@
 
 ## 2026-12-31
 
+- Developers can hand a change with several parts to `/orchestrate-changes` in Claude Code (ADR-046).
 - `tools/eval_retrieval.py --decisions` compares the optional decision check with the current ranking on labelled synthetic questions.
 - `tools/build_language_review_sheet.py` writes the Arabic and Juba Arabic texts into one sheet for a native speaker.
 - Dinka readers get the calming sentence in English. The Dinka version held letters of other scripts and was never reviewed.
