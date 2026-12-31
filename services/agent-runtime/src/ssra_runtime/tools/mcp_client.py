@@ -13,6 +13,10 @@ import copy
 import functools
 import json
 import os
+from collections.abc import Generator
+from contextlib import contextmanager
+from contextvars import ContextVar
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
@@ -30,6 +34,7 @@ from ssra_core import (
     get_active_traceparent,
     new_id,
 )
+from ssra_core.deployment import is_reference_mode
 from ssra_mcp import MCP_PROTOCOL_VERSION, StatelessMcpServer, validate_mcp_transport_headers
 from ssra_mcp_appointments import create_appointments_mcp_server
 from ssra_mcp_cases import create_cases_mcp_server
@@ -48,16 +53,35 @@ from ssra_security import (
     TokenExchangeService,
     ValkeySecurityReplayStore,
     compute_least_privilege_mcp_scope,
+    identity_tokens_required,
 )
 
 from ssra_runtime.guardrails.injection import check_prompt_injection
 from ssra_runtime.schemas import ToolArtifact, TurnBudget
+from ssra_runtime.tools.gateway_link import (
+    IDENTITY_TOKEN_HEADER,
+    client_tls,
+    service_authorization,
+)
 
 _RISK_TIERS_FILE = Path(__file__).resolve().parents[5] / "ai" / "policies" / "risk-tiers.yaml"
 _TOOL_LOCK_FILE = (
     Path(__file__).resolve().parents[5] / "infra" / "gateway" / "mcp-tool-hashes.lock.json"
 )
 MAX_TOOL_LIST_ITEMS: int = 25
+
+# The proof of who the running turn acts for. It stays out of the graph's state, which is stored.
+_identity_token: ContextVar[str | None] = ContextVar("ssra_identity_token", default=None)
+
+
+@contextmanager
+def acting_with(identity_token: str | None) -> Generator[None]:
+    """Send this identity token with the tool calls that are made inside the block."""
+    before = _identity_token.set(identity_token)
+    try:
+        yield
+    finally:
+        _identity_token.reset(before)
 
 
 def bound_overlong_tool_output(raw_sc: dict[str, Any]) -> dict[str, Any]:
@@ -131,7 +155,6 @@ class GovernedMcpGatewayClient:
         effective_store = (
             replay_store if replay_store is not None else ValkeySecurityReplayStore.from_env()
         )
-        self.token_service = token_service or TokenExchangeService(replay_store=effective_store)
         self.confirmation_manager = confirmation_manager or ConfirmationTokenManager(
             replay_store=effective_store
         )
@@ -153,6 +176,17 @@ class GovernedMcpGatewayClient:
                     "SSRA_MCP_TRANSPORT=http requires SSRA_AGENTGATEWAY_URL to be configured",
                     status_code=503,
                 )
+        if (
+            allow_env_http_transport
+            and not is_reference_mode()
+            and not resolved_gw_url.startswith("https://")
+        ):
+            raise SSRAError(
+                McpErrorCode.UPSTREAM_UNAVAILABLE,
+                "Outside reference mode every tool call goes through the gateway: set "
+                "SSRA_MCP_TRANSPORT=http and an https SSRA_AGENTGATEWAY_URL",
+                status_code=503,
+            )
         if resolved_gw_url:
             parsed = urlparse(resolved_gw_url)
             host = (parsed.hostname or "").lower()
@@ -171,8 +205,10 @@ class GovernedMcpGatewayClient:
                 )
             validate_mcp_transport_headers(parsed.netloc, None)
         self._gateway_base_url = resolved_gw_url or None
+        self._tls = client_tls() if resolved_gw_url.startswith("https://") else None
         self._http_client: httpx.Client | None = (
             httpx.Client(
+                verify=self._tls.context if self._tls else True,
                 base_url=self._gateway_base_url or "http://127.0.0.1:8090",
                 transport=http_transport,
                 timeout=max(0.5, float(http_timeout_seconds)),
@@ -180,6 +216,13 @@ class GovernedMcpGatewayClient:
             )
             if (self._gateway_base_url is not None or http_transport is not None)
             else None
+        )
+        # The gateway then checks the identity token and mints the tool token. This process cannot.
+        self._gateway_mints_tokens = self._http_client is not None and identity_tokens_required()
+        self._token_service = (
+            None
+            if self._gateway_mints_tokens
+            else token_service or TokenExchangeService(replay_store=effective_store)
         )
         self._servers: dict[str, StatelessMcpServer] = {
             "knowledge": create_knowledge_mcp_server(),
@@ -205,7 +248,8 @@ class GovernedMcpGatewayClient:
         }
         # Share the same token and confirmation manager across governed servers
         for srv in self._servers.values():
-            srv.token_service = self.token_service
+            if self._token_service is not None:
+                srv.token_service = self._token_service
             srv.confirmation_manager = self.confirmation_manager
 
         # Pin tool description & combined schema SHA-256 hashes & scan for MCP03:2025 tool poisoning, shadowing, and tier drift at startup
@@ -305,6 +349,15 @@ class GovernedMcpGatewayClient:
             )
 
     @property
+    def token_service(self) -> TokenExchangeService:
+        """Return the service that mints and checks tool tokens, if this process has one."""
+        if self._token_service is None:
+            raise SSRAError(
+                McpErrorCode.NOT_AUTHORIZED, "Only the gateway mints tool tokens", status_code=403
+            )
+        return self._token_service
+
+    @property
     def servers(self) -> dict[str, StatelessMcpServer]:
         return dict(self._servers)
 
@@ -346,9 +399,7 @@ class GovernedMcpGatewayClient:
         server_name: str,
         tool_name: str,
         arguments: dict[str, Any],
-        bearer: str | None,
-        auth_level: AuthLevel,
-        subject_ref: str | None,
+        credentials: dict[str, str],
         traceparent: str,
     ) -> dict[str, Any]:
         headers: dict[str, str] = {
@@ -356,12 +407,8 @@ class GovernedMcpGatewayClient:
             "Mcp-Name": server_name,
             "MCP-Protocol-Version": MCP_PROTOCOL_VERSION,
             "traceparent": traceparent,
+            **credentials,
         }
-        if bearer:
-            headers["Authorization"] = bearer
-            headers["X-SSRA-Auth-Level"] = auth_level.value
-            if subject_ref is not None:
-                headers["X-SSRA-Subject-Ref"] = subject_ref
         payload: dict[str, Any] = {
             "jsonrpc": "2.0",
             "id": new_id("rpc"),
@@ -372,6 +419,8 @@ class GovernedMcpGatewayClient:
                 "traceparent": traceparent,
             },
         }
+        if self._tls is not None:
+            self._tls.renew()
         try:
             resp = http_client.post("/mcp", json=payload, headers=headers)
         except httpx.HTTPError as exc:
@@ -449,6 +498,7 @@ class GovernedMcpGatewayClient:
         arguments: dict[str, Any],
         auth_level: AuthLevel = AuthLevel.ANONYMOUS,
         subject_ref: str | None = None,
+        step_up_verified_at: datetime | None = None,
         traceparent: str | None = None,
         budget: TurnBudget | None = None,
     ) -> ToolArtifact:
@@ -521,16 +571,28 @@ class GovernedMcpGatewayClient:
                 )
 
         # Perform OAuth 2.1 RFC 8693 token exchange with progressive least-privilege scope for T1-T3 tools
-        bearer: str | None = None
-        if tool.tier in (RiskTier.T1, RiskTier.T2, RiskTier.T3):
+        credentials: dict[str, str] = {}
+        needs_identity = tool.tier in (RiskTier.T1, RiskTier.T2, RiskTier.T3)
+        if self._gateway_mints_tokens:
+            credentials = service_authorization()
+            identity_token = _identity_token.get()
+            if needs_identity and identity_token is not None:
+                credentials[IDENTITY_TOKEN_HEADER] = identity_token
+        elif needs_identity:
             least_priv_scope = compute_least_privilege_mcp_scope(srv.audience, tool.tier)
             exchanged = self.token_service.mint_exchanged_token(
                 audience=srv.audience,
                 auth_level=auth_level,
                 subject_ref=subject_ref,
+                step_up_verified_at=step_up_verified_at,
                 scope=least_priv_scope,
             )
-            bearer = f"Bearer {exchanged}"
+            credentials = {
+                "Authorization": f"Bearer {exchanged}",
+                "X-SSRA-Auth-Level": auth_level.value,
+            }
+            if subject_ref is not None:
+                credentials["X-SSRA-Subject-Ref"] = subject_ref
 
         resolved_tp = ensure_w3c_traceparent(traceparent or get_active_traceparent())
         cb = self._circuit_breakers[server_name]
@@ -574,16 +636,14 @@ class GovernedMcpGatewayClient:
                         server_name=server_name,
                         tool_name=tool_name,
                         arguments=arguments,
-                        bearer=bearer,
-                        auth_level=auth_level,
-                        subject_ref=subject_ref,
+                        credentials=credentials,
                         traceparent=resolved_tp,
                     )
                 else:
                     res = srv.handle_call_tool(
                         tool_name=tool_name,
                         arguments=arguments,
-                        bearer_token=bearer,
+                        bearer_token=credentials.get("Authorization"),
                         traceparent=resolved_tp,
                     )
                 cb.record_success()

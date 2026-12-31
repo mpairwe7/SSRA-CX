@@ -1,0 +1,11 @@
+# Reads the metrics of the gateway. Part of `prometheus.yml`.
+scrape_configs:
+  - job_name: "ssra-agentgateway"
+    metrics_path: "/metrics"
+    authorization:
+      type: Bearer
+      credentials_file: /run/secrets/ssra_metrics_token
+    static_configs:
+      - targets: ["agentgateway:8090"]
+        labels:
+          component: "gateway"

@@ -71,6 +71,7 @@ from ssra_voice import (
     transcribe_with_cloudflare_fallback,
 )
 
+from ssra_runtime.caller_identity import CallerIdentity, CallerIdentityPolicy
 from ssra_runtime.field_officer import (
     FieldOfficerAssistRequest,
     FieldOfficerAssistResponse,
@@ -79,7 +80,6 @@ from ssra_runtime.graphs import (
     SSRAConversationRuntime,
     SubjectAccessError,
     compute_turn_faithfulness,
-    validate_safe_subject_ref,
     validate_safe_thread_id,
 )
 from ssra_runtime.memory import HydratedCognitiveContext
@@ -261,7 +261,9 @@ def _collect_runtime_stack_status(active_runtime: SSRAConversationRuntime) -> di
         "qdrant_status": qdrant_status,
         "qdrant_episodic_points": qdrant_points or 0,
         "valkey_status": probe_valkey_redis(os.environ.get("SSRA_REDIS_URL", "")),
-        "sovereign_readiness_errors": evaluate_sovereign_and_production_readiness(),
+        "sovereign_readiness_errors": evaluate_sovereign_and_production_readiness(
+            service="agent-runtime"
+        ),
     }
 
 
@@ -298,9 +300,10 @@ def create_runtime_app(
 ) -> FastAPI:
     """Create the FastAPI application for services/agent-runtime with security middleware and SSE streaming."""
     assert_sovereign_and_production_readiness(
+        service="agent-runtime",
         persisted_flag_overrides={
             r.name: r.enabled for r in get_default_feature_flag_engine().list_rules()
-        }
+        },
     )
     app = FastAPI(
         title="SSRA Assist Agent Runtime",
@@ -309,6 +312,7 @@ def create_runtime_app(
     app.openapi_version = "3.1.0"
     install_logging("ssra-agent-runtime")
     active_runtime = runtime or SSRAConversationRuntime()
+    caller_policy = CallerIdentityPolicy.from_env()
     active_tts_cache = tts_phrase_cache if tts_phrase_cache is not None else TtsPhraseCache()
     voice_replay_store = ValkeySecurityReplayStore.from_env()
     voice_call_sessions: dict[str, VoiceCallSession] = {}
@@ -623,26 +627,29 @@ def create_runtime_app(
         """Return sovereign GPU, local HF cache models, Qdrant vector store, and Valkey/Redis health."""
         return _collect_runtime_stack_status(active_runtime)
 
-    def _verify_subject_header(subject_ref: str, x_ssra_subject_ref: str | None) -> str:
-        """Validate `subject_ref` and require a matching `X-SSRA-Subject-Ref` header (OWASP API1:2023 / ASI03)."""
-        safe_sub = validate_safe_subject_ref(subject_ref, auth_level=AuthLevel.T1_TIN_BOUND)
-        caller_sub = (x_ssra_subject_ref or "").strip()
-        if caller_sub != safe_sub:
-            raise SSRAError(
-                McpErrorCode.NOT_AUTHORIZED,
-                "Authenticated matching X-SSRA-Subject-Ref header required (ASI03)",
-                status_code=403 if caller_sub else 401,
+    def _require_subject(
+        subject_ref: str, *, authorization: str | None, header_subject: str | None
+    ) -> str:
+        """Return the taxpayer of a memory route if the request acts for them (OWASP API1:2023)."""
+        try:
+            return caller_policy.require_subject(
+                subject_ref, authorization=authorization, header_subject=header_subject
             )
-        return safe_sub
+        except SSRAError as exc:
+            active_runtime.record_refused_access(exc, resource="route://v1/memory")
+            raise
 
     @app.post("/v1/memory/{subject_ref}/consent", response_model=HydratedCognitiveContext)
     def configure_memory_consent(
         subject_ref: str,
         body: MemoryConsentRequest,
+        authorization: str | None = Header(default=None),
         x_ssra_subject_ref: str | None = Header(default=None, alias="X-SSRA-Subject-Ref"),
     ) -> HydratedCognitiveContext:
         """Configure Tier 2/4 memory continuity consent and Tier 3 accessibility/channel preferences."""
-        safe_sub = _verify_subject_header(subject_ref, x_ssra_subject_ref)
+        safe_sub = _require_subject(
+            subject_ref, authorization=authorization, header_subject=x_ssra_subject_ref
+        )
         active_runtime.preference_store.upsert_preferences(
             subject_ref=safe_sub,
             preferred_locale=body.preferred_locale,
@@ -660,19 +667,25 @@ def create_runtime_app(
     @app.get("/v1/memory/{subject_ref}", response_model=HydratedCognitiveContext)
     def get_hydrated_memory(
         subject_ref: str,
+        authorization: str | None = Header(default=None),
         x_ssra_subject_ref: str | None = Header(default=None, alias="X-SSRA-Subject-Ref"),
     ) -> HydratedCognitiveContext:
         """Hydrate Tiers 2, 3, and 4 cognitive memory snapshot for a validated `subject_ref`."""
-        safe_sub = _verify_subject_header(subject_ref, x_ssra_subject_ref)
+        safe_sub = _require_subject(
+            subject_ref, authorization=authorization, header_subject=x_ssra_subject_ref
+        )
         return active_runtime.preference_store.hydrate_subject_context(safe_sub)
 
     @app.delete("/v1/memory/{subject_ref}")
     def erase_subject_memory(
         subject_ref: str,
+        authorization: str | None = Header(default=None),
         x_ssra_subject_ref: str | None = Header(default=None, alias="X-SSRA-Subject-Ref"),
     ) -> dict[str, object]:
         """Execute immediate Right-to-Erasure across Tiers 2, 3, 4 and Qdrant vector store."""
-        safe_sub = _verify_subject_header(subject_ref, x_ssra_subject_ref)
+        safe_sub = _require_subject(
+            subject_ref, authorization=authorization, header_subject=x_ssra_subject_ref
+        )
         erased = active_runtime.preference_store.delete_subject_preferences(safe_sub)
         remaining = active_runtime.preference_store.qdrant_episodic_points_count(safe_sub)
         if remaining is None or (os.environ.get("SSRA_QDRANT_URL") and not erased):
@@ -695,26 +708,23 @@ def create_runtime_app(
             "audit_event_hash": aud.hash,
         }
 
-    def _verify_turn_subject_consistency(
-        item: AguiStreamRequest, x_ssra_subject_ref: str | None
-    ) -> None:
-        """Enforce symmetric X-SSRA-Subject-Ref header and body subject_ref consistency (ASI03)."""
+    def _identify_caller(
+        item: AguiStreamRequest, *, authorization: str | None, header_subject: str | None
+    ) -> CallerIdentity:
+        """Return who a turn acts for. A refusal leaves an audit event with its code."""
         try:
-            if item.subject_ref is not None:
-                validate_safe_subject_ref(item.subject_ref, auth_level=item.auth_level)
-            if x_ssra_subject_ref is not None:
-                hdr_sub = x_ssra_subject_ref.strip()
-                body_sub = (item.subject_ref or "").strip()
-                if not body_sub or hdr_sub != body_sub:
-                    raise SubjectAccessError(
-                        "SUBJECT_HEADER_MISMATCH",
-                        "X-SSRA-Subject-Ref header mismatch with body subject_ref (ASI03)",
-                    )
+            return caller_policy.identify(
+                authorization=authorization,
+                thread_id=item.thread_id,
+                auth_level=item.auth_level,
+                subject_ref=item.subject_ref,
+                header_subject=header_subject,
+            )
         except SSRAError as exc:
             active_runtime.record_refused_turn(
                 exc,
                 thread_id=item.thread_id,
-                stage="subject_check",
+                stage="subject_check" if caller_policy.trusts_request else "identity_check",
                 channel=item.channel,
                 auth_level=item.auth_level,
             )
@@ -723,10 +733,13 @@ def create_runtime_app(
     @app.post("/v1/turns", response_model=RuntimeTurnResponse)
     def execute_turn(
         body: AguiStreamRequest,
+        authorization: str | None = Header(default=None),
         x_ssra_subject_ref: str | None = Header(default=None, alias="X-SSRA-Subject-Ref"),
     ) -> RuntimeTurnResponse:
         """Execute a synchronous 11-node LangGraph conversation turn on the worker threadpool."""
-        _verify_turn_subject_consistency(body, x_ssra_subject_ref)
+        caller = _identify_caller(
+            body, authorization=authorization, header_subject=x_ssra_subject_ref
+        )
         started = time.perf_counter()
         event = make_conversation_event(
             body.message,
@@ -738,8 +751,10 @@ def create_runtime_app(
         )
         turn_resp = active_runtime.run_turn(
             event,
-            auth_level=body.auth_level,
-            subject_ref=body.subject_ref,
+            auth_level=caller.auth_level,
+            subject_ref=caller.subject_ref,
+            step_up_verified_at=caller.step_up_verified_at,
+            identity_token=caller.identity_token,
             confirmation_token=body.confirmation_token,
             idempotency_key=body.idempotency_key,
         )
@@ -755,13 +770,16 @@ def create_runtime_app(
     @app.post("/v1/turns/batch", response_model=list[RuntimeTurnResponse])
     def execute_turn_batch(
         body: BatchAguiTurnRequest,
+        authorization: str | None = Header(default=None),
         x_ssra_subject_ref: str | None = Header(default=None, alias="X-SSRA-Subject-Ref"),
     ) -> list[RuntimeTurnResponse]:
         """Execute a batch of up to 100 synchronous 11-node conversation turns for high-volume stress/load evaluation."""
-        for item in body.items:
-            _verify_turn_subject_consistency(item, x_ssra_subject_ref)
+        callers = [
+            _identify_caller(item, authorization=authorization, header_subject=x_ssra_subject_ref)
+            for item in body.items
+        ]
         out: list[RuntimeTurnResponse] = []
-        for item in body.items:
+        for item, caller in zip(body.items, callers, strict=True):
             started_item = time.perf_counter()
             ev = make_conversation_event(
                 item.message,
@@ -773,8 +791,10 @@ def create_runtime_app(
             )
             item_resp = active_runtime.run_turn(
                 ev,
-                auth_level=item.auth_level,
-                subject_ref=item.subject_ref,
+                auth_level=caller.auth_level,
+                subject_ref=caller.subject_ref,
+                step_up_verified_at=caller.step_up_verified_at,
+                identity_token=caller.identity_token,
                 confirmation_token=item.confirmation_token,
                 idempotency_key=item.idempotency_key,
             )
@@ -799,6 +819,7 @@ def create_runtime_app(
     @app.get("/v1/turns/{thread_id}/replay", response_model=list[ReconstructedTurnRecord])
     def replay_thread(
         thread_id: str,
+        authorization: str | None = Header(default=None),
         x_ssra_subject_ref: str | None = Header(default=None, alias="X-SSRA-Subject-Ref"),
     ) -> list[ReconstructedTurnRecord]:
         """Reconstruct turn-by-turn forensic replay records for a validated conversation thread."""
@@ -807,17 +828,19 @@ def create_runtime_app(
         bound_subjects = active_runtime.get_thread_bound_subjects(safe_tid) | {
             r.subject_ref for r in records if r.subject_ref
         }
-        if bound_subjects:
-            caller_sub = (x_ssra_subject_ref or "").strip()
-            caller_bytes = caller_sub.encode("utf-8")
-            if not caller_sub or any(
-                not hmac.compare_digest(caller_bytes, sub.encode("utf-8")) for sub in bound_subjects
-            ):
-                raise SSRAError(
-                    McpErrorCode.NOT_AUTHORIZED,
-                    "X-SSRA-Subject-Ref does not match the subject bound to this thread",
-                    status_code=403,
+        try:
+            caller_sub = caller_policy.reader_of_thread(
+                authorization=authorization,
+                thread_id=safe_tid,
+                header_subject=x_ssra_subject_ref,
+            )
+            if not bound_subjects <= {caller_sub}:
+                raise SubjectAccessError(
+                    "SUBJECT_MISMATCH", "This conversation is not open to this caller"
                 )
+        except SSRAError as exc:
+            active_runtime.record_refused_access(exc, resource=f"thread://{safe_tid}")
+            raise
         return records
 
     @app.post("/v1/field-officer/assist", response_model=FieldOfficerAssistResponse)
@@ -833,10 +856,13 @@ def create_runtime_app(
     async def agui_stream(
         body: AguiStreamRequest,
         last_event_id: str | None = Header(default=None, alias="Last-Event-ID"),
+        authorization: str | None = Header(default=None),
         x_ssra_subject_ref: str | None = Header(default=None, alias="X-SSRA-Subject-Ref"),
     ) -> StreamingResponse:
         """Stream AG-UI protocol events over Server-Sent Events with Last-Event-ID resumption."""
-        _verify_turn_subject_consistency(body, x_ssra_subject_ref)
+        caller = _identify_caller(
+            body, authorization=authorization, header_subject=x_ssra_subject_ref
+        )
         started_sse = time.perf_counter()
         event = make_conversation_event(
             body.message,
@@ -849,8 +875,10 @@ def create_runtime_app(
         turn = await asyncio.to_thread(
             active_runtime.run_turn,
             event,
-            auth_level=body.auth_level,
-            subject_ref=body.subject_ref,
+            auth_level=caller.auth_level,
+            subject_ref=caller.subject_ref,
+            step_up_verified_at=caller.step_up_verified_at,
+            identity_token=caller.identity_token,
             confirmation_token=body.confirmation_token,
             idempotency_key=body.idempotency_key,
         )

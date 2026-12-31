@@ -126,7 +126,8 @@ pythonVersion = "3.12"
 # editable workspace members instead of silently analyzing against typeshed.
 venvPath = "."
 venv = ".venv"
-include = ["libs", "services", "mcp-servers", "evals", "tools"]
+include = ["libs", "services", "mcp-servers", "evals", "tools", "tests/python"]
+extraPaths = ["tests/python"]
 # services/asr-whisper, services/tts-orpheus, and services/tts-speecht5 run in their own hash-locked CPU venv (onnxruntime/numpy), checked by their tests instead.
 exclude = ["**/node_modules", "**/.venv", "**/__pycache__", "services/asr-whisper", "services/tts-orpheus", "services/tts-speecht5"]
 reportMissingTypeStubs = false
@@ -141,6 +142,8 @@ testpaths = [
     "mcp-servers",
 ]
 addopts = "-ra -q"
+# Helpers that tests of several packages share, and that no service may import.
+pythonpath = ["tests/python"]
 
 [tool.importlinter]
 root_packages = ["ssra_api"]

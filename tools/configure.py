@@ -346,8 +346,16 @@ def find_faults(env: Mapping[str, str], target: Target, catalogue: Catalogue) ->
             "SSRA_RUNTIME_MODE": "production",
             "SSRA_SOVEREIGN_MODE": "true",
             "HF_HUB_OFFLINE": "1",
+            "SSRA_VALKEY_URL": "rediss://valkey:6379",
+            "SSRA_MCP_TRANSPORT": "http",
+            "SSRA_AGENTGATEWAY_URL": "https://agentgateway:8090",
+            "SSRA_GATEWAY_PKI_DIR": "/run/pki",
         }
-        for rule in evaluate_sovereign_and_production_readiness(started):
+        rules = (
+            *evaluate_sovereign_and_production_readiness(started, service="agentgateway"),
+            *evaluate_sovereign_and_production_readiness(started, service="agent-runtime"),
+        )
+        for rule in rules:
             if not any(re.search(rf"\b{name}\b", rule) for name in faulty):
                 faults.append(rule)
     return list(dict.fromkeys(faults))

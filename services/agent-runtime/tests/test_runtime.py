@@ -1457,6 +1457,10 @@ def test_ssra_agentic_cx_eq_language_state_goal_planner_and_4tier_memory() -> No
     stack_res = client.get("/v1/runtime/stack-status")
     assert stack_res.status_code == 200
     assert stack_res.json()["service"] == "ssra-agent-runtime"
+    with patch.dict(os.environ, {"SSRA_ENV": "production", "SSRA_TOKEN_EXCHANGE_SECRET": ""}):
+        errors = client.get("/v1/runtime/stack-status").json()["sovereign_readiness_errors"]
+    assert errors, "the settings of this test are not enough for production"
+    assert not any("SSRA_TOKEN_EXCHANGE_SECRET" in error for error in errors), "only the gateway"
     with (
         patch.dict(os.environ, {"SSRA_QDRANT_URL": "http://127.0.0.1:26333"}),
         patch("httpx.get", return_value=mock_resp_200),

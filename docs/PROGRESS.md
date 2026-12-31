@@ -1,9 +1,19 @@
 # SSRA Assist — Delivery Progress Across Phases 0–4 (`docs/PROGRESS.md`)
 
-**Last Updated:** 2026-12-31
+**Last Updated:** 2027-01-01
 
 **Current Status:** Phases 0–4 contain reference implementations; Gates R0 and R1 are approved for non-production remediation. Production readiness remains blocked by provider, staff identity, analytics provenance, durable-state questions, artifact/model trust, and later phase gates. Local verification is separate from production approval.
 **Single Source of Truth:** [`docs/00-master-prompt.md`](./00-master-prompt.md)
+
+## 0.73 Signed Identity for Taxpayer Requests (2027-01-01)
+
+- **Identity (ADR-051; `libs/ssra_security/src/ssra_security/identity.py`, `services/agent-runtime/src/ssra_runtime/caller_identity.py`):** A request acts for a taxpayer only with a signed identity token for that conversation. A claim in the body or in a header alone gets 401. The memory routes and the record of a conversation follow the same rule. Each refusal leaves an audit event with a code. Reference mode without a key file works as before.
+- **Tools (`gateway_server.py`, `gateway_tls.py`, `tools/gateway_link.py`):** Outside reference mode, only the gateway signs tokens for tools, and only after it has checked the identity token of the taxpayer itself. The runtime no longer holds the signing secret. In production, the gateway answers only over TLS 1.3 to clients with an internal certificate, Prometheus included.
+- **Step-up (`libs/ssra_security/src/ssra_security/auth.py`):** The time of a step-up comes from the identity token. A `T3` tool refuses a call without it or with one older than 300 s.
+- **Single use (`readiness.py`):** Production does not start without `SSRA_VALKEY_URL`.
+- **Settings:** `SSRA_IDENTITY_ISSUER`, `SSRA_IDENTITY_JWKS_FILE` and `SSRA_GATEWAY_PKI_DIR`. The production stack sets the last two, and also `SSRA_MCP_TRANSPORT` and `SSRA_AGENTGATEWAY_URL`. No dependency was added.
+- **Not done:** Nobody issues such a token yet (OQ-005, OQ-014), so production serves no taxpayer. It still answers 503 (OQ-015). The stacks were not started with a container engine. `promtool` accepted both forms of the Prometheus configuration.
+- **Threat-model delta:** A caller that reaches the runtime can no longer name a taxpayer without a proof, and a step-up now gets old. The runtime cannot name one to a tool either.
 
 ## 0.72 A Clearer Second Voice & Limits per Visitor on the Demo (2026-12-31)
 

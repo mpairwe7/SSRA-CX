@@ -1,5 +1,13 @@
 # Changelog
 
+## 2027-01-01
+
+- Outside reference mode, a request acts for a taxpayer only with a signed identity token. Claims in the body or in `X-SSRA-Subject-Ref` alone get 401 (ADR-051).
+- In production, tool calls go through the gateway only. It checks the identity token itself and asks each client for a certificate. Prometheus needs one too, in the folder `prometheus` of `SSRA_PKI_DIR`. The secret `SSRA_TOKEN_EXCHANGE_SECRET` belongs to the gateway only.
+- An address of the gateway in a production `.env` file has to start with `https://`.
+- A step-up action needs a sign-in of the last 5 minutes. Before, the age of the sign-in was not known.
+- Production needs `SSRA_VALKEY_URL` and does not start without it.
+
 ## 2026-12-31
 
 - The second voice of the public demo is clearer. It no longer says "50th" for "15th" (ADR-050). A reply is also no longer lost when one piece of it does not end.

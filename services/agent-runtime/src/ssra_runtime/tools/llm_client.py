@@ -38,7 +38,9 @@ from ssra_llm import (
     extract_completion_text,
     parse_risk_tier,
 )
-from ssra_security import is_allowed_sovereign_host, read_secret_file
+from ssra_security import is_allowed_sovereign_host
+
+from ssra_runtime.tools.gateway_link import client_tls, service_authorization
 
 # The web BFF aborts a turn after 15 s (apps/web/server.js, /api/turns), so the model call must end
 # well before that, leaving time for retrieval, guards, and delivery of the extractive answer.
@@ -82,17 +84,11 @@ def _positive_int(raw: str | None, default: int) -> int:
 
 def gateway_headers(tier: RiskTier, *, traceparent: str | None = None) -> dict[str, str]:
     """Headers every governed gateway call carries: risk tier, trace context and the internal token."""
-    headers = {
+    return {
         RISK_TIER_HEADER: tier.value,
         "traceparent": ensure_w3c_traceparent(traceparent or get_active_traceparent()),
+        **service_authorization(),
     }
-    token = (os.environ.get("SSRA_GATEWAY_INTERNAL_TOKEN") or "").strip()
-    token_file = (os.environ.get("SSRA_GATEWAY_INTERNAL_TOKEN_FILE") or "").strip()
-    if not token and token_file:
-        token = read_secret_file(token_file)
-    if token:
-        headers["Authorization"] = f"Bearer {token}"
-    return headers
 
 
 def post_within_budget(
@@ -125,8 +121,10 @@ def _stream_post(
     A response that keeps trickling bytes cannot hold the worker.
     """
     deadline = time.monotonic() + budget
+    tls = client_tls()
     with (
         httpx.Client(
+            verify=tls.context if tls else True,
             timeout=httpx.Timeout(budget, connect=min(5.0, budget)),
             transport=transport,
             trust_env=False,
@@ -221,7 +219,7 @@ class GovernedLlmClient:
                     status_code=503,
                 )
             text = extract_completion_text(resp.json())
-        except (httpx.HTTPError, ValueError) as exc:
+        except (httpx.HTTPError, OSError, ValueError) as exc:
             self.breaker.record_failure()
             raise SSRAError(
                 McpErrorCode.UPSTREAM_UNAVAILABLE,

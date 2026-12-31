@@ -37,6 +37,7 @@ _PRODUCTION_ENV = {
     "SSRA_METRICS_TOKEN": "m" * 32,
     "SSRA_OPENBAO_TRANSIT_KEY": "k" * 32,
     "SSRA_GATEWAY_INTERNAL_TOKEN": "g" * 32,
+    "SSRA_VALKEY_URL": "rediss://valkey:6379",
     "SSRA_OIDC_SIGNING_PRIVATE_KEY_PEM": Ed25519PrivateKey.generate()
     .private_bytes(Encoding.PEM, PrivateFormat.PKCS8, NoEncryption())
     .decode(),
@@ -146,6 +147,19 @@ def test_production_does_not_start_without_an_audit_log_path(audit_env: dict[str
 def test_production_starts_with_an_audit_log_path() -> None:
     env = {**_PRODUCTION_ENV, _AUDIT_VAR: "/var/lib/ssra-audit/audit.jsonl"}
     assert_sovereign_and_production_readiness(env)
+
+
+@pytest.mark.parametrize("address", ("", "  ", None))
+def test_production_does_not_start_without_the_shared_store_of_used_tokens(
+    address: str | None,
+) -> None:
+    """Without it, each process remembers by itself which confirmation was used."""
+    env = {**_PRODUCTION_ENV, _AUDIT_VAR: "/var/lib/ssra-audit/audit.jsonl"}
+    env.pop("SSRA_VALKEY_URL")
+    if address is not None:
+        env["SSRA_VALKEY_URL"] = address
+    [error] = evaluate_sovereign_and_production_readiness(env)
+    assert "SSRA_VALKEY_URL" in error
 
 
 def test_reference_mode_needs_no_audit_log_path() -> None:

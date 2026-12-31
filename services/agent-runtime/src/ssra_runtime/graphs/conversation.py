@@ -9,15 +9,14 @@ from __future__ import annotations
 
 import hashlib
 import logging
-import os
 import re
 import threading
 import time
 from collections import Counter, OrderedDict
 from collections.abc import Generator, Sequence
 from contextlib import contextmanager
+from datetime import datetime
 from itertools import islice
-from pathlib import Path
 from typing import Any, NamedTuple
 
 from langgraph.checkpoint.memory import InMemorySaver
@@ -48,7 +47,7 @@ from ssra_core import (
     otlp_exporter,
 )
 from ssra_llm import AnonymousT0SemanticCache, PromptRegistry, SovereignModelRouter
-from ssra_security import HashChainedAuditLedger, redact_pii
+from ssra_security import HashChainedAuditLedger, IdentityRefusedError, redact_pii
 
 from ssra_runtime.graphs.handoff import execute_handoff_subgraph
 from ssra_runtime.graphs.knowledge_qa import execute_knowledge_qa_subgraph
@@ -70,11 +69,12 @@ from ssra_runtime.nodes import (
 from ssra_runtime.nodes.llm_compose import compose_mode
 from ssra_runtime.nodes.planner import MAX_WORKFLOW_STACK_DEPTH
 from ssra_runtime.nodes.understand import CALCULATION_SLOT_KEYS
+from ssra_runtime.refusals import record_refusal
 from ssra_runtime.replay import ConversationReplayStore, ReconstructedTurnRecord
 from ssra_runtime.safety_replies import SafetyReply, fit_officer_reply, safety_reply
 from ssra_runtime.schemas import PendingConfirmation, RuntimeTurnResponse, ToolArtifact
 from ssra_runtime.state import ConversationGraphState
-from ssra_runtime.tools import GovernedMcpGatewayClient
+from ssra_runtime.tools import GovernedMcpGatewayClient, acting_with
 
 _audit_logger = logging.getLogger("ssra.audit")
 
@@ -235,10 +235,7 @@ class SSRAConversationRuntime:
         replay_store: ConversationReplayStore | None = None,
     ) -> None:
         self.gateway = gateway or GovernedMcpGatewayClient()
-        audit_path = os.getenv("SSRA_AUDIT_LOG_PATH", "").strip()
-        self.audit_ledger = audit_ledger or HashChainedAuditLedger(
-            Path(audit_path) if audit_path else None
-        )
+        self.audit_ledger = audit_ledger or HashChainedAuditLedger.from_env()
         self.replay_store = replay_store or ConversationReplayStore()
         self.preference_store = SubjectPreferenceMemoryStore()
         self.model_router = SovereignModelRouter()
@@ -270,7 +267,7 @@ class SSRAConversationRuntime:
             if tied_id is not None:
                 self._append_refusal_event(
                     action="conversation.thread.forget_refused",
-                    safe_id=tied_id,
+                    resource=f"thread://{tied_id}",
                     payload={"reason_code": "THREAD_TIED_TO_SUBJECT", "count": len(safe_ids)},
                 )
                 raise SSRAError(
@@ -298,23 +295,18 @@ class SSRAConversationRuntime:
         self,
         *,
         action: str,
-        safe_id: str,
+        resource: str,
         payload: dict[str, Any],
         on_behalf_of: str | None = None,
     ) -> None:
-        """Record a refusal. If that fails, log it, so that the caller still gets the refusal."""
-        try:
-            self.audit_ledger.append(
-                actor="ssra-agent-runtime",
-                on_behalf_of=on_behalf_of,
-                action=action,
-                resource=f"thread://{safe_id}",
-                payload=payload,
-            )
-        except Exception as exc:
-            _audit_logger.error(
-                "audit_event_not_recorded action=%s error=%s", action, type(exc).__name__
-            )
+        record_refusal(
+            self.audit_ledger,
+            actor="ssra-agent-runtime",
+            action=action,
+            resource=resource,
+            payload=payload,
+            on_behalf_of=on_behalf_of,
+        )
 
     def _is_tied_to_a_taxpayer(self, safe_id: str) -> bool:
         return safe_id in self._thread_subject_binding or bool(
@@ -553,12 +545,16 @@ class SSRAConversationRuntime:
         *,
         auth_level: AuthLevel = AuthLevel.ANONYMOUS,
         subject_ref: str | None = None,
+        step_up_verified_at: datetime | None = None,
+        identity_token: str | None = None,
         confirmation_token: str | None = None,
         idempotency_key: str | None = None,
     ) -> RuntimeTurnResponse:
         """Execute one turn, and leave nothing behind when its conversation was deleted.
 
         A turn that ends with an error leaves a `conversation.turn.refused` audit event.
+        `step_up_verified_at` says when the taxpayer signed in for a step-up action. Without it, no
+        such action runs. `identity_token` is the proof that the gateway asks for.
         """
         safe_id = _UNSAFE_THREAD_ID
         stage = "thread_id_check"
@@ -573,15 +569,17 @@ class SSRAConversationRuntime:
             )
             stage = "turn"
             try:
-                return self._run_turn(
-                    event,
-                    safe_thread_id=safe_id,
-                    is_anonymous=is_anonymous,
-                    auth_level=auth_level,
-                    subject_ref=subject_ref,
-                    confirmation_token=confirmation_token,
-                    idempotency_key=idempotency_key,
-                )
+                with acting_with(identity_token):
+                    return self._run_turn(
+                        event,
+                        safe_thread_id=safe_id,
+                        is_anonymous=is_anonymous,
+                        auth_level=auth_level,
+                        subject_ref=subject_ref,
+                        step_up_verified_at=step_up_verified_at,
+                        confirmation_token=confirmation_token,
+                        idempotency_key=idempotency_key,
+                    )
             finally:
                 self._leave_thread(safe_id)
         except Exception as exc:
@@ -619,15 +617,28 @@ class SSRAConversationRuntime:
             "channel": channel.value,
             "auth_level": auth_level.value,
         }
-        if isinstance(exc, SubjectAccessError):
+        if isinstance(exc, (SubjectAccessError, IdentityRefusedError)):
             payload["reason_code"] = exc.reason_code
         if refusal is None:
             payload["exception_class"] = type(exc).__name__
         self._append_refusal_event(
             action="conversation.turn.refused",
-            safe_id=safe_id,
+            resource=f"thread://{safe_id}",
             payload=payload,
             on_behalf_of=on_behalf_of,
+        )
+
+    def record_refused_access(self, exc: SSRAError, *, resource: str) -> None:
+        """Leave an `identity.access.refused` audit event for a request outside a turn."""
+        payload: dict[str, Any] = {
+            "error_code": exc.code.value,
+            "status_code": exc.status_code,
+            "stage": "identity_check",
+        }
+        if isinstance(exc, (SubjectAccessError, IdentityRefusedError)):
+            payload["reason_code"] = exc.reason_code
+        self._append_refusal_event(
+            action="identity.access.refused", resource=resource, payload=payload
         )
 
     def _refuse_other_callers(self, safe_id: str, subject_ref: str | None) -> None:
@@ -702,6 +713,7 @@ class SSRAConversationRuntime:
         is_anonymous: bool,
         auth_level: AuthLevel,
         subject_ref: str | None,
+        step_up_verified_at: datetime | None,
         confirmation_token: str | None,
         idempotency_key: str | None,
     ) -> RuntimeTurnResponse:
@@ -1045,6 +1057,9 @@ class SSRAConversationRuntime:
             "capabilities": capabilities,
             "auth_level": auth_level,
             "subject_ref": subject_ref,
+            "step_up_verified_at": (
+                step_up_verified_at.timestamp() if step_up_verified_at else None
+            ),
             "is_anonymous": is_anonymous,
             "raw_user_text": user_text,
             "slots": seed_slots,

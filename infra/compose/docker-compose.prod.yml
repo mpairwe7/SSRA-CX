@@ -3,14 +3,14 @@
 #   docker compose -f infra/compose/docker-compose.yml -f infra/compose/docker-compose.prod.yml --profile prod --profile observability up -d --wait
 name: ssra-cx
 
-# Every secret that `assert_sovereign_and_production_readiness` demands, by file. Without any one of
-# them agentgateway and agent-runtime refuse to start. No .env file can switch the sovereign mode off.
+# The secrets that `assert_sovereign_and_production_readiness` demands of both services, by file.
+# Without any one of them agentgateway and agent-runtime refuse to start. The gateway also needs the
+# secret for tool tokens. No .env file can switch the sovereign mode off.
 x-readiness-secret-files: &readiness-secret-files
   SSRA_SOVEREIGN_MODE: "true"
   HF_HUB_OFFLINE: "1"
   SSRA_CONFIRM_HMAC_SECRET_FILE: /run/secrets/confirm_hmac_secret
   SSRA_FLAG_HMAC_SECRET_FILE: /run/secrets/flag_hmac_secret
-  SSRA_TOKEN_EXCHANGE_SECRET_FILE: /run/secrets/token_exchange_secret
   SSRA_CHANNEL_WEBHOOK_SECRET_FILE: /run/secrets/channel_webhook_secret
   SSRA_METRICS_TOKEN_FILE: /run/secrets/metrics_token
   SSRA_OIDC_SIGNING_PRIVATE_KEY_PEM_FILE: /run/secrets/oidc_signing_private_key_pem
@@ -161,7 +161,7 @@ services:
   # OQ-021: the vendored agentgateway v0.11.2 is not yet started with this file (it runs with an
   # empty config), so this procedure only takes effect once OQ-021 is resolved. Until then use the
   # GPU stack, whose reference `ssra-agentgateway` enforces the route (docker-compose.gpu.yml).
-  #   SSRA_LLM_GATEWAY_URL=http://agentgateway:8090/v1 \
+  #   SSRA_LLM_GATEWAY_URL=https://agentgateway:8090/v1 \
   #   SSRA_LLM_UPSTREAM_URL=http://vllm-sovereign:8001/v1 \
   #   SSRA_LLM_MODEL=Sunbird/Sunflower-Qwen3.5-9B \
   #   SSRA_GATEWAY_ROUTES_FILE=../gateway/routes.vllm-fp8.yaml \
@@ -311,12 +311,20 @@ services:
           memory: 2G
           pids: 256
 
+  # Only the gateway mints tool tokens. It checks the identity token of the caller for each one, and
+  # it accepts connections only from services with a certificate of the internal authority (ADR-051).
   agentgateway:
+    command: ["python", "-m", "ssra_runtime.gateway_tls"]
+    healthcheck:
+      test: ["CMD", "python", "-m", "ssra_runtime.gateway_tls", "health"]
     environment:
       <<: *readiness-secret-files
       SSRA_RUNTIME_MODE: production
-      # The gateway process imports the `ssra_runtime` package, so the runtime's start-up check runs
-      # here too. The volume is its own: two processes must never append to one hash chain.
+      SSRA_TOKEN_EXCHANGE_SECRET_FILE: /run/secrets/token_exchange_secret
+      SSRA_GATEWAY_PKI_DIR: /run/pki
+      SSRA_IDENTITY_ISSUER: ${SSRA_IDENTITY_ISSUER:-}
+      SSRA_IDENTITY_JWKS_FILE: ${SSRA_IDENTITY_ISSUER:+/run/pki/identity-jwks.json}
+      # The volume is its own: two processes must never append to one hash chain.
       SSRA_AUDIT_LOG_PATH: ${SSRA_AUDIT_LOG_PATH:-/var/lib/ssra-audit/audit.jsonl}
       OPENBAO_ADDR: ${OPENBAO_ADDR:-https://openbao:8200}
       SSRA_GATEWAY_INTERNAL_TOKEN_FILE: /run/secrets/gateway_internal_token
@@ -362,7 +370,14 @@ services:
       <<: *readiness-secret-files
       SSRA_RUNTIME_MODE: production
       SSRA_AUDIT_LOG_PATH: ${SSRA_AUDIT_LOG_PATH:-/var/lib/ssra-audit/audit.jsonl}
+      # The keys lie in a mounted folder, not in a mounted file: a replaced file is seen at once.
+      SSRA_IDENTITY_ISSUER: ${SSRA_IDENTITY_ISSUER:-}
+      SSRA_IDENTITY_JWKS_FILE: ${SSRA_IDENTITY_ISSUER:+/run/pki/identity-jwks.json}
       SSRA_GATEWAY_INTERNAL_TOKEN_FILE: /run/secrets/gateway_internal_token
+      # Every tool call goes through the gateway. The runtime holds no secret for tool tokens.
+      SSRA_MCP_TRANSPORT: http
+      SSRA_AGENTGATEWAY_URL: https://agentgateway:8090
+      SSRA_GATEWAY_PKI_DIR: /run/pki
       OPENBAO_ADDR: ${OPENBAO_ADDR:-https://openbao:8200}
       OPENBAO_TOKEN_FILE: /run/secrets/openbao_token
       SSRA_VALKEY_URL: rediss://valkey:6379
@@ -382,7 +397,6 @@ services:
       - gateway_internal_token
       - confirm_hmac_secret
       - flag_hmac_secret
-      - token_exchange_secret
       - channel_webhook_secret
       - metrics_token
       - oidc_signing_private_key_pem
@@ -544,6 +558,10 @@ services:
       - data_net
 
   prometheus:
+    volumes:
+      # Takes the place of the plain-text file: the gateway asks Prometheus for a certificate too.
+      - ../observability/scrape-agentgateway-prod-tls.yml:/etc/prometheus/scrape-agentgateway.yml:ro
+      - ${SSRA_PKI_DIR:-/run/ssra-pki}/prometheus:/run/pki:ro
     networks:
       - data_net
 

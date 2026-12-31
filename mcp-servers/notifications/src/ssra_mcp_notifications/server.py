@@ -25,7 +25,7 @@ def create_notifications_mcp_server() -> StatelessMcpServer:
     def _send_template(args: dict[str, Any], ctx: ToolContext) -> dict[str, Any]:
         require_subject_ref(ctx)
         if (
-            ctx.claims.caller_workload not in _ALLOWED_NOTIFICATION_WORKLOADS
+            ctx.claims.act.sub not in _ALLOWED_NOTIFICATION_WORKLOADS
             and ctx.claims.auth_level != AuthLevel.STAFF_PASSKEY
         ):
             raise SSRAError(

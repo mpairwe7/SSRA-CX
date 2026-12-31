@@ -41,6 +41,7 @@ from ssra_core import (
     utc_now,
 )
 from ssra_security import (
+    ActorClaim,
     ConfirmationTokenManager,
     HashChainedAuditLedger,
     SubjectTokenClaims,
@@ -520,7 +521,7 @@ class StatelessMcpServer:
         self.server_name = server_name
         self.audience = audience or f"mcp-{server_name}"
         self.ttl_ms = ttl_ms
-        self.token_service = token_service or TokenExchangeService()
+        self._token_service = token_service
         self.confirmation_manager = confirmation_manager or ConfirmationTokenManager()
         self.audit_ledger = audit_ledger or HashChainedAuditLedger()
         self.adapter: Any = adapter
@@ -531,6 +532,17 @@ class StatelessMcpServer:
         self._task_store: McpTaskStore = (
             task_store if task_store is not None else InMemoryMcpTaskStore()
         )
+
+    @property
+    def token_service(self) -> TokenExchangeService:
+        """Return the service that checks the tool tokens. It needs its secret only from here on."""
+        if self._token_service is None:
+            self._token_service = TokenExchangeService()
+        return self._token_service
+
+    @token_service.setter
+    def token_service(self, service: TokenExchangeService) -> None:
+        self._token_service = service
 
     @property
     def tools(self) -> dict[str, RegisteredTool]:
@@ -803,6 +815,7 @@ class StatelessMcpServer:
             claims = SubjectTokenClaims(
                 aud=self.audience,
                 sub=None,
+                act=ActorClaim(sub="unverified-caller"),
                 auth_level=AuthLevel.ANONYMOUS,
                 exp=utc_now(),
             )
@@ -952,7 +965,7 @@ class StatelessMcpServer:
         }
 
         self.audit_ledger.append(
-            actor=claims.caller_workload,
+            actor=claims.act.sub,
             on_behalf_of=claims.sub,
             action=f"mcp.{self.server_name}.{tool_name}",
             resource=f"mcp://{self.server_name}/{tool_name}",
