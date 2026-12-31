@@ -292,6 +292,18 @@ describe("@ssra/web Next.js 16 proxy.ts, RTL i18n, and BFF stream", () => {
     );
     expect(replayConsume).toBe(false);
 
+    const guessed = await streamChatPost(
+      new Request("https://assist.ssra.gov.ss/api/chat/stream", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ message: "What is BPT?", threadId: "thr_whatsapp__211900000000" }),
+      }),
+      async () => {
+        throw new Error("a guessed thread must not reach the runtime");
+      },
+    );
+    expect(guessed.status).toBe(400);
+
     const postRes = await streamChatPost(
       new Request("https://assist.ssra.gov.ss/api/chat/stream", {
         method: "POST",

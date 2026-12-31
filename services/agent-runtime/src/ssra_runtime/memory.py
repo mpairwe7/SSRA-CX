@@ -29,7 +29,7 @@ from typing import Literal
 import httpx
 from pydantic import BaseModel, ConfigDict, Field
 from ssra_core import ChannelName, IntentName, LocaleCode, new_id, normalize_arabic_text, utc_now
-from ssra_security import redact_pii
+from ssra_security import redact_for_logs_and_models
 
 from ssra_runtime.guardrails.injection import check_prompt_injection
 
@@ -100,7 +100,7 @@ def strip_financial_figures_for_memory(text: str) -> str:
         return "[REDACTED_ADVERSARIAL_MEMORY_CONTENT]"
     no_vs = _MEMORY_VARIATION_SELECTOR_RE.sub("", text)
     cleaned = "".join(ch for ch in no_vs if unicodedata.category(ch) != "Cf")
-    redacted = redact_pii(cleaned).redacted_text
+    redacted = redact_for_logs_and_models(cleaned)
     delimit_scrubbed = _MEMORY_DELIMITER_SCRUB_RE.sub("[REDACTED_DELIMITER]", redacted)
     return _CURRENCY_OR_LONG_DIGIT_RE.sub("[REDACTED_FIGURE]", delimit_scrubbed).strip()
 

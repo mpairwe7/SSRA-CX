@@ -2,6 +2,9 @@
 
 ## 2026-12-31
 
+- Deleting a conversation, clearing it, clearing all of them, or signing out now also deletes the server's copy. If that fails, the page says so and tries again while it is open (ADR-043).
+- Names that a message introduces, such as "my name is …", are masked in logs and in what goes to a model. About half of all names are found. What an officer receives keeps the names.
+- `/api/turns` and `/api/chat/stream` accept only thread ids that start with `thr_web_`. Leave `thread_id` out to start a new conversation.
 - A question that does not say it is about tax, such as "How do I open a bank account?", no longer gets a plain tax answer. The assistant asks what is meant, or opens with "If your question is about tax or customs in South Sudan" (ADR-042).
 - Scam warnings work in Arabic and Juba Arabic, and in many more English wordings. The warning, the referral to an officer and the "no answer" texts now exist in Arabic. A native speaker still has to review them (OQ-008).
 - A message that asks if a web address is real, or wants to log in to one, gets that address checked against the official list.

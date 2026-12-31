@@ -12,7 +12,7 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field
 from ssra_core import AuthLevel, ChannelName, LocaleCode, RiskTier, utc_now
-from ssra_security import redact_pii
+from ssra_security import redact_for_logs_and_models
 
 
 class ReconstructedTurnRecord(BaseModel):
@@ -92,7 +92,7 @@ class ConversationReplayStore:
                 locale=locale,
                 auth_level=auth_level,
                 subject_ref=subject_ref,
-                redacted_input=redact_pii(redacted_input).redacted_text,
+                redacted_input=redact_for_logs_and_models(redacted_input),
                 intent_name=intent_name,
                 risk_tier=risk_tier,
                 policy_decision=policy_decision,
@@ -102,7 +102,7 @@ class ConversationReplayStore:
                 tool_calls=tool_calls,
                 citations=citations,
                 numbers=numbers,
-                output_text=redact_pii(output_text).redacted_text,
+                output_text=redact_for_logs_and_models(output_text),
                 abstained=abstained,
                 safety_flags=safety_flags,
                 audit_event_hash=audit_event_hash,
@@ -111,6 +111,11 @@ class ConversationReplayStore:
             if len(history) > MAX_TURNS_PER_THREAD:
                 del history[:-MAX_TURNS_PER_THREAD]
             return rec
+
+    def forget_thread(self, thread_id: str) -> None:
+        with self._lock:
+            self._by_thread.pop(thread_id, None)
+            self._thread_subjects.pop(thread_id, None)
 
     def reconstruct_thread(self, thread_id: str) -> list[ReconstructedTurnRecord]:
         with self._lock:

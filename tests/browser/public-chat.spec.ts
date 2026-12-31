@@ -104,7 +104,7 @@ test("public chat renders a safe answer through the subject-stripping BFF", asyn
         message: "Synthetic forged-identity request",
         role: "admin",
         subject_ref: "synthetic-foreign-subject",
-        thread_id: "synthetic-browser-thread",
+        thread_id: "thr_web_synthetic-browser-thread",
       }),
     });
     return response.status;
@@ -120,7 +120,7 @@ test("public chat renders a safe answer through the subject-stripping BFF", asyn
     low_data_mode: false,
     message: "Synthetic forged-identity request",
     subject_ref: null,
-    thread_id: "synthetic-browser-thread",
+    thread_id: "thr_web_synthetic-browser-thread",
   });
   expect(forgedRequest?.headers.authorization).toBeNull();
   expect(forgedRequest?.headers.subject_ref).toBeNull();
@@ -138,7 +138,7 @@ test("public chat renders a safe answer through the subject-stripping BFF", asyn
         message: "Synthetic forged-stream request",
         role: "admin",
         subject_ref: "synthetic-foreign-subject",
-        thread_id: "synthetic-stream-thread",
+        thread_id: "thr_web_synthetic-stream-thread",
       }),
     });
     return response.status;
@@ -152,7 +152,7 @@ test("public chat renders a safe answer through the subject-stripping BFF", asyn
     low_data_mode: false,
     message: "Synthetic forged-stream request",
     subject_ref: null,
-    thread_id: "synthetic-stream-thread",
+    thread_id: "thr_web_synthetic-stream-thread",
   });
   expect(streamCaptured?.headers.authorization).toBeNull();
   expect(streamCaptured?.headers.subject_ref).toBeNull();

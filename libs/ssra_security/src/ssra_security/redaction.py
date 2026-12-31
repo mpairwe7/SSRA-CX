@@ -6,6 +6,8 @@ import re
 import unicodedata
 from dataclasses import dataclass
 
+from ssra_security.names import mask_names
+
 # Translate Eastern Arabic (U+0660..U+0669) and Extended Arabic-Indic (U+06F0..U+06F9) digits to ASCII 0-9
 _ARABIC_INDIC_MAP = str.maketrans("٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹", "01234567890123456789")
 
@@ -107,7 +109,9 @@ _IDENTITY_BEFORE_RE = re.compile(
 # states an amount.
 _IDENTITY_AFTER_RE = re.compile(
     rf"(?:[ \t]{{0,3}}{_CURRENCY})?\s{{1,3}}(?:"
-    r"(?:is|was)\s{1,3}(?:my|our|your|his|her|their|the)\s{1,3}(?:\w{1,20}\s{1,3}){0,2}"
+    r"(?:is|was)\s{1,3}(?:my|our|your|his|her|their|the)\s{1,3}(?:\w{1,20}\s{1,3})?"
+    # "is the total for account number 7" states an amount. "Is the on file account number" does not.
+    r"(?:(?!(?:in|for|of|on|to|with|from)\s)\w{1,20}\s{1,3})?"
     r"(?:iban|(?:account|acct?|a/c|wallet|phone|mobile|id|identity|passport|permit|licen[cs]e|registration)"
     r"\s{1,3}(?:number|no))"
     rf"|(?:هو|هي)\s{{1,3}}(?:{_TIN_NAME}"
@@ -310,3 +314,11 @@ def redact_pii(text: str) -> RedactionResult:
     out = _NUMBER_RE.sub(_replace_number, out)
 
     return RedactionResult(redacted_text=out, pii_tags=sorted(set(tags)))
+
+
+def redact_for_logs_and_models(text: str) -> str:
+    """Mask identifiers, and also the names that the text introduces.
+
+    Text for an officer goes through `redact_pii` alone: a complaint has to say whom it is about.
+    """
+    return mask_names(redact_pii(text).redacted_text)

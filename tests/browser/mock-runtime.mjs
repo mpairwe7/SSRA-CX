@@ -185,6 +185,12 @@ const server = http.createServer(async (req, res) => {
     }
   }
 
+  if (method === "POST" && pathname === "/v1/conversations/forget") {
+    requests.push({ forgotten: (await readJson(req)).thread_ids });
+    sendJson(res, 200, { status: "forgotten" });
+    return;
+  }
+
   if (method === "POST" && (pathname === "/v1/turns" || pathname === "/v1/agui/stream")) {
     try {
       const body = await readJson(req);

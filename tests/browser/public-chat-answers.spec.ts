@@ -1,4 +1,7 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
+import { browserTestPorts } from "./ports";
+
+const mockRuntimeUrl = `http://127.0.0.1:${browserTestPorts.runtime}`;
 
 // Every reply comes from the synthetic scenarios in mock-runtime.mjs; none is a tax fact.
 async function askScenario(page: Page, message: string): Promise<Locator> {
@@ -108,7 +111,18 @@ test("copy reports failure truthfully and thread ids are unguessable", async ({ 
   );
   expect(threadId).toMatch(/^thr_web_[0-9a-f]{32}$/);
 
-  for (const body of [{ message: "x", thread_id: "../../synthetic" }, ["not-an-object"], null]) {
+  await request.delete(`${mockRuntimeUrl}/test/requests`);
+  expect((await request.post("/api/turns", { data: { message: "x" } })).status()).toBe(200);
+  const [captured] = await (await request.get(`${mockRuntimeUrl}/test/requests`)).json();
+  expect(captured.body.thread_id).toMatch(/^thr_web_[0-9a-f]{32}$/);
+
+  const phoneThread = "thr_whatsapp__211900000000";
+  for (const body of [
+    { message: "x", thread_id: "../../synthetic" },
+    { message: "x", thread_id: phoneThread },
+    ["not-an-object"],
+    null,
+  ]) {
     const response = await request.post("/api/turns", { data: body });
     expect(response.status()).toBe(400);
   }
