@@ -121,17 +121,20 @@ IMAGE_PUBLISHER = "landwind22/SSRA-CX"
 
 
 def _required_terms(condition: str) -> list[str]:
-    """Return the terms of a workflow condition that must all hold. An outer `||` needs none."""
+    """Return the terms of a workflow condition that must all hold.
+
+    There are none beside an outer `||`, or when the condition has a form that this does not read.
+    """
     terms, depth = [""], 0
-    for part in re.split(r"(&&|\|\||[()])", condition):
+    for part in re.split(r"('(?:[^']|'')*'|&&|\|\||[()])", condition):
         depth += {"(": 1, ")": -1}.get(part, 0)
-        if depth == 0 and part == "||":
+        if depth < 0 or "${{" in part or (depth == 0 and part == "||"):
             return []
         if depth == 0 and part == "&&":
             terms.append("")
         else:
             terms[-1] += part
-    return [" ".join(term.split()) for term in terms]
+    return [" ".join(term.split()) for term in terms] if depth == 0 else []
 
 
 def verify_gguf_publication_gate(root: Path) -> None:

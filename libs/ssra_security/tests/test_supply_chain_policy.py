@@ -468,6 +468,10 @@ def test_only_one_repository_may_publish(tmp_path: Path, job: str) -> None:
         "({guard} || github.repository_owner == 'mpairwe7')",
         "(github.event_name == 'pull_request' || {guard})",
         "true",
+        "{guard} && '(' == '(' || true",
+        "{guard} && 'it''s (' != '' || true",
+        "{guard} && (true || true",
+        "{guard} }}}} ${{{{ true || true",
     ],
 )
 def test_a_wider_condition_does_not_let_a_second_repository_publish(
