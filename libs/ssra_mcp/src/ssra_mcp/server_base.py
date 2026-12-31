@@ -47,7 +47,7 @@ from ssra_security import (
     TokenExchangeService,
     compute_action_digest,
     compute_least_privilege_mcp_scope,
-    redact_pii,
+    redact_for_logs_and_models,
 )
 
 from ssra_mcp.elicitation import (
@@ -302,7 +302,7 @@ def validate_mcp_oauth_url(url: str, *, allow_dev_loopback: bool = False) -> str
 def _redact_audit_value(val: Any) -> Any:
     """Recursively redact PII across string, dict, list, and tuple values."""
     if isinstance(val, str):
-        return redact_pii(val).redacted_text
+        return redact_for_logs_and_models(val)
     if isinstance(val, dict):
         return {str(k): _redact_audit_value(v) for k, v in val.items()}
     if isinstance(val, list):

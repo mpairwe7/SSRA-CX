@@ -39,7 +39,7 @@
 - **Role:** For each retrieved section, the probability that it is relevant, that it answers the question, and that it carries instructions. It can remove or reorder sections and nothing else ([ADR-041](../adr/0041-tax-topic-ontology-and-typed-evidence-decisions.md)).
 - **Status:** Integrated and switched off. Not evaluated on SSRA questions. No SSRA data has been sent to it.
 - **Hosting:** Vendor API, or a self-hosted server with the same interface. The gateway refuses the vendor API outside reference mode (OQ-004, OQ-026).
-- **Data sent when on:** one anonymous question without a long number, and published corpus text. Names in a question are not detected.
+- **Data sent when on:** one anonymous question without a long number, and published corpus text. Names are masked where the question introduces them, which finds about half ([ADR-043](../adr/0043-deleting-conversations-and-masking-names.md)).
 - **Known limits (vendor documents, 2026-12-31):** weak on numbers, counting and dates; text in the input can sway the answer; no stated language coverage. It is therefore never asked for a figure and is limited to English.
 
 ### 1.6 Model/UI deployment boundary

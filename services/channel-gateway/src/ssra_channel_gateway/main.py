@@ -356,7 +356,9 @@ def create_channel_gateway_app(
             body.text,
             locale=body.locale,
             channel=body.channel,
-            thread_id=f"thr_{body.channel.value}_{safe_sender}",
+            # A browser may name the threads that start with `thr_web_` (ADR-043), and this id can be
+            # guessed, so it starts differently.
+            thread_id=f"thr_in_{body.channel.value}_{safe_sender}",
             max_len=max_len,
             rich_ui=body.channel == ChannelName.WEB,
         )

@@ -66,7 +66,12 @@ from ssra_security.readiness import (
     read_secret_file,
     resolve_runtime_secret,
 )
-from ssra_security.redaction import RedactionResult, mask_tin, redact_pii
+from ssra_security.redaction import (
+    RedactionResult,
+    mask_tin,
+    redact_for_logs_and_models,
+    redact_pii,
+)
 from ssra_security.replay_store import (
     DEFAULT_MAX_IN_MEMORY_ENTRIES,
     InMemorySecurityReplayStore,
@@ -169,6 +174,7 @@ __all__ = [
     "mask_tin",
     "metrics_scrape_token",
     "read_secret_file",
+    "redact_for_logs_and_models",
     "redact_pii",
     "resolve_runtime_secret",
     "sign_a2a_agent_card_jws",

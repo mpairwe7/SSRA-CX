@@ -119,6 +119,7 @@ const KNOWN_WEB_API_METHODS = Object.freeze({
   "/api/status": "GET, HEAD",
   "/api/voice/status": "GET, HEAD",
   "/api/turns": "POST",
+  "/api/conversations/forget": "POST",
   "/api/chat/stream": "POST",
   "/api/voice/tts": "POST",
   "/api/voice/asr": "POST",
@@ -126,7 +127,9 @@ const KNOWN_WEB_API_METHODS = Object.freeze({
   "/api/auth/backchannel-logout": "POST",
 });
 // Mirrors the runtime's thread-id rule so malformed ids fail here with a 400.
-const SAFE_THREAD_ID_RE = /^[A-Za-z0-9_:-]{1,128}$/;
+// The ids that this chat makes. A messaging channel builds its thread id from the sender's number, which
+// can be guessed, so a browser may not name such a thread.
+const WEB_THREAD_ID_RE = /^thr_web_[A-Za-z0-9_-]{1,96}$/;
 
 function createTraceparent(existing) {
   if (typeof existing === "string" && /^00-[0-9a-f]{32}-[0-9a-f]{16}-0[01]$/.test(existing)) {
@@ -2155,9 +2158,51 @@ function renderPwaShellHtml(locale, nonce) {
       const deletionMark = (id) => id.slice(0, "thr_web_".length + 12);
       const isDeleted = (c) => deletedAt.has(deletionMark(c.id));
       function deleteConversations(ids) {
+        const asked = state.conversations.filter((c) => ids.includes(c.id) && c.turns.length > 0);
+        forgetOnServer(asked.map((c) => c.id));
         for (const id of ids) deletedAt.set(deletionMark(id), Date.now());
         state.conversations = state.conversations.filter((c) => !isDeleted(c));
       }
+      // Ids whose copy on the server still has to go. They stay in memory only, because an id opens its
+      // thread. The server also forgets an answer that is still being written.
+      const toForget = new Set();
+      let isForgetting = false;
+      let retryTimer = null;
+      function tellServerCopy(message) {
+        announce(message);
+        if (hintEl) hintEl.textContent = message;
+      }
+      async function forgetOnServer(ids) {
+        for (const id of ids) toForget.add(id);
+        if (isForgetting) return;
+        isForgetting = true;
+        try {
+          while (toForget.size > 0) {
+            const batch = [...toForget].slice(0, ${MAX_FORGOTTEN_THREADS});
+            const res = await fetch("/api/conversations/forget", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ thread_ids: batch }),
+              keepalive: true,
+              signal: AbortSignal.timeout(20_000),
+            });
+            if (!res.ok) throw new Error("FORGET_FAILED");
+            for (const id of batch) toForget.delete(id);
+          }
+          if (retryTimer !== null) tellServerCopy("The copy on the assistant’s server is now deleted.");
+          clearTimeout(retryTimer);
+          retryTimer = null;
+        } catch {
+          if (retryTimer === null) {
+            tellServerCopy("The copy on the assistant’s server is not deleted yet. This page tries again while it stays open.");
+          }
+          clearTimeout(retryTimer);
+          retryTimer = setTimeout(() => forgetOnServer([]), 30_000);
+        } finally {
+          isForgetting = false;
+        }
+      }
+      window.addEventListener("online", () => forgetOnServer([]));
       function rememberStoredChats(raw, { saveHistory, conversations }) {
         syncedRaw = raw;
         syncedSaveHistory = saveHistory ?? syncedSaveHistory;
@@ -4183,7 +4228,7 @@ function renderPwaShellHtml(locale, nonce) {
           const cid = delBtn.getAttribute("data-del-conv");
           askInPage({
             title: "Delete this conversation?",
-            message: "It will be removed from this device. This cannot be undone.",
+            message: "It will be removed from this device and from the assistant’s server. This cannot be undone.",
             confirmLabel: "Delete conversation",
             destructive: true,
           }).then((confirmed) => {
@@ -4630,7 +4675,7 @@ function renderPwaShellHtml(locale, nonce) {
         if (!state.activeId) return;
         askInPage({
           title: "Clear this conversation?",
-          message: "All messages in the current conversation will be removed from this device.",
+          message: "All messages in the current conversation will be removed from this device and from the assistant’s server.",
           confirmLabel: "Clear conversation",
           destructive: true,
         }).then((confirmed) => {
@@ -4977,11 +5022,11 @@ function renderPwaShellHtml(locale, nonce) {
           if (settingsTitleEl) settingsTitleEl.textContent = "Privacy on this device";
           setSafeHtml(
             settingsBodyEl,
-            '<p class="set-intro">Only public questions and answers are saved, and only on this device. Numbers that look like a TIN or phone number are hidden before saving.</p>' +
+            '<p class="set-intro">Only public questions and answers are saved on this device. Numbers that look like a TIN or phone number are hidden before saving. The assistant’s server keeps a temporary copy to follow the conversation. Deleting a conversation deletes both.</p>' +
             '<div class="set-list">' +
               settingsSwitchRow("toggle-history-btn", "Save conversations on this device", "Turn this off on shared devices; conversations then disappear when you close or reload the page.", state.saveHistory) +
               '<div class="set-row is-stacked">' +
-                '<div class="set-row-text"><span class="set-row-title">Clear history</span><span class="set-row-desc">Removes every conversation saved on this device. This cannot be undone.</span></div>' +
+                '<div class="set-row-text"><span class="set-row-title">Clear history</span><span class="set-row-desc">Removes every conversation saved on this device and its copy on the server. This cannot be undone.</span></div>' +
                 '<button type="button" id="purge-local-btn" class="set-btn set-btn-danger">' + ICONS.trash + " Clear saved conversations on this device</button>" +
               "</div>" +
             "</div>",
@@ -5161,7 +5206,7 @@ function renderPwaShellHtml(locale, nonce) {
         if (e.target.closest("#purge-local-btn")) {
           askInPage({
             title: "Delete all saved conversations?",
-            message: "Every conversation saved on this device will be removed. This cannot be undone.",
+            message: "Every conversation saved on this device will be removed, here and on the assistant’s server. This cannot be undone.",
             confirmLabel: "Delete all",
             destructive: true,
           }).then((confirmed) => {
@@ -7371,7 +7416,7 @@ function sanitizeBrowserTurnBody(rawBodyStr) {
   if (
     parsed.thread_id !== undefined &&
     parsed.thread_id !== null &&
-    (typeof parsed.thread_id !== "string" || !SAFE_THREAD_ID_RE.test(parsed.thread_id))
+    (typeof parsed.thread_id !== "string" || !WEB_THREAD_ID_RE.test(parsed.thread_id))
   ) {
     throw new InvalidTurnRequestError("INVALID_THREAD_ID");
   }
@@ -7379,11 +7424,27 @@ function sanitizeBrowserTurnBody(rawBodyStr) {
     message: typeof parsed.message === "string" ? parsed.message : "",
     locale: typeof parsed.locale === "string" ? parsed.locale : "en",
     channel: "web",
-    thread_id: typeof parsed.thread_id === "string" ? parsed.thread_id : null,
+    // The caller gets this id back and can continue or delete the conversation with it.
+    thread_id: parsed.thread_id ?? `thr_web_${crypto.randomBytes(16).toString("hex")}`,
     low_data_mode: Boolean(parsed.low_data_mode),
     auth_level: "ANONYMOUS",
     subject_ref: null,
   });
+}
+
+const MAX_FORGOTTEN_THREADS = 50;
+
+function sanitizeForgetBody(rawBodyStr) {
+  const ids = JSON.parse(rawBodyStr)?.thread_ids;
+  if (
+    !Array.isArray(ids) ||
+    ids.length === 0 ||
+    ids.length > MAX_FORGOTTEN_THREADS ||
+    !ids.every((id) => typeof id === "string" && WEB_THREAD_ID_RE.test(id))
+  ) {
+    throw new InvalidTurnRequestError("INVALID_THREAD_IDS");
+  }
+  return JSON.stringify({ thread_ids: ids });
 }
 
 const OIDC_KEY_MATERIAL = createEd25519OidcKeyMaterial(
@@ -9095,10 +9156,18 @@ const server = http.createServer(async (req, res) => {
     throw lastErr;
   }
 
-  if (method === "POST" && pathname === "/api/turns") {
+  const browserPost = {
+    "/api/turns": { sanitize: sanitizeBrowserTurnBody, upstreamPath: "/v1/turns" },
+    "/api/conversations/forget": {
+      sanitize: sanitizeForgetBody,
+      upstreamPath: "/v1/conversations/forget",
+    },
+  }[pathname];
+  if (method === "POST" && browserPost) {
     try {
-      const safeBody = sanitizeBrowserTurnBody(await readRequestBody(req));
-      const upstream = await fetchUpstreamWithReloadRetry(`${INTERNAL_RUNTIME_URL}/v1/turns`, {
+      const safeBody = browserPost.sanitize(await readRequestBody(req));
+      const upstreamUrl = `${INTERNAL_RUNTIME_URL}${browserPost.upstreamPath}`;
+      const upstream = await fetchUpstreamWithReloadRetry(upstreamUrl, {
         method: "POST",
         headers: { "Content-Type": "application/json", traceparent },
         body: safeBody,

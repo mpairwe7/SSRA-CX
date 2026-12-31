@@ -43,6 +43,7 @@ from ssra_core import (
     tokenize_for_retrieval,
 )
 from ssra_llm import PromptRegistry, load_routing_config
+from ssra_security import redact_for_logs_and_models
 
 from ssra_runtime.guardrails.neutrality import validate_neutrality_and_promises
 from ssra_runtime.guardrails.numeric_provenance import numbers_absent_from_evidence
@@ -326,7 +327,7 @@ def compose_with_llm(
         prompt_id=PROMPT_ID,
         locale=locale,
         capabilities=capabilities,
-        user_input_redacted=question,
+        user_input_redacted=redact_for_logs_and_models(question),
         retrieved_evidence=[
             {
                 "doc_title": c.get("doc_title"),

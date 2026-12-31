@@ -5,6 +5,15 @@
 **Current Status:** Phases 0–4 contain reference implementations; Gates R0 and R1 are approved for non-production remediation. Production readiness remains blocked by provider, staff identity, analytics provenance, durable-state questions, artifact/model trust, and later phase gates. Local verification is separate from production approval.
 **Single Source of Truth:** [`docs/00-master-prompt.md`](./00-master-prompt.md)
 
+## 0.65 Gap Closure, Phase 2 — Deleting Conversations on the Server & Masking Names (2026-12-31)
+
+- **Deleting (ADR-043; `POST /v1/conversations/forget`, `POST /api/conversations/forget`):** Deleting a chat, clearing it, clearing all, or signing out deletes the runtime's checkpoint, state, open workflow, pending confirmation and replay records. An answer still being written, or a question that arrives late, does not bring them back. The audit log stays.
+- **Failure is visible (`apps/web/server.js`):** The page says that the server's copy is not deleted yet, and tries again every 30 seconds and when the connection returns.
+- **Thread ids from a browser:** `/api/turns`, `/api/chat/stream` and the new route accept only `thr_web_…`. The post-deploy checks in `docker-publish.yml` use such ids now.
+- **Names (`libs/ssra_security/src/ssra_security/names.py`):** Names that a message introduces are masked in replay records, audited tool arguments, episodic memory, model prompts and decision-model questions. On an untouched set, all names were masked in 15 of 30 messages, and 3 of 30 messages without a name lost a word. Cases and call notes keep names.
+- **Threat-model delta:** One new public route that can only delete, limited to anonymous web conversations. No risk tier and no dependency changed.
+- **Verification:** The full checks run in CI: 1339 Python tests, 94 rendered-browser tests, `basedpyright`, Ruff, OPA parity, supply-chain, SAST/DAST, secret scans, Trivy, frontend and evaluation gates. Two reviews found that a deleted conversation could come back, that a remembered id could drop a later taxpayer binding, that some whitespace was slow to scan, and that place names were masked. All are fixed and covered by tests.
+
 ## 0.64 Gap Closure, Phase 1 — Unclear Questions, Scam Signs, Officer Requests & Customs Card (2026-12-31)
 
 - **Questions that do not say they are about tax (ADR-042; `mcp-servers/knowledge/src/ssra_mcp_knowledge/{adapters,ontology}.py`, `graphs/knowledge_qa.py`, `nodes/compose.py`):** A weak match gets no answer, and a fair match opens with "If your question is about tax or customs in South Sudan". Of 50 off-topic questions, 1 gets a plain tax answer, against 9 before.

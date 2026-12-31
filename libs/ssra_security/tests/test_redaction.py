@@ -131,6 +131,8 @@ _MUST_KEEP: list[str] = [
     "الرقم 1 250 000 جنيه",
     "SSP 123456000",
     "123456000 SSP is my account balance",
+    "2 500 000 SSP is the fee for permit number 12",
+    "250 000 000 SSP is the balance in account number 5",
     "250 000 000 SSP is the total in our account",
     "حول 100 000 000 جنيه إلى حسابي",
     "SSP: 123456000",

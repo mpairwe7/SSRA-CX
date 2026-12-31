@@ -166,6 +166,49 @@ test("a tab with an answer in flight keeps it when another tab saves", async ({ 
   expect((await stored(page)).titles).toEqual(["synthetic-scenario:slow", "Question from the other tab"]);
 });
 
+test("deleting a conversation deletes the server's copy, also after a failed attempt", async ({ page }) => {
+  await page.clock.install();
+  await page.goto("/en");
+  await ask(page, "Question to delete");
+  const [threadId] = (await stored(page)).raw.match(/thr_web_[0-9a-f]{32}/) ?? [];
+  await page.route("**/api/conversations/forget", (route) => route.abort(), { times: 1 });
+  const failed = page.waitForEvent("requestfailed");
+  await openPrivacySettings(page);
+  await page.locator("#purge-local-btn").click();
+  await page.locator("#confirm-modal-backdrop").getByRole("button", { name: /delete/i }).click();
+  await failed;
+  await expect(hintOf(page)).toContainText("not deleted yet");
+
+  const retried = page.waitForResponse("**/api/conversations/forget");
+  await page.clock.fastForward(31_000);
+  const response = await retried;
+  expect(response.status()).toBe(200);
+  expect(response.request().postDataJSON()).toEqual({ thread_ids: [threadId] });
+  await expect(hintOf(page)).toContainText("is now deleted");
+});
+
+test("a delete call that gets no reply is reported", async ({ page }) => {
+  await page.addInitScript(() => {
+    const timeout = AbortSignal.timeout.bind(AbortSignal);
+    AbortSignal.timeout = (ms) => timeout(ms === 20_000 ? 300 : ms);
+  });
+  await page.goto("/en");
+  await ask(page, "Question to delete");
+  await page.route("**/api/conversations/forget", () => {});
+  await openPrivacySettings(page);
+  await page.locator("#purge-local-btn").click();
+  await page.locator("#confirm-modal-backdrop").getByRole("button", { name: /delete/i }).click();
+  await expect(hintOf(page)).toContainText("not deleted yet");
+});
+
+test("the delete route refuses anything but a short list of thread ids", async ({ request }) => {
+  const phoneThread = "thr_whatsapp__211900000000";
+  const malformed = [[], ["../x"], [phoneThread], ["thr_web_a", phoneThread], Array(51).fill("thr_web_a")];
+  for (const data of [{}, ...malformed.map((thread_ids) => ({ thread_ids }))]) {
+    expect((await request.post("/api/conversations/forget", { data })).status()).toBe(400);
+  }
+});
+
 test("a conversation deleted in one tab stays deleted when another tab's answer arrives", async ({ page, context }) => {
   await page.goto("/en");
   await ask(page, "Question to delete");

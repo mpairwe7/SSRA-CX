@@ -28,7 +28,11 @@ from ssra_core import McpErrorCode, RiskTier, SSRAError
 from ssra_core.deployment import is_reference_mode
 from ssra_llm import RISK_TIER_HEADER, parse_risk_tier
 from ssra_mcp import read_bounded_mcp_json_body
-from ssra_security import is_allowed_sovereign_host, read_secret_file, redact_pii
+from ssra_security import (
+    is_allowed_sovereign_host,
+    read_secret_file,
+    redact_for_logs_and_models,
+)
 
 from ssra_runtime.retrieval.evidence_decisions import (
     DECISION_ROUTE,
@@ -213,7 +217,7 @@ def register_evidence_decision_route(
             return _error(429, McpErrorCode.RATE_LIMITED, "Daily gateway spend cap exceeded")
 
         model = (os.environ.get("SSRA_DECISION_MODEL") or "").strip() or DEFAULT_DECISION_MODEL
-        question = redact_pii(asked.question).redacted_text
+        question = redact_for_logs_and_models(asked.question)
         is_billed = urlparse(upstream).hostname in HOSTED_JEV_HOSTS
 
         def charge(tokens: int) -> None:

@@ -8,6 +8,8 @@ import type { LocaleCode } from "@ssra/contracts";
 import { ROADMAP_LOCALES } from "@ssra/i18n";
 
 const MAX_BFF_MESSAGE_CHARS = 4000;
+// The same rule as in `server.js`: a browser may name only the threads that the chat makes.
+const WEB_THREAD_ID_RE = /^thr_web_[A-Za-z0-9_-]{1,96}$/;
 
 export interface BffStreamProxyInput {
   readonly message: string;
@@ -49,7 +51,7 @@ export function buildRuntimeStreamRequest(input: BffStreamProxyInput): {
       message: input.message,
       locale: input.locale,
       channel: "web",
-      thread_id: input.threadId ?? null,
+      thread_id: input.threadId ?? `thr_web_${crypto.randomUUID().replaceAll("-", "")}`,
       low_data_mode: input.lowDataMode ?? false,
       confirmation_token: input.confirmationToken ?? null,
       idempotency_key: input.idempotencyKey ?? null,
@@ -78,6 +80,13 @@ export async function POST(
       headers: { "Content-Type": "application/json" },
     });
   }
+  const threadId = typeof raw.threadId === "string" ? raw.threadId : undefined;
+  if (threadId !== undefined && !WEB_THREAD_ID_RE.test(threadId)) {
+    return new Response(JSON.stringify({ error: "INVALID_THREAD_ID" }), {
+      status: 400,
+      headers: { "Content-Type": "application/json" },
+    });
+  }
   const rawLocale = typeof raw.locale === "string" ? raw.locale.trim().toLowerCase() : "en";
   const locale = (
     (ROADMAP_LOCALES as readonly string[]).includes(rawLocale) ? rawLocale : "en"
@@ -92,7 +101,7 @@ export async function POST(
   const built = buildRuntimeStreamRequest({
     message,
     locale,
-    ...(typeof raw.threadId === "string" ? { threadId: raw.threadId } : {}),
+    ...(threadId === undefined ? {} : { threadId }),
     ...(typeof raw.lowDataMode === "boolean" ? { lowDataMode: raw.lowDataMode } : {}),
     ...(lastEventId ? { lastEventId } : {}),
     ...(traceparent ? { traceparent } : {}),

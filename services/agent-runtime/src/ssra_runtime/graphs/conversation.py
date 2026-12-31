@@ -12,6 +12,7 @@ import os
 import re
 import threading
 import time
+from collections import OrderedDict
 from collections.abc import Sequence
 from pathlib import Path
 from typing import Any, NamedTuple
@@ -81,6 +82,7 @@ _CARRYOVER_SLOT_KEYS: tuple[str, ...] = (
 )
 _SAFE_THREAD_ID_RE = re.compile(r"^[A-Za-z0-9_:-]{1,128}$")
 MAX_TRACKED_RUNTIME_THREADS: int = 2048
+MAX_FORGOTTEN_THREADS: int = 10_000
 
 
 class ThreadIdFilter:
@@ -235,6 +237,45 @@ class SSRAConversationRuntime:
         self._workflow_stack_by_thread: dict[str, list[dict[str, Any]]] = {}
         self._checkpoint_state_by_thread: dict[str, dict[str, Any]] = {}
         self._last_cached_snapshot: str | None = None
+        # A question can arrive, or its answer can end, after its conversation was deleted.
+        self._forgotten_threads: OrderedDict[str, None] = OrderedDict()
+
+    def forget_threads(self, thread_ids: list[str]) -> None:
+        """Delete everything kept to continue or replay these conversations. Repeating it is harmless.
+
+        The thread id is the key to an anonymous conversation only. If one of these is tied to a
+        taxpayer, nothing is deleted. The audit log stays: it holds ids and routes, not the messages.
+        """
+        safe_ids = [validate_safe_thread_id(thread_id) for thread_id in thread_ids]
+        with self._state_lock:
+            if any(self._is_tied_to_a_taxpayer(safe_id) for safe_id in safe_ids):
+                raise SSRAError(
+                    McpErrorCode.NOT_AUTHORIZED,
+                    "A conversation tied to a taxpayer cannot be deleted by its thread id",
+                    status_code=403,
+                )
+            for safe_id in safe_ids:
+                self._drop_thread_state(safe_id)
+                self._forgotten_threads[safe_id] = None
+                self._forgotten_threads.move_to_end(safe_id)
+            while len(self._forgotten_threads) > MAX_FORGOTTEN_THREADS:
+                self._forgotten_threads.popitem(last=False)
+
+    def _is_tied_to_a_taxpayer(self, safe_id: str) -> bool:
+        return safe_id in self._thread_subject_binding or bool(
+            self.replay_store.get_bound_subjects(safe_id)
+        )
+
+    def _drop_thread_state(self, safe_id: str) -> None:
+        for by_thread in (
+            self._thread_subject_binding,
+            self._pending_by_thread,
+            self._workflow_stack_by_thread,
+            self._checkpoint_state_by_thread,
+        ):
+            by_thread.pop(safe_id, None)
+        self.checkpointer.delete_thread(safe_id)
+        self.replay_store.forget_thread(safe_id)
 
     def _evict_overflow_threads(self) -> None:
         """Enforce `MAX_TRACKED_RUNTIME_THREADS` FIFO eviction across per-thread dictionaries (`ASI08`)."""
@@ -436,6 +477,30 @@ class SSRAConversationRuntime:
         return state  # pyright: ignore[reportReturnType]
 
     def run_turn(
+        self,
+        event: ConversationEvent,
+        *,
+        auth_level: AuthLevel = AuthLevel.ANONYMOUS,
+        subject_ref: str | None = None,
+        confirmation_token: str | None = None,
+        idempotency_key: str | None = None,
+    ) -> RuntimeTurnResponse:
+        """Execute one turn, and leave nothing behind when its conversation was deleted."""
+        safe_id = validate_safe_thread_id(event.subject)
+        try:
+            return self._run_turn(
+                event,
+                auth_level=auth_level,
+                subject_ref=subject_ref,
+                confirmation_token=confirmation_token,
+                idempotency_key=idempotency_key,
+            )
+        finally:
+            with self._state_lock:
+                if safe_id in self._forgotten_threads and not self._is_tied_to_a_taxpayer(safe_id):
+                    self._drop_thread_state(safe_id)
+
+    def _run_turn(
         self,
         event: ConversationEvent,
         *,

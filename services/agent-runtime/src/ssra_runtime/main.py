@@ -14,7 +14,7 @@ import time
 from collections.abc import Awaitable, Callable, Mapping
 from datetime import date
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 from urllib.parse import urlparse
 
 from fastapi import FastAPI, Header, Request, Response
@@ -127,6 +127,16 @@ class AguiStreamRequest(RequestModel):
         ):
             raise ValueError("Request metadata exceeds entry count (16) or key/value length bounds")
         return self
+
+
+class ForgetConversationsRequest(RequestModel):
+    model_config = ConfigDict(extra="forbid")
+
+    thread_ids: list[str] = Field(min_length=1, max_length=50)
+
+
+class ForgetConversationsResponse(RequestModel):
+    status: Literal["forgotten"]
 
 
 class MemoryConsentRequest(RequestModel):
@@ -715,6 +725,15 @@ def create_runtime_app(
             )
             out.append(item_resp)
         return out
+
+    @app.post("/v1/conversations/forget", response_model=ForgetConversationsResponse)
+    def forget_conversations(body: ForgetConversationsRequest) -> ForgetConversationsResponse:
+        """Delete the stored state of anonymous conversations that a person deleted in the chat.
+
+        Answers 403, and deletes nothing, when one of them was ever tied to a taxpayer.
+        """
+        active_runtime.forget_threads(body.thread_ids)
+        return ForgetConversationsResponse(status="forgotten")
 
     @app.get("/v1/turns/{thread_id}/replay", response_model=list[ReconstructedTurnRecord])
     def replay_thread(

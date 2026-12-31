@@ -252,6 +252,7 @@ erDiagram
 ### 3.10 Episodic Memory and Active Goals (Logical Entities)
 - `EpisodicMemoryORM` and `ActiveGoalORM` are mapped in `services/api/src/ssra_api/database.py`; neither table is created by migration `0001`.
 - Runtime episodic-memory vectors are written to Qdrant when configured. Figure stripping, PII redaction, retention, and right-to-erasure controls are implemented in runtime memory code, but physical Postgres persistence for these ORM rows must not be assumed until migrations are added and applied.
+- Runtime conversation state and replay records are process-local. `POST /v1/conversations/forget` deletes them for the conversations that a person deletes (ADR-043).
 - Active-goal working state currently depends on the process-local LangGraph `InMemorySaver`; a durable store and restart-safe continuation path remain unimplemented in the current graph.
 
 ### 3.11 Planned Durable Outbox

@@ -225,6 +225,6 @@
 - **Blocks:** `SSRA_DECISION_MODE` other than `off` in production (ADR-041).
 - **Context:** Jev answers typed yes/no questions about each retrieved section. The vendor's documents say it does not train on requests and offers zero retention to enterprise customers. They state no retention period, no language list, and no region other than the United States that a customer can choose (checked 2026-12-31).
 - **Specific Questions for SSRA Management, Legal, SecOps & AI Governance:**
-  1. Is a hosted processor outside South Sudan acceptable for anonymous tax questions, and under which contract (OQ-004)? Questions with long numbers are held back, but names are not detected.
+  1. Is a hosted processor outside South Sudan acceptable for anonymous tax questions, and under which contract (OQ-004)? Questions with long numbers are held back. Names are masked only where the message introduces them, which finds about half (ADR-043).
   2. If not, which self-hosted model with this interface may be used, with which licence and trust evidence (OQ-012, OQ-018)?
   3. Who labels the shadow-mode sample that decides whether to enforce the check?

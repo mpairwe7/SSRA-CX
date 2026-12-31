@@ -1,0 +1,1693 @@
+{
+ "name": "introduced-names-dec2026",
+ "description": "Synthetic messages in English, Arabic and Juba Arabic, with the personal names in them. The people are invented. Written by a model that had not seen the rules; no native speaker has checked them. Rules were written on the dev split only; the test split was only ever counted.",
+ "cases": [
+  {
+   "split": "dev",
+   "locale": "en",
+   "text": "Hello, my name is Akol Deng Mayen and I want to register my business",
+   "names": [
+    "Akol Deng Mayen"
+   ]
+  },
+  {
+   "split": "dev",
+   "locale": "en",
+   "text": "hi im grace nakato, i sell clothes at konyo konyo market",
+   "names": [
+    "grace nakato"
+   ]
+  },
+  {
+   "split": "dev",
+   "locale": "en",
+   "text": "Good afternoon. This is Peter Lado Wani. Can you check my filing?",
+   "names": [
+    "Peter Lado Wani"
+   ]
+  },
+  {
+   "split": "dev",
+   "locale": "en",
+   "text": "I am writing on behalf of my uncle, Mr. Gatluak Riek, who cannot read English.",
+   "names": [
+    "Gatluak Riek"
+   ]
+  },
+  {
+   "split": "dev",
+   "locale": "en",
+   "text": "please the receipt should be under Achieng Otieno not under my husband",
+   "names": [
+    "Achieng Otieno"
+   ]
+  },
+  {
+   "split": "dev",
+   "locale": "en",
+   "text": "Name: Tesfaye Bekele. Issue: I cannot log in since Monday.",
+   "names": [
+    "Tesfaye Bekele"
+   ]
+  },
+  {
+   "split": "dev",
+   "locale": "en",
+   "text": "they call me Nyabol, i need help with the shop tax",
+   "names": [
+    "Nyabol"
+   ]
+  },
+  {
+   "split": "dev",
+   "locale": "en",
+   "text": "My business partner is Ahmed Hassan Ali and he will come to the office on my behalf",
+   "names": [
+    "Ahmed Hassan Ali"
+   ]
+  },
+  {
+   "split": "dev",
+   "locale": "en",
+   "text": "Kindly assist. Regards, Mary Keji",
+   "names": [
+    "Mary Keji"
+   ]
+  },
+  {
+   "split": "dev",
+   "locale": "en",
+   "text": "The landlord, one John Garang Atem Kuol, refuses to give me a receipt for withholding",
+   "names": [
+    "John Garang Atem Kuol"
+   ]
+  },
+  {
+   "split": "dev",
+   "locale": "en",
+   "text": "myself wanjiru kamau from the hardware store, asking about VAT",
+   "names": [
+    "wanjiru kamau"
+   ]
+  },
+  {
+   "split": "dev",
+   "locale": "en",
+   "text": "I'm Santino. quick question on PAYE",
+   "names": [
+    "Santino"
+   ]
+  },
+  {
+   "split": "dev",
+   "locale": "en",
+   "text": "Can you help Abuk Ayuel? She is my sister and she was charged twice.",
+   "names": [
+    "Abuk Ayuel"
+   ]
+  },
+  {
+   "split": "dev",
+   "locale": "en",
+   "text": "my name is spelled wrong on the certificate, how do I correct it",
+   "names": []
+  },
+  {
+   "split": "dev",
+   "locale": "en",
+   "text": "I am a trader in Juba and I want to know what taxes apply to me",
+   "names": []
+  },
+  {
+   "split": "dev",
+   "locale": "en",
+   "text": "this is about my shop near the bus park",
+   "names": []
+  },
+  {
+   "split": "dev",
+   "locale": "en",
+   "text": "my company is called Nile Traders and we import cement",
+   "names": []
+  },
+  {
+   "split": "dev",
+   "locale": "en",
+   "text": "I am from Wau, where is the nearest tax office?",
+   "names": []
+  },
+  {
+   "split": "dev",
+   "locale": "en",
+   "text": "I'm confused about which form to use",
+   "names": []
+  },
+  {
+   "split": "dev",
+   "locale": "en",
+   "text": "This is urgent, the portal rejected my payment",
+   "names": []
+  },
+  {
+   "split": "dev",
+   "locale": "en",
+   "text": "Call me when the officer is available please",
+   "names": []
+  },
+  {
+   "split": "dev",
+   "locale": "en",
+   "text": "My manager wants the clearance letter by Friday",
+   "names": []
+  },
+  {
+   "split": "dev",
+   "locale": "en",
+   "text": "We trade as Blue Crane Supplies Ltd, registered last year",
+   "names": []
+  },
+  {
+   "split": "dev",
+   "locale": "en",
+   "text": "i am new here and dont have a TIN yet",
+   "names": []
+  },
+  {
+   "split": "dev",
+   "locale": "en",
+   "text": "Name on my account does not match my ID card",
+   "names": []
+  },
+  {
+   "split": "dev",
+   "locale": "ar",
+   "text": "السلام عليكم، اسمي محمد عبد الرحمن الطيب وداير اسجل محلي",
+   "names": [
+    "محمد عبد الرحمن الطيب"
+   ]
+  },
+  {
+   "split": "dev",
+   "locale": "ar",
+   "text": "أنا فاطمة إبراهيم، عندي سؤال عن الضريبة",
+   "names": [
+    "فاطمة إبراهيم"
+   ]
+  },
+  {
+   "split": "dev",
+   "locale": "ar",
+   "text": "معاكم دينق مجوك من سوق ملكية",
+   "names": [
+    "دينق مجوك"
+   ]
+  },
+  {
+   "split": "dev",
+   "locale": "ar",
+   "text": "الإيصال طلع باسم اخوي عثمان صالح بدل اسمي",
+   "names": [
+    "عثمان صالح"
+   ]
+  },
+  {
+   "split": "dev",
+   "locale": "ar",
+   "text": "الاسم: مريم جوزيف لادو\nالمشكلة: ما قادرة ادخل الحساب",
+   "names": [
+    "مريم جوزيف لادو"
+   ]
+  },
+  {
+   "split": "dev",
+   "locale": "ar",
+   "text": "انا ياسر، صاحب البقالة، دفعت الشهر الفات",
+   "names": [
+    "ياسر"
+   ]
+  },
+  {
+   "split": "dev",
+   "locale": "ar",
+   "text": "أتقدم إليكم بالنيابة عن السيدة أشول ملوال أكيج بخصوص ملفها",
+   "names": [
+    "أشول ملوال أكيج"
+   ]
+  },
+  {
+   "split": "dev",
+   "locale": "ar",
+   "text": "المحاسب بتاعنا اسمه كمال الدين بشير وهو البقدم الإقرار",
+   "names": [
+    "كمال الدين بشير"
+   ]
+  },
+  {
+   "split": "dev",
+   "locale": "ar",
+   "text": "ارجو المساعدة. مقدم الطلب/ خالد يوسف آدم",
+   "names": [
+    "خالد يوسف آدم"
+   ]
+  },
+  {
+   "split": "dev",
+   "locale": "ar",
+   "text": "بنادوني ابو بكر وداير اعرف رصيدي",
+   "names": [
+    "ابو بكر"
+   ]
+  },
+  {
+   "split": "dev",
+   "locale": "ar",
+   "text": "اسمي غلط في الشهادة، كيف اصححه؟",
+   "names": []
+  },
+  {
+   "split": "dev",
+   "locale": "ar",
+   "text": "أنا تاجر في جوبا وعندي دكان صغير",
+   "names": []
+  },
+  {
+   "split": "dev",
+   "locale": "ar",
+   "text": "شركتي اسمها النيل للتجارة وعايز لها رقم ضريبي",
+   "names": []
+  },
+  {
+   "split": "dev",
+   "locale": "ar",
+   "text": "انا من واو، وين اقرب مكتب؟",
+   "names": []
+  },
+  {
+   "split": "dev",
+   "locale": "ar",
+   "text": "الموضوع بخصوص محلي في السوق",
+   "names": []
+  },
+  {
+   "split": "dev",
+   "locale": "ar",
+   "text": "انا متأخر في الدفع وخايف من الغرامة",
+   "names": []
+  },
+  {
+   "split": "dev",
+   "locale": "ar",
+   "text": "هل ممكن اغير اسم النشاط التجاري؟",
+   "names": []
+  },
+  {
+   "split": "dev",
+   "locale": "ar",
+   "text": "انا صاحبة مطعم وعندي خمسة عمال",
+   "names": []
+  },
+  {
+   "split": "dev",
+   "locale": "ar",
+   "text": "الاسم المكتوب في الحساب ما مطابق للجواز",
+   "names": []
+  },
+  {
+   "split": "dev",
+   "locale": "ar",
+   "text": "أنا موظف في منظمة وبسأل عن ضريبة الدخل",
+   "names": []
+  },
+  {
+   "split": "dev",
+   "locale": "pga",
+   "text": "isim tayi Lokule James, ana aju register dukan",
+   "names": [
+    "Lokule James"
+   ]
+  },
+  {
+   "split": "dev",
+   "locale": "pga",
+   "text": "ana Nyandeng, indi sual ta tax",
+   "names": [
+    "Nyandeng"
+   ]
+  },
+  {
+   "split": "dev",
+   "locale": "pga",
+   "text": "salam, de ana wani emmanuel min Munuki",
+   "names": [
+    "wani emmanuel"
+   ]
+  },
+  {
+   "split": "dev",
+   "locale": "pga",
+   "text": "akuu tayi Majok Chol Deng huwo dafa lakin risit ma ja",
+   "names": [
+    "Majok Chol Deng"
+   ]
+  },
+  {
+   "split": "dev",
+   "locale": "pga",
+   "text": "nas gi nadi ana Kiden, ana gi bi sandal fi suk",
+   "names": [
+    "Kiden"
+   ]
+  },
+  {
+   "split": "dev",
+   "locale": "pga",
+   "text": "ana gi kelim le mara tayi, isim to Poni Susan Jada",
+   "names": [
+    "Poni Susan Jada"
+   ]
+  },
+  {
+   "split": "dev",
+   "locale": "pga",
+   "text": "sahib tayi Yusuf Musa aju ligo TIN",
+   "names": [
+    "Yusuf Musa"
+   ]
+  },
+  {
+   "split": "dev",
+   "locale": "pga",
+   "text": "isim tayi fi sertificate maktub galat",
+   "names": []
+  },
+  {
+   "split": "dev",
+   "locale": "pga",
+   "text": "ana tajir fi Juba, ana aju arifu tax tayi",
+   "names": []
+  },
+  {
+   "split": "dev",
+   "locale": "pga",
+   "text": "de an dukan tayi fi Custom",
+   "names": []
+  },
+  {
+   "split": "dev",
+   "locale": "pga",
+   "text": "shirika tayi isim to Nile Traders",
+   "names": []
+  },
+  {
+   "split": "dev",
+   "locale": "pga",
+   "text": "ana min Wau, ofis takum wen",
+   "names": []
+  },
+  {
+   "split": "dev",
+   "locale": "pga",
+   "text": "ana zol jedid, lisa ma indi TIN",
+   "names": []
+  },
+  {
+   "split": "dev",
+   "locale": "pga",
+   "text": "ana taban min portal de, gi gofulu kulu marra",
+   "names": []
+  },
+  {
+   "split": "dev",
+   "locale": "pga",
+   "text": "ana mara al gi bi akil jamb mustashfa",
+   "names": []
+  },
+  {
+   "split": "dev",
+   "locale": "en",
+   "text": "Lubang Emmanuel here. Need my statement.",
+   "names": [
+    "Lubang Emmanuel"
+   ]
+  },
+  {
+   "split": "dev",
+   "locale": "en",
+   "text": "can u check the status for ayak bior",
+   "names": [
+    "ayak bior"
+   ]
+  },
+  {
+   "split": "dev",
+   "locale": "en",
+   "text": "The shop belongs to my aunt, Josephine Kiden Loro, I just run it",
+   "names": [
+    "Josephine Kiden Loro"
+   ]
+  },
+  {
+   "split": "dev",
+   "locale": "en",
+   "text": "I was asked to say who I am: Kwaje, from Yei road",
+   "names": [
+    "Kwaje"
+   ]
+  },
+  {
+   "split": "dev",
+   "locale": "en",
+   "text": "FYI the new tenant is called Ibrahim Osman",
+   "names": [
+    "Ibrahim Osman"
+   ]
+  },
+  {
+   "split": "dev",
+   "locale": "en",
+   "text": "thanks a lot, Nakimuli",
+   "names": [
+    "Nakimuli"
+   ]
+  },
+  {
+   "split": "dev",
+   "locale": "en",
+   "text": "Re: file of Deng Kuol Deng - any update?",
+   "names": [
+    "Deng Kuol Deng"
+   ]
+  },
+  {
+   "split": "dev",
+   "locale": "en",
+   "text": "people know me as Jokudu",
+   "names": [
+    "Jokudu"
+   ]
+  },
+  {
+   "split": "dev",
+   "locale": "en",
+   "text": "This is Abeba, I wrote on Tuesday",
+   "names": [
+    "Abeba"
+   ]
+  },
+  {
+   "split": "dev",
+   "locale": "en",
+   "text": "put it in the name of chol makuei please",
+   "names": [
+    "chol makuei"
+   ]
+  },
+  {
+   "split": "dev",
+   "locale": "en",
+   "text": "I, the undersigned Onyango Peter Ouma, object to nothing but need a copy",
+   "names": [
+    "Onyango Peter Ouma"
+   ]
+  },
+  {
+   "split": "dev",
+   "locale": "en",
+   "text": "My full names are Hellen Night Aciro Lamwaka",
+   "names": [
+    "Hellen Night Aciro Lamwaka"
+   ]
+  },
+  {
+   "split": "dev",
+   "locale": "en",
+   "text": "Is Mr. Yoanes Modi still the person handling VAT?",
+   "names": [
+    "Yoanes Modi"
+   ]
+  },
+  {
+   "split": "dev",
+   "locale": "en",
+   "text": "registered owner: NYAKUOTH GATWECH",
+   "names": [
+    "NYAKUOTH GATWECH"
+   ]
+  },
+  {
+   "split": "dev",
+   "locale": "en",
+   "text": "My son Lagu will bring the papers",
+   "names": [
+    "Lagu"
+   ]
+  },
+  {
+   "split": "dev",
+   "locale": "en",
+   "text": "Habiba Idris, stall 14, hello",
+   "names": [
+    "Habiba Idris"
+   ]
+  },
+  {
+   "split": "dev",
+   "locale": "en",
+   "text": "an officer called Zerihun told me to write here",
+   "names": [
+    "Zerihun"
+   ]
+  },
+  {
+   "split": "dev",
+   "locale": "en",
+   "text": "we are two, Wani and Poni, joint owners",
+   "names": [
+    "Wani",
+    "Poni"
+   ]
+  },
+  {
+   "split": "dev",
+   "locale": "en",
+   "text": "sorry wrong account, I'm actually Mogga Charles",
+   "names": [
+    "Mogga Charles"
+   ]
+  },
+  {
+   "split": "dev",
+   "locale": "en",
+   "text": "The complaint is from widow Adut Malual",
+   "names": [
+    "Adut Malual"
+   ]
+  },
+  {
+   "split": "dev",
+   "locale": "en",
+   "text": "call her Njeri, she keeps our books",
+   "names": [
+    "Njeri"
+   ]
+  },
+  {
+   "split": "dev",
+   "locale": "en",
+   "text": "im kenyi btw",
+   "names": [
+    "kenyi"
+   ]
+  },
+  {
+   "split": "dev",
+   "locale": "en",
+   "text": "On the form I wrote Fatuma Said Juma",
+   "names": [
+    "Fatuma Said Juma"
+   ]
+  },
+  {
+   "split": "dev",
+   "locale": "en",
+   "text": "Tombe Daniel Sworo requesting an appointment",
+   "names": [
+    "Tombe Daniel Sworo"
+   ]
+  },
+  {
+   "split": "dev",
+   "locale": "en",
+   "text": "who else can sign? only me, Awut",
+   "names": [
+    "Awut"
+   ]
+  },
+  {
+   "split": "dev",
+   "locale": "en",
+   "text": "The name field will not accept my apostrophe",
+   "names": []
+  },
+  {
+   "split": "dev",
+   "locale": "en",
+   "text": "I run a kiosk opposite the stadium",
+   "names": []
+  },
+  {
+   "split": "dev",
+   "locale": "en",
+   "text": "who do I talk to about my file",
+   "names": []
+  },
+  {
+   "split": "dev",
+   "locale": "en",
+   "text": "My partner will bring the papers on Monday",
+   "names": []
+  },
+  {
+   "split": "dev",
+   "locale": "en",
+   "text": "This is the third time I am writing",
+   "names": []
+  },
+  {
+   "split": "dev",
+   "locale": "en",
+   "text": "It's about the lorry parked at Nesitu",
+   "names": []
+  },
+  {
+   "split": "dev",
+   "locale": "en",
+   "text": "Trading name is Green Valley Agro",
+   "names": []
+  },
+  {
+   "split": "dev",
+   "locale": "en",
+   "text": "My names appear in the wrong order on the card",
+   "names": []
+  },
+  {
+   "split": "dev",
+   "locale": "en",
+   "text": "im a student and have no income",
+   "names": []
+  },
+  {
+   "split": "dev",
+   "locale": "en",
+   "text": "The undersigned requests a copy of the receipt",
+   "names": []
+  },
+  {
+   "split": "dev",
+   "locale": "en",
+   "text": "we are two brothers sharing one stall",
+   "names": []
+  },
+  {
+   "split": "dev",
+   "locale": "en",
+   "text": "From a concerned taxpayer in Munuki",
+   "names": []
+  },
+  {
+   "split": "dev",
+   "locale": "en",
+   "text": "Should the company name or my own go on top?",
+   "names": []
+  },
+  {
+   "split": "dev",
+   "locale": "en",
+   "text": "I'm new in Bor and opening a salon",
+   "names": []
+  },
+  {
+   "split": "dev",
+   "locale": "en",
+   "text": "The officer did not give his name",
+   "names": []
+  },
+  {
+   "split": "dev",
+   "locale": "en",
+   "text": "your reminder addressed someone else, not me",
+   "names": []
+  },
+  {
+   "split": "dev",
+   "locale": "en",
+   "text": "I changed my name after marriage, what do I submit",
+   "names": []
+  },
+  {
+   "split": "dev",
+   "locale": "en",
+   "text": "Calling on behalf of our cooperative",
+   "names": []
+  },
+  {
+   "split": "dev",
+   "locale": "en",
+   "text": "The owner is away until next week",
+   "names": []
+  },
+  {
+   "split": "dev",
+   "locale": "en",
+   "text": "Sir, I am the caretaker of the building",
+   "names": []
+  },
+  {
+   "split": "dev",
+   "locale": "en",
+   "text": "Kindly confirm receipt",
+   "names": []
+  },
+  {
+   "split": "dev",
+   "locale": "en",
+   "text": "Our hotel is called Royal Palace Lodge",
+   "names": []
+  },
+  {
+   "split": "dev",
+   "locale": "en",
+   "text": "I am Kenyan and import tyres",
+   "names": []
+  },
+  {
+   "split": "dev",
+   "locale": "en",
+   "text": "Accountant here, with a payroll question",
+   "names": []
+  },
+  {
+   "split": "dev",
+   "locale": "en",
+   "text": "No TIN, no shop yet, just asking",
+   "names": []
+  },
+  {
+   "split": "dev",
+   "locale": "ar",
+   "text": "لادو سايمون يحييكم، داير كشف",
+   "names": [
+    "لادو سايمون"
+   ]
+  },
+  {
+   "split": "dev",
+   "locale": "ar",
+   "text": "شوفوا لي ملف منى الطاهر لو سمحتو",
+   "names": [
+    "منى الطاهر"
+   ]
+  },
+  {
+   "split": "dev",
+   "locale": "ar",
+   "text": "المحل حق خالي جمعة كوكو وأنا بديره",
+   "names": [
+    "جمعة كوكو"
+   ]
+  },
+  {
+   "split": "dev",
+   "locale": "ar",
+   "text": "للعلم المستأجر الجديد اسمه عبدالعزيز حامد",
+   "names": [
+    "عبدالعزيز حامد"
+   ]
+  },
+  {
+   "split": "dev",
+   "locale": "ar",
+   "text": "مع تحياتي، نجلاء",
+   "names": [
+    "نجلاء"
+   ]
+  },
+  {
+   "split": "dev",
+   "locale": "ar",
+   "text": "بخصوص معاملة ماثيانق دوت ماثيانق، وصلت وين؟",
+   "names": [
+    "ماثيانق دوت ماثيانق"
+   ]
+  },
+  {
+   "split": "dev",
+   "locale": "ar",
+   "text": "الناس بتعرفني بـ حاج النور",
+   "names": [
+    "النور"
+   ]
+  },
+  {
+   "split": "dev",
+   "locale": "ar",
+   "text": "دي تريزا، كتبت ليكم يوم التلات",
+   "names": [
+    "تريزا"
+   ]
+  },
+  {
+   "split": "dev",
+   "locale": "ar",
+   "text": "سجلوه باسم ابراهيم تعبان لطفا",
+   "names": [
+    "ابراهيم تعبان"
+   ]
+  },
+  {
+   "split": "dev",
+   "locale": "ar",
+   "text": "أنا الموقع أدناه عمر الفاروق سليمان أحتاج صورة من الإيصال",
+   "names": [
+    "عمر الفاروق سليمان"
+   ]
+  },
+  {
+   "split": "dev",
+   "locale": "ar",
+   "text": "اسمي الرباعي: أيوب إسحق موسى هارون",
+   "names": [
+    "أيوب إسحق موسى هارون"
+   ]
+  },
+  {
+   "split": "dev",
+   "locale": "ar",
+   "text": "الأستاذ وليم دينق لسه ماسك ملف القيمة المضافة؟",
+   "names": [
+    "وليم دينق"
+   ]
+  },
+  {
+   "split": "dev",
+   "locale": "ar",
+   "text": "المالك المسجل: أدوت أقوك",
+   "names": [
+    "أدوت أقوك"
+   ]
+  },
+  {
+   "split": "dev",
+   "locale": "ar",
+   "text": "ولدي مصعب حيجيب الورق",
+   "names": [
+    "مصعب"
+   ]
+  },
+  {
+   "split": "dev",
+   "locale": "ar",
+   "text": "حليمة آدم، طبلية رقم ١٤، السلام عليكم",
+   "names": [
+    "حليمة آدم"
+   ]
+  },
+  {
+   "split": "dev",
+   "locale": "ar",
+   "text": "موظف اسمه جادين قال لي اكتب هنا",
+   "names": [
+    "جادين"
+   ]
+  },
+  {
+   "split": "dev",
+   "locale": "ar",
+   "text": "نحن شركاء، سوزان وعائشة",
+   "names": [
+    "سوزان",
+    "عائشة"
+   ]
+  },
+  {
+   "split": "dev",
+   "locale": "ar",
+   "text": "معذرة الحساب غلط، انا بالأصح مجدي فتحي",
+   "names": [
+    "مجدي فتحي"
+   ]
+  },
+  {
+   "split": "dev",
+   "locale": "ar",
+   "text": "الشكوى مقدمة من الأرملة نياجوك توت",
+   "names": [
+    "نياجوك توت"
+   ]
+  },
+  {
+   "split": "dev",
+   "locale": "ar",
+   "text": "بتمسك حساباتنا واحدة اسمها رحاب",
+   "names": [
+    "رحاب"
+   ]
+  },
+  {
+   "split": "dev",
+   "locale": "ar",
+   "text": "خانة الاسم ما بتقبل أكثر من ثلاثين حرف",
+   "names": []
+  },
+  {
+   "split": "dev",
+   "locale": "ar",
+   "text": "عندي كشك قصاد الاستاد",
+   "names": []
+  },
+  {
+   "split": "dev",
+   "locale": "ar",
+   "text": "منو المسؤول من ملفي؟",
+   "names": []
+  },
+  {
+   "split": "dev",
+   "locale": "ar",
+   "text": "شريكي حيجيب المستندات يوم الاتنين",
+   "names": []
+  },
+  {
+   "split": "dev",
+   "locale": "ar",
+   "text": "دي تالت مرة أراسلكم",
+   "names": []
+  },
+  {
+   "split": "dev",
+   "locale": "ar",
+   "text": "بخصوص اللوري الواقف في نسيتو",
+   "names": []
+  },
+  {
+   "split": "dev",
+   "locale": "ar",
+   "text": "الاسم التجاري: الوادي الأخضر الزراعية",
+   "names": []
+  },
+  {
+   "split": "dev",
+   "locale": "ar",
+   "text": "ترتيب اسمي في البطاقة مقلوب",
+   "names": []
+  },
+  {
+   "split": "dev",
+   "locale": "ar",
+   "text": "أنا طالب وما عندي دخل",
+   "names": []
+  },
+  {
+   "split": "dev",
+   "locale": "ar",
+   "text": "مقدم الطلب يرجو صورة من الإيصال",
+   "names": []
+  },
+  {
+   "split": "dev",
+   "locale": "ar",
+   "text": "نحن أخوين في طبلية واحدة",
+   "names": []
+  },
+  {
+   "split": "dev",
+   "locale": "ar",
+   "text": "من مواطن مهتم في منطقة مونكي",
+   "names": []
+  },
+  {
+   "split": "dev",
+   "locale": "ar",
+   "text": "نكتب اسم الشركة ولا اسمي الشخصي؟",
+   "names": []
+  },
+  {
+   "split": "dev",
+   "locale": "ar",
+   "text": "أنا جديد في بور وفاتح صالون",
+   "names": []
+  },
+  {
+   "split": "dev",
+   "locale": "ar",
+   "text": "الموظف ما وراني اسمه",
+   "names": []
+  },
+  {
+   "split": "dev",
+   "locale": "ar",
+   "text": "التذكير وصل باسم زول غيري",
+   "names": []
+  },
+  {
+   "split": "dev",
+   "locale": "ar",
+   "text": "غيرت اسمي بعد الزواج، أقدم شنو؟",
+   "names": []
+  },
+  {
+   "split": "dev",
+   "locale": "ar",
+   "text": "أتحدث نيابة عن الجمعية التعاونية",
+   "names": []
+  },
+  {
+   "split": "dev",
+   "locale": "ar",
+   "text": "صاحب المحل مسافر للأسبوع الجاي",
+   "names": []
+  },
+  {
+   "split": "dev",
+   "locale": "ar",
+   "text": "أنا حارس العمارة",
+   "names": []
+  },
+  {
+   "split": "dev",
+   "locale": "pga",
+   "text": "Lasu Michael de, ana aju statement",
+   "names": [
+    "Lasu Michael"
+   ]
+  },
+  {
+   "split": "dev",
+   "locale": "pga",
+   "text": "chek file ta abuk deng pliz",
+   "names": [
+    "abuk deng"
+   ]
+  },
+  {
+   "split": "dev",
+   "locale": "pga",
+   "text": "dukan de ta amu tayi Gale Alfred, ana bas gi dir",
+   "names": [
+    "Gale Alfred"
+   ]
+  },
+  {
+   "split": "dev",
+   "locale": "pga",
+   "text": "rajil al sakan jedid isim to Adam Haroun",
+   "names": [
+    "Adam Haroun"
+   ]
+  },
+  {
+   "split": "dev",
+   "locale": "pga",
+   "text": "shukran, min Sunday",
+   "names": [
+    "Sunday"
+   ]
+  },
+  {
+   "split": "dev",
+   "locale": "pga",
+   "text": "nas gi arif ana be Mama Keji",
+   "names": [
+    "Keji"
+   ]
+  },
+  {
+   "split": "dev",
+   "locale": "pga",
+   "text": "ana Ajok, ana katib le itakum yom talata",
+   "names": [
+    "Ajok"
+   ]
+  },
+  {
+   "split": "dev",
+   "locale": "pga",
+   "text": "geder fi isim ta Wurube Jackson",
+   "names": [
+    "Wurube Jackson"
+   ]
+  },
+  {
+   "split": "dev",
+   "locale": "pga",
+   "text": "Isim kamil tayi: Achan Christine Lawino",
+   "names": [
+    "Achan Christine Lawino"
+   ]
+  },
+  {
+   "split": "dev",
+   "locale": "pga",
+   "text": "jahal tayi Pitia bi jibu waraga",
+   "names": [
+    "Pitia"
+   ]
+  },
+  {
+   "split": "dev",
+   "locale": "pga",
+   "text": "officer isim to Bol gal ana katib hine",
+   "names": [
+    "Bol"
+   ]
+  },
+  {
+   "split": "dev",
+   "locale": "pga",
+   "text": "nihna itnin, Duku wa Lemi",
+   "names": [
+    "Duku",
+    "Lemi"
+   ]
+  },
+  {
+   "split": "dev",
+   "locale": "pga",
+   "text": "afwan, ana fi asal Loku Richard",
+   "names": [
+    "Loku Richard"
+   ]
+  },
+  {
+   "split": "dev",
+   "locale": "pga",
+   "text": "shakwa de min mara armala Nyaruach Koang",
+   "names": [
+    "Nyaruach Koang"
+   ]
+  },
+  {
+   "split": "dev",
+   "locale": "pga",
+   "text": "wahid bint isim to Halima gi mashi hisab tanina",
+   "names": [
+    "Halima"
+   ]
+  },
+  {
+   "split": "dev",
+   "locale": "pga",
+   "text": "box ta isim ma gi akbal harf de",
+   "names": []
+  },
+  {
+   "split": "dev",
+   "locale": "pga",
+   "text": "ana indu kiosk giddam stadium",
+   "names": []
+  },
+  {
+   "split": "dev",
+   "locale": "pga",
+   "text": "munu masul min file tayi",
+   "names": []
+  },
+  {
+   "split": "dev",
+   "locale": "pga",
+   "text": "sahib tayi bi jibu waraga yom itinen",
+   "names": []
+  },
+  {
+   "split": "dev",
+   "locale": "pga",
+   "text": "de marra talata ana gi katib",
+   "names": []
+  },
+  {
+   "split": "dev",
+   "locale": "pga",
+   "text": "ana tajir ta samak fi Terekeka",
+   "names": []
+  },
+  {
+   "split": "dev",
+   "locale": "pga",
+   "text": "isim ta biashara: White Nile Bakery",
+   "names": []
+  },
+  {
+   "split": "dev",
+   "locale": "pga",
+   "text": "tartib ta isim tayi fi card magluub",
+   "names": []
+  },
+  {
+   "split": "dev",
+   "locale": "pga",
+   "text": "ana talib, ma indu dakal",
+   "names": []
+  },
+  {
+   "split": "dev",
+   "locale": "pga",
+   "text": "nihna akwan itnin fi dukan wahid",
+   "names": []
+  },
+  {
+   "split": "dev",
+   "locale": "pga",
+   "text": "officer ma kelim isim to",
+   "names": []
+  },
+  {
+   "split": "dev",
+   "locale": "pga",
+   "text": "tazkira ja be isim ta zol tani",
+   "names": []
+  },
+  {
+   "split": "dev",
+   "locale": "pga",
+   "text": "ana geyir isim baad jiza, ana gidim sunu",
+   "names": []
+  },
+  {
+   "split": "dev",
+   "locale": "pga",
+   "text": "ana gafir ta imara",
+   "names": []
+  },
+  {
+   "split": "dev",
+   "locale": "pga",
+   "text": "sahib ta dukan safar le usbu al jai",
+   "names": []
+  },
+  {
+   "split": "test",
+   "locale": "en",
+   "text": "Hey there, Kuol here again, did my payment go through?",
+   "names": [
+    "Kuol"
+   ]
+  },
+  {
+   "split": "test",
+   "locale": "en",
+   "text": "The TIN was applied for by one Rebecca Nyakim Gai in March.",
+   "names": [
+    "Rebecca Nyakim Gai"
+   ]
+  },
+  {
+   "split": "test",
+   "locale": "en",
+   "text": "yusto ladu is my name. i want to close the business",
+   "names": [
+    "yusto ladu"
+   ]
+  },
+  {
+   "split": "test",
+   "locale": "en",
+   "text": "Dear Sir, I, Hirut Alemayehu, hereby request a statement of my account.",
+   "names": [
+    "Hirut Alemayehu"
+   ]
+  },
+  {
+   "split": "test",
+   "locale": "en",
+   "text": "wrote to you last week... signed, omondi",
+   "names": [
+    "omondi"
+   ]
+  },
+  {
+   "split": "test",
+   "locale": "en",
+   "text": "Whose turn is it? My cousin Okello David was told to come back and so was I, Ojok Martin.",
+   "names": [
+    "Okello David",
+    "Ojok Martin"
+   ]
+  },
+  {
+   "split": "test",
+   "locale": "en",
+   "text": "You can register it to Aisha Mohamed Abdalla, she owns the premises",
+   "names": [
+    "Aisha Mohamed Abdalla"
+   ]
+  },
+  {
+   "split": "test",
+   "locale": "en",
+   "text": "i go by Mama Nyibol at the market, real name Nyibol Akec Thon Wol",
+   "names": [
+    "Nyibol",
+    "Nyibol Akec Thon Wol"
+   ]
+  },
+  {
+   "split": "test",
+   "locale": "en",
+   "text": "Our driver (Mutua) was stopped at Nimule with the goods",
+   "names": [
+    "Mutua"
+   ]
+  },
+  {
+   "split": "test",
+   "locale": "en",
+   "text": "For the record the applicant is SEBIT LOMORO and I am only helping him type",
+   "names": [
+    "SEBIT LOMORO"
+   ]
+  },
+  {
+   "split": "test",
+   "locale": "en",
+   "text": "asking for my neighbour mr wol who has no smartphone",
+   "names": [
+    "wol"
+   ]
+  },
+  {
+   "split": "test",
+   "locale": "en",
+   "text": "Dr. Samuel Taban Kenyi speaking. We run a clinic and need advice on withholding.",
+   "names": [
+    "Samuel Taban Kenyi"
+   ]
+  },
+  {
+   "split": "test",
+   "locale": "en",
+   "text": "Someone typed my surname with two Ls on the receipt, can it be fixed?",
+   "names": []
+  },
+  {
+   "split": "test",
+   "locale": "en",
+   "text": "Speaking as a boda boda rider, do I pay anything monthly?",
+   "names": []
+  },
+  {
+   "split": "test",
+   "locale": "en",
+   "text": "It's me again, the one with the bakery",
+   "names": []
+  },
+  {
+   "split": "test",
+   "locale": "en",
+   "text": "Our business name is Sunrise General Trading and we are behind on returns",
+   "names": []
+  },
+  {
+   "split": "test",
+   "locale": "en",
+   "text": "Originally from Malakal but I now operate in Yei",
+   "names": []
+  },
+  {
+   "split": "test",
+   "locale": "en",
+   "text": "I am not sure whether I am registered at all",
+   "names": []
+  },
+  {
+   "split": "test",
+   "locale": "en",
+   "text": "The applicant is a widow with a small tea stall",
+   "names": []
+  },
+  {
+   "split": "test",
+   "locale": "en",
+   "text": "can the certificate be issued in my maiden name?",
+   "names": []
+  },
+  {
+   "split": "test",
+   "locale": "en",
+   "text": "My landlord won't give me receipts, what can I do",
+   "names": []
+  },
+  {
+   "split": "test",
+   "locale": "en",
+   "text": "We are a Ugandan supplier delivering to Juba monthly",
+   "names": []
+  },
+  {
+   "split": "test",
+   "locale": "en",
+   "text": "Signing off as director - Grace Auma. Documents follow tomorrow",
+   "names": [
+    "Grace Auma"
+   ]
+  },
+  {
+   "split": "test",
+   "locale": "en",
+   "text": "Jebel branch of our hotel needs a separate number?",
+   "names": []
+  },
+  {
+   "split": "test",
+   "locale": "en",
+   "text": "I am Sudanese by birth and hold a work permit",
+   "names": []
+  },
+  {
+   "split": "test",
+   "locale": "ar",
+   "text": "لو سمحت سجل عندك: قرنق أتيم دينق",
+   "names": [
+    "قرنق أتيم دينق"
+   ]
+  },
+  {
+   "split": "test",
+   "locale": "ar",
+   "text": "صباح الخير، حسن بيتكلم معاك من الرنك",
+   "names": [
+    "حسن"
+   ]
+  },
+  {
+   "split": "test",
+   "locale": "ar",
+   "text": "زوجي المرحوم بيتر واني كان عندو دكان وانا داير اقفل الملف",
+   "names": [
+    "بيتر واني"
+   ]
+  },
+  {
+   "split": "test",
+   "locale": "ar",
+   "text": "أنا الموقعة أدناه، سلمى عبدالله محمد أحمد، أطلب كشف حساب",
+   "names": [
+    "سلمى عبدالله محمد أحمد"
+   ]
+  },
+  {
+   "split": "test",
+   "locale": "ar",
+   "text": "العقد مكتوب باسم تسفاي هايلي لكن انا المستأجر الحالي",
+   "names": [
+    "تسفاي هايلي"
+   ]
+  },
+  {
+   "split": "test",
+   "locale": "ar",
+   "text": "كلمني جيمس لادو قال أجيكم، وأنا أخته ربيكا",
+   "names": [
+    "جيمس لادو",
+    "ربيكا"
+   ]
+  },
+  {
+   "split": "test",
+   "locale": "ar",
+   "text": "اسمى الصادق نورالدين.. عايز اعرف مواعيد التقديم",
+   "names": [
+    "الصادق نورالدين"
+   ]
+  },
+  {
+   "split": "test",
+   "locale": "ar",
+   "text": "الأخ أوكيلو جون شغال معاي ومحتاج رقم ضريبي",
+   "names": [
+    "أوكيلو جون"
+   ]
+  },
+  {
+   "split": "test",
+   "locale": "ar",
+   "text": "شكرا ليكم. اختكم في الله ام كلثوم",
+   "names": [
+    "ام كلثوم"
+   ]
+  },
+  {
+   "split": "test",
+   "locale": "ar",
+   "text": "رقم الملف بتاع نياندينق مابيور ما ظاهر",
+   "names": [
+    "نياندينق مابيور"
+   ]
+  },
+  {
+   "split": "test",
+   "locale": "ar",
+   "text": "في خطأ إملائي في اسمي بالإيصال",
+   "names": []
+  },
+  {
+   "split": "test",
+   "locale": "ar",
+   "text": "أنا سائق ركشة، هل علي ضريبة؟",
+   "names": []
+  },
+  {
+   "split": "test",
+   "locale": "ar",
+   "text": "معاكم صاحب الفرن الجنب الجامع",
+   "names": []
+  },
+  {
+   "split": "test",
+   "locale": "ar",
+   "text": "الاسم التجاري للمؤسسة: الأمانة للمقاولات",
+   "names": []
+  },
+  {
+   "split": "test",
+   "locale": "ar",
+   "text": "أنا أصلا من ملكال بس ساكن في توريت",
+   "names": []
+  },
+  {
+   "split": "test",
+   "locale": "ar",
+   "text": "انا ما متأكد اذا مسجل ولا لا",
+   "names": []
+  },
+  {
+   "split": "test",
+   "locale": "ar",
+   "text": "المدير العام عايز التقرير قبل نهاية الشهر",
+   "names": []
+  },
+  {
+   "split": "test",
+   "locale": "ar",
+   "text": "أنا أرملة وعندي كشك شاي صغير",
+   "names": []
+  },
+  {
+   "split": "test",
+   "locale": "ar",
+   "text": "هل يمكن تسجيل المحل باسم زوجتي؟",
+   "names": []
+  },
+  {
+   "split": "test",
+   "locale": "ar",
+   "text": "نحن شركة أجنبية جديدة في السوق",
+   "names": []
+  },
+  {
+   "split": "test",
+   "locale": "pga",
+   "text": "Taban Alex de, ana ja ofis ams",
+   "names": [
+    "Taban Alex"
+   ]
+  },
+  {
+   "split": "test",
+   "locale": "pga",
+   "text": "mumkin chek le Achol Garang? huwo jahal ta akuu tayi",
+   "names": [
+    "Achol Garang"
+   ]
+  },
+  {
+   "split": "test",
+   "locale": "pga",
+   "text": "ana ismu moses lomude kenyi aju statement",
+   "names": [
+    "moses lomude kenyi"
+   ]
+  },
+  {
+   "split": "test",
+   "locale": "pga",
+   "text": "waraga de le Abdallah Ismail, ma le ana",
+   "names": [
+    "Abdallah Ismail"
+   ]
+  },
+  {
+   "split": "test",
+   "locale": "pga",
+   "text": "ragil tayi gi nadu Ladu, huwo mashi Nimule, ana Keji bi dafa badalo",
+   "names": [
+    "Ladu",
+    "Keji"
+   ]
+  },
+  {
+   "split": "test",
+   "locale": "pga",
+   "text": "sallim, min Ayen Deng Akuei",
+   "names": [
+    "Ayen Deng Akuei"
+   ]
+  },
+  {
+   "split": "test",
+   "locale": "pga",
+   "text": "zol al gi shokol ma ana, Kiprop, lisa ma ligo TIN",
+   "names": [
+    "Kiprop"
+   ]
+  },
+  {
+   "split": "test",
+   "locale": "pga",
+   "text": "isim tayi nagis harf wahid fi risit",
+   "names": []
+  },
+  {
+   "split": "test",
+   "locale": "pga",
+   "text": "ana sawag boda boda, ana lazim dafa?",
+   "names": []
+  },
+  {
+   "split": "test",
+   "locale": "pga",
+   "text": "de sahib ta dukan al jamb kanisa",
+   "names": []
+  },
+  {
+   "split": "test",
+   "locale": "pga",
+   "text": "biashara tayi isim to Jubek Hardware",
+   "names": []
+  },
+  {
+   "split": "test",
+   "locale": "pga",
+   "text": "ana gi ja min Torit kulu shahar",
+   "names": []
+  },
+  {
+   "split": "test",
+   "locale": "pga",
+   "text": "ana mudir ta shirika sogheir, aju musaada",
+   "names": []
+  },
+  {
+   "split": "test",
+   "locale": "pga",
+   "text": "ana ma arif kan ana registered",
+   "names": []
+  },
+  {
+   "split": "test",
+   "locale": "pga",
+   "text": "ana mara armala, gi bi shai fi suk",
+   "names": []
+  }
+ ]
+}

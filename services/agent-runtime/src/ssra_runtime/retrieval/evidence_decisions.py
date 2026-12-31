@@ -9,7 +9,7 @@ misconfigured, the deterministic retrieval result stands.
 `SSRA_DECISION_MODE`: `off` (default), `shadow` (log what would change, outside the turn), `enforce`.
 Only anonymous questions in `SSRA_DECISION_LOCALES` (default `en`) are sent, because the vendor
 documents no language coverage. A question with a long number is never sent: it may be an account, a
-phone or an identity number. Names are not detected.
+phone or an identity number. Names are masked only where the question introduces them (ADR-043).
 """
 
 from __future__ import annotations
