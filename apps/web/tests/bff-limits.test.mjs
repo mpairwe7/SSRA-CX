@@ -304,22 +304,34 @@ test("a request that a sign-in route refuses as foreign takes no token", async (
   });
   const realm = "/realms/ssra/protocol/openid-connect";
   const crossSite = { "Sec-Fetch-Site": "cross-site" };
+  const otherOrigin = { Origin: "https://other.example" };
+  const sisterSite = { "Sec-Fetch-Site": "same-site", ...otherOrigin };
   for (const [route, headers, error] of [
     ["/signin", crossSite, "CROSS_SITE_AUTH_FORBIDDEN"],
     ["/signup", crossSite, "CROSS_SITE_AUTH_FORBIDDEN"],
-    ["/signin", { Origin: "https://other.example" }, "ORIGIN_MISMATCH_AUTH_FORBIDDEN"],
+    ["/signin", otherOrigin, "ORIGIN_MISMATCH_AUTH_FORBIDDEN"],
     [`${realm}/session-exchange`, crossSite, "CROSS_SITE_SESSION_EXCHANGE_FORBIDDEN"],
     [`${realm}/auth`, crossSite, "CROSS_SITE_AUTH_FORBIDDEN"],
     [`${realm}/registrations`, crossSite, "CROSS_SITE_AUTH_FORBIDDEN"],
     [`${realm}/token`, crossSite, "CROSS_SITE_AUTH_FORBIDDEN"],
+    // An older browser sends only `Origin`, and a page on a sister domain counts as same-site.
+    [`${realm}/auth`, otherOrigin, "ORIGIN_MISMATCH_AUTH_FORBIDDEN"],
+    [`${realm}/registrations`, sisterSite, "ORIGIN_MISMATCH_AUTH_FORBIDDEN"],
+    [`${realm}/token`, otherOrigin, "ORIGIN_MISMATCH_AUTH_FORBIDDEN"],
+    [`${realm}/token`, sisterSite, "ORIGIN_MISMATCH_AUTH_FORBIDDEN"],
   ]) {
     const refused = await post(base + route, { headers });
     assert.equal(refused.status, 403, route);
     assert.deepEqual(await refused.json(), { error });
   }
-  // A program sends no `Sec-Fetch-Site`. It is served, and it takes a token.
-  for (const route of [`${realm}/auth`, `${realm}/registrations`, `${realm}/token`]) {
-    assert.equal((await post(base + route)).status, 400, route);
+  // A program sends neither header, and the page itself sends its own origin. Both take a token.
+  const ownPage = { "Sec-Fetch-Site": "same-origin", Origin: base };
+  for (const [route, headers] of [
+    [`${realm}/auth`, ownPage],
+    [`${realm}/registrations`, {}],
+    [`${realm}/token`, {}],
+  ]) {
+    assert.equal((await post(base + route, { headers })).status, 400, route);
   }
   for (const route of [`${realm}/auth`, `${realm}/registrations`, `${realm}/token`, "/signin"]) {
     assert.equal((await post(base + route)).status, 429, route);

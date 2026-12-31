@@ -6322,8 +6322,8 @@ def transcribe_with_cloudflare_fallback(
     """Transcribe speech preferring local sovereign ASR first, falling back to Cloudflare Workers AI (`@cf/openai/whisper-large-v3-turbo` -> `@cf/openai/whisper`).
 
     A recording that the local ASR server refuses as too long or too large is not sent to the cloud,
-    and neither is one that is longer than MAX_CLOUD_RECORDING_SECONDS by its samples or by the
-    caller's statement. The runtime cannot measure compressed audio.
+    and neither is one that is longer than MAX_CLOUD_RECORDING_SECONDS by its WAV samples or by the
+    caller's statement.
     """
     import httpx
 

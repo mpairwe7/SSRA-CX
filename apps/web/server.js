@@ -7470,11 +7470,15 @@ function refuseOverLimit(req, res, secHeaders, group) {
   return true;
 }
 
-/** Answers with 403 and returns true when a browser says that another site sent this request. */
-function refuseCrossSiteSignIn(req, res, secHeaders) {
-  if (!isCrossSiteRequest(req)) return false;
-  res.writeHead(403, { "Content-Type": "application/json", ...secHeaders });
-  res.end(JSON.stringify({ error: "CROSS_SITE_AUTH_FORBIDDEN" }));
+/**
+ * Answers with 403 and returns true when the page of another origin sent this request. A program,
+ * which sends neither `Sec-Fetch-Site` nor `Origin`, passes.
+ */
+function refuseOtherOrigin(req, res, headers, expectedOrigin, action) {
+  const originCheck = isTrustedSameOriginPost(req, expectedOrigin);
+  if (originCheck.ok) return false;
+  res.writeHead(403, { "Content-Type": "application/json", ...headers });
+  res.end(JSON.stringify({ error: `${originCheck.reason}_${action}_FORBIDDEN` }));
   return true;
 }
 
@@ -8522,7 +8526,7 @@ const server = http.createServer(async (req, res) => {
       (pathname === "/realms/ssra/protocol/openid-connect/auth" ||
         pathname === "/realms/ssra/protocol/openid-connect/registrations")
     ) {
-      if (refuseCrossSiteSignIn(req, res, secHeaders)) return;
+      if (refuseOtherOrigin(req, res, noStoreHeaders, expectedOrigin, "AUTH")) return;
       if (refuseSignInOverLimit(req, res, secHeaders, nonce)) return;
       try {
         const rawBody = await readRequestBody(req);
@@ -8682,7 +8686,7 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (method === "POST" && pathname === "/realms/ssra/protocol/openid-connect/token") {
-      if (refuseCrossSiteSignIn(req, res, secHeaders)) return;
+      if (refuseOtherOrigin(req, res, noStoreHeaders, expectedOrigin, "AUTH")) return;
       if (refuseSignInOverLimit(req, res, secHeaders, nonce)) return;
       try {
         const rawBody = await readRequestBody(req);
@@ -8739,19 +8743,7 @@ const server = http.createServer(async (req, res) => {
 
     if (method === "POST" && pathname === "/realms/ssra/protocol/openid-connect/session-exchange") {
       try {
-        const originCheck = isTrustedSameOriginPost(req, expectedOrigin);
-        if (!originCheck.ok) {
-          res.writeHead(403, { "Content-Type": "application/json", ...noStoreHeaders });
-          res.end(
-            JSON.stringify({
-              error:
-                originCheck.reason === "CROSS_SITE"
-                  ? "CROSS_SITE_SESSION_EXCHANGE_FORBIDDEN"
-                  : "ORIGIN_MISMATCH_SESSION_EXCHANGE_FORBIDDEN",
-            }),
-          );
-          return;
-        }
+        if (refuseOtherOrigin(req, res, noStoreHeaders, expectedOrigin, "SESSION_EXCHANGE")) return;
         if (refuseSignInOverLimit(req, res, secHeaders, nonce)) return;
         const rawBody = await readRequestBody(req);
         const params = new URLSearchParams(rawBody);
@@ -8846,19 +8838,7 @@ const server = http.createServer(async (req, res) => {
       const urlObj = new URL(req.url ?? pathname, "http://127.0.0.1");
 
       if (method === "POST") {
-        const originCheck = isTrustedSameOriginPost(req, expectedOrigin);
-        if (!originCheck.ok) {
-          res.writeHead(403, { "Content-Type": "application/json", ...noStoreHeaders });
-          res.end(
-            JSON.stringify({
-              error:
-                originCheck.reason === "CROSS_SITE"
-                  ? "CROSS_SITE_LOGOUT_FORBIDDEN"
-                  : "ORIGIN_MISMATCH_LOGOUT_FORBIDDEN",
-            }),
-          );
-          return;
-        }
+        if (refuseOtherOrigin(req, res, noStoreHeaders, expectedOrigin, "LOGOUT")) return;
         const activeToken = readKcCookie(req, "ssra_kc_session");
         revokeKeycloakToken(activeToken);
         const isAjaxLogout = String(req.headers["x-ssra-logout"] ?? "").trim() === "1";
@@ -8994,19 +8974,7 @@ const server = http.createServer(async (req, res) => {
       "Cache-Control": "no-store",
       Pragma: "no-cache",
     };
-    const originCheck = isTrustedSameOriginPost(req, expectedOrigin);
-    if (!originCheck.ok) {
-      res.writeHead(403, { "Content-Type": "application/json", ...noStoreHeaders });
-      res.end(
-        JSON.stringify({
-          error:
-            originCheck.reason === "CROSS_SITE"
-              ? "CROSS_SITE_AUTH_FORBIDDEN"
-              : "ORIGIN_MISMATCH_AUTH_FORBIDDEN",
-        }),
-      );
-      return;
-    }
+    if (refuseOtherOrigin(req, res, noStoreHeaders, expectedOrigin, "AUTH")) return;
     if (refuseSignInOverLimit(req, res, secHeaders, nonce)) return;
     try {
       const rawBody = await readRequestBody(req);

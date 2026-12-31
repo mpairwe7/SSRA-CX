@@ -161,7 +161,7 @@ Read `docs/runbooks/tax-ontology-and-evidence-decisions.md` first.
 | `SSRA_LOCAL_TTS_TIER2_TIMEOUT_SECONDS` | How long to wait for it. | number | GPU stack |
 | `SSRA_VOICE_SESSION_IDLE_TTL_SECONDS` | Ends a call after this time without a word. | number | GPU stack |
 | `SSRA_VOICE_SILENT_SESSION_TTL_SECONDS` | Ends a call in which nobody has spoken yet after this time. Default 120, and never longer than `SSRA_VOICE_SESSION_IDLE_TTL_SECONDS`. | number | GPU stack, base stack, production stack, Space dashboard |
-| `SSRA_ASR_MAX_AUDIO_SECONDS` | Longest recording, in seconds, that the local speech recognition accepts. Default 20. A recording that it refuses as too long is not sent to the cloud speech. A recording over 20 seconds never is. | number | Space dashboard |
+| `SSRA_ASR_MAX_AUDIO_SECONDS` | Longest recording, in seconds, that the local speech recognition accepts. Default 20. A recording that it refuses as too long is not sent to the cloud speech. Neither is a WAV over 20 seconds, whatever this value is. | number | Space dashboard |
 | `SSRA_ASR_MAX_DECODE_SECONDS` | Time limit, in seconds, for one recording in the local speech recognition. Default 18. It is checked before the model starts and after each segment. A segment that has started is always finished, so the work can take longer. | number | Space dashboard |
 | `SSRA_ASR_ENABLED` | `0` leaves the local speech recognition out of the Space. | switch | Space dashboard |
 | `SSRA_LOCAL_TTS_ENABLED` | `0` leaves the local speech output out of the Space. | switch | Space dashboard |
