@@ -40,4 +40,12 @@ cosign verify "docker.io/<user>/ssra-cx@sha256:<digest>" \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
 ```
 
+A weightless rollback image from before 2026-12-31 has the earlier identity. No other image may be deployed with it:
+
+```bash
+cosign verify "docker.io/<user>/ssra-cx-rd-weightless@sha256:<digest>" \
+  --certificate-identity "https://github.com/mpairwe7/SSRA-CX/.github/workflows/docker-publish.yml@refs/heads/main" \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com
+```
+
 A failure means the digest was not built and signed by this workflow on `main`: do not deploy it. `deploy-space` runs the same check and stops on failure.

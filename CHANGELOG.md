@@ -29,7 +29,6 @@
 - Messages longer than 4,096 characters are refused with 413.
 - `POST /v1/field-officer/assist` answers 403 until staff sign-in is approved (OQ-014), and `auth_level` was removed from its request.
 - The production start-up checks now run unless `SSRA_RUNTIME_MODE=reference`. Before, they ran only when `SSRA_ENV` or `APP_ENV` was `production`. [Required secrets](docs/runbooks/reference-mode-readiness.md#start-up-secrets).
-- `docker-publish` publishes, signs and deploys only from `mpairwe7/SSRA-CX`. A push to `main` in the `landwind22` copy skips it.
 - Developers need `uv` 0.13.7.
 - Dependabot opens one pull request per base image and one for all CI actions. `main` refuses force pushes and deletion (ADR-044).
 

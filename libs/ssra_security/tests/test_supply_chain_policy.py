@@ -434,9 +434,8 @@ def test_gguf_gate_rejects_nonblocking_trivy_oci_scan(tmp_path: Path) -> None:
         gate_fn(tmp_path)
 
 
-@pytest.mark.parametrize("job", ["image", "sign", "revoke-gguf-artifacts", "deploy-space"])
-def test_only_one_repository_may_publish(tmp_path: Path, job: str) -> None:
-    """A publishing job that also runs in another repository must fail verification (ADR-045)."""
+def _assert_publication_gate_rejects(tmp_path: Path, job: str, old: str, new: str) -> None:
+    """Change one condition of a publishing job and expect the gate to name that job (ADR-045)."""
     verifier_path = REPOSITORY_ROOT / "tools" / "verify_supply_chain_and_signatures.py"
     spec = importlib.util.spec_from_file_location("supply_chain_verifier_publisher", verifier_path)
     assert spec is not None and spec.loader is not None
@@ -448,13 +447,34 @@ def test_only_one_repository_may_publish(tmp_path: Path, job: str) -> None:
         encoding="utf-8"
     )
     before, start, rest = source.partition(f"\n  {job}:\n")
-    tampered = rest.replace("'landwind22/SSRA-CX'", "'mpairwe7/SSRA-CX'", 1)
+    tampered = rest.replace(old, new, 1)
     assert tampered != rest
     workflows_dir = tmp_path / ".github" / "workflows"
     workflows_dir.mkdir(parents=True)
     (workflows_dir / "docker-publish.yml").write_text(before + start + tampered, encoding="utf-8")
     with pytest.raises(AssertionError, match=f"may run the {job} job"):
         gate_fn(tmp_path)
+
+
+@pytest.mark.parametrize("job", ["image", "sign", "revoke-gguf-artifacts", "deploy-space"])
+def test_only_one_repository_may_publish(tmp_path: Path, job: str) -> None:
+    _assert_publication_gate_rejects(tmp_path, job, "'landwind22/SSRA-CX'", "'mpairwe7/SSRA-CX'")
+
+
+@pytest.mark.parametrize(
+    "wider",
+    [
+        "{guard} || 'mpairwe7/SSRA-CX' == github.repository",
+        "({guard} || github.repository_owner == 'mpairwe7')",
+        "(github.event_name == 'pull_request' || {guard})",
+        "true",
+    ],
+)
+def test_a_wider_condition_does_not_let_a_second_repository_publish(
+    tmp_path: Path, wider: str
+) -> None:
+    guard = "github.repository == 'landwind22/SSRA-CX'"
+    _assert_publication_gate_rejects(tmp_path, "sign", guard, wider.format(guard=guard))
 
 
 def test_keycloak_entrypoint_and_tofu_encryption_verifiers_reject_regressions() -> None:

@@ -120,15 +120,33 @@ def verify_workflow_integrity(workflows_dir: Path) -> None:
 IMAGE_PUBLISHER = "landwind22/SSRA-CX"
 
 
+def _required_terms(condition: str) -> list[str]:
+    """Return the terms of a workflow condition that must all hold. An outer `||` needs none."""
+    terms, depth = [""], 0
+    for part in re.split(r"(&&|\|\||[()])", condition):
+        depth += {"(": 1, ")": -1}.get(part, 0)
+        if depth == 0 and part == "||":
+            return []
+        if depth == 0 and part == "&&":
+            terms.append("")
+        else:
+            terms[-1] += part
+    return [" ".join(term.split()) for term in terms]
+
+
 def verify_gguf_publication_gate(root: Path) -> None:
     """Allow the GGUF only in the signed reference Space image, never production targets/caches."""
     workflow = _load_workflow(root / ".github" / "workflows" / "docker-publish.yml")
     jobs = workflow.get("jobs")
     assert isinstance(jobs, dict), "docker-publish.yml must define a jobs mapping"
     # Two publishers could deploy to the Space at the same time (ADR-045).
+    guard = f"github.repository == '{IMAGE_PUBLISHER}'"
     for name, job in jobs.items():
-        named = re.findall(r"github\.repository == '([^']+)'", str(job.get("if", "")))
-        assert named == [IMAGE_PUBLISHER], f"only {IMAGE_PUBLISHER} may run the {name} job"
+        # Pull requests build the images in both repositories, but publish none.
+        needed = f"(github.event_name == 'pull_request' || {guard})" if name == "image" else guard
+        assert needed in _required_terms(str(job.get("if", ""))), (
+            f"only {IMAGE_PUBLISHER} may run the {name} job"
+        )
     image_job = jobs.get("image")
     assert isinstance(image_job, dict), "docker-publish.yml must define the image job"
     strategy = image_job.get("strategy")
