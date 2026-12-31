@@ -63,9 +63,9 @@ FROM scratch AS speecht5_model
 ADD --checksum=sha256:ebeeed288a988c958c48b454c97305c38e0d10cbd4caaa54954759a988ec6967 \
     https://huggingface.co/Xenova/speecht5_tts/resolve/1723781b8ce2d02f0400c8337be04ae8ee3d6d56/onnx/encoder_model_int8.onnx \
     /encoder_model_int8.onnx
-ADD --checksum=sha256:b04e270a668741cbdd5cd58eb6710945b8450bce30802b5e23031cb13c0001c8 \
-    https://huggingface.co/Xenova/speecht5_tts/resolve/1723781b8ce2d02f0400c8337be04ae8ee3d6d56/onnx/decoder_model_merged_q4.onnx \
-    /decoder_model_merged_q4.onnx
+ADD --checksum=sha256:c055656c559c5d17055a87d5c7ec544326b8852d372f171ce27c52945d836465 \
+    https://huggingface.co/Xenova/speecht5_tts/resolve/1723781b8ce2d02f0400c8337be04ae8ee3d6d56/onnx/decoder_model_merged.onnx \
+    /decoder_model_merged.onnx
 ADD --checksum=sha256:26408d9b8b3e83e66a3ef614a5621b84cacdcabd81b3a6a2fa984eb788566e6c \
     https://huggingface.co/Xenova/speecht5_tts/resolve/1723781b8ce2d02f0400c8337be04ae8ee3d6d56/onnx/decoder_postnet_and_vocoder.onnx \
     /decoder_postnet_and_vocoder.onnx
@@ -306,12 +306,13 @@ USER 10001:10001
 FROM space-with-sunflower AS space-rd
 LABEL ai.ssra.tts.tier2.model.repo="Xenova/speecht5_tts" \
       ai.ssra.tts.tier2.model.revision="1723781b8ce2d02f0400c8337be04ae8ee3d6d56" \
-      ai.ssra.tts.tier2.model.sha256="b04e270a668741cbdd5cd58eb6710945b8450bce30802b5e23031cb13c0001c8" \
+      ai.ssra.tts.tier2.model.sha256="c055656c559c5d17055a87d5c7ec544326b8852d372f171ce27c52945d836465" \
       ai.ssra.tts.tier2.model.license="MIT"
 ENV SSRA_RUNTIME_MODE=reference \
     SSRA_DEPLOYMENT_STAGE=r-and-d \
     SSRA_SUNFLOWER_ENABLED=1 \
     SSRA_LLM_COMPOSE_MODE=off \
+    SSRA_TRUSTED_PROXY_HOPS=1 \
     SSRA_LOCAL_TTS_ENABLED=1 \
     SSRA_LOCAL_TTS_URL="http://127.0.0.1:8004" \
     SPEECHT5_REPO="Xenova/speecht5_tts" \
@@ -342,6 +343,7 @@ ENV SSRA_RUNTIME_MODE=reference \
     SSRA_SUNFLOWER_ENABLED=0 \
     SSRA_LOCAL_TTS_ENABLED=0 \
     SSRA_LOCAL_TTS_TIER2_ENABLED=0 \
+    SSRA_TRUSTED_PROXY_HOPS=1 \
     SSRA_LLM_COMPOSE_MODE=off
 
 # Keep the default target last so production builds stay weightless while OQ-018 is open.

@@ -61,7 +61,9 @@ To find the number:
 4. Read the log line `ssra-web: X-Forwarded-For has N entries and SSRA_TRUSTED_PROXY_HOPS is not set`. It is written once for each process and holds no address.
 5. If N fits the proxies of step 1, set `SSRA_TRUSTED_PROXY_HOPS` to the number of trusted proxies, which is N when each of them adds one entry. Restart the web server.
 
-No such line means that the request carried no `X-Forwarded-For` header. On the Hugging Face R&D Space, leave the variable unset until OQ-027 is answered.
+No such line means that the request carried no `X-Forwarded-For` header.
+
+On the Hugging Face R&D Space the number is 1, and both Space images set it. On 2026-12-31 its proxy added one entry on the right, the address of the visitor, also when the request brought entries of its own. If Hugging Face adds a proxy, all visitors share the limits of one, and many get the answer 429. Then count again (OQ-027).
 
 ## Limits a client can meet
 

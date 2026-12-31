@@ -2,7 +2,7 @@
 
 Serves SHA-256-pinned `Xenova/speecht5_tts` (base `microsoft/speecht5_tts`, MIT):
 - `encoder_model_int8.onnx` (87.8 MB)
-- `decoder_model_merged_q4.onnx` (42.8 MB native MatMulNBits Q4 CPU decoder)
+- `decoder_model_merged.onnx` (244.5 MB FP32 decoder; the 4-bit one slurs words, ADR-050)
 - `decoder_postnet_and_vocoder.onnx` (55.4 MB FP32 HiFi-GAN vocoder)
 - `tokenizer.json` (81-token pure character vocabulary — zero GPL `espeak-ng`)
 - `speaker_embeddings.bin` (2 KB CMU Arctic float32 x-vector)
@@ -704,7 +704,7 @@ def _load_models() -> None:
         import numpy as np
 
         enc_path = MODEL_DIR / "encoder_model_int8.onnx"
-        dec_path = MODEL_DIR / "decoder_model_merged_q4.onnx"
+        dec_path = MODEL_DIR / "decoder_model_merged.onnx"
         voc_path = MODEL_DIR / "decoder_postnet_and_vocoder.onnx"
         tok_path = MODEL_DIR / "tokenizer.json"
         spk_path = MODEL_DIR / "speaker_embeddings.bin"

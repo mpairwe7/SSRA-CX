@@ -54,7 +54,7 @@ The public demo takes chat and speech requests from people who are not signed in
 
 - Several people behind one address share its limits. IPv6 clients are counted per `/64` network.
 - Each web process counts for itself, and a restart starts the counts again.
-- Set `SSRA_TRUSTED_PROXY_HOPS` only when the number of proxies is known. The [runbook](../runbooks/reference-mode-readiness.md#client-addresses-behind-proxies) says how to count them. For a Hugging Face Space it is not known yet (`OQ-027`).
+- Set `SSRA_TRUSTED_PROXY_HOPS` only when the number of proxies is known. The [runbook](../runbooks/reference-mode-readiness.md#client-addresses-behind-proxies) says how to count them. For a Hugging Face Space it is 1, as measured on 2026-12-31 (`OQ-027`), and the Space images set it.
 - The numbers of the web limits are changed with `SSRA_LIMIT_*`.
 - Processes that must verify each other's tokens need the same configured secret.
 

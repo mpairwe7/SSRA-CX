@@ -84,6 +84,12 @@ def test_the_demo_image_still_serves_the_model() -> None:
     assert env["SSRA_SUNFLOWER_ENABLED"] == "1"
 
 
+def test_only_the_space_images_trust_one_proxy() -> None:
+    """The proxy of a Hugging Face Space adds one entry (OQ-027). Elsewhere that could be forged."""
+    hops = {target: _image_env(target).get("SSRA_TRUSTED_PROXY_HOPS") for target in _IMAGE_TARGETS}
+    assert hops == {"runtime": None, "default": None, "space-rd": "1", "space-rd-weightless": "1"}
+
+
 def _compose(name: str) -> dict[str, Any]:
     return yaml.safe_load((_COMPOSE_DIR / name).read_text(encoding="utf-8"))
 

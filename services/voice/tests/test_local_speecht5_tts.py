@@ -5,6 +5,7 @@ from __future__ import annotations
 import importlib.util
 import io
 import math
+import re
 import struct
 import threading
 import wave
@@ -655,7 +656,7 @@ def test_speecht5_single_chunk_kv_cache_stop_token_and_load_models(
 
     for fname in (
         "encoder_model_int8.onnx",
-        "decoder_model_merged_q4.onnx",
+        "decoder_model_merged.onnx",
         "decoder_postnet_and_vocoder.onnx",
     ):
         (tmp_path / fname).write_bytes(b"onnx-stub")
@@ -714,3 +715,20 @@ def test_tts_chain_budget_exhaustion_skips_and_forwards_timeout_seconds() -> Non
     assert len(seen_bodies) == 1
     assert 1.0 <= float(seen_bodies[0]["timeout_seconds"]) <= 12.0
     t2.close()
+
+
+def test_the_image_the_start_script_and_the_server_name_the_same_model_files() -> None:
+    """A name that differs would leave the demo without this voice, and only a log line would say so."""
+    root = Path(__file__).resolve().parents[3]
+    needed = set(
+        re.findall(
+            r'MODEL_DIR / "([^"]+)"',
+            (root / "services/tts-speecht5/server.py").read_text(encoding="utf-8"),
+        )
+    )
+    stage = (root / "Dockerfile").read_text(encoding="utf-8").split("AS speecht5_model\n")[1]
+    packed = set(re.findall(r"^    /(\S+)$", stage.split("\nFROM ")[0], flags=re.MULTILINE))
+    start = (root / "infra/space/start.sh").read_text(encoding="utf-8")
+    checked = set(re.findall(r'\$\{SPEECHT5_DIR\}/([^"]+)"', start))
+    assert len(needed) == 5
+    assert needed == packed == checked
