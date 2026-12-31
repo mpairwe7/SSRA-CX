@@ -1,4 +1,7 @@
-import { expect, test, type Locator, type Page } from "@playwright/test";
+import { expect, test, type APIRequestContext, type Locator, type Page } from "@playwright/test";
+import { browserTestPorts } from "./ports";
+
+const mockRuntimeUrl = `http://127.0.0.1:${browserTestPorts.runtime}`;
 
 // Privacy of the device store, several open tabs, sign-out, and questions asked while an answer loads.
 // Replies come from the synthetic runtime; names, numbers and addresses are made up.
@@ -25,6 +28,11 @@ async function stored(page: Page): Promise<{ raw: string; saveHistory?: boolean;
     const store = JSON.parse(raw) as { saveHistory?: boolean; conversations?: { title: string }[] };
     return { raw, saveHistory: store.saveHistory, titles: (store.conversations ?? []).map((c) => c.title) };
   }, STORE_KEY);
+}
+
+async function forgottenIds(request: APIRequestContext): Promise<Set<string>> {
+  const calls = (await (await request.get(`${mockRuntimeUrl}/test/requests`)).json()) as { forgotten?: string[] }[];
+  return new Set(calls.flatMap((call) => call.forgotten ?? []));
 }
 
 async function nextTheme(page: Page): Promise<void> {
@@ -166,7 +174,7 @@ test("a tab with an answer in flight keeps it when another tab saves", async ({ 
   expect((await stored(page)).titles).toEqual(["synthetic-scenario:slow", "Question from the other tab"]);
 });
 
-test("deleting a conversation deletes the server's copy, also after a failed attempt", async ({ page }) => {
+test("deleting a conversation deletes the server's copy, also after a failed attempt", async ({ page, request }) => {
   await page.clock.install();
   await page.goto("/en");
   await ask(page, "Question to delete");
@@ -185,6 +193,7 @@ test("deleting a conversation deletes the server's copy, also after a failed att
   expect(response.status()).toBe(200);
   expect(response.request().postDataJSON()).toEqual({ thread_ids: [threadId] });
   await expect(hintOf(page)).toContainText("is now deleted");
+  expect(await forgottenIds(request)).toContain(threadId);
 });
 
 test("a delete call that gets no reply is reported", async ({ page }) => {
@@ -440,6 +449,39 @@ test("signing out clears the chat, the draft, the files and the answer in flight
   expect(raw).not.toContain("Private");
   // The stopped answer must not put the last person's question back.
   await expect(composerOf(page)).toHaveValue("");
+});
+
+test("signing out deletes the server's copy of every saved chat", async ({ page, context, request }) => {
+  await registerAndOpenChat(page);
+  await ask(page, "Private question one");
+  const other = await context.newPage();
+  await other.goto("/en");
+  await ask(other, "Private question two");
+  const { raw, titles } = await stored(other);
+  expect(titles).toHaveLength(2);
+  const ids = [...new Set(raw.match(/thr_web_[0-9a-f]{32}/g))];
+  await page.getByRole("button", { name: /sign out/i }).click();
+  await expect(hintOf(page)).toContainText("Signed out cleanly.");
+  await expect.poll(async () => [...(await forgottenIds(request))]).toEqual(expect.arrayContaining(ids));
+});
+
+test("signing out on another page deletes the server's copy of the chats in an open tab", async ({
+  page,
+  context,
+  request,
+}) => {
+  await registerAndOpenChat(page);
+  await ask(page, "Private question one");
+  const [threadId] = (await stored(page)).raw.match(/thr_web_[0-9a-f]{32}/) ?? [];
+  const other = await context.newPage();
+  await other.goto("/signin");
+  const status = await other.evaluate(async () => {
+    const headers = { "X-SSRA-Logout": "1" };
+    return (await fetch("/realms/ssra/protocol/openid-connect/logout", { method: "POST", headers })).status;
+  });
+  expect(status).toBe(200);
+  await expect.poll(async () => [...(await forgottenIds(request))]).toContain(threadId);
+  await expect(page.locator("article.message-row")).toHaveCount(0);
 });
 
 test("signing out in one tab clears the chat in the other signed-in tab", async ({ page, context }) => {

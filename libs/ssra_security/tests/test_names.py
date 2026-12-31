@@ -32,6 +32,8 @@ def test_an_introduced_name_is_masked(text: str, masked: str) -> None:
     "text",
     [
         "I am a trader in Juba, do I need a TIN?",
+        "I am both employed and self-employed. How do I pay tax?",
+        "It's sunday, is the office open?",
         "This is urgent, the portal is closed",
         "What does Section 74 of the Taxation Act say?",
         "أنا تاجر في جوبا",

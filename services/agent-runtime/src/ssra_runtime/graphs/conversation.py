@@ -267,6 +267,10 @@ class SSRAConversationRuntime:
         )
 
     def _drop_thread_state(self, safe_id: str) -> None:
+        self._drop_working_state(safe_id)
+        self.replay_store.forget_thread(safe_id)
+
+    def _drop_working_state(self, safe_id: str) -> None:
         for by_thread in (
             self._thread_subject_binding,
             self._pending_by_thread,
@@ -275,12 +279,13 @@ class SSRAConversationRuntime:
         ):
             by_thread.pop(safe_id, None)
         self.checkpointer.delete_thread(safe_id)
-        self.replay_store.forget_thread(safe_id)
 
     def _evict_overflow_threads(self) -> None:
         """Enforce `MAX_TRACKED_RUNTIME_THREADS` FIFO eviction across per-thread dictionaries (`ASI08`)."""
+        # Without its tie, a taxpayer's conversation would pass for an anonymous one.
+        while len(self._thread_subject_binding) > MAX_TRACKED_RUNTIME_THREADS:
+            self._drop_working_state(next(iter(self._thread_subject_binding)))
         for s in (
-            self._thread_subject_binding,
             self._pending_by_thread,
             self._workflow_stack_by_thread,
             self._checkpoint_state_by_thread,
@@ -382,6 +387,10 @@ class SSRAConversationRuntime:
     def reconstruct_conversation(self, thread_id: str) -> list[ReconstructedTurnRecord]:
         """Reconstruct the immutable turn-by-turn forensic history for a validated thread_id."""
         safe_id = validate_safe_thread_id(thread_id)
+        with self._state_lock:
+            # An answer that was being written during the deletion is recorded until its turn ends.
+            if safe_id in self._forgotten_threads and not self._is_tied_to_a_taxpayer(safe_id):
+                return []
         return self.replay_store.reconstruct_thread(safe_id)
 
     def get_thread_bound_subjects(self, thread_id: str) -> set[str]:
@@ -533,6 +542,8 @@ class SSRAConversationRuntime:
                 and safe_thread_id not in self._ever_bound
             )
             if subject_ref is not None:
+                # Move it to the end, so that the conversation that was quiet longest is dropped first.
+                self._thread_subject_binding.pop(safe_thread_id, None)
                 self._thread_subject_binding[safe_thread_id] = subject_ref
                 self._ever_bound.add(safe_thread_id)
                 self._evict_overflow_threads()

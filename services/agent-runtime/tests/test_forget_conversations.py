@@ -7,7 +7,9 @@ from contextlib import nullcontext
 from typing import Any
 
 import pytest
-from ssra_core import AuthLevel, SSRAError
+import ssra_runtime.graphs.conversation as conversation
+import ssra_runtime.replay as replay
+from ssra_core import AuthLevel, IntentName, SSRAError
 from ssra_runtime import SSRAConversationRuntime
 from ssra_runtime.main import create_runtime_app
 from ssra_testing import AsgiTestClient, make_conversation_event
@@ -73,6 +75,64 @@ def test_an_answer_still_being_written_does_not_bring_the_conversation_back(
     assert runtime.reconstruct_conversation("thr_in_flight") == []
     follow_up = make_conversation_event("And for 800,000?", thread_id="thr_in_flight")
     assert not runtime.run_turn(follow_up).answer.is_estimate
+
+
+def test_a_deleted_conversation_cannot_be_replayed_before_its_last_answer_ends(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    runtime = SSRAConversationRuntime()
+    client = AsgiTestClient(create_runtime_app(runtime))
+    record_turn = runtime.replay_store.record_turn
+    replays: list[list[dict[str, Any]]] = []
+
+    def delete_record_then_replay(*args: Any, **kwargs: Any) -> Any:
+        assert _forget(client, "thr_in_flight") == 200
+        recorded = record_turn(*args, **kwargs)
+        replays.append(_replay(client, "thr_in_flight"))
+        return recorded
+
+    monkeypatch.setattr(runtime.replay_store, "record_turn", delete_record_then_replay)
+    runtime.run_turn(make_conversation_event(_QUESTION, thread_id="thr_in_flight"))
+    assert replays == [[]]
+
+
+def _with_room_for_two_conversations(monkeypatch: pytest.MonkeyPatch) -> SSRAConversationRuntime:
+    monkeypatch.setattr(conversation, "MAX_TRACKED_RUNTIME_THREADS", 2)
+    monkeypatch.setattr(replay, "MAX_REPLAY_THREADS", 2)
+    return SSRAConversationRuntime()
+
+
+def _ask_as_taxpayer(runtime: SSRAConversationRuntime, thread_id: str, message: str) -> None:
+    runtime.run_turn(
+        make_conversation_event(message, thread_id=thread_id),
+        auth_level=AuthLevel.T1_TIN_BOUND,
+        subject_ref=f"sub_synthetic_{thread_id}",
+    )
+
+
+def test_a_stranger_does_not_find_the_booking_of_a_taxpayer_whose_tie_was_dropped(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    runtime = _with_room_for_two_conversations(monkeypatch)
+    _ask_as_taxpayer(runtime, "thr_booking", "Book an appointment at Juba HQ")
+    for number in range(3):
+        _ask_as_taxpayer(runtime, f"thr_newer_{number}", "Hello")
+    turn = runtime.run_turn(
+        make_conversation_event("Hello", thread_id="thr_booking"),
+        confirmation_token="cnf_made_up_token_0000000000",
+        idempotency_key="idem_made_up_0001",
+    )
+    assert turn.intent is not None
+    assert turn.intent.intent != IntentName.BOOK_APPOINTMENT
+    assert turn.pending_confirmation is None
+
+
+def test_a_taxpayer_who_keeps_asking_stays_tied(monkeypatch: pytest.MonkeyPatch) -> None:
+    runtime = _with_room_for_two_conversations(monkeypatch)
+    for thread_id in ("thr_active", "thr_a", "thr_active", "thr_b"):
+        _ask_as_taxpayer(runtime, thread_id, "Hello")
+    with pytest.raises(SSRAError, match="tied to a taxpayer"):
+        runtime.forget_threads(["thr_active"])
 
 
 def test_a_question_that_arrives_after_the_deletion_leaves_nothing() -> None:

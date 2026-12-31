@@ -59,6 +59,8 @@ _MUST_MASK: list[tuple[str, str, str]] = [
     ("My TIN, 100234567 SSP", "SSRA_TIN", "10023"),
     ("123456000 SSP is my account number", "SSRA_TIN", "12345"),
     ("123 456 000 SSP is my account number", "SSRA_TIN", "123 456"),
+    ("123456000 SSP is the on file account number", "SSRA_TIN", "12345"),
+    ("123456000 SSP is the in house account number", "SSRA_TIN", "12345"),
     ("123\t456\t000 SSP is my bank account no.", "SSRA_TIN", "123\t456"),
     ("120 000 000 was his mobile money wallet number", "SSRA_TIN", "120"),
     ("100234000 SSP is my IBAN", "SSRA_TIN", "10023"),

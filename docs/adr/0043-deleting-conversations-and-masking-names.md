@@ -39,8 +39,10 @@
 - `POST /v1/conversations/forget` takes 1 to 50 thread ids. The browser calls it through `POST /api/conversations/forget`.
 - It deletes the graph checkpoint, the conversation state, the open workflow, an unanswered confirmation, and the replay records.
 - The answer is the same for a conversation that does not exist, and a repeated call changes nothing.
-- A question can arrive, and an answer can end, after its conversation was deleted. So the runtime remembers the last 10,000 deleted ids and deletes again after every turn on one of them.
+- A question can arrive, and an answer can end, after its conversation was deleted. So the runtime remembers the last 10,000 deleted ids and deletes again after every turn on one of them. Until such a turn ends, the replay endpoint returns nothing for its conversation.
 - A conversation that is tied to a taxpayer is refused with 403, and nothing in the request is deleted. The thread id alone is not proof of who asks.
+- The runtime keeps the ties of 2,048 conversations and drops the one that was quiet longest. What it holds for that conversation goes with the tie. Otherwise a stranger with the thread id could find a taxpayer's unanswered confirmation.
+- Signing out on any page of the site, and clearing the browser's data, empty the browser's storage. An open chat page then sends the ids of the chats that it had saved there.
 - The browser may name only threads that the chat makes (`thr_web_…`). The same rule now holds for `/api/turns` and `/api/chat/stream`, because the thread id of a messaging channel is made from the sender's number. The channel gateway starts its ids with `thr_in_`. If a caller leaves the id out, the web server makes one, so that the conversation can be continued and deleted.
 - If the call fails or gets no reply within 20 seconds, the page says so and tries again every 30 seconds, and when the connection returns, while it stays open. It does not store the ids for later, because an id opens its conversation.
 
@@ -63,12 +65,12 @@ What stays is the audit log, which holds ids, routes and decisions but no messag
 - The text model can repeat the mask in an answer, as it can with a masked TIN.
 - The deletion covers one runtime process. State is process-local today, so a deployment with several replicas or a durable checkpointer must send the call to each store.
 - A request for an officer is not stored anywhere yet, because SSRA has not defined its queues (OQ-010). It exists only in the reply, so deleting the conversation removes its last trace on the server.
-- Closing the page without deleting leaves the server's copy until newer conversations push it out.
+- Closing the page without deleting leaves the server's copy until newer conversations push it out. So does signing out on another page while no chat page is open.
 
 ## 5. Confirmation
 
-- `services/agent-runtime/tests/test_forget_conversations.py`: deletion, an answer in flight, a late question, the audit log, a conversation tied to a taxpayer, malformed requests.
-- `tests/browser/public-chat-session.spec.ts`: the browser's call, the message and the new attempt after a failure, and the refusal of other thread ids.
+- `services/agent-runtime/tests/test_forget_conversations.py`: deletion, an answer in flight, a late question, the audit log, a conversation tied to a taxpayer, what a stranger finds after the tie was dropped, malformed requests.
+- `tests/browser/public-chat-session.spec.ts`: the browser's call, the message and the new attempt after a failure, signing out with chats from two tabs and from another page, and the refusal of other thread ids.
 - `libs/ssra_security/tests/test_names.py`: names masked in logs and kept for an officer, and the time for the longest message.
 - `evals/suites/test_name_masking.py` with `evals/datasets/introduced-names-dec2026.json` (240 synthetic messages):
 
