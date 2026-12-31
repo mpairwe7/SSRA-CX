@@ -548,7 +548,9 @@ def test_fp8_gateway_routes_differ_only_in_llm_upstream_and_model() -> None:
 
 
 def test_claim_support_and_url_helpers_edge_cases(monkeypatch: pytest.MonkeyPatch) -> None:
-    assert llm_compose.claim_support_issue("Pay it now.", evidence="unrelated") is None
+    # A reply of short words only is still checked against the evidence.
+    issue = llm_compose.claim_support_issue("Pay it now.", evidence="unrelated")
+    assert issue == "UNSUPPORTED_CLAIM"
     assert not llm_compose._url_allowed("https://", "no links here")  # pyright: ignore[reportPrivateUsage]
 
     monkeypatch.setenv("SSRA_LLM_UPSTREAM_URL", "http://127.0.0.1:8002/v1")

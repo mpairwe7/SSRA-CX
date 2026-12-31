@@ -30,7 +30,7 @@ This repository contains reference implementations, two local Compose base profi
 
 | Area | Current location and responsibility | Current boundary / status |
 |---|---|---|
-| Taxpayer experience | `apps/web/server.js` serves the Node.js HTTP/BFF shell; `apps/web/src/app/` holds route modules; `packages/chat-ui`, `packages/ui`, and `packages/i18n` provide chat, shared UI, and locale assets. | Browser chat is sent through `/api/turns` or `/api/chat/stream`, where request data is sanitized before forwarding to the runtime. Direct browser `/v1/*` access is denied except feedback. Includes the Call Receptionist live sheet (`CallScreen`, `CallOrb`, `CallLanguageChip`, officer/callback/hangup dock) and main-composer speech/voice controls (`NarrationBar`, `.composer-active-recording`, `#composer-voicemode-btn`, `useVoiceEscape`) with 450 ms post-TTS echo suppression and backchannel immunity; see [ADR-020](../adr/0020-node-bff-reference-runtime-and-deferred-nextjs-adoption.md) and [ADR-027](../adr/0027-voice-multiturn-continuity-echo-guard-and-barge-in.md). |
+| Taxpayer experience | `apps/web/server.js` serves the Node.js HTTP/BFF shell; `apps/web/src/app/` holds route modules; `packages/chat-ui`, `packages/ui`, and `packages/i18n` provide chat, shared UI, and locale assets. | Browser chat is sent through `/api/turns` or `/api/chat/stream`, where request data is sanitized before forwarding to the runtime. Direct browser `/v1/*` access is denied except feedback. Includes the Call Receptionist live sheet (`CallScreen`, `CallOrb`, `CallLanguageChip`, dock with an officer button, which shows how to contact SSRA and then ends the call, and hang-up) and main-composer speech/voice controls (`NarrationBar`, `.composer-active-recording`, `#composer-voicemode-btn`, `useVoiceEscape`) with 450 ms post-TTS echo suppression and backchannel immunity; see [ADR-020](../adr/0020-node-bff-reference-runtime-and-deferred-nextjs-adoption.md) and [ADR-027](../adr/0027-voice-multiturn-continuity-echo-guard-and-barge-in.md). |
 | Staff console and dashboards | `apps/console/server.js`, `apps/console/src/`, and `packages/ui/ops-console.js` provide navigation and dashboard preview structure. | **Non-operational preview.** Persona choice affects navigation only; scorecard, flags, kill-switch, knowledge-release, and stack-status data/action APIs fail closed with `403 NOT_AUTHORIZED` (or 503 for missing operational telemetry). Do not treat preview dashboards as live. OQ-013 and OQ-014 block operational analytics and staff access. The container starts the Node BFF directly; no Next.js runtime is declared. |
 | Rendered browser assurance | `playwright.config.ts` and `tests/browser/` start the Node public BFF, Node staff preview, and a synthetic runtime on isolated loopback ports. | `task test` and CI run this merge-blocking reference suite (46 tests). It verifies selected BFF, navigation, reflow, focus, RTL, low-data/offline, Trusted Types, continuous voice/call flows, and preview-denial flows without live data or credentials; see [ADR-021](../adr/0021-rendered-browser-assurance-and-synthetic-runtime.md) and [ADR-027](../adr/0027-voice-multiturn-continuity-echo-guard-and-barge-in.md). It is not production or full accessibility conformance evidence. |
 | Shared contracts and clients | `packages/contracts/` owns JSON Schema; `packages/api-client/` contains generated API types; `tools/codegen/` and `task gen` generate cross-language artifacts. | Contracts are the boundary between TypeScript UI and Python services; generated files should not be edited as the source of truth. |
@@ -272,7 +272,7 @@ We detail Level 3 components for the four most critical containers in the reques
 2. **Deterministic Router (`nodes/router.py`):** Intercepts non-LLM flows before any model is invoked:
    - Identity and OTP verification is an intended flow only; current identity endpoints return 503 until approved providers are configured.
    - USSD menu state transitions (synchronous deterministic path, <2 s)
-   - `STOP`, `HELP`, and `AGENT` keywords (immediate consent update or human handoff)
+   - `STOP`, `HELP`, and `AGENT` keywords and the phrase "How to contact SSRA" (fixed replies: `STOP` says that this chat sends no notifications, and the others say how to contact SSRA)
    - Media attachment quarantine to malware-scan + OCR pipeline is a target flow; document endpoints return 503 and the UI reports analysis unavailable until approved providers are configured.
 3. **Input Guard (`nodes/guards.py`, `guardrails/injection.py`, `guardrails/pii.py`):** Runs language identification (`en`, `pga`, `ar`, `din`, `nus`, `bfa`, `zne`, `shk`), prompt-injection heuristics + classifier, toxicity/abuse filter, and Presidio PII tagging (+211 phones, TINs, national IDs) so logs and traces are masked before storage.
 4. **Understand Node (`nodes/understand.py`):** Uses a small, fast model via `ModelPort` (`agentgateway`) with structured output (`Intent` Pydantic v2 schema) to extract `intent`, `slots`, `language`, and `confidence`. Looks up the immutable risk tier (`T0`–`T4`) from `ai/policies/risk-tiers.yaml`—never from the model.
@@ -283,7 +283,7 @@ We detail Level 3 components for the four most critical containers in the reques
    - `calculator`: Invokes deterministic `tax-facts` MCP tools (`calculate_paye_estimate`, `calculate_withholding_estimate`) and labels output explicitly as an estimate.
    - `verify_official`: Invokes `official-channels` MCP tools (`verify_payment_account`, `verify_sender`, `report_scam`) against the anti-impersonation registry.
    - `self_service`: Authenticated `T1`/`T2`/`T3` flows (`taxpayer`, `ledger`, `tcc`, `customs`, `appointments`, `cases`).
-   - `complaint_intake` & `handoff`: Minimal-data complaint capture and warm transfer to `services/api` (`Handoff` queue).
+   - `complaint_intake` & `handoff`: Minimal-data complaint capture and a handoff ticket. No queue for officers exists yet (OQ-010), so the reply says how to contact SSRA. The `Handoff` queue in `services/api` is the target.
 7. **Confirmation Interrupt Node (`nodes/confirm.py`):** For `T2` and `T3` state-changing tools, calls LangGraph `interrupt()` with a plain-language action summary and argument digest. When the user confirms via AG-UI `ConfirmActionSheet`, WhatsApp interactive button, or USSD option, issues a short-lived, single-use `confirmation_token` bound to `args_hash` and `idempotency_key`.
 8. **Tool Execution Client (`tools/mcp_client.py`):** Invokes MCP servers exclusively through `agentgateway` using stateless MCP `2026-07-28` (`Mcp-Method`, `Mcp-Name`, W3C `traceparent`), enforcing per-tool timeouts, idempotent-only retries, and circuit breakers. Stores tool outputs as typed `Artifact` records referenced by ID.
 9. **Compose Node (`nodes/compose.py`):** Assembles the layered prompt (`L0` immutable policy → `L1` channel contract → `L2` persona/tone → `L3` node task → `L4` spotlighted data-only evidence → `L5` minimal tool artifacts), enforces the `ai/termbase/` glossary, and produces a structured `Answer` (`segments[]`, `citations[]`, `numbers[]`, optional registered UI component request).
@@ -292,8 +292,8 @@ We detail Level 3 components for the four most critical containers in the reques
     - **Citation precision & groundedness:** Every claim maps to a published `KnowledgeSnapshot` section or tool provenance.
     - **Cross-subject & PII check:** No unmasked TINs or other-subject data.
     - **Neutrality & non-promise check:** Blocks political commentary or prohibited promises (e.g., *"your penalty will be waived"*).
-    - On failure: regenerates at most once with validator feedback; if still failing, emits a safe abstention fallback and offers human handoff.
-11. **Egress Node (`nodes/egress.py`):** Streams final AG-UI events or dispatches channel reply, updates running thread summary, writes hash-chained `AuditEvent`, and records OTel GenAI spans.
+    - On failure: regenerates at most once with validator feedback; if still failing, emits a safe abstention fallback that says an officer has to handle the request.
+11. **Egress Node (`nodes/egress.py`):** Streams final AG-UI events or dispatches channel reply, updates running thread summary, writes a hash-chained `AuditEvent` with its redacted payload ([ADR-047](../adr/0047-truthful-replies-and-a-readable-audit-log.md)), and records OTel GenAI spans.
 
 #### C4 Level 3 Diagram — `services/agent-runtime` (Mermaid)
 
@@ -312,7 +312,7 @@ flowchart TB
             SG_Calc["calculator.py\nPAYE & WHT Estimates"]
             SG_Verify["verify_official.py\nAnti-Scam & Official Channels"]
             SG_Self["self_service.py\nT1/T2/T3 Authenticated Flows"]
-            SG_Handoff["complaint_intake.py & handoff.py\nEscalation & Callback"]
+            SG_Handoff["complaint_intake.py & handoff.py\nOfficer Needed & Contact Details"]
         end
 
         ConfirmNode["7a. nodes/confirm.py\nLangGraph interrupt() for T2/T3\nIssues Single-Use confirmation_token"]

@@ -10,6 +10,8 @@ from typing import Any, Literal
 
 from ssra_core import IntentName, LocaleCode
 
+from ssra_runtime.safety_replies import SafetyReply, safety_reply
+
 
 @dataclass(frozen=True)
 class GuidedJourneyStep:
@@ -617,8 +619,8 @@ def build_journey_stall_scaffolding(
     if failed_attempts <= 0:
         return None
     helper_actions = list(options[:4] if options else ["individual", "business", "ngo"])
-    if failed_attempts >= 2 and "Talk to an SSRA officer" not in helper_actions:
-        helper_actions.append("Talk to an SSRA officer")
+    if failed_attempts >= 2 and "How to contact SSRA" not in helper_actions:
+        helper_actions.append("How to contact SSRA")
     return {
         "step_id": step_id,
         "slot_name": slot_name,
@@ -626,7 +628,11 @@ def build_journey_stall_scaffolding(
         "hint": (
             f"Please select one of the valid options: {', '.join(options)}."
             if options
-            else "Provide a valid value for this step, or ask to speak with an SSRA officer."
+            else (
+                "Provide a valid value for this step. If the form does not fit your case, an "
+                "SSRA officer has to handle it. "
+                f"{safety_reply(SafetyReply.CONTACT_SSRA, LocaleCode.EN)}"
+            )
         ),
         "helper_actions": helper_actions,
     }

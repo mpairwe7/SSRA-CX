@@ -3,6 +3,7 @@
 - **Status:** Accepted as a repository baseline; not production authorization
 - **Date:** 2026-12-14
 - **Amended by:** [ADR-034](./0034-sunflower-gguf-primary-and-cpu-runtime.md) (2026-12-15): the governed route remains, while model selection, model-server implementation, CPU image dependencies, and the default Space payload are superseded.
+- **Amended by:** [ADR-047](./0047-truthful-replies-and-a-readable-audit-log.md) (2026-12-31): the model does not word the answers in any image, and the wording checks reject more replies.
 - **Deciders:** SSRA Assist engineering maintainers
 - **Reversal Cost:** Low
 - **Related:** [ADR-031](./0031-sunflower-bnb-4bit-default-ttt-and-container-modernization.md), [ADR-004](./0004-mcp-2026-07-28-and-agentgateway-egress.md), `OQ-018`, `OQ-020` (reopened for the supplied GGUF)

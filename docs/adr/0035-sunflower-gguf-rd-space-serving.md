@@ -1,6 +1,7 @@
 # ADR-035: Sunflower GGUF in the Public R&D Reference Space
 
 - **Status:** Accepted for R&D demo use only; not production authorization
+- **Amended by:** [ADR-047](./0047-truthful-replies-and-a-readable-audit-log.md) (2026-12-31): the R&D Space sets `SSRA_LLM_COMPOSE_MODE=off`, so the model does not word its answers.
 - **Date:** 2026-12-15
 - **Deciders:** Project owner and SSRA Assist engineering maintainers
 - **Reversal Cost:** Medium

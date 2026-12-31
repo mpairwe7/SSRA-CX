@@ -34,6 +34,7 @@ import {
   buildTakeoverHandbackBannerView,
   CONSOLE_ACCOUNT_DIRECTORY,
   computeConsoleCredentialSha256Hex,
+  DEGRADATION_STEP_LABELS,
   EVAL_METRIC_PLAIN_LABELS,
   evaluateAuditorQaRubricSubmission,
   evaluateAuthorityStatusResponse,
@@ -1327,5 +1328,13 @@ describe("@ssra/console ASVS L3 Passkey & Knowledge Release Workflow", () => {
     expect(gapped.svg.match(/class="ops-chart-band"/g)?.length).toBe(2);
     expect(gapped.svg).toContain("(unplotted)");
     expect(gapped.tableHtml).toContain("View data for Gap metric");
+  });
+});
+
+describe("@ssra/console names no officer queue as live (OQ-010)", () => {
+  it("marks the callback intake as planned", () => {
+    expect(DEGRADATION_STEP_LABELS[5]).toBe(
+      "Level 5 — Static Approved FAQs + Officer Callback Intake (planned, not built)",
+    );
   });
 });

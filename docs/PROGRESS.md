@@ -25,6 +25,18 @@
 - **Checked:** The full Python, TypeScript and browser tests, the static gates and the evaluation. The pinned nginx image accepts the edge configuration, refuses the closed paths and passes on the open ones. The stacks were not started with a container engine.
 - **Threat-model delta:** Five rows for ADR-048 in the [threat model](./security/threat-model.md). No new dependency.
 
+## 0.69 Truthful Replies & a Readable Audit Log (2026-12-31)
+
+- **Wording (ADR-047; `Dockerfile`, `nodes/llm_compose.py`):** `space-rd` sets `SSRA_LLM_COMPOSE_MODE=off`, as every other image does. Where an operator switches the wording on, a reply that drops a negation, opens with an unsupported yes or no, has no content words or names an unknown web address is rejected, in English and Arabic.
+- **Audit content (`libs/ssra_security/src/ssra_security/audit.py`, `nodes/egress.py`):** Events store a redacted payload, and `verify_integrity` checks it against the digest. The event of a turn names the guard that stopped it and the tools used.
+- **Audit coverage (`graphs/conversation.py`, `nodes/confirm.py`):** Refused turns, deletions and refused deletions have events. A `T2` or `T3` write has an intent event before it and an outcome event after it, and does not run without the first.
+- **Audit storage (`infra/compose/`, `readiness.py`, `tools/configure.py`):** The log lies on a named volume. Production start-up needs `SSRA_AUDIT_LOG_PATH`, and `task settings:check` refuses a path outside the folder that is kept.
+- **Access (`graphs/conversation.py`):** A conversation that is tied to a taxpayer opens only for a request that names them, also when only the replay records hold the tie, and when a taxpayer ties it while an anonymous turn runs.
+- **Officers (`safety_replies.py`, USSD, voice, web, `packages/i18n`):** No reply, menu, call or public page promises an officer, a callback or office hours. When a handoff ticket is raised did not change. After the notice about officers a caller can ask on. The new Arabic and Juba Arabic is unreviewed (OQ-008).
+- **Phone numbers:** One with dots is masked in audit events, log lines and the answer stream, and stopped by the output guard. The thread id of a message by SMS or WhatsApp holds a keyed hash of the sender instead of the number (`services/channel-gateway`).
+- **Not done:** The images were not built, and the stacks were not started with a container engine.
+- **Threat-model delta:** Two more ways to be refused (a request without the subject, and a write without its audit event). The audit log now holds more than ids, so its volume needs the protection and the backup of the database. No risk tier and no dependency changed.
+
 ## 0.68 Orchestrated Changes (2026-12-31)
 
 - **Skill (ADR-046; `.agents/skills/orchestrate-changes`, `.claude/agents/change-*.md`):** `/orchestrate-changes <the change>` starts a planner on Opus 5.6 that hands the parts of a change to executors on Opus 5.6 and Sonnet 5.6, checks each result and commits on a branch.

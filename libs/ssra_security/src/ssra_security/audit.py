@@ -4,18 +4,48 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import os
+import re
 import threading
-from datetime import datetime
-from pathlib import Path
-from typing import Any
+from collections.abc import Mapping
+from datetime import date, datetime, time, timedelta
+from decimal import Decimal
+from enum import Enum
+from pathlib import Path, PurePath
+from typing import Any, cast
+from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict
 from ssra_core import new_id, utc_now
 
-from ssra_security.redaction import redact_pii
+from ssra_security.redaction import mask_tin, redact_for_logs_and_models, redact_pii
 
 GENESIS_HASH = "0" * 64
+AUDIT_OMITTED_MARK = "[OMITTED]"
+# Hashed into the chain link of an event that stores its payload.
+_PAYLOAD_MARKER = "payload-v1"
+
+# A key whose last word is one of these holds what a person or a model wrote, or a secret.
+_OMITTED_LAST_WORDS = frozenset(
+    "answer answers authorization body comment comments content contents cookie description detail "
+    "details message messages note notes otp passcode password prompt queries query question "
+    "questions reply secret subqueries summary text texts token transcript utterance".split()
+)
+# Keys for a person's or a business's name, and tool arguments that a person fills in freely.
+_OMITTED_KEYS = frozenset(
+    "name first_name middle_name last_name full_name display_name applicant_name business_name "
+    "company_name contact_name customer_name officer_name person_name taxpayer_name "
+    "account_or_portal candidate_channel sender_id_or_url suspected_identifier "
+    "qr_payload vc_qr_payload".split()
+)
+_KEY_WORD_RE = re.compile(r"[A-Z]?[a-z0-9]+|[A-Z]+(?![a-z])")
+_NUMBER_IN_ID_RE = re.compile(r"(?<=_)\+?\d{8,15}(?![A-Za-z0-9])")
+# JWTs and signed confirmation tokens: a base64url JSON object, with the parts joined to it by dots
+_SIGNED_TOKEN_RE = re.compile(
+    r"(?:\bcfm_[0-9a-f-]{1,40}\.)?eyJ[A-Za-z0-9_-]{8,}(?:\.[A-Za-z0-9_-]+)*"
+)
+_MAX_PAYLOAD_DEPTH = 16
 
 
 class AuditChainIntegrityError(RuntimeError):
@@ -38,16 +68,117 @@ def compute_merkle_root(hashes: list[str]) -> str:
     return level[0]
 
 
+def _mask_numbers_in_ids(text: str) -> str:
+    """Mask a TIN or a phone number after an underscore, which `redact_pii` takes for part of a word."""
+    return _NUMBER_IN_ID_RE.sub(lambda number: redact_pii(number[0]).redacted_text, text)
+
+
 def _sanitise_audit_field(raw: str) -> str:
     """Redact PII/secrets, escape pipe delimiters, and strip CR/LF/NUL characters for canonical audit storage."""
     return (
-        redact_pii(raw)
-        .redacted_text.replace("\x00", "")
+        _mask_numbers_in_ids(redact_pii(raw).redacted_text)
+        .replace("\x00", "")
         .replace("\r", " ")
         .replace("\n", " ")
         .replace("\\", "\\\\")
         .replace("|", "\\|")
     )
+
+
+def _mask_signed_tokens(raw: str) -> str:
+    # A lone surrogate has no UTF-8 form, so the log file could not hold it.
+    text = raw.encode("utf-8", errors="replace").decode("utf-8")
+    return _SIGNED_TOKEN_RE.sub("[REDACTED_SECRET_TOKEN]", text)
+
+
+def _redact_payload_text(raw: str) -> str:
+    return _mask_numbers_in_ids(redact_for_logs_and_models(_mask_signed_tokens(raw)))
+
+
+def _redact_payload_number(value: int | float) -> int | float | str:
+    """Mask a whole number that has the form of a TIN or a phone number."""
+    if isinstance(value, float):
+        if not math.isfinite(value):
+            return str(value)
+        if not value.is_integer():
+            return value
+    digits = str(int(value))
+    redacted = redact_pii(digits).redacted_text
+    return value if redacted == digits else redacted
+
+
+def _storable_value(value: object, depth: int) -> Any:
+    if isinstance(value, Enum):
+        return _storable_value(value.value, depth)
+    if value is None or isinstance(value, bool):
+        return value
+    if isinstance(value, int | float):
+        return _redact_payload_number(value)
+    if isinstance(value, datetime | date | time):
+        return value.isoformat()
+    if isinstance(value, bytes | bytearray):
+        return _redact_payload_text(value.decode("utf-8", errors="replace"))
+    if isinstance(value, str | Decimal | UUID | PurePath | timedelta):
+        return _redact_payload_text(str(value))
+    if depth >= _MAX_PAYLOAD_DEPTH:
+        return AUDIT_OMITTED_MARK
+    if isinstance(value, BaseModel):
+        return _storable_mapping(value.model_dump(), depth + 1)
+    if isinstance(value, Mapping):
+        return _storable_mapping(cast("Mapping[object, object]", value), depth + 1)
+    if isinstance(value, list | tuple):
+        items = cast("list[object] | tuple[object, ...]", value)
+        return [_storable_value(item, depth + 1) for item in items]
+    if isinstance(value, set | frozenset):
+        members = cast("set[object] | frozenset[object]", value)
+        # Sets have no order of their own, so the stored order comes from the values.
+        return sorted((_storable_value(item, depth + 1) for item in members), key=json.dumps)
+    return f"<{type(value).__name__}>"
+
+
+def _storable_mapping(mapping: Mapping[Any, object], depth: int) -> dict[str, Any]:
+    stored: dict[str, Any] = {}
+    for raw_key, value in mapping.items():
+        plain_key = str(raw_key.value if isinstance(raw_key, Enum) else raw_key)
+        words = [word.lower() for word in _KEY_WORD_RE.findall(plain_key)]
+        last_word = words[-1] if words else ""
+        safe: Any
+        if value is None or isinstance(value, bool):
+            safe = value
+        elif last_word in _OMITTED_LAST_WORDS or "_".join(words) in _OMITTED_KEYS:
+            safe = AUDIT_OMITTED_MARK
+        elif last_word == "tin" and isinstance(value, str | int):
+            safe = mask_tin(str(value))
+        else:
+            safe = _storable_value(value, depth)
+        base = redact_pii(_mask_signed_tokens(plain_key)).redacted_text
+        key = base
+        copy = 2
+        while key in stored:
+            key = f"{base}#{copy}"
+            copy += 1
+        stored[key] = safe
+    return stored
+
+
+def redact_audit_payload(payload: Mapping[str, Any]) -> dict[str, Any]:
+    """Return *payload* as the audit log stores it: JSON values only, without personal text.
+
+    - A value under a key meant for free text, a person's name or a secret becomes
+      `AUDIT_OMITTED_MARK`. That is a key whose last word is in `_OMITTED_LAST_WORDS` (`text`,
+      `user_text`, `message`, `content`, `query`, `summary`, `note`, `token`,
+      `confirmation_token`, `authorization`, ...) or that is in `_OMITTED_KEYS`. `None`, `True` and
+      `False` stay. The value is marked and not refused, because an event is often written after
+      its action took place, and an error would lose the record of that action.
+    - Every other string, at any depth, goes through the redaction for logs: TINs, phone numbers,
+      emails, passports, codes, tokens and introduced names. So do whole numbers and keys that look
+      like a TIN or a phone number.
+    - Enums become their value, dates ISO 8601 text, tuples and sets lists (sets sorted), and
+      other objects the name of their type.
+
+    A name that nothing introduces is not recognised, so callers pass ids and codes, not sentences.
+    """
+    return _storable_mapping(payload, 0)
 
 
 def compute_canonical_digest(payload: dict[str, Any]) -> str:
@@ -59,6 +190,12 @@ def compute_canonical_digest(payload: dict[str, Any]) -> str:
 
 
 class AuditEvent(BaseModel):
+    """One link of the audit chain.
+
+    `payload` holds what was recorded, as `redact_audit_payload` returned it, and `digest` is the
+    canonical digest of exactly that. Events written before payloads were stored have none.
+    """
+
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     id: str
@@ -70,6 +207,7 @@ class AuditEvent(BaseModel):
     prev_hash: str
     hash: str
     at: datetime
+    payload: dict[str, Any] | None = None
 
 
 def compute_audit_event_hash(
@@ -82,22 +220,26 @@ def compute_audit_event_hash(
     resource: str,
     digest: str,
     at_iso: str,
+    has_payload: bool = False,
 ) -> str:
-    """Compute the SHA-256 hash chain link over an unambiguous JSON-array encoding of the stored audit fields."""
-    material = json.dumps(
-        [
-            prev_hash,
-            event_id,
-            actor,
-            on_behalf_of or "",
-            action,
-            resource,
-            digest,
-            at_iso,
-        ],
-        separators=(",", ":"),
-        ensure_ascii=False,
-    )
+    """Compute the SHA-256 hash chain link over an unambiguous JSON-array encoding of the stored audit fields.
+
+    With `has_payload` the link also covers that the event stores its payload, so the payload
+    cannot be removed later. Events written before payloads were stored have no such mark.
+    """
+    fields = [
+        prev_hash,
+        event_id,
+        actor,
+        on_behalf_of or "",
+        action,
+        resource,
+        digest,
+        at_iso,
+    ]
+    if has_payload:
+        fields.append(_PAYLOAD_MARKER)
+    material = json.dumps(fields, separators=(",", ":"), ensure_ascii=False)
     return hashlib.sha256(material.encode("utf-8")).hexdigest()
 
 
@@ -229,12 +371,18 @@ class HashChainedAuditLedger:
         on_behalf_of: str | None = None,
         at: datetime | None = None,
     ) -> AuditEvent:
-        """Append a new cryptographically hash-chained AuditEvent to the ledger (thread-safe)."""
+        """Append a new cryptographically hash-chained AuditEvent to the ledger (thread-safe).
+
+        The event stores what `redact_audit_payload` makes of *payload*, and its digest covers
+        exactly that. Values under free-text and secret keys are marked as omitted, and the event
+        is kept.
+        """
+        stored_payload = redact_audit_payload(payload)
+        digest = compute_canonical_digest(stored_payload)
         with self._lock:
             prev_hash = self._events[-1].hash if self._events else GENESIS_HASH
             event_id = new_id("aud")
             timestamp = at or utc_now()
-            digest = compute_canonical_digest(payload)
             safe_actor = _sanitise_audit_field(actor)
             safe_obo = _sanitise_audit_field(on_behalf_of) if on_behalf_of is not None else None
             safe_action = _sanitise_audit_field(action)
@@ -248,6 +396,7 @@ class HashChainedAuditLedger:
                 resource=safe_resource,
                 digest=digest,
                 at_iso=timestamp.isoformat(),
+                has_payload=True,
             )
             event = AuditEvent(
                 id=event_id,
@@ -259,6 +408,7 @@ class HashChainedAuditLedger:
                 prev_hash=prev_hash,
                 hash=event_hash,
                 at=timestamp,
+                payload=stored_payload,
             )
             self._persist_event(event)
             self._events.append(event)
@@ -284,7 +434,13 @@ class HashChainedAuditLedger:
             }
 
     def verify_integrity(self) -> bool:
-        """Verify the unbroken SHA-256 hash chain from GENESIS_HASH through the latest event."""
+        """Verify the hash chain from GENESIS_HASH to the latest event, and each stored payload.
+
+        The digest is part of the chain hash, so a payload that matches its digest is the one that
+        was recorded. The chain hash also covers whether the event has a payload, so an event whose
+        payload was removed fails. An event written before payloads were stored is verified by its
+        chain hash alone.
+        """
         with self._lock:
             expected_prev = GENESIS_HASH
             for ev in self._events:
@@ -299,8 +455,11 @@ class HashChainedAuditLedger:
                     resource=ev.resource,
                     digest=ev.digest,
                     at_iso=ev.at.isoformat(),
+                    has_payload=ev.payload is not None,
                 )
                 if ev.hash != recomputed:
+                    return False
+                if ev.payload is not None and compute_canonical_digest(ev.payload) != ev.digest:
                     return False
                 expected_prev = ev.hash
             return True

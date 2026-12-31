@@ -172,7 +172,65 @@ _MUST_KEEP: list[str] = [
     "hash a1234567890b0912345678c100234567d",
     "case_01912345-6789-7123-8123-123456789012",
     "trace 00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01",
+    "turnover was 1 250 000 SSP",
+    "paid 250,000.50 SSP",
+    "paid 1.250.000 SSP",
+    "due 09.12.2026",
+    "due 09.12.2026 10:30",
+    "release 2026.10.1",
+    "host 127.0.0.1",
+    "host 192.168.100.200",
+    "section 1.50",
+    "HS code 2710.19.45",
+    "HS code 0901.21.00",
+    # One dot is a decimal point.
+    "measured 211912.345678",
+    "measured 21195123.4567",
+    "measured 0.912 and 0.9123",
+    "measured 211.912 345.678",
+    "measured 0.912 345.678",
+    "paid 2119500000.50 SSP",
+    # An address and the figure after it are two things.
+    "10.211.95.100 2026-12-31 09:12:00",
+    "10.0.95.100 2026-12-31 09:12:00",
+    "10.0.211.95 200 1234",
+    "SSRA helpdesk +211.918.806.493",
+    "SSRA helpdesk 00211.918.806.493",
+    "SSRA helpdesk 211.918.806.493",
+    "SSRA helpdesk 211 918.806.493",
+    "SSRA helpdesk 211.91.880.6493",
+    "SSRA helpdesk 0918.806.493",
+    "SSRA helpdesk 0.918.806.493",
+    "SSRA helpdesk 091.880.6493",
+    "SSRA helpdesk 0918.80.64.93",
 ]
+
+# The same phone number, with dots in every place where people put them.
+_DOTTED_PHONES: list[str] = [
+    "+211.912.345.678",
+    "+211 912.345.678",
+    "+211.912345678",
+    "+211 (0)912.345.678",
+    "00211.912.345.678",
+    "211.912.345.678",
+    "211 912.345.678",
+    "211-912.345.678",
+    "211912.345.678",
+    "211.912.345678",
+    "211.91.234.5678",
+    "211 91.234.5678",
+    "211.912.34.56.78",
+    "0912.345.678",
+    "0912.345678",
+    "0 912.345.678",
+    "0.912.345.678",
+    "0.912.345678",
+    "091.234.5678",
+    "0.91.234.5678",
+    "0912.34.56.78",
+    "0.912.34.56.78",
+]
+_ARABIC_INDIC_DIGITS = str.maketrans("0123456789", "٠١٢٣٤٥٦٧٨٩")
 
 
 @pytest.mark.parametrize(("text", "tag", "secret"), _MUST_MASK)
@@ -189,6 +247,15 @@ def test_amounts_codes_ids_and_official_contacts_stay_readable(text: str) -> Non
         res = redact_pii(sentence)
         assert res.redacted_text == sentence
         assert res.pii_tags == []
+
+
+@pytest.mark.parametrize("phone", _DOTTED_PHONES)
+def test_phone_number_with_dots_is_masked(phone: str) -> None:
+    for written in (phone, phone.translate(_ARABIC_INDIC_DIGITS)):
+        for before, after in (("call ", ""), ("call ", ". Thank you"), ("اتصل على", " شكرا")):
+            res = redact_pii(f"{before}{written}{after}")
+            assert res.redacted_text == f"{before}+211•••••••78{after}", written
+            assert res.pii_tags == ["PHONE_SS_211"], written
 
 
 def test_arabic_digit_amount_stays_readable() -> None:
@@ -216,6 +283,11 @@ def test_masking_keeps_the_last_digits_and_the_surrounding_words() -> None:
         "100 234 ",
         "0912 ",
         "+211 ",
+        "211.9",
+        "211.912.",
+        "211.91.234.",
+        "0.91.",
+        "0912.345.",
         "a.",
         "a@",
         "TIN ",

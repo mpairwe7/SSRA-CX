@@ -1023,7 +1023,7 @@ def test_a_received_message_is_not_said_to_come_from_an_unknown_address() -> Non
     ("question", "locale", "words"),
     [
         ("How do I make an invoice in Excel?", "en", "not sure that your question is about tax"),
-        ("كيف أفتح صفحة على فيسبوك؟", "ar", "هل تريد"),
+        ("كيف أفتح صفحة على فيسبوك؟", "ar", "لست متأكداً من أن سؤالك عن الضرائب"),
     ],
 )
 def test_a_weak_match_without_any_sign_of_tax_gets_no_answer(

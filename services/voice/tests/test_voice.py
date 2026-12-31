@@ -42,7 +42,7 @@ def test_voice_language_gate_requires_governed_evidence() -> None:
     )
     assert unmeasured.action == "WARM_TRANSFER_TO_OFFICER"
     assert unmeasured.warm_transfer_summary == (
-        "Warm transfer from IVR (en): no approved word-error-rate evidence for en (OQ-008)."
+        "Officer needed on call (en): no approved word-error-rate evidence for en (OQ-008)."
     )
     pressed_zero = route_voice_turn(
         session_id="v_zero",
@@ -52,7 +52,7 @@ def test_voice_language_gate_requires_governed_evidence() -> None:
         dtmf_digit="0",
     )
     assert pressed_zero.warm_transfer_summary == (
-        "Warm transfer from IVR (en): caller pressed 0 for an officer."
+        "Officer needed on call (en): caller pressed 0 for an officer."
     )
 
 
@@ -97,7 +97,7 @@ def test_voice_asr_model_selection_wer_gate_and_warm_transfer() -> None:
     assert d2.action == "WARM_TRANSFER_TO_OFFICER"
     assert d2.recording_enabled is True
     assert d2.warm_transfer_summary == (
-        "Warm transfer from IVR (din): din word-error rate 0.18 on synthetic-unit-test-set "
+        "Officer needed on call (din): din word-error rate 0.18 on synthetic-unit-test-set "
         "is above the 0.12 gate."
     )
 
@@ -1247,13 +1247,13 @@ def test_voice_call_session_controls_pending_offers_interruption_and_transfer_ep
     assert off_req.control_action_applied == "spoken_officer_request"
     assert session.phase == "transferred"
 
-    # While in transferred phase, a general utterance keeps the caller waiting without re-triggering route_voice_turn
-    hold_out = session.process_caller_turn(
+    # Nobody takes the call over (OQ-010), so whatever the caller says next goes on to the assistant.
+    next_out = session.process_caller_turn(
         transcript="Hello, am I still in the queue?",
         elapsed_since_tts_end_ms=700,
     )
-    assert hold_out.control_action_applied == "waiting_for_officer"
-    assert session.phase == "transferred"
+    assert next_out.control_action_applied is None
+    assert session.phase == "active_ai"
 
     # Return to active_ai, test spoken review offer, test spoken tax-dispute escalation, then test goodbye hangup
     session.end_transfer_wait(timed_out=True)
@@ -1724,7 +1724,7 @@ def test_multilingual_contact_url_pronunciation_and_receptionist_structuring() -
 
     # Officer offer supersedes more_detail so only one yes/no question is asked per turn
     spoken_officer = session.prepare_spoken_answer(long_proc, offer_officer=True, at_risk=True)
-    assert "Would you like me to connect you with an SSRA officer?" in spoken_officer
+    assert "An SSRA officer has to handle this." in spoken_officer
     assert "remaining details" not in spoken_officer
     assert session.pending_offer == "officer"
 

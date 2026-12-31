@@ -851,8 +851,9 @@ def test_rag_edge_branches_for_grounding_filters_hybrid_and_adapter() -> None:
     assert ambig_res.retrieval_grade == "AMBIGUOUS"
     assert len(ambig_res.chunks) == 1
 
-    # llm_compose.py: Arabic reply with only stopwords returns None from arabic_claim_support_issue
-    assert arabic_claim_support_issue("في من عن", evidence="ضريبة الدخل") is None
+    # llm_compose.py: an Arabic reply of stopwords only is rejected
+    issue = arabic_claim_support_issue("في من عن", evidence="ضريبة الدخل")
+    assert issue == "NO_CONTENT_WORDS"
 
     # grounding.py: section artifact, empty evidence, short segment, cross-script, conflicts, missing ID
     sec_cit = Citation(

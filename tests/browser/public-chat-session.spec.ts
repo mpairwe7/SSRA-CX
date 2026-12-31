@@ -402,10 +402,10 @@ test("a failure that a retry turned into an officer handoff disappears in every 
   await railOf(other).getByText("Please refund my tax").click();
   await expect(repliesOf(other)).toHaveCount(1);
 
-  const handoff = { answer: { segments: [{ text: "An officer will help you." }] }, tier: "T4" };
+  const handoff = { answer: { segments: [{ text: "An SSRA officer has to handle this." }] }, tier: "T4" };
   await page.route("**/api/turns", (route) => route.fulfill({ json: handoff }), { times: 1 });
   await page.locator("[data-retry-turn]").click();
-  await expect(repliesOf(page)).toContainText("An officer will help you.");
+  await expect(repliesOf(page)).toContainText("An SSRA officer has to handle this.");
   // The handoff is about one person's case, so only the question is stored.
   await expect(repliesOf(other)).toHaveCount(0);
   await nextTheme(other);
@@ -557,8 +557,8 @@ test("the call dialog keeps a question or an officer request made while an answe
   await expect(status).toContainText("An answer is still loading.");
   await expect(typed).toHaveValue("Second typed question");
   await page.locator("#call-officer-btn").click();
-  await expect(page.locator("#call-status-label")).not.toContainText("Transferring");
-  await expect(status).toContainText("Request an officer when it arrives.");
+  await expect(page.locator("#call-status-label")).not.toContainText("How to contact SSRA");
+  await expect(status).toContainText("Ask how to contact SSRA when it arrives.");
 
   await expect(status).toContainText("The answer arrived.", { timeout: 10_000 });
   await typed.press("Enter");

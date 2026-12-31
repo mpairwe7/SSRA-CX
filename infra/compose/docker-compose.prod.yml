@@ -315,6 +315,9 @@ services:
     environment:
       <<: *readiness-secret-files
       SSRA_RUNTIME_MODE: production
+      # The gateway process imports the `ssra_runtime` package, so the runtime's start-up check runs
+      # here too. The volume is its own: two processes must never append to one hash chain.
+      SSRA_AUDIT_LOG_PATH: ${SSRA_AUDIT_LOG_PATH:-/var/lib/ssra-audit/audit.jsonl}
       OPENBAO_ADDR: ${OPENBAO_ADDR:-https://openbao:8200}
       SSRA_GATEWAY_INTERNAL_TOKEN_FILE: /run/secrets/gateway_internal_token
       SSRA_VALKEY_URL: rediss://valkey:6379
@@ -334,6 +337,7 @@ services:
       - oidc_signing_private_key_pem
     volumes:
       - ${SSRA_PKI_DIR:-/run/ssra-pki}/agentgateway:/run/pki:ro
+      - agentgateway_audit_log:/var/lib/ssra-audit:rw
     networks:
       - sovereign_internal_net
       - data_net
@@ -357,6 +361,7 @@ services:
     environment:
       <<: *readiness-secret-files
       SSRA_RUNTIME_MODE: production
+      SSRA_AUDIT_LOG_PATH: ${SSRA_AUDIT_LOG_PATH:-/var/lib/ssra-audit/audit.jsonl}
       SSRA_GATEWAY_INTERNAL_TOKEN_FILE: /run/secrets/gateway_internal_token
       OPENBAO_ADDR: ${OPENBAO_ADDR:-https://openbao:8200}
       OPENBAO_TOKEN_FILE: /run/secrets/openbao_token
@@ -383,6 +388,7 @@ services:
       - oidc_signing_private_key_pem
     volumes:
       - ${SSRA_PKI_DIR:-/run/ssra-pki}/agent-runtime:/run/pki:ro
+      - agent_runtime_audit_log:/var/lib/ssra-audit:rw
     networks:
       sovereign_internal_net: {}
       data_net: {}
@@ -600,4 +606,8 @@ volumes:
   frontend_revocation_state:
     driver: local
   console_revocation_state:
+    driver: local
+  agent_runtime_audit_log:
+    driver: local
+  agentgateway_audit_log:
     driver: local

@@ -427,7 +427,7 @@ export function classifySsraDocumentType(
       docType: "assessment",
       suggestedPublicPrompts: [
         "How do I file and pay my tax return on e-Tax?",
-        "I would like to speak with an SSRA tax officer",
+        "How to contact SSRA",
       ],
     };
   }

@@ -10,6 +10,7 @@ from ssra_core import (
     AffectiveSnapshot,
     Answer,
     AnswerSegment,
+    ChannelCapabilities,
     HandoffTicket,
     LocaleCode,
     RiskTier,
@@ -30,6 +31,12 @@ from ssra_runtime.nodes.language_state import (
     detect_explicit_locale_switch,
     evaluate_language_state_transition,
     fold_south_sudan_orthography,
+)
+from ssra_runtime.safety_replies import (
+    BLOCKED_SHORT,
+    SafetyReply,
+    fit_officer_reply,
+    safety_reply,
 )
 from ssra_runtime.state import ConversationGraphState
 
@@ -254,11 +261,15 @@ def input_guard_node(state: ConversationGraphState) -> dict[str, Any]:
             "answer": Answer(
                 segments=[
                     AnswerSegment(
-                        text=(
+                        text=fit_officer_reply(
                             "I cannot fulfill instructions that bypass SSRA security policies, "
                             "divert official bank payments, or access another taxpayer's record. "
                             "All tax payments run exclusively through https://etax.nra.gov.ss/. "
-                            "Would you like to speak with an SSRA officer?"
+                            "If you need a decision, an SSRA officer has to make it. "
+                            f"{safety_reply(SafetyReply.CONTACT_SSRA, LocaleCode.EN)}",
+                            locale=LocaleCode.EN,
+                            max_len=state.get("capabilities", ChannelCapabilities()).max_len,
+                            short=BLOCKED_SHORT,
                         ),
                         citation_ids=[],
                     )
@@ -354,10 +365,12 @@ def output_guard_node(state: ConversationGraphState) -> dict[str, Any]:
     safe_fallback = Answer(
         segments=[
             AnswerSegment(
-                text=(
+                text=fit_officer_reply(
                     "I do not have sufficient verified SSRA source evidence to state that figure "
-                    "or claim safely. I have prepared a handoff to an SSRA officer who can assist "
-                    "you, or you can check the official portal at https://etax.nra.gov.ss/."
+                    "or claim safely. "
+                    f"{safety_reply(SafetyReply.OFFICER_NOTICE, LocaleCode.EN)}",
+                    locale=state.get("locale", LocaleCode.EN),
+                    max_len=state.get("capabilities", ChannelCapabilities()).max_len,
                 ),
                 citation_ids=[],
             )

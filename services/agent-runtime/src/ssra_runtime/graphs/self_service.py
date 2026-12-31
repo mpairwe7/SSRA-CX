@@ -8,6 +8,7 @@ from ssra_core import AuthLevel, IntentName, SSRAError
 
 from ssra_runtime.nodes.understand import default_appointment_slot_id
 from ssra_runtime.nodes.verifier import verify_plan_outcomes
+from ssra_runtime.safety_replies import NOT_SENT_NOTICE
 from ssra_runtime.schemas import PendingConfirmation, ToolArtifact
 from ssra_runtime.state import ConversationGraphState
 from ssra_runtime.tools import GovernedMcpGatewayClient
@@ -101,7 +102,10 @@ def execute_self_service_subgraph(
                 tool="create_case",
                 arguments=case_args,
                 action_digest=rec.action_digest,
-                summary_text=f"Create SSRA taxpayer support case ({case_args['case_type']}).",
+                summary_text=(
+                    f"{NOT_SENT_NOTICE} Support case ({case_args['case_type']}), saved in this "
+                    "assistant only."
+                ),
             )
         elif "appointments.book_appointment" in planned_steps:
             appt_args = {
@@ -121,7 +125,10 @@ def execute_self_service_subgraph(
                 tool="book_appointment",
                 arguments=appt_args,
                 action_digest=rec.action_digest,
-                summary_text=f"Book in-person appointment at {appt_args['office_code']} (slot {appt_args['slot_id']}).",
+                summary_text=(
+                    f"{NOT_SENT_NOTICE} Appointment at {appt_args['office_code']}, "
+                    f"{appt_args['slot_id']}, saved here only."
+                ),
             )
         result: dict[str, Any] = {
             "artifacts": artifacts,
@@ -153,7 +160,10 @@ def execute_self_service_subgraph(
                 tool="report_scam",
                 arguments=args,
                 action_digest=rec.action_digest,
-                summary_text=f"Submit official scam report for identifier '{args['suspected_identifier']}' to SSRA SecOps.",
+                summary_text=(
+                    f"{NOT_SENT_NOTICE} It is not saved either. Report of a scam: "
+                    f"{args['suspected_identifier']}."
+                ),
             )
         }
 
@@ -176,7 +186,10 @@ def execute_self_service_subgraph(
                 tool="book_appointment",
                 arguments=args,
                 action_digest=rec.action_digest,
-                summary_text=f"Book in-person appointment at {args['office_code']} (slot {args['slot_id']}).",
+                summary_text=(
+                    f"{NOT_SENT_NOTICE} Appointment at {args['office_code']}, "
+                    f"{args['slot_id']}, saved here only."
+                ),
             )
         }
 
@@ -199,7 +212,10 @@ def execute_self_service_subgraph(
                 tool="create_case",
                 arguments=args,
                 action_digest=rec.action_digest,
-                summary_text=f"Create SSRA taxpayer support case ({args['case_type']}).",
+                summary_text=(
+                    f"{NOT_SENT_NOTICE} Support case ({args['case_type']}), saved in this "
+                    "assistant only."
+                ),
             )
         }
 

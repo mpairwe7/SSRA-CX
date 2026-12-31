@@ -127,7 +127,7 @@ def test_official_channels_t2_report_scam_requires_confirmation_token() -> None:
         },
         bearer_token=f"Bearer {t1_tok}",
     )
-    assert confirmed_res["structuredContent"]["status"] == "RECEIVED_BY_SSRA_SECOPS"
+    assert confirmed_res["structuredContent"]["status"] == "NOT_SAVED_NOT_FORWARDED"
 
 
 def test_phase2_customs_cases_and_t3_step_up_controls() -> None:

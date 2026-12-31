@@ -2,6 +2,15 @@
 
 ## 2026-12-31
 
+- The public demo shows passages from the cited sources word for word. The model is still loaded, but it no longer words the answers (ADR-047).
+- The assistant no longer offers an officer, a callback or office hours, because SSRA has no queue for them yet (OQ-010). It says that an officer has to decide, that it cannot pass the request on, and how to contact SSRA. A scam report, an appointment and a case say that SSRA has not received them, and a scam report also says that it was not saved. The new Arabic wording still needs a native speaker (OQ-008).
+- The audit log keeps what was decided, without message text: the guard that stopped a turn, the tools used, refused turns, deletions, and an event before and after each write. If the event before a write cannot be stored, the write does not happen.
+- Production needs `SSRA_AUDIT_LOG_PATH` and does not start without it. The Compose stacks keep the file on a named volume. An earlier version cannot read an audit log that this version wrote.
+- A conversation that is tied to a taxpayer opens only for a request that names that taxpayer. Any other request gets 403. An anonymous turn that still runs when a taxpayer ties the conversation gets 403 too and changes nothing.
+- After a caller presses 0 or asks for an officer, the call goes on: the next question is answered.
+- The channel gateway makes the thread id of a message from a keyed hash of the sender. Conversations by SMS and WhatsApp that began before the update do not continue.
+- A phone number written with dots, such as `211.912.345.678`, is masked and stopped like any other.
+- `LOG_FORMAT=json` is the default in the images and the base stack. The channel gateway follows it too.
 - The web server limits how many questions, voice requests, sign-ins, deletions and feedback one visitor can send in a short time (ADR-048). For questions and voice, the chat page asks in English, Juba Arabic or Arabic to wait. `SSRA_LIMIT_*` changes the numbers.
 - `/api/turns`, `/api/chat/stream`, `/api/conversations/forget` and `/v1/analytics/feedback` accept only `application/json` and refuse a browser request from another site. The sign-in routes of the reference realm refuse it too.
 - A call in which nobody speaks ends after 2 minutes. The local speech recognition takes recordings of up to 20 seconds (`SSRA_ASR_MAX_AUDIO_SECONDS`).

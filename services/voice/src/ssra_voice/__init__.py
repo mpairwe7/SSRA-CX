@@ -354,7 +354,7 @@ def route_voice_turn(
             asr_rejected_reason=asr_rejected_reason,
             action="WARM_TRANSFER_TO_OFFICER",
             warm_transfer_summary=(
-                f"Warm transfer from IVR ({locale.value}): {'; '.join(transfer_reasons)}."
+                f"Officer needed on call ({locale.value}): {'; '.join(transfer_reasons)}."
             ),
         )
 
@@ -1778,7 +1778,7 @@ def get_localized_tool_wait_filler(locale: LocaleCode = LocaleCode.EN) -> str:
 # every language hears English and the prompt records that.
 _CALL_AI_DISCLOSURE_EN = (
     "You are speaking with SSRA Assist, an automated AI assistant. It can make mistakes. "
-    "To ask for an SSRA officer at any time, press 0."
+    "To hear how to reach an SSRA officer, press 0."
 )
 _CALL_RECORDING_CONSENT_EN = (
     "SSRA would like to record this call. Press 1 to allow recording, "
@@ -1800,7 +1800,7 @@ class VoicePrompt:
 def build_call_opening_prompts(locale: LocaleCode, *, recording_offered: bool) -> list[VoicePrompt]:
     """Return what every caller hears first: the AI disclosure, then the recording request if offered.
 
-    Speech cannot interrupt the disclosure (keypad 0 still reaches an officer). Recording starts
+    Speech cannot interrupt the disclosure (keypad 0 still can). Recording starts
     only after the caller presses 1 (``resolve_recording_consent``).
     """
     reviewed = _REVIEWED_OPENING_PROMPTS.get(locale)
@@ -1833,10 +1833,27 @@ def resolve_recording_consent(dtmf_digit: str | None) -> bool:
     return dtmf_digit == "1"
 
 
-_WARM_TRANSFER_PROMPT_EN = (
-    "Connecting you to an SSRA tax officer now. "
-    "Please hold, or say call me back to schedule a callback."
+# No queue for officers exists yet (OQ-010), so a call offers neither a transfer nor a callback. These
+# are the words of OFFICER_NOTICE in `ssra_runtime.safety_replies`. A language without a text of its
+# own gets English, and the Arabic waits for a review by a native speaker (OQ-008).
+_OFFICER_NOTICE_BY_LOCALE: Mapping[LocaleCode, str] = MappingProxyType(
+    {
+        LocaleCode.EN: (
+            "An SSRA officer has to handle this. "
+            "This assistant cannot pass your request to an officer yet. "
+            "Please contact SSRA yourself through https://etax.nra.gov.ss/."
+        ),
+        LocaleCode.AR: (
+            "يجب أن ينظر في هذا الأمر موظف من هيئة الإيرادات (SSRA). "
+            "لا يستطيع هذا المساعد حالياً إحالة طلبك إلى موظف. "
+            "تواصل مع الهيئة بنفسك عبر https://etax.nra.gov.ss/."
+        ),
+    }
 )
+
+
+def _officer_notice(locale: LocaleCode) -> str:
+    return _OFFICER_NOTICE_BY_LOCALE.get(locale, _OFFICER_NOTICE_BY_LOCALE[LocaleCode.EN])
 
 
 def fixed_voice_prompts() -> frozenset[str]:
@@ -1846,7 +1863,12 @@ def fixed_voice_prompts() -> frozenset[str]:
             *_TOOL_WAIT_FILLERS.values(),
             _CALL_AI_DISCLOSURE_EN,
             _CALL_RECORDING_CONSENT_EN,
-            _WARM_TRANSFER_PROMPT_EN,
+            *_OFFICER_NOTICE_BY_LOCALE.values(),
+            # The cache is asked with the spoken form, in which the web address is written out.
+            *(
+                clean_text_for_speech(notice, locale=locale)
+                for locale, notice in _OFFICER_NOTICE_BY_LOCALE.items()
+            ),
         }
     )
 
@@ -2396,7 +2418,7 @@ class VoiceCallSession:
                 consecutive_low_confidence_turns=self.consecutive_low_confidence_turns,
                 heard_assistant_context=self.last_assistant_spoken_text,
                 control_action_applied="callback_requested",
-                spoken_response_text="Understood. An SSRA officer will call you back.",
+                spoken_response_text=_officer_notice(self.locale),
                 speech_rate_slow=self.speech_rate_slow,
                 pending_offer=self.pending_offer,
             )
@@ -2507,23 +2529,26 @@ class VoiceCallSession:
         1. Strips visual chat footers (`You might also want to know...`).
         2. Splits by procedure-safe sentences (`split_receptionist_spoken_sentences`).
         3. Keeps up to *max_sentences* and stores any overflow in `more_detail_text`.
-        4. Appends at most one yes/no question (`officer` offer wins over `more` detail).
+        4. Appends what the reply says about officers and the contact, or the whole notice about them.
+           Without the notice, at most one yes/no question (`more` detail) follows.
         5. Normalizes contact info, USSD codes, `.gov.ss` domains, and numbered steps via `clean_text_for_speech`.
         """
         cleaned_reply = _SPEECH_VISUAL_FOOTER_RE.sub("", reply_text or "").strip() or (
             reply_text or ""
         )
         sentences = split_receptionist_spoken_sentences(cleaned_reply)
-        rest = sentences[max_sentences:]
-        spoken_core = " ".join(sentences[:max_sentences]) if rest else cleaned_reply
-        rest_joined = " ".join(rest).strip()
+        notice = split_receptionist_spoken_sentences(_officer_notice(self.locale))
+        # How to contact SSRA is never cut off. Each of these sentences is said once, at the end.
+        closing = notice if offer_officer else [s for s in notice if s in sentences]
+        body = [s for s in sentences if s not in notice]
+        rest_joined = " ".join(body[max_sentences:]).strip()
+        spoken_core = (
+            " ".join([*body[:max_sentences], *closing]) if closing or rest_joined else cleaned_reply
+        )
         if offer_officer:
             self.last_more_detail_text = ""
             self.set_pending_offer("officer", reason="offer_accepted", at_risk=at_risk)
-            offer_q = _RECEPTIONIST_OFFICER_OFFER_BY_LOCALE.get(
-                self.locale, _RECEPTIONIST_OFFICER_OFFER_BY_LOCALE[LocaleCode.EN]
-            )
-            combined = f"{spoken_core} {offer_q}".strip()
+            combined = spoken_core
         elif rest_joined:
             self.set_pending_offer("more", more_detail=rest_joined)
             offer_q = _RECEPTIONIST_MORE_OFFER_BY_LOCALE.get(
@@ -2573,7 +2598,7 @@ class VoiceCallSession:
             cancel_active_reply=barge_in,
             asr_rejected_reason=None,
             action="WARM_TRANSFER_TO_OFFICER",
-            warm_transfer_summary=f"Warm transfer from IVR ({self.locale.value}): {reason}.",
+            warm_transfer_summary=f"Officer needed on call ({self.locale.value}): {reason}.",
         )
 
     def process_caller_turn(
@@ -2667,19 +2692,9 @@ class VoiceCallSession:
                     speech_rate_slow=self.speech_rate_slow,
                     pending_offer=self.pending_offer,
                 )
-            self.turn_index += 1
-            return VoiceTurnOutcome(
-                session_id=self.session_id,
-                phase=self.phase,
-                turn_index=self.turn_index,
-                decision=None,
-                consecutive_low_confidence_turns=self.consecutive_low_confidence_turns,
-                heard_assistant_context=self.last_assistant_spoken_text,
-                control_action_applied="waiting_for_officer",
-                spoken_response_text="Please hold while we connect you to an SSRA officer, or say call me back.",
-                speech_rate_slow=self.speech_rate_slow,
-                pending_offer=self.pending_offer,
-            )
+            # Nobody takes the call over yet (OQ-010), so the caller goes on with the assistant.
+            self.end_transfer_wait()
+            self.phase = "active_ai"
 
         # Resolve pending offer replies and spoken in-call receptionist controls (`brain.py` lines 783-895)
         if dtmf_digit is None and clean_tx:
@@ -2711,7 +2726,7 @@ class VoiceCallSession:
                 reask = (
                     "Would you like more detail?"
                     if offer == "more"
-                    else "Would you like to speak with an SSRA officer?"
+                    else _officer_notice(self.locale)
                 )
                 self.turn_index += 1
                 return VoiceTurnOutcome(
@@ -3886,16 +3901,6 @@ _RECEPTIONIST_MORE_OFFER_BY_LOCALE: dict[LocaleCode, str] = {
     LocaleCode.BFA: "Do nyar kulya naaran?",
     LocaleCode.ZNE: "Mo kpinyemu mi geda yangaapai?",
     LocaleCode.SHK: "Yi dwata akwena gin odong?",
-}
-_RECEPTIONIST_OFFICER_OFFER_BY_LOCALE: dict[LocaleCode, str] = {
-    LocaleCode.EN: "Would you like me to connect you with an SSRA officer?",
-    LocaleCode.AR: "هل ترغب في التحدث إلى موظف هيئة الإيرادات؟",
-    LocaleCode.PGA: "Inta aayiz tatkalam ma'a muwazzaf SSRA?",
-    LocaleCode.DIN: "Yïn nhiar ba yïn mat kekë raan luɔi de SSRA?",
-    LocaleCode.NUS: "I nhök ba ji mat kɛ raan luɔi SSRA?",
-    LocaleCode.BFA: "Do nyar kulya ko ngutu lo SSRA?",
-    LocaleCode.ZNE: "Mo kpinyemu mi banda ro ku boro SSRA?",
-    LocaleCode.SHK: "Yi dwata aribi yi ki جال SSRA?",
 }
 _SPEECH_SEC_SHORTHAND_RE = re.compile(r"\bSec\.\s*(\d+[A-Za-z]?)\b")
 _SPEECH_ART_SHORTHAND_RE = re.compile(r"\bArt\.\s*(\d+[A-Za-z]?)\b")

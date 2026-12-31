@@ -22,25 +22,25 @@ export const OFFLINE_SSRA_OFFICE_DIRECTORY: readonly OfflineSsraOfficeEntry[] = 
   {
     officeCode: "JUBA_HQ",
     name: "SSRA Headquarters (Juba)",
-    hoursAfricaJuba: "Mon–Fri 08:00–17:00 (Africa/Juba, UTC+02:00)",
+    hoursAfricaJuba: "Not confirmed. See https://etax.nra.gov.ss/",
     services: ["Domestic Tax", "Large Taxpayers", "e-Tax Support", "TCC Desk"],
   },
   {
     officeCode: "NIMULE_CUSTOMS",
     name: "SSRA Nimule Border Customs Station",
-    hoursAfricaJuba: "Mon–Sat 08:00–17:00 (Africa/Juba, UTC+02:00)",
+    hoursAfricaJuba: "Not confirmed. See https://etax.nra.gov.ss/",
     services: ["e-Customs Declarations", "Advance BPT (4%)", "Tariff Verification"],
   },
   {
     officeCode: "WAU_BRANCH",
     name: "SSRA Wau Regional Branch",
-    hoursAfricaJuba: "Mon–Fri 08:00–17:00 (Africa/Juba, UTC+02:00)",
+    hoursAfricaJuba: "Not confirmed. See https://etax.nra.gov.ss/",
     services: ["TIN Registration", "SME Filing Support", "Official Bank Payment Guidance"],
   },
   {
     officeCode: "MALAKAL_BRANCH",
     name: "SSRA Malakal Regional Branch",
-    hoursAfricaJuba: "Mon–Fri 08:00–17:00 (Africa/Juba, UTC+02:00)",
+    hoursAfricaJuba: "Not confirmed. See https://etax.nra.gov.ss/",
     services: ["TIN Registration", "Domestic Tax Filing", "Taxpayer Assistance"],
   },
 ] as const;

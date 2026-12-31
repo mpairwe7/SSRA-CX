@@ -8,6 +8,7 @@ from collections.abc import AsyncIterator, Iterable
 from typing import Any
 
 from ssra_core import new_id
+from ssra_security.redaction import PHONE_RE, is_official_helpdesk
 
 from ssra_runtime.guardrails.pii import (
     is_verified_currency_span,
@@ -34,6 +35,9 @@ def scrub_agui_stream_dlp(
     cleaned = _BEARER_OR_JWT_RE.sub("[REDACTED_SECRET_TOKEN]", text)
     cleaned = _INTERNAL_DSN_RE.sub("[REDACTED_INTERNAL_DSN]", cleaned)
     cleaned = _UNMASKED_PHONE_RE.sub("[REDACTED_PHONE]", cleaned)
+    cleaned = PHONE_RE.sub(
+        lambda m: m.group(0) if is_official_helpdesk(m.group(0)) else "[REDACTED_PHONE]", cleaned
+    )
     verified_vals = normalise_verified_currency_values(allowed_currency_values)
     if not verified_vals:
         return _UNMASKED_TIN_RE.sub("[REDACTED_TIN]", cleaned)

@@ -215,7 +215,7 @@ describe("@ssra/web Next.js 16 proxy.ts, RTL i18n, and BFF stream", () => {
       },
       {
         turn_id: "turn_01",
-        next_actions: ["Verify TIN", "Speak to an SSRA Officer"],
+        next_actions: ["Verify TIN", "How to contact SSRA"],
         escalation_required: true,
         officer_hours: {
           on_duty: true,
@@ -225,7 +225,7 @@ describe("@ssra/web Next.js 16 proxy.ts, RTL i18n, and BFF stream", () => {
       },
     );
     expect(updatedTurn.serverTurnId).toBe("turn_01");
-    expect(updatedTurn.nextActions).toEqual(["Verify TIN", "Speak to an SSRA Officer"]);
+    expect(updatedTurn.nextActions).toEqual(["Verify TIN", "How to contact SSRA"]);
     expect(updatedTurn.officerHours?.onDuty).toBe(true);
     expect(updatedTurn.escalationRequired).toBe(true);
   });

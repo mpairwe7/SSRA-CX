@@ -8,6 +8,7 @@ Enforces:
 2. Production Safety Gate (any `SSRA_RUNTIME_MODE` but `reference`, or a non-development `SSRA_ENV` / `APP_ENV`):
    - Rejects default development HMAC secrets (`ssra-dev-hmac-key`, `dev-insecure-change-me`).
    - Rejects `LLM_TRUST_REMOTE_CODE=true` and `STORE_RAW_PROMPTS=true`.
+   - Rejects a missing `SSRA_AUDIT_LOG_PATH`, which would keep the audit ledger in memory only.
    - Rejects world-writable (`S_IWOTH`) audit/flag storage directories.
    - Rejects persisted feature-flag overrides that disable protected security controls (`PROTECTED_SECURITY_FLAGS`).
 """
@@ -305,6 +306,10 @@ def evaluate_sovereign_and_production_readiness(
         if _truthy(active_env.get("STORE_RAW_PROMPTS")):
             errors.append(
                 "PRODUCTION_SAFETY: STORE_RAW_PROMPTS=true violates data minimisation in production."
+            )
+        if not (active_env.get("SSRA_AUDIT_LOG_PATH") or "").strip():
+            errors.append(
+                "PRODUCTION_SAFETY: SSRA_AUDIT_LOG_PATH must name a file on durable storage in production."
             )
         for dir_var in ("SSRA_AUDIT_DIR", "SSRA_DATA_DIR"):
             dir_path = (active_env.get(dir_var) or "").strip()

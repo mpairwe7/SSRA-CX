@@ -958,7 +958,6 @@ def main() -> None:
             "SSRA_RUNTIME_MODE=reference",
             "SSRA_DEPLOYMENT_STAGE=r-and-d",
             "SSRA_SUNFLOWER_ENABLED=1",
-            "SSRA_LLM_COMPOSE_MODE=rephrase",
             "SSRA_LOCAL_TTS_ENABLED=1",
             'SSRA_LOCAL_TTS_URL="http://127.0.0.1:8004"',
             "SSRA_LOCAL_TTS_TIER2_ENABLED=1",
@@ -975,6 +974,12 @@ def main() -> None:
     ), (
         "the R&D target must use reference mode, enable primary LLM & Orpheus TTS models, and retain their licenses"
     )
+    space_rd_stage = space_df.split("FROM space-with-sunflower AS space-rd\n", 1)[1].split(
+        "\nFROM ", 1
+    )[0]
+    assert "SSRA_LLM_COMPOSE_MODE=off" in space_rd_stage and set(
+        re.findall(r"SSRA_LLM_COMPOSE_MODE=[\"']?(\w*)", space_df)
+    ) == {"off"}, "space-rd and every other image target must set SSRA_LLM_COMPOSE_MODE=off"
     space_package = space_df.split("FROM runtime AS space-with-sunflower", 1)[1].split(
         "FROM space-with-sunflower AS space-rd", 1
     )[0]
@@ -984,7 +989,6 @@ def main() -> None:
         and "SSRA_LOCAL_TTS_TIER2_ENABLED=0" in space_package
         and (
             "SSRA_RUNTIME_MODE=reference" not in space_package
-            and "SSRA_LLM_COMPOSE_MODE=rephrase" not in space_package
             and "SSRA_LOCAL_TTS_ENABLED=1" not in space_package
             and "SSRA_LOCAL_TTS_TIER2_ENABLED=1" not in space_package
             and "speecht5_model" not in space_package

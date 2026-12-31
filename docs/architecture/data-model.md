@@ -247,6 +247,7 @@ erDiagram
 
 ### 3.9 `audit_events` (Append-Only, Hash-Chained, Partitioned Monthly)
 - Includes model version, prompt version, and `KnowledgeSnapshot` version inside the canonical `digest` payload.
+- An event of the runtime's own log, the file that `SSRA_AUDIT_LOG_PATH` names, also stores its redacted `payload`, and its `digest` covers exactly that payload ([ADR-047](../adr/0047-truthful-replies-and-a-readable-audit-log.md)). The `audit_events` table in migration `0001` and `AuditEventORM` have no payload column.
 - Security DDL helpers define protections against mutation; confirm that these helpers and child partitions are applied in the target database. WORM S3 archival and SIEM forwarding are not declared as services in the local Compose profiles.
 
 ### 3.10 Episodic Memory and Active Goals (Logical Entities)

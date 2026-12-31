@@ -52,13 +52,13 @@ def test_a_deleted_conversation_is_gone_and_the_others_stay() -> None:
 def _just_before_the_turn_is_recorded(
     monkeypatch: pytest.MonkeyPatch, runtime: SSRAConversationRuntime, action: Callable[[], None]
 ) -> None:
-    record_turn = runtime.replay_store.record_turn
+    record_turn = runtime._record_turn  # pyright: ignore[reportPrivateUsage]
 
-    def act_then_record(*args: Any, **kwargs: Any) -> Any:
+    def act_then_record(**record: Any) -> None:
         action()
-        return record_turn(*args, **kwargs)
+        record_turn(**record)
 
-    monkeypatch.setattr(runtime.replay_store, "record_turn", act_then_record)
+    monkeypatch.setattr(runtime, "_record_turn", act_then_record)
 
 
 def test_an_answer_still_being_written_does_not_bring_the_conversation_back(
@@ -82,16 +82,15 @@ def test_a_deleted_conversation_cannot_be_replayed_before_its_last_answer_ends(
 ) -> None:
     runtime = SSRAConversationRuntime()
     client = AsgiTestClient(create_runtime_app(runtime))
-    record_turn = runtime.replay_store.record_turn
+    record_turn = runtime._record_turn  # pyright: ignore[reportPrivateUsage]
     replays: list[list[dict[str, Any]]] = []
 
-    def delete_record_then_replay(*args: Any, **kwargs: Any) -> Any:
+    def delete_record_then_replay(**record: Any) -> None:
         assert _forget(client, "thr_in_flight") == 200
-        recorded = record_turn(*args, **kwargs)
+        record_turn(**record)
         replays.append(_replay(client, "thr_in_flight"))
-        return recorded
 
-    monkeypatch.setattr(runtime.replay_store, "record_turn", delete_record_then_replay)
+    monkeypatch.setattr(runtime, "_record_turn", delete_record_then_replay)
     runtime.run_turn(make_conversation_event(_QUESTION, thread_id="thr_in_flight"))
     assert replays == [[]]
 
@@ -147,9 +146,13 @@ def test_the_audit_log_keeps_its_records_and_holds_no_message() -> None:
     runtime.run_turn(
         make_conversation_event("How is VAT on zanzibar plums paid?", thread_id="thr_a")
     )
-    recorded = len(runtime.audit_ledger.events)
+    recorded = runtime.audit_ledger.events
+    assert recorded
     runtime.forget_threads(["thr_a"])
-    assert len(runtime.audit_ledger.events) == recorded
+    *kept, deletion = runtime.audit_ledger.events
+    assert tuple(kept) == recorded
+    assert deletion.action == "conversation.thread.forgotten"
+    assert deletion.resource == "thread://thr_a"
     assert runtime.audit_ledger.verify_integrity()
     assert "zanzibar" not in str(runtime.audit_ledger.events)
 

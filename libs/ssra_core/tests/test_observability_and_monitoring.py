@@ -14,6 +14,7 @@ import logging
 import os
 import re
 import sys
+import time
 from pathlib import Path
 from unittest import mock
 
@@ -182,6 +183,83 @@ def test_structured_logging_trace_correlation_and_pii_scrubbing() -> None:
     assert first is second
     ACTIVE_TRACE_ID.set("")
     ACTIVE_SPAN_ID.set("")
+
+
+@pytest.mark.parametrize("log_format", ("text", "json"))
+@pytest.mark.parametrize(
+    "phone",
+    (
+        "+211.912.345.678",
+        "211.912.345.678",
+        "0912.345.678",
+        "+211 912.345.678",
+        "+211.912345678",
+        "+211.(0)912.345.678",
+        "211 912.345.678",
+        "211912.345.678",
+        "211.912.345678",
+        "0912.345678",
+        "0.912.345.678",
+        "+٢١١.٩١٢.٣٤٥.٦٧٨",
+        "+211912345678",
+        "+211 912 345 678",
+        "+211-912-345-678",
+        "+211 (0)912 345 678",
+        "+211 123 456 789",
+        "211 912 345 678",
+        "0912345678",
+        "0912 345 678",
+        "0123-456-789",
+        "0712345678",
+    ),
+)
+def test_a_log_line_masks_a_phone_number(phone: str, log_format: str) -> None:
+    with mock.patch.dict(os.environ, {"LOG_FORMAT": log_format}):
+        handler = configure_structured_logging("ssra-test")
+    record = _make_record(f"call {phone}. Then %s", phone, contact=phone)
+    handler.filter(record)
+    line = handler.format(record)
+    assert "call [REDACTED_PHONE]. Then [REDACTED_PHONE]" in line
+    if log_format == "json":
+        assert json.loads(line)["attributes"]["contact"] == "[REDACTED_PHONE]"
+
+
+@pytest.mark.parametrize(
+    "text",
+    (
+        "score 0.912345",
+        "score 0.0912 345.678 ms",
+        "score 0.912 345.678 ms",
+        "took 211.912 ms",
+        "took 211912.345678 s",
+        "took 211.912 345.678 ms",
+        "at 2026-12-31T09:12:34.912345+02:00",
+        "at 2026-12-31 09:12:34,912",
+        "due 09.12.2026",
+        "due 09.12.2026 10:30",
+        "host 127.0.0.1",
+        "host 10.211.95.100 2026",
+        "host 192.168.100.200:8080",
+        "host 211.100.200.123",
+        "release 2026.10.1",
+        "HS code 0901.21.00",
+        "paid 912.345.678 SSP",
+        "trace 4bf92f3577b34da6a3ce929d0e0e4736",
+        "trace 00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01",
+    ),
+)
+def test_a_log_line_keeps_figures_times_and_ids(text: str) -> None:
+    assert redact_log_pii_text(text) == text
+
+
+@pytest.mark.parametrize(
+    "unit", ("211.", "211.912.", "+211.912.345.", "0.912.", "0912.345.", "0912 ", "+211 ")
+)
+def test_masking_time_grows_linearly_with_a_long_log_line(unit: str) -> None:
+    text = unit * (200_000 // len(unit))
+    started = time.perf_counter()
+    redact_log_pii_text(text)
+    assert time.perf_counter() - started < 10
 
 
 def test_metrics_store_cumulative_histograms_and_bounded_labels() -> None:

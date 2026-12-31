@@ -183,7 +183,7 @@ export function renderGenerativeUICard(
         ariaRole: "region",
         dir,
         numericFontVariant: "tabular-nums",
-        safeHtml: `<section role="region" aria-label="HandoffCard" dir="${dir}" data-component="HandoffCard" data-reason="${safeReason}" data-queue="${safeQueue}" data-priority="${safePriority}"><header class="ssra-handoff-header"><strong>SSRA Officer Assistance (${safeQueue})</strong></header><p class="ssra-card-body">${safeFallback}</p></section>`,
+        safeHtml: `<section role="region" aria-label="HandoffCard" dir="${dir}" data-component="HandoffCard" data-reason="${safeReason}" data-queue="${safeQueue}" data-priority="${safePriority}"><header class="ssra-handoff-header"><strong>How to contact SSRA</strong></header><p class="ssra-card-body">${safeFallback}</p></section>`,
       };
     }
   }

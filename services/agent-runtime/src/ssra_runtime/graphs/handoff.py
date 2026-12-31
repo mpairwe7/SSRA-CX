@@ -19,7 +19,12 @@ from ssra_core import (
     RiskTier,
 )
 
-from ssra_runtime.safety_replies import SafetyReply, safety_reply
+from ssra_runtime.safety_replies import (
+    STEP_UP_SHORT,
+    SafetyReply,
+    fit_officer_reply,
+    safety_reply,
+)
 from ssra_runtime.state import ConversationGraphState
 
 
@@ -62,10 +67,14 @@ def execute_handoff_subgraph(state: ConversationGraphState) -> dict[str, Any]:
     )
 
     if decision == "STEP_UP":
-        text = (
+        text = fit_officer_reply(
             f"Verification Required ({tier.value}): Accessing personal taxpayer records or "
             "performing this action requires OTP verification bound to your TIN. Please complete "
-            "OTP verification to continue, or speak with an SSRA officer."
+            "OTP verification to continue. If you cannot, an SSRA officer has to help you. "
+            f"{safety_reply(SafetyReply.CONTACT_SSRA, LocaleCode.EN)}",
+            locale=LocaleCode.EN,
+            max_len=capabilities.max_len,
+            short=STEP_UP_SHORT,
         )
         ticket = HandoffTicket(
             conversation_id=thread_id,
@@ -76,7 +85,11 @@ def execute_handoff_subgraph(state: ConversationGraphState) -> dict[str, Any]:
             priority="NORMAL",
         )
     elif tier == RiskTier.T4:
-        text = safety_reply(SafetyReply.OFFICER_REQUIRED, locale)
+        text = fit_officer_reply(
+            safety_reply(SafetyReply.OFFICER_REQUIRED, locale),
+            locale=locale,
+            max_len=capabilities.max_len,
+        )
         ticket = HandoffTicket(
             conversation_id=thread_id,
             reason="T4_POLICY",
@@ -89,10 +102,7 @@ def execute_handoff_subgraph(state: ConversationGraphState) -> dict[str, Any]:
         is_eq = affective.primary_emotion in ("distressed", "frustrated") and (
             affective.intensity >= 0.80 or affective.frustration_velocity >= 0.45
         )
-        text = (
-            "Connecting you to an SSRA Contact-Centre Officer. Office hours are Monday–Friday "
-            "08:00–17:00 Africa/Juba time (UTC+02:00)."
-        )
+        text = safety_reply(SafetyReply.OFFICER_NOTICE, locale)
         ticket = HandoffTicket(
             conversation_id=thread_id,
             reason="EQ_ESCALATION" if is_eq else "USER_REQUEST",

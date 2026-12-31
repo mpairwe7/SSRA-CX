@@ -23,7 +23,14 @@ from ssra_llm import PromptRegistry
 
 from ssra_runtime.guardrails.eq_detector import build_empathetic_preamble
 from ssra_runtime.nodes.llm_compose import compose_with_llm
-from ssra_runtime.safety_replies import SafetyReply, channel_guidance, safety_reply
+from ssra_runtime.safety_replies import (
+    NOT_RECEIVED_SHORT,
+    NOT_SAVED_SHORT,
+    SafetyReply,
+    channel_guidance,
+    fit_officer_reply,
+    safety_reply,
+)
 from ssra_runtime.state import ConversationGraphState
 
 
@@ -112,10 +119,11 @@ def compose_node(state: ConversationGraphState) -> dict[str, Any]:
             "answer": Answer(
                 segments=[
                     AnswerSegment(
-                        text=fit_and_structure_answer_text(
+                        text=fit_officer_reply(
                             "I could not verify that answer against published SSRA sources. "
-                            "Please check https://etax.nra.gov.ss/ or speak with an SSRA officer.",
-                            capabilities.max_len,
+                            f"{safety_reply(SafetyReply.OFFICER_NOTICE, LocaleCode.EN)}",
+                            locale=LocaleCode.EN,
+                            max_len=capabilities.max_len,
                         ),
                         citation_ids=[],
                     )
@@ -158,9 +166,11 @@ def compose_node(state: ConversationGraphState) -> dict[str, Any]:
             "answer": Answer(
                 segments=[
                     AnswerSegment(
-                        text=fit_and_structure_answer_text(
+                        text=fit_officer_reply(
                             safety_reply(SafetyReply.OUT_OF_SCOPE, locale),
-                            capabilities.max_len,
+                            locale=locale,
+                            max_len=capabilities.max_len,
+                            short=safety_reply(SafetyReply.OUT_OF_SCOPE_SHORT, locale),
                         ),
                         citation_ids=[],
                     )
@@ -190,10 +200,11 @@ def compose_node(state: ConversationGraphState) -> dict[str, Any]:
             "answer": Answer(
                 segments=[
                     AnswerSegment(
-                        text=fit_and_structure_answer_text(
+                        text=fit_officer_reply(
                             "I could not safely verify the calculated tax figure. "
-                            "Please check directly on https://etax.nra.gov.ss/ or speak with an SSRA officer.",
-                            capabilities.max_len,
+                            f"{safety_reply(SafetyReply.OFFICER_NOTICE, LocaleCode.EN)}",
+                            locale=LocaleCode.EN,
+                            max_len=capabilities.max_len,
                         ),
                         citation_ids=[],
                     )
@@ -981,9 +992,13 @@ def compose_node(state: ConversationGraphState) -> dict[str, Any]:
             "answer": Answer(
                 segments=[
                     AnswerSegment(
-                        text=fit_and_structure_answer_text(
-                            f"Scam report {sc['report_id']} has been logged with SSRA SecOps ({sc['status']}).",
-                            capabilities.max_len,
+                        text=fit_officer_reply(
+                            f"Scam report {sc['report_id']} was not saved, and SSRA has not "
+                            "received it. "
+                            f"{safety_reply(SafetyReply.OFFICER_NOTICE, LocaleCode.EN)}",
+                            locale=LocaleCode.EN,
+                            max_len=capabilities.max_len,
+                            short=NOT_SAVED_SHORT,
                         ),
                         citation_ids=[cit.id],
                     )
@@ -1011,10 +1026,13 @@ def compose_node(state: ConversationGraphState) -> dict[str, Any]:
             "answer": Answer(
                 segments=[
                     AnswerSegment(
-                        text=fit_and_structure_answer_text(
+                        text=fit_officer_reply(
                             f"Appointment {sc['appointment_id']} at office {sc['office_code']} "
-                            f"is {sc['status']}.",
-                            capabilities.max_len,
+                            "is saved in this assistant only: SSRA has not received it. "
+                            f"{safety_reply(SafetyReply.OFFICER_NOTICE, LocaleCode.EN)}",
+                            locale=LocaleCode.EN,
+                            max_len=capabilities.max_len,
+                            short=NOT_RECEIVED_SHORT,
                         ),
                         citation_ids=[cit.id],
                     )
@@ -1042,10 +1060,13 @@ def compose_node(state: ConversationGraphState) -> dict[str, Any]:
             "answer": Answer(
                 segments=[
                     AnswerSegment(
-                        text=fit_and_structure_answer_text(
-                            f"Support case {sc['case_id']} ({sc['case_type']}) has been opened "
-                            f"with status {sc['status']}.",
-                            capabilities.max_len,
+                        text=fit_officer_reply(
+                            f"Support case {sc['case_id']} ({sc['case_type']}) exists only in this "
+                            "assistant: SSRA has not received it. "
+                            f"{safety_reply(SafetyReply.OFFICER_NOTICE, LocaleCode.EN)}",
+                            locale=LocaleCode.EN,
+                            max_len=capabilities.max_len,
+                            short=NOT_RECEIVED_SHORT,
                         ),
                         citation_ids=[cit.id],
                     )
@@ -1240,14 +1261,17 @@ def compose_node(state: ConversationGraphState) -> dict[str, Any]:
         "answer": Answer(
             segments=[
                 AnswerSegment(
-                    text=fit_and_structure_answer_text(
-                        safety_reply(
-                            SafetyReply.SUBJECT_UNCLEAR
-                            if subject_unclear
-                            else SafetyReply.NO_EVIDENCE,
-                            locale,
-                        ),
-                        capabilities.max_len,
+                    text=fit_officer_reply(
+                        safety_reply(SafetyReply.SUBJECT_UNCLEAR, locale),
+                        locale=locale,
+                        max_len=capabilities.max_len,
+                        short=safety_reply(SafetyReply.SUBJECT_UNCLEAR_SHORT, locale),
+                    )
+                    if subject_unclear
+                    else fit_officer_reply(
+                        safety_reply(SafetyReply.NO_EVIDENCE, locale),
+                        locale=locale,
+                        max_len=capabilities.max_len,
                     ),
                     citation_ids=[],
                 )

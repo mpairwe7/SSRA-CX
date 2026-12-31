@@ -560,7 +560,9 @@ def test_only_anonymous_english_questions_are_sent(monkeypatch: pytest.MonkeyPat
 
     runtime.run_turn(event, auth_level=AuthLevel.T1_TIN_BOUND, subject_ref=subject)
     # The same thread without the subject still belongs to that person.
-    runtime.run_turn(event)
+    with pytest.raises(SSRAError, match="tied to a taxpayer") as refusal:
+        runtime.run_turn(event)
+    assert refusal.value.status_code == 403
     runtime.run_turn(make_conversation_event(QUESTION), auth_level=AuthLevel.T1_TIN_BOUND)
     runtime.run_turn(
         make_conversation_event("ما هو موعد دفع ضريبة المرتبات؟", locale=LocaleCode.AR)
@@ -575,6 +577,7 @@ def test_a_thread_that_was_ever_bound_stays_out_after_its_binding_is_evicted(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr("ssra_runtime.graphs.conversation.MAX_TRACKED_RUNTIME_THREADS", 1)
+    monkeypatch.setattr("ssra_runtime.replay.MAX_REPLAY_THREADS", 1)
     jev = FakeJev()
     _client_through(_gateway(jev), monkeypatch, "enforce")
     runtime = SSRAConversationRuntime()
@@ -583,7 +586,9 @@ def test_a_thread_that_was_ever_bound_stays_out_after_its_binding_is_evicted(
         runtime.run_turn(
             event, auth_level=AuthLevel.T1_TIN_BOUND, subject_ref=f"sub_taxpayer_{event.id}"
         )
-    runtime.run_turn(bound)
+    # Neither the binding nor the replay records name the taxpayer any more, so the thread is open.
+    assert runtime.get_thread_bound_subjects(bound.subject) == set()
+    assert runtime.run_turn(bound).answer.segments
     assert jev.requests == []
 
     # Another question, because the answer to the first one is now in the public cache.

@@ -716,7 +716,7 @@ def test_blind_index_normalizes_arabic_indic_digits() -> None:
         kc.verify_webauthn_sign_count("cred_staff_01", 3, user_verified=False)
 
 
-def test_sovereign_readiness_and_stateless_hmac_confirmation_tokens() -> None:
+def test_sovereign_readiness_and_stateless_hmac_confirmation_tokens(tmp_path: Path) -> None:
     """Verify SEC2-G1 sovereign/production readiness gates and SEC2-G2 multi-replica HMAC confirmation tokens."""
     from ssra_security import (
         ConfirmationTokenManager,
@@ -792,6 +792,7 @@ def test_sovereign_readiness_and_stateless_hmac_confirmation_tokens() -> None:
             "SSRA_OPENBAO_TRANSIT_KEY": "k" * 32,
             "SSRA_GATEWAY_INTERNAL_TOKEN": "g" * 32,
             "SSRA_OIDC_SIGNING_PRIVATE_KEY_PEM": _PRIVATE_KEY_PEM,
+            "SSRA_AUDIT_LOG_PATH": str(tmp_path / "audit.jsonl"),
         }
     )
     assert prod_ok == []
@@ -855,9 +856,10 @@ def test_sovereign_readiness_and_stateless_hmac_confirmation_tokens() -> None:
         )
 
 
-def test_p0_fail_closed_crypto_and_realm_split(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_p0_fail_closed_crypto_and_realm_split(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
     import json
-    from pathlib import Path
 
     from ssra_security import (
         OpenBaoTransitEncryptor,
@@ -949,6 +951,7 @@ def test_p0_fail_closed_crypto_and_realm_split(monkeypatch: pytest.MonkeyPatch) 
                     "SSRA_OPENBAO_TRANSIT_KEY_FILE": tmp.name,
                     "SSRA_GATEWAY_INTERNAL_TOKEN_FILE": tmp.name,
                     "SSRA_OIDC_SIGNING_PRIVATE_KEY_PEM": _PRIVATE_KEY_PEM,
+                    "SSRA_AUDIT_LOG_PATH": str(tmp_path / "audit.jsonl"),
                 }
             )
             == []

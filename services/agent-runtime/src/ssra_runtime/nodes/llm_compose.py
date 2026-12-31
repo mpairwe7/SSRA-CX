@@ -13,11 +13,20 @@ runtime keeps the extractive, cited answer it has always produced:
 2. The reply is non-empty plain text (no markup, code fences, or JSON) and not `ABSTAIN`.
 3. Every number in the reply occurs in the cited evidence (numeric provenance, Invariant 5).
 4. Every web address in the reply is a complete address found in the evidence, or is on an
-   official SSRA portal host (`etax.nra.gov.ss`, `customs.eservices.gov.ss`).
-5. Claim support: an English reply adds no negation the evidence lacks and at least
-   `_MIN_CONTENT_COVERAGE` of its content words occur in the evidence. Replies in other locales
-   cannot be checked this way, so they are kept only for locales the operator lists in
-   `SSRA_LLM_UNVERIFIED_LOCALES` (empty by default: the extractive answer is shown).
+   official SSRA portal host (`etax.nra.gov.ss`, `customs.eservices.gov.ss`). An address without
+   a scheme (`www.example.org/page`) follows the same rule; a bare host also passes when the
+   evidence has an address on that host.
+5. Claim support, for English and Arabic replies:
+   a. The reply adds no negation word that the evidence lacks. The words are compared exactly, so
+      "must not" is rejected when the evidence only says "never".
+   b. The reply does not open with a yes/no word unless the evidence opens in the same way.
+   c. The reply has content words, and at least `_MIN_CONTENT_COVERAGE` of them
+      (`_MIN_ARABIC_CONTENT_COVERAGE` in Arabic) occur in the evidence. An English reply names no
+      temporal unit that the evidence lacks.
+   d. The reply drops no negation: see `_drops_negation`.
+   Replies in other locales cannot be checked this way, so they are kept only for locales the
+   operator lists in `SSRA_LLM_UNVERIFIED_LOCALES` (empty by default: the extractive answer is
+   shown).
 6. Political-neutrality / no-promises and PII guards pass.
 7. The model call ends before the turn deadline (the web BFF aborts turns after 15 s).
 
@@ -31,8 +40,11 @@ import logging
 import os
 import re
 import time
+from collections.abc import Callable
 from dataclasses import dataclass
+from itertools import pairwise
 from typing import Any
+from urllib.parse import urlsplit
 
 from ssra_core import (
     ChannelCapabilities,
@@ -65,6 +77,14 @@ _LOCALE_NAMES: dict[LocaleCode, str] = {
 }
 _OFFICIAL_URL_HOSTS = ("etax.nra.gov.ss", "customs.eservices.gov.ss")
 _URL_RE = re.compile(r"https?://[^\s)\]>\"']+", flags=re.IGNORECASE)
+# A domain without a scheme. The last label is Latin letters. A capitalised last label is a new
+# sentence after a missing space ("2009.The"), unless it is a common top-level domain. The limits
+# keep the search quick on a hostile reply. Of a longer address, the last labels still match.
+_BARE_DOMAIN_RE = re.compile(
+    r"(?<![\w-])(?:[\w-]{1,63}\.){1,8}"
+    r"(?:(?i:com|net|org|info|biz|gov|ss|online|site|app|xyz)|(?![A-Z][a-z]+\b)[A-Za-z]{2,})"
+    r"(?![\w-])(?::\d+)?(?:[/?#][^\s)\]>\"']*)?"
+)
 _MARKUP_RE = re.compile(r"[<>{}]|```|^\s*#", flags=re.MULTILINE)
 _URL_TRAILING = ".,;:!?"
 _WORD_RE = re.compile(r"[a-z]+(?:'[a-z]+)?")
@@ -73,6 +93,7 @@ _NEGATIONS = frozenset(
         "not", "no", "never", "without", "cannot", "can't", "don't", "doesn't", "didn't",
         "isn't", "aren't", "wasn't", "weren't", "won't", "shouldn't", "mustn't", "needn't",
         "nor", "neither", "none", "nothing", "nobody", "unless", "except",
+        "prohibited", "forbidden", "banned", "invalid", "discontinued",
     }
 )  # fmt: skip
 _STOPWORDS = frozenset(
@@ -104,11 +125,37 @@ _TEMPORAL_UNIT_CANONICAL: dict[str, str] = {
     "years": "unit_year",
 }
 _ARABIC_NEGATIONS = frozenset(
-    {"لا", "ليس", "ليست", "غير", "بدون", "لن", "لم", "ممنوع", "يمنع", "محظور"}
-)
+    {
+        "لا", "ليس", "ليست", "غير", "بدون", "لن", "لم", "ممنوع", "يمنع", "محظور",
+        "دون", "عدم", "ممنوعه", "محظوره", "تمنع", "يحظر", "تحظر",
+    }
+)  # fmt: skip
+_ANSWER_WORDS = frozenset(
+    {
+        "yes", "yeah", "yep", "yup", "no", "nope", "nah", "sure", "certainly", "absolutely",
+        "definitely", "indeed", "correct", "true", "false", "ok", "okay",
+        "نعم", "اجل", "بلي", "ايوه", "ايوا", "طبعا", "اكيد", "بالتاكيد", "صحيح", "كلا", "لا",
+    }
+)  # fmt: skip
+_ARABIC_NO = "لا"
+# The first word, and whether punctuation follows it ("No, ..." as opposed to "No visitor ...").
+_OPENING_RE = re.compile(r"[\W\d_]*([^\W\d_]+)\s*([^\w\s]?)")
+# Three-letter words that carry no claim, for the sentence comparison in `_drops_negation`.
+_SHORT_FUNCTION_WORDS = frozenset(
+    {
+        "the", "and", "for", "are", "was", "has", "had", "its", "our", "his", "her", "who",
+        "how", "but", "may", "per", "any", "all",
+    }
+)  # fmt: skip
+_NUMBER_ABBREVIATION_RE = re.compile(r"\bno\.\s*(?=\d)", flags=re.IGNORECASE)
+_EVIDENCE_SENTENCE_RE = re.compile(r"[.!?؟](?=\s+(?![a-z\d\s]))|(?<!:)\n\s*\n")
+_REPLY_SENTENCE_RE = re.compile(r"[.!?؟](?=\s)|[;؛\n]")
+_ARABIC_ARTICLE_RE = re.compile(r"^(?:[وفبك]?ال|و?لل)(?=\w{3})")
 _MIN_CONTENT_COVERAGE = 0.8
 _MIN_ARABIC_CONTENT_COVERAGE = 0.7
 _STEM_CHARS = 5
+_ARABIC_STEM_CHARS = 4
+_MIN_NEGATED_OVERLAP = 0.5
 # Leave the web BFF time to run guards and return the extractive answer after the model gives up.
 _DEADLINE_RESERVE_SECONDS = 2.0
 _MIN_MODEL_SECONDS = 1.0
@@ -160,7 +207,12 @@ def _normalize_url(url: str) -> str:
 
 
 def _url_host(url: str) -> str:
-    return re.sub(r"^https?://", "", url, flags=re.IGNORECASE).split("/", 1)[0].lower()
+    """Return the host, with a user name or a port if the address has one, so neither can pass for it."""
+    has_scheme = re.match("https?://", url, flags=re.IGNORECASE)
+    try:
+        return urlsplit(url if has_scheme else f"//{url}").netloc.lower()
+    except ValueError:
+        return ""
 
 
 def _url_allowed(url: str, evidence: str) -> bool:
@@ -171,23 +223,178 @@ def _url_allowed(url: str, evidence: str) -> bool:
     return _url_host(normalized) in _OFFICIAL_URL_HOSTS
 
 
+def _bare_domains(text: str) -> list[str]:
+    found: list[str] = _BARE_DOMAIN_RE.findall(_URL_RE.sub(" ", text))
+    return [_normalize_url(f"https://{d}").removeprefix("https://") for d in found]
+
+
+def _bare_domain_allowed(domain: str, evidence: str) -> bool:
+    """Accept an official host, a host found in the evidence, or a complete evidence address."""
+    known = set(_bare_domains(evidence))
+    known |= {
+        re.sub(r"^https?://", "", _normalize_url(u), flags=re.IGNORECASE)
+        for u in _URL_RE.findall(evidence)
+    }
+    known |= {_url_host(address) for address in known}
+    return domain in known or _url_host(domain) in _OFFICIAL_URL_HOSTS
+
+
 def _words(text: str) -> list[str]:
     return _WORD_RE.findall(_URL_RE.sub(" ", text).lower().replace("’", "'"))
+
+
+def _opening(text: str) -> tuple[str, bool]:
+    match = _OPENING_RE.match(normalize_arabic_text(text).lower())
+    return (match.group(1), bool(match.group(2))) if match else ("", False)
+
+
+def _opens_with_unsupported_answer(reply: str, evidence: str) -> bool:
+    """Whether the reply opens with a yes/no word and the evidence does not open in the same way."""
+    opening = _opening(reply)
+    return opening[0] in _ANSWER_WORDS and opening != _opening(evidence)
+
+
+def _after_answer_word(sentence: str) -> str | None:
+    """Return what follows an opening "No," or "Yes,", or None when *sentence* has no such opening."""
+    normalized = normalize_arabic_text(sentence).lower()
+    match = _OPENING_RE.match(normalized)
+    if match is None or not match[2] or match[1] not in _ANSWER_WORDS:
+        return None
+    return normalized[match.end() :]
+
+
+def _without_answer_words(text: str) -> str:
+    """Remove each opening "No," or "Yes,": it answers a question and negates no sentence."""
+    sentences: list[str] = []
+    for sentence in _EVIDENCE_SENTENCE_RE.split(text):
+        body = _after_answer_word(sentence)
+        sentences.append(sentence if body is None else body)
+    # A blank line, because `_EVIDENCE_SENTENCE_RE` splits there again.
+    return "\n\n".join(sentences)
+
+
+def _evidence_sentences(text: str, is_negated: Callable[[str], bool]) -> list[str]:
+    """Split evidence into sentences and list items; a negated list heading keeps its items."""
+    out: list[str] = []
+    for sentence in _EVIDENCE_SENTENCE_RE.split(text):
+        items = re.split("[;؛]", sentence)
+        for index, item in enumerate(items):
+            heading, colon, _ = item.rpartition(":")
+            if colon and is_negated(heading):
+                out.append(" ".join(items[index:]))
+                break
+            out.append(item)
+    return out
+
+
+def _drops_negation(
+    reply: str,
+    evidence: str,
+    *,
+    is_negated: Callable[[str], bool],
+    stems: Callable[[str], set[str]],
+) -> bool:
+    """Whether a reply sentence without a negation restates an evidence sentence that has one.
+
+    A reply sentence without a negation is rejected when one of its content words occurs in the
+    evidence only in negated sentences, or when a negated sentence has at least
+    `_MIN_NEGATED_OVERLAP` of its content words. The second rule does not apply when one evidence
+    sentence without a negation has all of its content words.
+
+    A reply sentence that opens with "No," is compared without that word, and so is the evidence.
+    """
+    reply = _NUMBER_ABBREVIATION_RE.sub(" ", reply)
+    evidence = _NUMBER_ABBREVIATION_RE.sub(" ", _URL_RE.sub(" ", evidence))
+
+    def split_by_negation(text: str) -> tuple[list[set[str]], list[set[str]], set[str]]:
+        negated: list[set[str]] = []
+        plain: list[set[str]] = []
+        for sentence in _evidence_sentences(text, is_negated):
+            (negated if is_negated(sentence) else plain).append(stems(sentence))
+        return negated, plain, set[str]().union(*negated) - set[str]().union(*plain)
+
+    whole = split_by_negation(evidence)
+    without_answers = split_by_negation(_without_answer_words(evidence))
+    for sentence in _REPLY_SENTENCE_RE.split(reply):
+        body = _after_answer_word(sentence)
+        claim = sentence if body is None else body
+        negated, plain, only_negated = whole if body is None else without_answers
+        content = stems(claim)
+        if not content or is_negated(claim):
+            continue
+        if content & only_negated:
+            return True
+        if any(content <= other for other in plain):
+            continue
+        if any(len(content & other) >= _MIN_NEGATED_OVERLAP * len(content) for other in negated):
+            return True
+    return False
+
+
+def _english_is_negated(text: str) -> bool:
+    return not _NEGATIONS.isdisjoint(_words(text))
+
+
+def _english_stems(text: str) -> set[str]:
+    ignored = _STOPWORDS | _SHORT_FUNCTION_WORDS | _NEGATIONS
+    return {w[:_STEM_CHARS] for w in _words(text) if len(w) >= 3 and w not in ignored}
+
+
+def _arabic_tokens(text: str) -> list[str]:
+    """All tokens in order, with a joined conjunction removed from a negation ("ولا" -> "لا")."""
+    tokens = tokenize_for_retrieval(text, drop_stopwords=False)
+    return [t[1:] if t[0] in "وف" and t[1:] in _ARABIC_NEGATIONS else t for t in tokens]
+
+
+def _arabic_is_negated(text: str) -> bool:
+    return not _ARABIC_NEGATIONS.isdisjoint(_arabic_tokens(text))
+
+
+def _arabic_stems(text: str) -> set[str]:
+    return {
+        _ARABIC_ARTICLE_RE.sub("", t)[:_ARABIC_STEM_CHARS]
+        for t in tokenize_for_retrieval(text, drop_stopwords=True)
+        if len(t) >= 3 and _ARABIC_NEGATIONS.isdisjoint((t, t[1:]))
+    }
+
+
+def _arabic_opens_with_unsupported_answer(reply: str, evidence: str) -> bool:
+    """The opening rule for Arabic, where "لا" is both the answer "no" and a negation particle.
+
+    With punctuation after it, an opening "لا" is the answer. Without, it is a particle only when the
+    evidence has it before the same word.
+    """
+    word, punctuated = _opening(reply)
+    if word != _ARABIC_NO or punctuated:
+        return _opens_with_unsupported_answer(reply, evidence)
+    evidence_tokens = _arabic_tokens(_without_answer_words(evidence))
+    phrase = tuple(_arabic_tokens(reply)[:2])
+    return phrase not in set(pairwise(evidence_tokens))
 
 
 def claim_support_issue(reply: str, *, evidence: str) -> str | None:
     """Lexical claim-support check for an English reply against its cited evidence.
 
-    Rejects cheap rephrase failure modes: introduced negations, wording not supported by the
-    cited statutory chunk, and swapped temporal units (e.g. 'monthly' -> 'daily').
+    Rejects cheap rephrase failure modes: introduced or dropped negations, an opening yes/no that
+    the source does not give, a reply without content words, wording not supported by the cited
+    statutory chunk, and swapped temporal units (e.g. 'monthly' -> 'daily').
     """
     reply_words = _words(reply)
     evidence_words = set(_words(evidence))
     if any(w in _NEGATIONS and w not in evidence_words for w in reply_words):
         return "UNSUPPORTED_NEGATION"
-    content = [w for w in reply_words if len(w) >= 4 and w not in _STOPWORDS]
-    if not content:
-        return None
+    if _opens_with_unsupported_answer(reply, evidence):
+        return "UNSUPPORTED_ANSWER_WORD"
+    claimed = _NEGATIONS.intersection(_words(_without_answer_words(reply)))
+    if not claimed.issubset(_words(_without_answer_words(evidence))):
+        return "UNSUPPORTED_NEGATION"
+    if not _english_stems(reply):
+        return "NO_CONTENT_WORDS"
+    ignored = _STOPWORDS | _SHORT_FUNCTION_WORDS
+    # A reply of short words only ("Fee: 5000 SSP.") is measured on those.
+    content = [w for w in reply_words if len(w) >= 4 and w not in _STOPWORDS] or [
+        w for w in reply_words if len(w) == 3 and w not in ignored
+    ]
     # Match inflections ("file"/"filed", "returns"/"return") on a shared 4-5 letter prefix.
     stems = {e[:n] for e in evidence_words for n in (_STEM_CHARS - 1, _STEM_CHARS)}
     supported = sum(
@@ -203,27 +410,36 @@ def claim_support_issue(reply: str, *, evidence: str) -> str | None:
     }
     if reply_units - evidence_units:
         return "UNSUPPORTED_TEMPORAL_UNIT"
+    if _drops_negation(reply, evidence, is_negated=_english_is_negated, stems=_english_stems):
+        return "DROPPED_NEGATION"
     return None
 
 
 def arabic_claim_support_issue(reply: str, *, evidence: str) -> str | None:
-    """Orthography-normalized Arabic claim-support & negation check against Arabic evidence."""
+    """Orthography-normalized Arabic claim-support, yes/no & negation check against Arabic evidence."""
     reply_ar = normalize_arabic_text(reply)
     ev_ar = normalize_arabic_text(evidence)
     if not any("\u0600" <= ch <= "\u06ff" for ch in ev_ar):
         return "CLAIM_SUPPORT_UNVERIFIABLE_LOCALE"
-    raw_reply_toks = set(tokenize_for_retrieval(reply_ar, drop_stopwords=False))
-    raw_ev_toks = set(tokenize_for_retrieval(ev_ar, drop_stopwords=False))
+    raw_reply_toks = set(_arabic_tokens(reply_ar))
+    raw_ev_toks = set(_arabic_tokens(ev_ar))
     if any(neg in raw_reply_toks and neg not in raw_ev_toks for neg in _ARABIC_NEGATIONS):
         return "UNSUPPORTED_NEGATION"
+    if _arabic_opens_with_unsupported_answer(reply_ar, ev_ar):
+        return "UNSUPPORTED_ANSWER_WORD"
+    claimed = _ARABIC_NEGATIONS.intersection(_arabic_tokens(_without_answer_words(reply_ar)))
+    if not claimed.issubset(_arabic_tokens(_without_answer_words(ev_ar))):
+        return "UNSUPPORTED_NEGATION"
+    if not _arabic_stems(reply_ar):
+        return "NO_CONTENT_WORDS"
     content = [t for t in tokenize_for_retrieval(reply_ar, drop_stopwords=True) if len(t) >= 3]
-    if not content:
-        return None
     ev_content = set(tokenize_for_retrieval(ev_ar, drop_stopwords=True))
     ev_prefixes = {t[:4] for t in ev_content if len(t) >= 4}
     supported = sum(1 for t in content if t in ev_content or (len(t) >= 4 and t[:4] in ev_prefixes))
     if supported / len(content) < _MIN_ARABIC_CONTENT_COVERAGE:
         return "UNSUPPORTED_CLAIM"
+    if _drops_negation(reply_ar, ev_ar, is_negated=_arabic_is_negated, stems=_arabic_stems):
+        return "DROPPED_NEGATION"
     return None
 
 
@@ -253,12 +469,16 @@ def check_model_reply(
         return "UNTRACED_NUMBER"
     if any(not _url_allowed(u, evidence) for u in _URL_RE.findall(text)):
         return "UNTRACED_URL"
+    if any(not _bare_domain_allowed(d, evidence) for d in _bare_domains(text)):
+        return "UNTRACED_URL"
+    # Addresses are checked above; their labels are not words of the claim.
+    prose = _BARE_DOMAIN_RE.sub(" ", _URL_RE.sub(" ", text))
     if locale == LocaleCode.EN:
-        unsupported = claim_support_issue(text, evidence=evidence)
+        unsupported = claim_support_issue(prose, evidence=evidence)
         if unsupported is not None:
             return unsupported
     elif locale == LocaleCode.AR:
-        unsupported_ar = arabic_claim_support_issue(text, evidence=evidence)
+        unsupported_ar = arabic_claim_support_issue(prose, evidence=evidence)
         if unsupported_ar is not None and locale.value not in _unverified_locales():
             return unsupported_ar
     elif locale.value not in _unverified_locales():

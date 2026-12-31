@@ -215,6 +215,7 @@ services:
       SSRA_RUNTIME_MODE: reference
       LOG_FORMAT: ${LOG_FORMAT:-json}
       LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      SSRA_AUDIT_LOG_PATH: ${SSRA_AUDIT_LOG_PATH:-/var/lib/ssra-audit/audit.jsonl}
       # ADR-0032: agentgateway LLM route (e.g. http://agentgateway:8090/v1). Empty keeps answers
       # retrieval-only; the GPU stack (docker-compose.gpu.yml) sets it by default.
       SSRA_LLM_GATEWAY_URL: ${SSRA_LLM_GATEWAY_URL:-}
@@ -228,6 +229,8 @@ services:
       SSRA_METRICS_TOKEN: ${SSRA_METRICS_TOKEN:-}
       OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
       OTEL_INSTRUMENTATION_GENAI_CAPTURE_CONTENT: ${OTEL_INSTRUMENTATION_GENAI_CAPTURE_CONTENT:-NO_CONTENT}
+    volumes:
+      - agent_runtime_audit_log:/var/lib/ssra-audit:rw
     expose:
       - "8001"
     # Principle 8: Attached only to internal network; zero direct host port exposure or outbound internet access
@@ -537,4 +540,6 @@ networks:
 
 volumes:
   pgdata:
+    driver: local
+  agent_runtime_audit_log:
     driver: local

@@ -467,6 +467,7 @@ services:
       HF_HOME: ${HF_HOME:-/home/developer/huggingface_cache}
       HF_HUB_OFFLINE: "${HF_HUB_OFFLINE:-1}"
       TRANSFORMERS_OFFLINE: "${TRANSFORMERS_OFFLINE:-1}"
+      SSRA_AUDIT_LOG_PATH: ${SSRA_AUDIT_LOG_PATH:-/var/lib/ssra-audit/audit.jsonl}
       LLM_BACKEND: ${LLM_BACKEND:-vllm}
       LLM_MODEL: "${LLM_MODEL:-ssra-sovereign/sunflower-qwen3.5-9b}"
       VLLM_BASE_URL: ${VLLM_BASE_URL:-http://ssra-sunflower-llm:8001/v1}
@@ -497,6 +498,7 @@ services:
       - ../../services/agent-runtime:/app/services/agent-runtime:ro
       - ../../services/voice:/app/services/voice:ro
       - ../../services/workers:/app/services/workers:ro
+      - ssra_agent_runtime_audit_log:/var/lib/ssra-audit:rw
     ports:
       - "127.0.0.1:${SSRA_RUNTIME_PORT:-18001}:8001"
     networks:
@@ -595,4 +597,6 @@ volumes:
   ssra_pgdata:
     driver: local
   ssra_qdrant_data:
+    driver: local
+  ssra_agent_runtime_audit_log:
     driver: local

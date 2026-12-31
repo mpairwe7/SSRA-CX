@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
 
 from ssra_security import mask_tin, redact_pii
+from ssra_security.redaction import PHONE_RE, is_named_as_tin, is_official_helpdesk
 
 _UNMASKED_TIN_RE = re.compile(r"\b(?:[0-9]{9,12}|[0-9]{3}[-\s][0-9]{3}[-\s]?[0-9]{4})\b")
 _TIN_LABEL_PREFIX_RE = re.compile(
@@ -21,15 +22,18 @@ _UNMASKED_PASSPORT_RE = re.compile(
     r"(?<![A-Za-z0-9_])[RP][0-9]{7,8}(?![A-Za-z0-9_])",
     flags=re.IGNORECASE,
 )
+# A leading zero after another figure can start the last group of a TIN, such as 100-200-0918.
 _OFFICIAL_HELPDESK_NUMBERS_RE = re.compile(
-    r"\+211[\s-]*(?:918[\s-]*806[\s-]*493|912[\s-]*388[\s-]*318|919[\s-]*382[\s-]*390|917[\s-]*803[\s-]*637|921[\s-]*058[\s-]*043)\b"
+    r"(?:\+211|(?<![0-9A-Za-z_])(?:(?:00)?211|(?<![0-9][\s-])0))[\s.-]*"
+    r"(?:918[\s.-]*806[\s.-]*493|912[\s.-]*388[\s.-]*318|919[\s.-]*382[\s.-]*390|917[\s.-]*803[\s.-]*637|921[\s.-]*058[\s.-]*043)\b"
 )
 _PREFIXED_UUID_RE = re.compile(
     r"\b(?:[a-z]+_)?[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b",
     flags=re.IGNORECASE,
 )
+# Any grouping of the digits. `PHONE_RE` knows more prefixes, but only the usual groupings.
 _UNMASKED_PHONE_SS_RE = re.compile(
-    r"(?:\+211[\s-]?(?:9[0-9](?:[\s-]?[0-9]){7})\b|\b09[12578](?:[\s-]?[0-9]){7}\b)"
+    r"(?:\+211[\s.-]?(?:9[0-9](?:[\s.-]?[0-9]){7})\b|\b09[12578](?:[\s.-]?[0-9]){7}\b)"
 )
 _LEAKED_SECRET_RE = re.compile(
     r"(?:\bBearer\s+[A-Za-z0-9._~+/=-]{12,}\b|"
@@ -98,6 +102,22 @@ def is_verified_currency_span(
     return full_num in verified_vals and _TIN_LABEL_PREFIX_RE.search(prefix) is None
 
 
+def _has_personal_phone(text: str, verified_vals: set[str]) -> bool:
+    for pattern in (PHONE_RE, _UNMASKED_PHONE_SS_RE):
+        for match in pattern.finditer(text):
+            number = match.group(0)
+            # 211912345678 can be an amount. A number that starts with a plus or a zero is a phone.
+            is_amount = number.startswith("211") and is_verified_currency_span(
+                text, match.start(), match.end(), number, verified_vals
+            )
+            is_published = is_official_helpdesk(number) and not is_named_as_tin(
+                text, match.start(), match.end()
+            )
+            if not is_amount and not is_published:
+                return True
+    return False
+
+
 def verify_no_cross_subject_or_unmasked_pii(
     text: str,
     *,
@@ -106,18 +126,19 @@ def verify_no_cross_subject_or_unmasked_pii(
 ) -> PiiGuardResult:
     """Verify model output contains zero unmasked TINs, National IDs, personal +211 phones, secrets, or cross-subject masked TINs."""
     normalised = _normalise_unicode_digits(text)
-    scrubbed_helpdesk = _PREFIXED_UUID_RE.sub("", _OFFICIAL_HELPDESK_NUMBERS_RE.sub("", normalised))
-    if _LEAKED_SECRET_RE.search(scrubbed_helpdesk):
+    without_ids = _PREFIXED_UUID_RE.sub("", normalised)
+    if _LEAKED_SECRET_RE.search(without_ids):
         return PiiGuardResult(
             passed=False,
             reason="Output contains a leaked Bearer/JWT token or API secret (MCP01:2025)",
         )
-    if _UNMASKED_PHONE_SS_RE.search(scrubbed_helpdesk):
+    verified_vals = normalise_verified_currency_values(allowed_currency_values)
+    if _has_personal_phone(without_ids, verified_vals):
         return PiiGuardResult(
             passed=False,
             reason="Output contains an unmasked personal +211 South Sudan phone number",
         )
-    verified_vals = normalise_verified_currency_values(allowed_currency_values)
+    scrubbed_helpdesk = _OFFICIAL_HELPDESK_NUMBERS_RE.sub("", without_ids)
     for match in _UNMASKED_TIN_RE.finditer(scrubbed_helpdesk):
         if is_verified_currency_span(
             scrubbed_helpdesk, match.start(), match.end(), match.group(0), verified_vals

@@ -7,7 +7,7 @@
   "scripts": {
     "lint": "biome check src public tests",
     "typecheck": "tsc --noEmit",
-    "test": "vitest run tests/web.test.ts && node --test tests/request-limits.test.mjs tests/bff-limits.test.mjs"
+    "test": "vitest run tests/web.test.ts && node --test tests/*.test.mjs"
   },
   "dependencies": {
     "@ssra/api-client": "workspace:*",
