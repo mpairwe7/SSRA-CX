@@ -224,6 +224,7 @@ services:
       SSRA_DECISION_GATEWAY_URL: ${SSRA_DECISION_GATEWAY_URL:-}
       SSRA_DECISION_LOCALES: ${SSRA_DECISION_LOCALES:-en}
       SSRA_DECISION_TIMEOUT_SECONDS: ${SSRA_DECISION_TIMEOUT_SECONDS:-}
+      SSRA_VOICE_SILENT_SESSION_TTL_SECONDS: ${SSRA_VOICE_SILENT_SESSION_TTL_SECONDS:-}
       SSRA_METRICS_TOKEN: ${SSRA_METRICS_TOKEN:-}
       OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
       OTEL_INSTRUMENTATION_GENAI_CAPTURE_CONTENT: ${OTEL_INSTRUMENTATION_GENAI_CAPTURE_CONTENT:-NO_CONTENT}
@@ -292,6 +293,19 @@ services:
       SSRA_RUNTIME_MODE: reference
       INTERNAL_API_URL: http://api:8000
       INTERNAL_RUNTIME_URL: http://agent-runtime:8001
+      # Request limits. Empty means the default in apps/web/request-limits.js. For the proxy hops,
+      # empty means unset, which is not the same as 0 (infra/config/settings.yaml).
+      SSRA_TRUSTED_PROXY_HOPS: ${SSRA_TRUSTED_PROXY_HOPS:-}
+      SSRA_LIMIT_CONCURRENT_CALLS: ${SSRA_LIMIT_CONCURRENT_CALLS:-}
+      SSRA_LIMIT_CONCURRENT_CALLS_PER_CLIENT: ${SSRA_LIMIT_CONCURRENT_CALLS_PER_CLIENT:-}
+      SSRA_LIMIT_TURNS_BURST: ${SSRA_LIMIT_TURNS_BURST:-}
+      SSRA_LIMIT_TURNS_PER_MINUTE: ${SSRA_LIMIT_TURNS_PER_MINUTE:-}
+      SSRA_LIMIT_VOICE_BURST: ${SSRA_LIMIT_VOICE_BURST:-}
+      SSRA_LIMIT_VOICE_PER_MINUTE: ${SSRA_LIMIT_VOICE_PER_MINUTE:-}
+      SSRA_LIMIT_SIGN_IN_BURST: ${SSRA_LIMIT_SIGN_IN_BURST:-}
+      SSRA_LIMIT_SIGN_IN_PER_MINUTE: ${SSRA_LIMIT_SIGN_IN_PER_MINUTE:-}
+      SSRA_LIMIT_FORGET_BURST: ${SSRA_LIMIT_FORGET_BURST:-}
+      SSRA_LIMIT_FORGET_PER_MINUTE: ${SSRA_LIMIT_FORGET_PER_MINUTE:-}
     ports:
       - "127.0.0.1:3033:3000"
     networks:
@@ -331,7 +345,8 @@ services:
 
   # Hardened Non-Root Edge API Gateway & L7 Load Balancer (NGINX 1.29 Alpine Unprivileged)
   # Terminates north-south ingress, enforces rate limits & SSE/AG-UI streaming, and load-balances
-  # frontend, console, api, channel-gateway, and keycloak pools via least_conn.
+  # frontend, console, channel-gateway, and keycloak pools via least_conn. The core API has no pool:
+  # from the edge it is reached only through the web server.
   edge-gateway:
     <<: *hardened-defaults
     image: nginxinc/nginx-unprivileged:1.29-alpine@sha256:0c79d56aee561a1d81c63f00eee5fb5fe29279560cdc55e91425133104c7fbe6

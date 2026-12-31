@@ -38,6 +38,7 @@ from ssra_core import (
     compose_spoken_reply,
     count_sms_segments,
     fit_text,
+    metrics,
     sms_encoding,
 )
 from ssra_core import split_sentences as split_tts_sentences
@@ -4590,6 +4591,7 @@ MAX_TTS_SYNTHESIS_CHARS = 1800
 _CF_GATEWAY_BASE = "https://gateway.ai.cloudflare.com/v1"
 _CF_REST_API_BASE = "https://api.cloudflare.com/client/v4"
 _CF_DAILY_NEURON_USAGE: dict[str, int] = {}
+_CF_USAGE_LOCK = threading.Lock()
 _CF_TRANSPORT_COOLDOWN: dict[str, float] = {"until": 0.0}
 _routing_yaml_cache: dict[str, dict[str, Any]] = {}
 
@@ -4645,11 +4647,60 @@ def consume_cloudflare_neurons(cost: int, *, budget: int) -> bool:
     if budget <= 0 or cost <= 0:
         return False
     day_key = date.today().isoformat()
-    used = _CF_DAILY_NEURON_USAGE.get(day_key, 0)
-    if used + cost > budget:
-        return False
-    _CF_DAILY_NEURON_USAGE[day_key] = used + cost
+    with _CF_USAGE_LOCK:
+        used = _CF_DAILY_NEURON_USAGE.get(day_key, 0)
+        if used + cost > budget:
+            return False
+        _CF_DAILY_NEURON_USAGE[day_key] = used + cost
     return True
+
+
+# Units that one cloud speech request takes from the daily budget. They are SSRA's own measure for
+# sharing that budget between callers: no provider price is recorded in this repository, so none of
+# these figures states what a provider charges. The shortest request takes the base figure, and
+# each further started step of audio or text takes it once more.
+CF_NEURONS_PER_SPEECH_REQUEST = 5
+CLOUD_ASR_SECONDS_PER_CHARGE = 5.0
+CLOUD_TTS_CHARS_PER_CHARGE = 100
+# Bytes counted as one second of audio whose length cannot be read here (64 kbit/s).
+_UNREAD_AUDIO_BYTES_PER_SECOND = 8000
+_WAV_HEADER_BYTES = 44
+# A longer recording is not sent to a cloud service. The local server's own limit is the setting
+# SSRA_ASR_MAX_AUDIO_SECONDS, with the same default.
+MAX_CLOUD_RECORDING_SECONDS = 20.0
+
+
+def estimate_audio_seconds(audio_bytes: bytes, stated_seconds: float) -> float:
+    """Return the audio length to charge: the longer of the stated and the measured length.
+
+    A readable WAV is measured by its own sample format, any other audio by its size.
+    """
+    measured = _wav_seconds(audio_bytes)
+    if measured is None:
+        measured = len(audio_bytes) / _UNREAD_AUDIO_BYTES_PER_SECOND
+    return max(stated_seconds, measured)
+
+
+def _wav_seconds(audio_bytes: bytes) -> float | None:
+    """Return how long this many bytes of WAV last. The length that the header states is not used."""
+    with contextlib.suppress(wave.Error, EOFError, ValueError, struct.error):
+        with wave.open(io.BytesIO(audio_bytes), "rb") as wav:
+            rate = wav.getframerate() * wav.getnchannels() * wav.getsampwidth()
+        if rate:
+            return max(0, len(audio_bytes) - _WAV_HEADER_BYTES) / rate
+    return None
+
+
+def cloud_asr_units(audio_seconds: float) -> int:
+    """Return the budget units for one cloud recognition request of this length."""
+    steps = max(1, math.ceil(audio_seconds / CLOUD_ASR_SECONDS_PER_CHARGE))
+    return CF_NEURONS_PER_SPEECH_REQUEST * steps
+
+
+def cloud_tts_units(text: str) -> int:
+    """Return the budget units for one cloud synthesis request of this text."""
+    steps = max(1, math.ceil(len(text) / CLOUD_TTS_CHARS_PER_CHARGE))
+    return CF_NEURONS_PER_SPEECH_REQUEST * steps
 
 
 def reset_cloudflare_neuron_usage_for_tests() -> None:
@@ -5106,7 +5157,7 @@ def _synthesize_uncached_chain(
         if quota_reserved:
             return True
         if consume_cloudflare_neurons(
-            CF_NEURONS_PER_SPEECH_REQUEST, budget=cf_cfg.neuron_daily_budget
+            cloud_tts_units(cleaned_text), budget=cf_cfg.neuron_daily_budget
         ):
             quota_reserved = True
             return True
@@ -5339,9 +5390,9 @@ class LocalSpeechCircuitBreaker:
 
     Opens after ``failure_threshold`` consecutive transient failures (5xx, timeouts, transport errors)
     so subsequent callers fail fast (< 1 ms) to fallback instead of stalling behind a loading or
-    saturated local model. Client capability rejections (HTTP 422) and transient single-slot ``503 busy``
-    contention responses never trip the breaker, and generation tokens prevent late responses from an
-    earlier epoch from settling another caller's active half-open probe.
+    saturated local model. Rejections because of the caller's input (HTTP 400, 413, 422) and transient
+    single-slot ``503 busy`` contention responses never trip the breaker, and generation tokens prevent
+    late responses from an earlier epoch from settling another caller's active half-open probe.
     """
 
     def __init__(self, *, failure_threshold: int = 2, cooldown_seconds: float = 15.0) -> None:
@@ -5675,13 +5726,22 @@ def get_local_tier2_tts_synthesizer(
 
 # Primary (tier-1) speech-to-text on the Hugging Face Space (ADR-0033): Sunbird's CTranslate2
 # conversion of SunflowerASR-51, served on CPU with int8 weights and min(4, vCPUs) threads by
-# services/asr-whisper on loopback. Anything it cannot do falls through to the chain below.
+# services/asr-whisper on loopback. When it fails, the chain below takes over. A recording that it
+# refuses as too long or too large (HTTP 413) goes no further.
 SUNBIRD_FASTER_WHISPER_REPO = "Sunbird/faster-whisper-51-african-languages"
 SUNBIRD_FASTER_WHISPER_REVISION = "fcb165d5fa98b771e745ffcb0b8c886771038da9"
 LOCAL_FASTER_WHISPER_BACKEND = "local_faster_whisper_cpu_int8"
 # Local ASR share of the 40 s ASR chain budget (accommodates 2-vCPU Whisper int8 decode while
 # keeping total ASR + Cloudflare + Gemini latency strictly inside the 45 s BFF voice cap).
 DEFAULT_LOCAL_ASR_TIMEOUT_SECONDS = 18.0
+# The server gets a time limit that is shorter than the client's own by this much. The server checks
+# it before the model starts and after each segment, and always finishes a segment that it has
+# started. A long segment can therefore outlast the client's own timeout.
+LOCAL_ASR_REPLY_MARGIN_SECONDS = 0.5
+
+
+class LocalAsrRecordingRefusedError(RuntimeError):
+    """The local ASR server refused the recording as too long or too large (HTTP 413)."""
 
 
 class LocalWhisperAsrClient:
@@ -5803,11 +5863,26 @@ class LocalWhisperAsrClient:
             try:
                 resp = self._get_client().post(
                     self.endpoint,
-                    params={"language": locale},
+                    params={
+                        "language": locale,
+                        "timeout_seconds": str(
+                            round(
+                                max(
+                                    effective_timeout / 2,
+                                    effective_timeout - LOCAL_ASR_REPLY_MARGIN_SECONDS,
+                                ),
+                                2,
+                            )
+                        ),
+                    },
                     content=audio_bytes,
                     headers={"Content-Type": "application/octet-stream"},
                     timeout=httpx.Timeout(effective_timeout, connect=2.0),
                 )
+                if resp.status_code == 504:
+                    # A check in the server found the time used up: the same case as our timeout.
+                    metrics.inc("voice_asr_time_limit_stops_total")
+                    raise httpx.ReadTimeout("local faster-whisper ASR reached its time limit")
             except Exception:
                 self._breaker.record_transient_failure(token)
                 settled = True
@@ -5818,6 +5893,10 @@ class LocalWhisperAsrClient:
                 else:
                     self._breaker.record_transient_failure(token)
                 settled = True
+                if resp.status_code == 413:
+                    raise LocalAsrRecordingRefusedError(
+                        "local faster-whisper ASR refused the recording (HTTP 413)"
+                    )
                 raise RuntimeError(f"local faster-whisper ASR returned HTTP {resp.status_code}")
             try:
                 payload = resp.json()
@@ -6240,8 +6319,22 @@ def transcribe_with_cloudflare_fallback(
     replay_store: SecurityReplayStore | None = None,
     compressed_decoder: Callable[[bytes], bytes | None] | None = None,
 ) -> dict[str, Any]:
-    """Transcribe speech preferring local sovereign ASR first, falling back to Cloudflare Workers AI (`@cf/openai/whisper-large-v3-turbo` -> `@cf/openai/whisper`)."""
+    """Transcribe speech preferring local sovereign ASR first, falling back to Cloudflare Workers AI (`@cf/openai/whisper-large-v3-turbo` -> `@cf/openai/whisper`).
+
+    A recording that the local ASR server refuses as too long or too large is not sent to the cloud,
+    and neither is one that is longer than MAX_CLOUD_RECORDING_SECONDS by its WAV samples or by the
+    caller's statement.
+    """
     import httpx
+
+    too_long: dict[str, Any] = {
+        "status": "degraded",
+        "text": "",
+        "backend": "unavailable",
+        "model": ASR_MODEL_BY_LOCALE[locale],
+        "locale": locale.value,
+        "error": "Recording is longer or larger than speech recognition accepts",
+    }
 
     validate_audio_pcm_expansion_budget(
         compressed_bytes=len(audio_bytes),
@@ -6303,8 +6396,14 @@ def transcribe_with_cloudflare_fallback(
                     ),
                     "locale": locale.value,
                 }
+        except LocalAsrRecordingRefusedError:
+            # The recording is the reason, not the server, so no cloud engine gets it either.
+            return too_long
         except Exception as exc:
             last_err = type(exc).__name__
+
+    if max(duration_seconds, _wav_seconds(audio_bytes) or 0.0) > MAX_CLOUD_RECORDING_SECONDS:
+        return too_long
 
     # 2. Fall back to Cloudflare Workers AI STT (`@cf/openai/whisper-large-v3-turbo` -> `@cf/openai/whisper`)
     cf_cfg = get_cloudflare_voice_fallback_config(env)
@@ -6325,7 +6424,8 @@ def transcribe_with_cloudflare_fallback(
         if quota_reserved:
             return True
         if consume_cloudflare_neurons(
-            CF_NEURONS_PER_SPEECH_REQUEST, budget=cf_cfg.neuron_daily_budget
+            cloud_asr_units(estimate_audio_seconds(audio_bytes, duration_seconds)),
+            budget=cf_cfg.neuron_daily_budget,
         ):
             quota_reserved = True
             return True
@@ -6460,9 +6560,6 @@ def transcribe_with_cloudflare_fallback(
     }
 
 
-# Cloudflare neurons reserved by one cloud speech request (TTS or ASR).
-CF_NEURONS_PER_SPEECH_REQUEST = 5
-
 # Issue #211 (OQ-004): a caller must be told when an outside cloud engine handled their speech.
 # These are the backend names the cloud fallback paths above return; every other non-empty,
 # non-error backend runs on SSRA's own host.
@@ -6515,8 +6612,8 @@ def speech_engine_availability(
     offering a control that can only fail (issue #211).
     """
     cf_cfg = get_cloudflare_voice_fallback_config(env)
-    # A cloud request reserves CF_NEURONS_PER_SPEECH_REQUEST neurons; less than that left means
-    # the request would be refused by its budget guard, so it does not count as available.
+    # The shortest cloud request takes CF_NEURONS_PER_SPEECH_REQUEST units; with less than that
+    # left, every request is refused by the budget guard, so the engine is not available.
     budget_ok = cf_cfg.neurons_remaining >= CF_NEURONS_PER_SPEECH_REQUEST
     stt_cloud = cf_cfg.stt_fallback_active and budget_ok
     tts_cloud = cf_cfg.tts_fallback_active and budget_ok
@@ -6541,8 +6638,10 @@ __all__ = [
     "CALLER_RECONNECT_GRACE_SECONDS",
     "CARRYOVER_TTL_SECONDS",
     "CF_NEURONS_PER_SPEECH_REQUEST",
+    "CLOUD_ASR_SECONDS_PER_CHARGE",
     "CLOUD_SPEECH_BACKENDS",
     "CLOUD_SPEECH_DISCLOSURE",
+    "CLOUD_TTS_CHARS_PER_CHARGE",
     "DEFAULT_CF_STT_MODEL",
     "DEFAULT_CF_STT_MODEL_2",
     "DEFAULT_CF_TTS_MODEL",
@@ -6637,12 +6736,15 @@ __all__ = [
     "classify_pending_offer_reply",
     "classify_spoken_call_review",
     "clean_text_for_speech",
+    "cloud_asr_units",
     "cloud_speech_egress_allowed",
+    "cloud_tts_units",
     "compute_transfer_queue_position",
     "consume_cloudflare_neurons",
     "describe_speech_engine",
     "detect_explicit_language_request",
     "detect_ssra_entity_mishear",
+    "estimate_audio_seconds",
     "evaluate_live_call_risk",
     "fixed_voice_prompts",
     "format_case_reference",

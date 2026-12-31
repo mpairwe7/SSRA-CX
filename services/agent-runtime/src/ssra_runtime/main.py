@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import hmac
+import logging
 import os
 import re
 import secrets
@@ -60,14 +61,11 @@ from ssra_voice import (
     TtsSynthesizer,
     VoiceCallSession,
     VoiceWerEvidence,
-    build_voice_catalogue_payload,
     clean_text_for_speech,
     describe_speech_engine,
-    get_cloudflare_voice_fallback_config,
     get_local_asr_transcriber,
     get_local_tier2_tts_synthesizer,
     get_local_tts_synthesizer,
-    resolve_voice_fallback_chain,
     speech_engine_availability,
     synthesize_with_cloudflare_fallback,
     transcribe_with_cloudflare_fallback,
@@ -198,6 +196,23 @@ REFERENCE_WER_EVIDENCE: dict[LocaleCode, VoiceWerEvidence] = {
     for loc in LocaleCode
 }
 _MAX_VOICE_CALL_SESSIONS = 512
+# How long a call in which nobody has spoken or pressed a key keeps its place, from its opening.
+_VOICE_SILENT_SESSION_TTL_SECONDS = 120.0
+# In a full store, a call in which somebody spoke gives up its place after this time without a turn.
+_VOICE_QUIET_CALL_SECONDS = 300.0
+# The keys of a local engine's health that the public status shows.
+_PUBLIC_VOICE_HEALTH_KEYS = ("configured", "ready", "circuit_state")
+_voice_logger = logging.getLogger("ssra_runtime.voice")
+
+
+def _public_voice_health(engine: object | None) -> dict[str, Any]:
+    """Return whether one local speech engine is configured and, when it can tell, ready."""
+    if not isinstance(
+        engine, (LocalWhisperAsrClient, LocalOrpheusTtsClient, LocalSpeechT5TtsClient)
+    ):
+        return {"configured": engine is not None}
+    health = engine.health_status()
+    return {key: health[key] for key in _PUBLIC_VOICE_HEALTH_KEYS}
 
 
 def probe_valkey_redis(redis_url: str) -> str:
@@ -277,6 +292,7 @@ def create_runtime_app(
     wer_evidence: Mapping[LocaleCode, VoiceWerEvidence] | None = None,
     max_voice_call_sessions: int = _MAX_VOICE_CALL_SESSIONS,
     voice_call_session_ttl_seconds: float | None = None,
+    voice_call_silent_session_ttl_seconds: float | None = None,
 ) -> FastAPI:
     """Create the FastAPI application for services/agent-runtime with security middleware and SSE streaming."""
     assert_sovereign_and_production_readiness(
@@ -298,6 +314,8 @@ def create_runtime_app(
     voice_call_opening_prompts: dict[str, list[str]] = {}
     voice_call_last_activity_ts: dict[str, float] = {}
     voice_call_session_locks: dict[str, threading.RLock] = {}
+    # Calls with at least one caller turn (a transcript or a key press).
+    voice_call_spoken_ids: set[str] = set()
     voice_call_lock = threading.RLock()
     if voice_call_session_ttl_seconds is not None:
         voice_session_idle_ttl = max(0.01, float(voice_call_session_ttl_seconds))
@@ -309,6 +327,38 @@ def create_runtime_app(
             )
         except ValueError:
             voice_session_idle_ttl = 1800.0
+    if voice_call_silent_session_ttl_seconds is not None:
+        voice_silent_ttl = max(0.01, float(voice_call_silent_session_ttl_seconds))
+    else:
+        try:
+            voice_silent_ttl = max(
+                1.0,
+                float(
+                    os.environ.get("SSRA_VOICE_SILENT_SESSION_TTL_SECONDS", "")
+                    or _VOICE_SILENT_SESSION_TTL_SECONDS
+                ),
+            )
+        except ValueError:
+            voice_silent_ttl = _VOICE_SILENT_SESSION_TTL_SECONDS
+    # A call without a caller turn never outlives one that has had a turn.
+    voice_silent_ttl = min(voice_silent_ttl, voice_session_idle_ttl)
+
+    def _remove_voice_session(sid: str) -> None:
+        """Remove every entry of one call. The caller holds `voice_call_lock`."""
+        voice_call_sessions.pop(sid, None)
+        voice_call_session_tokens.pop(sid, None)
+        voice_call_opening_prompts.pop(sid, None)
+        voice_call_last_activity_ts.pop(sid, None)
+        voice_call_session_locks.pop(sid, None)
+        voice_call_spoken_ids.discard(sid)
+
+    def _drop_voice_session(sid: str, reason: Literal["silent", "store_full"]) -> None:
+        """Remove a call that has not ended and record why, without its identifier."""
+        _remove_voice_session(sid)
+        metrics.inc("voice_sessions_dropped_total", labels={"reason": reason})
+        _voice_logger.info(
+            "voice session dropped reason=%s open_sessions=%d", reason, len(voice_call_sessions)
+        )
 
     @app.middleware("http")
     async def runtime_security_middleware(
@@ -810,36 +860,19 @@ def create_runtime_app(
 
     @app.get("/v1/voice/status")
     def voice_status() -> dict[str, Any]:
-        """Return local HF cache + Cloudflare Workers AI voice/speech fallback status and speaker catalogue."""
-        status_wer = wer_evidence if wer_evidence is not None else APPROVED_VOICE_WER_EVIDENCE
-        asr_health: dict[str, Any] = (
-            local_asr_transcriber.health_status()
-            if isinstance(local_asr_transcriber, LocalWhisperAsrClient)
-            else {"configured": local_asr_transcriber is not None}
-        )
-        tts_health: dict[str, Any] = (
-            local_tts_synthesizer.health_status()
-            if isinstance(local_tts_synthesizer, LocalOrpheusTtsClient)
-            else {"configured": local_tts_synthesizer is not None}
-        )
-        tts_tier2_health: dict[str, Any] = (
-            local_tier2_tts_synthesizer.health_status()
-            if isinstance(local_tier2_tts_synthesizer, LocalSpeechT5TtsClient)
-            else {"configured": local_tier2_tts_synthesizer is not None}
-        )
+        """Return whether speech works: what the page and the post-deployment checks read, no more."""
         has_local_tts = local_tts_synthesizer is not None or local_tier2_tts_synthesizer is not None
         return {
-            "service": "ssra-voice-receptionist",
-            "fallback_chain": resolve_voice_fallback_chain(LocaleCode.EN),
-            "cloudflare_fallback": get_cloudflare_voice_fallback_config().to_public_dict(),
             # Issue #211: clients hide a speech control whose `available` is false.
             "speech_engines": speech_engine_availability(
                 local_asr=local_asr_transcriber is not None,
                 local_tts=has_local_tts,
             ),
-            "local_health": {"stt": asr_health, "tts": tts_health, "tts_tier2": tts_tier2_health},
-            "tts_phrase_cache": active_tts_cache.stats(),
-            "catalogue": build_voice_catalogue_payload(wer_evidence=status_wer),
+            "local_health": {
+                "stt": _public_voice_health(local_asr_transcriber),
+                "tts": _public_voice_health(local_tts_synthesizer),
+                "tts_tier2": _public_voice_health(local_tier2_tts_synthesizer),
+            },
         }
 
     @app.post("/v1/voice/tts")
@@ -909,28 +942,19 @@ def create_runtime_app(
     ) -> dict[str, Any]:
         """Execute a Call Receptionist turn (`VoiceCallSession` + 11-node runtime + Cloudflare TTS fallback)."""
         turn_started = time.monotonic()
+        caller_spoke = bool(body.transcript.strip() or (body.dtmf_digit or "").strip())
         with voice_call_lock:
             now_ts = time.monotonic()
-            # Evict ended or idle-expired caller sessions under lock before lookup/capacity check
-            # (prevents abandoned-call 429 DoS and stale-ID replacement races).
-            expired_ids = [
-                sid
-                for sid, existing in list(voice_call_sessions.items())
-                if existing.phase == "ended"
-                or (now_ts - voice_call_last_activity_ts.get(sid, now_ts)) > voice_session_idle_ttl
-            ]
-            for sid in expired_ids:
-                current_sess = voice_call_sessions.get(sid)
-                if current_sess is not None and (
-                    current_sess.phase == "ended"
-                    or (now_ts - voice_call_last_activity_ts.get(sid, now_ts))
-                    > voice_session_idle_ttl
-                ):
-                    voice_call_sessions.pop(sid, None)
-                    voice_call_session_tokens.pop(sid, None)
-                    voice_call_opening_prompts.pop(sid, None)
-                    voice_call_last_activity_ts.pop(sid, None)
-                    voice_call_session_locks.pop(sid, None)
+            # Evict ended and expired calls under the lock, before the lookup and the capacity check.
+            for sid, existing in list(voice_call_sessions.items()):
+                quiet_for = now_ts - voice_call_last_activity_ts.get(sid, now_ts)
+                if existing.phase == "ended":
+                    _remove_voice_session(sid)
+                elif sid in voice_call_spoken_ids:
+                    if quiet_for > voice_session_idle_ttl:
+                        _remove_voice_session(sid)
+                elif quiet_for > voice_silent_ttl:
+                    _drop_voice_session(sid, "silent")
             sess = voice_call_sessions.get(body.session_id)
             if sess is not None:
                 expected_tok = voice_call_session_tokens.get(body.session_id, "")
@@ -945,15 +969,32 @@ def create_runtime_app(
                     )
                 session_token = expected_tok
                 opening_prompts = voice_call_opening_prompts.get(body.session_id, [])
-                voice_call_last_activity_ts[body.session_id] = now_ts
+                # Only a caller turn starts the longer limit: a silent call counts from its opening.
+                if caller_spoke or body.session_id in voice_call_spoken_ids:
+                    voice_call_last_activity_ts[body.session_id] = now_ts
                 sess_lock = voice_call_session_locks.setdefault(body.session_id, threading.RLock())
             else:
                 if len(voice_call_sessions) >= max_voice_call_sessions:
-                    raise SSRAError(
-                        McpErrorCode.RATE_LIMITED,
-                        "Maximum concurrent voice call sessions reached",
-                        status_code=429,
+                    # The store keeps the order in which calls were opened.
+                    droppable = next(
+                        (sid for sid in voice_call_sessions if sid not in voice_call_spoken_ids),
+                        None,
                     )
+                    if droppable is None:
+                        quietest, last_turn_at = min(
+                            voice_call_last_activity_ts.items(),
+                            key=lambda item: item[1],
+                            default=("", now_ts),
+                        )
+                        if now_ts - last_turn_at > _VOICE_QUIET_CALL_SECONDS:
+                            droppable = quietest
+                    if droppable is None:
+                        raise SSRAError(
+                            McpErrorCode.RATE_LIMITED,
+                            "Maximum concurrent voice call sessions reached",
+                            status_code=429,
+                        )
+                    _drop_voice_session(droppable, "store_full")
                 active_wer = (
                     wer_evidence
                     if wer_evidence is not None
@@ -977,6 +1018,8 @@ def create_runtime_app(
                 voice_call_opening_prompts[body.session_id] = opening_prompts
                 voice_call_last_activity_ts[body.session_id] = now_ts
                 voice_call_session_locks[body.session_id] = sess_lock
+            if caller_spoke:
+                voice_call_spoken_ids.add(body.session_id)
 
         rt_turn: RuntimeTurnResponse | None = None
         intent_name: str | None = None

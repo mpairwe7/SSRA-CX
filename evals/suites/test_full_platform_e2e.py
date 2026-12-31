@@ -95,7 +95,11 @@ def test_end_to_end_12_layer_omnichannel_lifecycle() -> None:
             "X-SSRA-Auth-Level": AuthLevel.T1_TIN_BOUND.value,
             "X-SSRA-Subject-Ref": subject_ref,
         },
-        json={"params": {"name": "get_balance", "arguments": {}}},
+        json={
+            "jsonrpc": "2.0",
+            "method": "tools/call",
+            "params": {"name": "get_balance", "arguments": {}},
+        },
     )
     assert r_mcp.status_code == 200
     assert r_mcp.json()["structured_content"]["tin_masked"] == "••••5678"

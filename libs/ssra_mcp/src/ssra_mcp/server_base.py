@@ -430,11 +430,45 @@ class McpRequestMeta(BaseModel):
 
 
 class StatelessMcpRequest(BaseModel):
+    """JSON-RPC 2.0 request envelope of MCP 2026-07-28; any other top-level key is refused."""
+
     model_config = ConfigDict(extra="forbid")
 
+    jsonrpc: Literal["2.0"]
+    id: str | int | float | None = None
     method: str
     params: dict[str, Any] = Field(default_factory=dict)
     meta: McpRequestMeta = Field(default_factory=McpRequestMeta, alias="_meta")
+
+
+def parse_mcp_request(body: dict[str, Any]) -> StatelessMcpRequest:
+    """Return the validated JSON-RPC envelope or raise Invalid Request without echoing the body."""
+    invalid_request = SSRAError(
+        McpErrorCode.VALIDATION_FAILED,
+        "Malformed MCP request body (JSON-RPC Invalid Request -32600)",
+        status_code=400,
+    )
+    try:
+        req = StatelessMcpRequest.model_validate(body)
+    except ValidationError as exc:
+        raise invalid_request from exc
+    if not isinstance(req.params.get("_meta", {}), dict):
+        raise invalid_request
+    return req
+
+
+def mcp_method_requires_token(method: str) -> bool:
+    """Return True for methods that are served only to the holder of a verified token."""
+    return method == "elicitation/create" or method.startswith("tasks/")
+
+
+def missing_mcp_token_error() -> SSRAError:
+    """Build the 401 for a method that needs a verified token when the request carries none."""
+    return SSRAError(
+        McpErrorCode.NOT_AUTHORIZED,
+        "This MCP method requires a verified OAuth 2.1 Bearer token",
+        status_code=401,
+    )
 
 
 _DEPRECATED_METHOD_PREFIXES: tuple[str, ...] = (
@@ -1005,15 +1039,7 @@ class StatelessMcpServer:
                         "Legacy Mcp-Session-Id header is prohibited by stateless MCP 2026-07-28 (SEP-2567)",
                         status_code=400,
                     )
-                body = await read_bounded_mcp_json_body(request)
-                try:
-                    req = StatelessMcpRequest.model_validate(body)
-                except ValidationError as exc:
-                    raise SSRAError(
-                        McpErrorCode.VALIDATION_FAILED,
-                        "Malformed MCP request body (JSON-RPC Invalid Request -32600)",
-                        status_code=400,
-                    ) from exc
+                req = parse_mcp_request(await read_bounded_mcp_json_body(request))
                 effective_proto = req.meta.effective_protocol_version
                 if effective_proto != MCP_PROTOCOL_VERSION:
                     raise SSRAError(
@@ -1059,25 +1085,22 @@ class StatelessMcpServer:
                 if req.method == "tools/list":
                     return JSONResponse(content=self.handle_list_tools(), status_code=200)
 
-                if req.method == "elicitation/create":
-                    return JSONResponse(
-                        content=self.handle_elicitation_create(req.params), status_code=200
+                if mcp_method_requires_token(req.method):
+                    if not authorization:
+                        raise missing_mcp_token_error()
+                    claims = self.token_service.verify_exchanged_token(
+                        authorization.removeprefix("Bearer ").strip(),
+                        expected_audience=self.audience,
+                        required_tier=RiskTier.T0,
+                        expected_resource=f"https://mcp.ssra.gov.ss/servers/{self.audience}",
                     )
-
-                if req.method.startswith("tasks/"):
-                    caller_sub = "ANONYMOUS"
-                    if authorization:
-                        raw_tok = authorization.removeprefix("Bearer ").strip()
-                        claims = self.token_service.verify_exchanged_token(
-                            raw_tok,
-                            expected_audience=self.audience,
-                            required_tier=RiskTier.T0,
-                            expected_resource=f"https://mcp.ssra.gov.ss/servers/{self.audience}",
+                    if req.method == "elicitation/create":
+                        return JSONResponse(
+                            content=self.handle_elicitation_create(req.params), status_code=200
                         )
-                        caller_sub = claims.sub or "ANONYMOUS"
                     return JSONResponse(
                         content=self.handle_task_method(
-                            req.method, req.params, caller_sub=caller_sub
+                            req.method, req.params, caller_sub=claims.sub or "ANONYMOUS"
                         ),
                         status_code=200,
                     )

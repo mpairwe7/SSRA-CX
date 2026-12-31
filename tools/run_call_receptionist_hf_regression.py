@@ -195,55 +195,32 @@ def run_regression_suite(
     results: list[dict[str, Any]] = []
     started_at = time.perf_counter()
 
-    # 1. Check /api/voice/status fallback chain & Cloudflare configuration
+    # 1. Check that /api/voice/status reports working speech engines. The status names no model;
+    # checks 2 and 3 read the backend and model from the answers themselves.
     status_code, status_body = _get_json(f"{base}/api/voice/status", timeout=20.0)
     assert status_code == 200, f"/api/voice/status returned {status_code}: {status_body}"
-    chain = status_body.get("fallback_chain") or {}
-    cf_cfg = status_body.get("cloudflare_fallback") or {}
     local_health = status_body.get("local_health") or {}
-    asr_chain = chain.get("asr_chain") or []
-    tts_chain = chain.get("tts_chain") or []
-    assert len(asr_chain) >= 3 and asr_chain[0].get("provider") == "local_hf_cache", (
-        f"Unexpected ASR fallback chain: {asr_chain}"
-    )
-    if require_primary_asr:
-        assert asr_chain[0].get("model") == PRIMARY_ASR_MODEL, (
-            f"Expected {PRIMARY_ASR_MODEL} at ASR tier 1: {asr_chain}"
-        )
-    assert asr_chain[1].get("provider") == "cloudflare_workers_ai", (
-        f"Expected Cloudflare Workers AI at ASR tier 2: {asr_chain}"
-    )
-    assert len(tts_chain) >= 4 and tts_chain[0].get("provider") == "local_hf_cache", (
-        f"Unexpected TTS fallback chain: {tts_chain}"
-    )
-    if require_primary_tts:
-        assert tts_chain[0].get("model") == PRIMARY_TTS_MODEL, (
-            f"Expected {PRIMARY_TTS_MODEL} at TTS tier 1: {tts_chain}"
-        )
-    assert tts_chain[2].get("provider") == "cloudflare_workers_ai", (
-        f"Expected Cloudflare Workers AI at TTS tier 3: {tts_chain}"
-    )
     engines = status_body.get("speech_engines") or {}
-    if not require_primary_asr or not (engines.get("stt") or {}).get("local"):
-        assert cf_cfg.get("stt_fallback_active") is True, (
-            f"Expected stt_fallback_active=True on target {base}: {cf_cfg}"
+    for kind, require_primary in (("stt", require_primary_asr), ("tts", require_primary_tts)):
+        engine = engines.get(kind) or {}
+        assert engine.get("available") is True, (
+            f"Expected {kind} to be available on target {base}: {status_body}"
         )
-    if not require_primary_tts or not (engines.get("tts") or {}).get("local"):
-        assert cf_cfg.get("tts_fallback_active") is True, (
-            f"Expected tts_fallback_active=True on target {base}: {cf_cfg}"
-        )
+        if require_primary and engine.get("local"):
+            assert (local_health.get(kind) or {}).get("ready") is True, (
+                f"Expected the primary local {kind} engine to be ready on {base}: {local_health}"
+            )
+        else:
+            assert engine.get("cloud_fallback") is True, (
+                f"Expected an active cloud fallback for {kind} on target {base}: {engines}"
+            )
     results.append(
         {
-            "check": "1_voice_status_and_fallback_chain",
+            "check": "1_voice_status_and_engine_readiness",
             "status": "PASS",
-            "stt_primary": cf_cfg.get("stt_model_primary"),
-            "tts_primary": cf_cfg.get("tts_model_primary"),
-            "tts_secondary": cf_cfg.get("tts_model_secondary"),
+            "stt_ready": (local_health.get("stt") or {}).get("ready"),
             "tts_tier1_ready": (local_health.get("tts") or {}).get("ready"),
             "tts_tier2_ready": (local_health.get("tts_tier2") or {}).get("ready"),
-            "asr_avg_speech_decode_ms": ((local_health.get("stt") or {}).get("details") or {}).get(
-                "avg_speech_decode_ms"
-            ),
         }
     )
 

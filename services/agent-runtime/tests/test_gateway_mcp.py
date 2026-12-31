@@ -3,14 +3,17 @@
 from __future__ import annotations
 
 import json
+import time
 from pathlib import Path
 from typing import Any
 
 import pytest
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from cryptography.hazmat.primitives.serialization import Encoding, NoEncryption, PrivateFormat
-from ssra_core import SSRAError
+from ssra_core import AuthLevel, SSRAError
+from ssra_mcp import JSON_SCHEMA_2020_12
 from ssra_runtime.gateway_server import create_agentgateway_app
+from ssra_security import TokenExchangeService
 from ssra_testing import AsgiTestClient
 
 _SECRET_VARS = (
@@ -116,3 +119,142 @@ def test_half_a_surrogate_pair_in_mcp_arguments_is_a_client_error() -> None:
         content=json.dumps({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": params}),
     )
     assert res.status_code == 400
+
+
+_FORM: dict[str, Any] = {
+    "$schema": JSON_SCHEMA_2020_12,
+    "type": "object",
+    "additionalProperties": False,
+    "properties": {"x": {"type": "string"}},
+}
+
+
+def _send(
+    client: AsgiTestClient,
+    method: str,
+    params: dict[str, Any],
+    *,
+    authorization: str | None = None,
+) -> Any:
+    headers = {"Mcp-Method": method, "Mcp-Name": "tcc"}
+    if authorization is not None:
+        headers["Authorization"] = authorization
+    return client.post(
+        "/mcp",
+        headers=headers,
+        json={"jsonrpc": "2.0", "id": 1, "method": method, "params": params},
+    )
+
+
+def _bearer(subject_ref: str, audience: str = "mcp-tcc") -> str:
+    token = TokenExchangeService().mint_exchanged_token(
+        audience=audience, auth_level=AuthLevel.T1_TIN_BOUND, subject_ref=subject_ref
+    )
+    return f"Bearer {token}"
+
+
+@pytest.mark.parametrize("authorization", [None, "", "Bearer ", "Bearer {}.forged"])
+@pytest.mark.parametrize(
+    "method",
+    ["elicitation/create", "tasks/create", "tasks/get", "tasks/update", "tasks/cancel"],
+)
+def test_gateway_elicitation_and_tasks_need_a_verified_token(
+    method: str, authorization: str | None
+) -> None:
+    res = _send(
+        AsgiTestClient(create_agentgateway_app()),
+        method,
+        {"requestedSchema": _FORM, "taskId": "task_unknown"},
+        authorization=authorization,
+    )
+    assert res.status_code == 401
+    assert res.json()["error"]["code"] == "NOT_AUTHORIZED"
+    assert (
+        "/.well-known/oauth-protected-resource/servers/mcp-tcc" in res.headers["WWW-Authenticate"]
+    )
+
+
+def test_gateway_elicitation_and_tasks_serve_the_subject_of_a_verified_token() -> None:
+    client = AsgiTestClient(create_agentgateway_app())
+    owner = _bearer("sub_owner")
+    elicited = _send(client, "elicitation/create", {"requestedSchema": _FORM}, authorization=owner)
+    assert elicited.status_code == 200
+
+    created = _send(client, "tasks/create", {"operation": "audit_export"}, authorization=owner)
+    assert created.status_code == 200
+    task = {"taskId": created.json()["task"]["taskId"]}
+    for method in ("tasks/get", "tasks/update", "tasks/cancel"):
+        stranger = _send(client, method, task, authorization=_bearer("sub_stranger"))
+        assert stranger.status_code == 403, method
+        assert _send(client, method, task, authorization=owner).status_code == 200, method
+
+    other_audience = _bearer("sub_owner", audience="mcp-ledger")
+    assert _send(client, "tasks/get", task, authorization=other_audience).status_code == 403
+
+
+def test_gateway_elicitation_takes_no_regular_expression() -> None:
+    client = AsgiTestClient(create_agentgateway_app())
+    started = time.perf_counter()
+    res = _send(
+        client,
+        "elicitation/create",
+        {
+            "requestedSchema": {
+                **_FORM,
+                "properties": {"x": {"type": "string", "pattern": "^(a+)+$"}},
+            },
+            "response": {"action": "accept", "content": {"x": "a" * 27 + "!"}},
+        },
+        authorization=_bearer("sub_owner"),
+    )
+    assert time.perf_counter() - started < 1.0
+    assert res.status_code == 400
+    assert "unsupported keyword(s): ['pattern']" in res.json()["error"]["message"]
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"jsonrpc": "1.0"},
+        {"jsonrpc": 2.0},
+        {"jsonrpc": None},
+        {"method": None},
+        {"method": 7},
+        {"CALLER_KEY": 1},
+        {"_meta": None},
+        {"_meta": ["CALLER_KEY"]},
+        {"params": {"_meta": "CALLER_KEY"}},
+    ],
+)
+@pytest.mark.parametrize("method", ["tools/list", "server/discover", "tools/call"])
+def test_gateway_refuses_a_malformed_json_rpc_envelope(method: str, change: dict[str, Any]) -> None:
+    res = AsgiTestClient(create_agentgateway_app()).post(
+        "/mcp",
+        headers={"Mcp-Method": method, "Mcp-Name": "tax-facts"},
+        json={
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": method,
+            "params": {"name": "list_tax_facts", "arguments": {}},
+            **change,
+        },
+    )
+    assert res.status_code == 400
+    assert res.json()["error"]["code"] == "VALIDATION_FAILED"
+    assert "-32600" in res.json()["error"]["message"]
+    assert "CALLER_KEY" not in res.text
+
+
+@pytest.mark.parametrize("raw", [b"", b"{}", b"[]", b'"x"', b"null", b'{"method":"tools/list"}'])
+def test_gateway_refuses_a_body_that_is_not_a_json_rpc_request(raw: bytes) -> None:
+    res = AsgiTestClient(create_agentgateway_app()).post(
+        "/mcp", headers={"Mcp-Method": "tools/list", "Mcp-Name": "tax-facts"}, content=raw
+    )
+    assert res.status_code == 400
+    assert res.json()["error"]["code"] == "VALIDATION_FAILED"
+
+
+@pytest.mark.parametrize("method", ["tools/list", "server/discover"])
+def test_gateway_catalogue_reads_need_no_token(method: str) -> None:
+    res = _send(AsgiTestClient(create_agentgateway_app()), method, {})
+    assert res.status_code == 200

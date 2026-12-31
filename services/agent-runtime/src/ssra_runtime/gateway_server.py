@@ -51,6 +51,9 @@ from ssra_llm import (
 )
 from ssra_mcp import (
     MCP_PROTOCOL_VERSION,
+    mcp_method_requires_token,
+    missing_mcp_token_error,
+    parse_mcp_request,
     read_bounded_mcp_json_body,
     validate_mcp_transport_headers,
 )
@@ -458,6 +461,46 @@ def create_agentgateway_app(
                     status_code=401,
                 )
 
+            if verified_claims is None:
+                if mcp_method_requires_token(mcp_method):
+                    raise missing_mcp_token_error()
+                if mcp_method not in ("server/discover", "tools/list") and (
+                    resolved_auth_level != AuthLevel.ANONYMOUS or resolved_subject_ref is not None
+                ):
+                    raise SSRAError(
+                        McpErrorCode.NOT_AUTHORIZED,
+                        "Asserted X-SSRA-Auth-Level or X-SSRA-Subject-Ref requires a verified Bearer token",
+                        status_code=401,
+                    )
+
+            body = await read_bounded_mcp_json_body(request)
+            mcp_request = parse_mcp_request(body)
+            meta: dict[str, Any] = body.get("_meta", {})
+            proto = str(
+                meta.get(
+                    "io.modelcontextprotocol/protocolVersion",
+                    meta.get("protocolVersion", MCP_PROTOCOL_VERSION),
+                )
+            )
+            if proto != MCP_PROTOCOL_VERSION:
+                raise SSRAError(
+                    McpErrorCode.VALIDATION_FAILED,
+                    f"Unsupported MCP protocolVersion '{proto}'; expected '{MCP_PROTOCOL_VERSION}'",
+                    status_code=400,
+                )
+            if mcp_protocol_version and mcp_protocol_version.strip() != proto:
+                raise SSRAError(
+                    McpErrorCode.VALIDATION_FAILED,
+                    "MCP-Protocol-Version header does not match _meta protocolVersion (HeaderMismatch -32020)",
+                    status_code=400,
+                )
+            if mcp_request.method != mcp_method:
+                raise SSRAError(
+                    McpErrorCode.VALIDATION_FAILED,
+                    "Mcp-Method header does not match body method",
+                    status_code=400,
+                )
+
             if mcp_method == "server/discover":
                 return JSONResponse(status_code=200, content=srv.handle_server_discover())
 
@@ -502,45 +545,7 @@ def create_agentgateway_app(
                     headers=cache_headers,
                 )
 
-            if not authorization and (
-                resolved_auth_level != AuthLevel.ANONYMOUS or resolved_subject_ref is not None
-            ):
-                raise SSRAError(
-                    McpErrorCode.NOT_AUTHORIZED,
-                    "Asserted X-SSRA-Auth-Level or X-SSRA-Subject-Ref requires a verified Bearer token",
-                    status_code=401,
-                )
-
-            body = await read_bounded_mcp_json_body(request)
-            meta = body.get("_meta", {})
-            if isinstance(meta, dict):
-                proto = str(
-                    meta.get(
-                        "io.modelcontextprotocol/protocolVersion",
-                        meta.get("protocolVersion", MCP_PROTOCOL_VERSION),
-                    )
-                )
-                if proto != MCP_PROTOCOL_VERSION:
-                    raise SSRAError(
-                        McpErrorCode.VALIDATION_FAILED,
-                        f"Unsupported MCP protocolVersion '{proto}'; expected '{MCP_PROTOCOL_VERSION}'",
-                        status_code=400,
-                    )
-                if mcp_protocol_version and mcp_protocol_version.strip() != proto:
-                    raise SSRAError(
-                        McpErrorCode.VALIDATION_FAILED,
-                        "MCP-Protocol-Version header does not match _meta protocolVersion (HeaderMismatch -32020)",
-                        status_code=400,
-                    )
-            body_method = body.get("method")
-            if body_method and body_method != mcp_method:
-                raise SSRAError(
-                    McpErrorCode.VALIDATION_FAILED,
-                    "Mcp-Method header does not match body method",
-                    status_code=400,
-                )
-
-            params = _json_object(body, "params")
+            params = mcp_request.params
             if mcp_method.startswith("tasks/"):
                 task_res = srv.handle_task_method(
                     mcp_method,

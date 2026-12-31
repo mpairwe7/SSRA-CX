@@ -12,6 +12,7 @@
 # - ssra-agent-runtime  (SSRA 11-Node LangGraph + Voice/RAG Runtime on GPU 2, port 18001)
 # - ssra-frontend       (SSRA Taxpayer Web PWA + Ngrok Entry on port 3032 & 3033)
 # - ssra-console        (SSRA Staff, Admin & Auditor Console on port 3034)
+# Every published port listens on 127.0.0.1 only. An ngrok agent on this machine tunnels to port 3032.
 name: ssra-cx-gpu
 
 x-hardened-gpu-defaults: &hardened-gpu-defaults
@@ -359,7 +360,7 @@ services:
       - ../../libs:/app/libs:ro
       - ../../services/api:/app/services/api:ro
     ports:
-      - "${SSRA_API_PUBLIC_PORT:-8083}:8000"
+      - "127.0.0.1:${SSRA_API_PUBLIC_PORT:-8083}:8000"
       - "127.0.0.1:${SSRA_API_PORT:-18000}:8000"
     networks:
       - ssra_sovereign_net
@@ -545,7 +546,7 @@ services:
       - ../../evals/reports/latest-eval-report.json:/app/evals/reports/latest-eval-report.json:ro
       - ../../evals/rubrics/launch-gates.yaml:/app/evals/rubrics/launch-gates.yaml:ro
     ports:
-      - "${SSRA_NGROK_PORT:-3032}:3000"
+      - "127.0.0.1:${SSRA_NGROK_PORT:-3032}:3000"
       - "127.0.0.1:${SSRA_WEB_PORT:-3033}:3000"
     networks:
       - ssra_sovereign_net

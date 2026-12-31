@@ -1,8 +1,9 @@
 """CPU speech-to-text server for the Hugging Face Space: Sunbird faster-whisper, int8 (ADR-0033).
 
 Runs in its own virtualenv (`/opt/asr-venv`, hash-locked `requirements.txt`) and binds to loopback
-only. The agent runtime calls it as the primary (tier-1) ASR; on any error it falls back to the
-existing chain (Cloudflare Workers AI Whisper, then Gemini when configured).
+only. The agent runtime calls it as the primary (tier-1) ASR; on an error it falls back to the
+existing chain (Cloudflare Workers AI Whisper, then Gemini when configured). It does not do so
+after a 413: a recording that is refused as too long or too large goes no further.
 
 Configuration (environment):
     SSRA_ASR_MODEL         Hub repo id (default Sunbird/faster-whisper-51-african-languages)
@@ -13,14 +14,23 @@ Configuration (environment):
     SSRA_ASR_BEAM_SIZE     5 (default); 1 = greedy, roughly halves decode time at some accuracy cost
     SSRA_ASR_HOST/PORT     127.0.0.1 / 8003
     SSRA_ASR_MAX_AUDIO_BYTES  request body cap (default 10 MiB)
-    SSRA_ASR_MAX_AUDIO_SECONDS  decoded-length cap (default 240 s = the runtime's 15.36 MB float32
-                           PCM cap at 16 kHz); checked while decoding, before the model runs
+    SSRA_ASR_MAX_AUDIO_SECONDS  decoded-length cap (default 20 s: the page stops a recording after
+                           15 s, `maxClipMs` in apps/web/server.js, and the rest allows for a late
+                           stop); checked while decoding, before the model runs
+    SSRA_ASR_MAX_DECODE_SECONDS  time limit for one request (default 18 s = the runtime client's own
+                           timeout); checked before the model starts and after each segment. A
+                           segment that has started is always finished, so a request can hold the
+                           slot for longer than this
 
 Endpoints:
     GET  /healthz                 200 once the model is loaded, 503 while loading or unavailable
-    POST /v1/transcribe?language=  raw audio bytes (wav/ogg/mp3/flac/webm); JSON reply with the
+    POST /v1/transcribe?language=&timeout_seconds=
+                                   raw audio bytes (wav/ogg/mp3/flac/webm); JSON reply with the
                                    text and each segment's Whisper signals. One request runs at a
                                    time; a second gets 503 busy so the caller falls back at once.
+                                   `timeout_seconds` is the time the caller still has; it can only
+                                   shorten the server's limit. When a check finds that the limit has
+                                   passed, the reply is 504 time_limit_exceeded.
 
 The fine-tune reuses Whisper language-token slots, so the caller's language (ISO 639-1/639-3 or
 an SSRA locale) is translated through the model's own `language_map.json`. Automatic language
@@ -34,6 +44,7 @@ import datetime
 import io
 import json
 import logging
+import math
 import os
 import threading
 import time
@@ -99,7 +110,8 @@ SILENCE_PEAK_THRESHOLD = 1e-4
 HOST = os.environ.get("SSRA_ASR_HOST", "127.0.0.1")
 PORT = int(os.environ.get("SSRA_ASR_PORT", "8003"))
 MAX_AUDIO_BYTES = int(os.environ.get("SSRA_ASR_MAX_AUDIO_BYTES", str(10 * 1024 * 1024)))
-MAX_AUDIO_SECONDS = float(os.environ.get("SSRA_ASR_MAX_AUDIO_SECONDS", "240"))
+MAX_AUDIO_SECONDS = float(os.environ.get("SSRA_ASR_MAX_AUDIO_SECONDS", "20"))
+MAX_DECODE_SECONDS = max(1.0, float(os.environ.get("SSRA_ASR_MAX_DECODE_SECONDS", "18")))
 SAMPLE_RATE = 16000
 
 # SSRA locale / ISO 639-1 -> ISO 639-3 keys that the model's language map may use.
@@ -119,6 +131,7 @@ _state: dict[str, Any] = {
     "total_decode_ms": 0.0,
     "total_speech_decode_ms": 0.0,
     "total_bypass_ms": 0.0,
+    "time_limit_stops": 0,
 }
 _lock = threading.Lock()
 _busy = threading.BoundedSemaphore(1)  # CPU inference is serial; never queue work behind a stall
@@ -126,6 +139,40 @@ _busy = threading.BoundedSemaphore(1)  # CPU inference is serial; never queue wo
 
 class AudioTooLongError(ValueError):
     """The decoded audio is longer than SSRA_ASR_MAX_AUDIO_SECONDS."""
+
+
+class TimeLimitError(RuntimeError):
+    """A check found the caller's time, or SSRA_ASR_MAX_DECODE_SECONDS, used up."""
+
+
+def resolve_time_limit(raw: str) -> float:
+    """Return the request's time limit in seconds: the caller's figure, at most the server's own."""
+    try:
+        requested = float(raw)
+    except ValueError:
+        return MAX_DECODE_SECONDS
+    if not math.isfinite(requested) or requested <= 0:
+        return MAX_DECODE_SECONDS
+    return min(requested, MAX_DECODE_SECONDS)
+
+
+def _check_time_limit(started: float, limit_seconds: float, segments: int) -> None:
+    """Raise TimeLimitError if the time is used up, so that the slot is freed.
+
+    Called before the model starts and after each segment; it does not interrupt a running segment.
+    """
+    elapsed = time.monotonic() - started
+    if elapsed < limit_seconds:
+        return
+    with _lock:
+        _state["time_limit_stops"] = int(_state["time_limit_stops"]) + 1
+    log.info(
+        "transcription stopped at the time limit limit_s=%.1f elapsed_s=%.1f segments=%d",
+        limit_seconds,
+        elapsed,
+        segments,
+    )
+    raise TimeLimitError("transcription time limit reached")
 
 
 def decode_audio_bounded(audio: bytes, max_seconds: float = MAX_AUDIO_SECONDS) -> Any:
@@ -290,7 +337,9 @@ def _is_near_digital_silence(pcm: Any) -> tuple[bool, float]:
     return peak < SILENCE_PEAK_THRESHOLD, duration
 
 
-def transcribe(audio: bytes, language: str) -> dict[str, Any]:
+def transcribe(
+    audio: bytes, language: str, time_limit_seconds: float = MAX_DECODE_SECONDS
+) -> dict[str, Any]:
     started = time.monotonic()
     pcm = decode_audio_bounded(audio)
     is_silent, silent_duration = _is_near_digital_silence(pcm)
@@ -316,6 +365,7 @@ def transcribe(audio: bytes, language: str) -> dict[str, Any]:
             "fast_silence_bypass": True,
         }
 
+    _check_time_limit(started, time_limit_seconds, 0)
     model = _state["model"]
     # December 2026 CTranslate2 CPU tuning: disable unused timestamp tokens, single deterministic
     # temperature=0.0 / best_of=1 pass (eliminates 6x fallback retry cascades), bounded decoder
@@ -348,6 +398,8 @@ def transcribe(audio: bytes, language: str) -> dict[str, Any]:
                 "compression_ratio": round(float(seg.compression_ratio), 4),
             }
         )
+        # Segments are decoded lazily: stopping here means that no further one is decoded.
+        _check_time_limit(started, time_limit_seconds, len(seg_signals))
     decode_ms = round((time.monotonic() - started) * 1000.0, 1)
     with _lock:
         _state["completed_requests"] = int(_state["completed_requests"]) + 1
@@ -403,6 +455,7 @@ class Handler(BaseHTTPRequestHandler):
             silence_bypasses = int(_state["silence_fast_bypasses"])
             total_bypass_ms = float(_state["total_bypass_ms"])
             warmup_ms = _state["warmup_ms"]
+            time_limit_stops = int(_state["time_limit_stops"])
         if model_loaded:
             avg_decode_ms = round(total_decode_ms / completed, 1) if completed > 0 else 0.0
             avg_speech_decode_ms = (
@@ -424,6 +477,7 @@ class Handler(BaseHTTPRequestHandler):
                     "completed_requests": completed,
                     "speech_decode_requests": speech_requests,
                     "silence_fast_bypasses": silence_bypasses,
+                    "time_limit_stops": time_limit_stops,
                     "avg_speech_decode_ms": avg_speech_decode_ms,
                     "avg_bypass_ms": avg_bypass_ms,
                     "avg_decode_ms": avg_decode_ms,
@@ -444,7 +498,9 @@ class Handler(BaseHTTPRequestHandler):
         if length <= 0 or length > MAX_AUDIO_BYTES:
             self._json(413 if length > 0 else 400, {"error": "bad_audio_length"})
             return
-        requested = (parse_qs(url.query).get("language") or [""])[0]
+        query = parse_qs(url.query)
+        requested = (query.get("language") or [""])[0]
+        time_limit = resolve_time_limit((query.get("timeout_seconds") or [""])[0])
         language = resolve_language(requested, _state["language_map"])
         if language is None:
             self._json(422, {"error": "language_not_supported", "language": requested[:16]})
@@ -455,9 +511,11 @@ class Handler(BaseHTTPRequestHandler):
             return
         # Release the slot before replying, so a client's next request never sees a stale "busy".
         try:
-            status, payload = HTTPStatus.OK, transcribe(audio, language)
+            status, payload = HTTPStatus.OK, transcribe(audio, language, time_limit)
         except AudioTooLongError:
             status, payload = 413, {"error": "audio_too_long", "max_seconds": MAX_AUDIO_SECONDS}
+        except TimeLimitError:
+            status, payload = HTTPStatus.GATEWAY_TIMEOUT, {"error": "time_limit_exceeded"}
         except Exception as exc:
             log.warning("transcribe failed: %s", type(exc).__name__)
             status, payload = 500, {"error": "transcription_failed"}

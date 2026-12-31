@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import hmac
 import re
+import secrets
 import time
 from collections.abc import Awaitable, Callable
 
@@ -41,6 +42,9 @@ _CHANNEL_SECURITY_HEADERS: dict[str, str] = {
 MAX_SEEN_MESSAGE_IDS = 4096
 MAX_TRACKED_SENDERS = 4096
 MAX_WEBHOOK_TIMESTAMP_SKEW_SECONDS = 300
+# Reference mode without a configured secret. To send signed webhooks from another process, configure
+# SSRA_CHANNEL_WEBHOOK_SECRET at both ends.
+_PROCESS_WEBHOOK_KEY = secrets.token_urlsafe(48)
 _UNSAFE_THREAD_CHAR_RE = re.compile(r"[^A-Za-z0-9_:-]+")
 _OPT_OUT_COMMANDS = frozenset({"STOP", "STOP ALL", "STOPALL", "UNSUBSCRIBE"})
 
@@ -171,7 +175,7 @@ def create_channel_gateway_app(
             explicit_secret=webhook_secret,
             env_var="SSRA_CHANNEL_WEBHOOK_SECRET",
             file_env_var="SSRA_CHANNEL_WEBHOOK_SECRET_FILE",
-            dev_fallback="ssra-dev-webhook-key",
+            dev_fallback=_PROCESS_WEBHOOK_KEY,
             force_required=require_signature,
         )
     except RuntimeError as exc:

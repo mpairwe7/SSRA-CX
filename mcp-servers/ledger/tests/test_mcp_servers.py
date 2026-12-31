@@ -222,24 +222,41 @@ def test_mcp_2026_07_28_tasks_extension_and_deprecated_features_rejected() -> No
         r_dep = client.post(
             "/mcp",
             headers={"Mcp-Method": deprecated_method, "Mcp-Name": "knowledge"},
-            json={"method": deprecated_method, "params": {}},
+            json={"jsonrpc": "2.0", "method": deprecated_method, "params": {}},
         )
         assert r_dep.status_code == 400
         assert r_dep.json()["error"]["code"] == "VALIDATION_FAILED"
 
-    # 2. Tasks extension (tasks/create, tasks/get, tasks/cancel) works
+    # 2. Tasks extension (tasks/create, tasks/get, tasks/cancel) works for a verified subject
+    tok_owner = kn.token_service.mint_exchanged_token(
+        audience="mcp-knowledge",
+        auth_level=AuthLevel.T1_TIN_BOUND,
+        subject_ref="sub_taxpayer_amina_01",
+    )
     r_create = client.post(
         "/mcp",
-        headers={"Mcp-Method": "tasks/create", "Mcp-Name": "knowledge"},
-        json={"method": "tasks/create", "params": {"operation": "reindex_snapshot"}},
+        headers={
+            "Mcp-Method": "tasks/create",
+            "Mcp-Name": "knowledge",
+            "Authorization": f"Bearer {tok_owner}",
+        },
+        json={
+            "jsonrpc": "2.0",
+            "method": "tasks/create",
+            "params": {"operation": "reindex_snapshot"},
+        },
     )
     assert r_create.status_code == 200
     task_id = r_create.json()["task"]["taskId"]
 
     r_cancel = client.post(
         "/mcp",
-        headers={"Mcp-Method": "tasks/cancel", "Mcp-Name": "knowledge"},
-        json={"method": "tasks/cancel", "params": {"taskId": task_id}},
+        headers={
+            "Mcp-Method": "tasks/cancel",
+            "Mcp-Name": "knowledge",
+            "Authorization": f"Bearer {tok_owner}",
+        },
+        json={"jsonrpc": "2.0", "method": "tasks/cancel", "params": {"taskId": task_id}},
     )
     assert r_cancel.status_code == 200
     assert r_cancel.json()["task"]["status"] == "CANCELLED"
@@ -257,7 +274,7 @@ def test_mcp_2026_07_28_tasks_extension_and_deprecated_features_rejected() -> No
             "Mcp-Name": "knowledge",
             "Authorization": f"Bearer {tok_other}",
         },
-        json={"method": "tasks/get", "params": {"taskId": task_id}},
+        json={"jsonrpc": "2.0", "method": "tasks/get", "params": {"taskId": task_id}},
     )
     assert r_hijack.status_code == 403
     assert "WWW-Authenticate" in r_hijack.headers
@@ -477,6 +494,7 @@ def test_mcp_october_2026_qa_audit_hardening_all_phases() -> None:
     from ssra_runtime.tools import GovernedMcpGatewayClient
     from ssra_security import (
         SubjectTokenClaims,
+        TokenExchangeService,
         compute_least_privilege_mcp_scope,
         verify_mcp_scope_sufficiency,
     )
@@ -831,7 +849,7 @@ def test_mcp_october_2026_qa_audit_hardening_all_phases() -> None:
     r_list = gw_http.post(
         "/mcp",
         headers={"Mcp-Method": "tools/list", "Mcp-Name": "knowledge"},
-        json={"method": "tools/list", "params": {}},
+        json={"jsonrpc": "2.0", "method": "tools/list", "params": {}},
     )
     assert r_list.status_code == 200
     etag = r_list.headers["ETag"]
@@ -842,14 +860,23 @@ def test_mcp_october_2026_qa_audit_hardening_all_phases() -> None:
             "Mcp-Name": "knowledge",
             "If-None-Match": etag,
         },
-        json={"method": "tools/list", "params": {}},
+        json={"jsonrpc": "2.0", "method": "tools/list", "params": {}},
     )
     assert r_304.status_code == 304
 
+    task_bearer = "Bearer " + TokenExchangeService().mint_exchanged_token(
+        audience="mcp-knowledge",
+        auth_level=AuthLevel.T1_TIN_BOUND,
+        subject_ref="sub_taxpayer_amina_01",
+    )
     r_gw_task = gw_http.post(
         "/mcp",
-        headers={"Mcp-Method": "tasks/create", "Mcp-Name": "knowledge"},
-        json={"method": "tasks/create", "params": {"operation": "audit_export"}},
+        headers={
+            "Mcp-Method": "tasks/create",
+            "Mcp-Name": "knowledge",
+            "Authorization": task_bearer,
+        },
+        json={"jsonrpc": "2.0", "method": "tasks/create", "params": {"operation": "audit_export"}},
     )
     assert r_gw_task.status_code == 200
     assert "expiresAt" in r_gw_task.json()["task"]
@@ -859,6 +886,7 @@ def test_mcp_october_2026_qa_audit_hardening_all_phases() -> None:
         "/mcp",
         headers={"Mcp-Method": "tools/call", "Mcp-Name": "knowledge"},
         json={
+            "jsonrpc": "2.0",
             "method": "tools/call",
             "params": {"name": "list_forms", "arguments": {}},
             "_meta": {"protocolVersion": "2024-11-05"},
@@ -868,13 +896,17 @@ def test_mcp_october_2026_qa_audit_hardening_all_phases() -> None:
     r_bad_method = gw_http.post(
         "/mcp",
         headers={"Mcp-Method": "tools/call", "Mcp-Name": "knowledge"},
-        json={"method": "tools/list", "params": {}},
+        json={"jsonrpc": "2.0", "method": "tools/list", "params": {}},
     )
     assert r_bad_method.status_code == 400
     r_unauth_gw = gw_http.post(
         "/mcp",
         headers={"Mcp-Method": "tools/call", "Mcp-Name": "ledger"},
-        json={"method": "tools/call", "params": {"name": "get_balance", "arguments": {}}},
+        json={
+            "jsonrpc": "2.0",
+            "method": "tools/call",
+            "params": {"name": "get_balance", "arguments": {}},
+        },
     )
     assert r_unauth_gw.status_code == 403
     assert "WWW-Authenticate" in r_unauth_gw.headers
@@ -883,7 +915,7 @@ def test_mcp_october_2026_qa_audit_hardening_all_phases() -> None:
     r_disc = gw_http.post(
         "/mcp",
         headers={"Mcp-Method": "server/discover", "Mcp-Name": "knowledge"},
-        json={"method": "server/discover", "params": {}},
+        json={"jsonrpc": "2.0", "method": "server/discover", "params": {}},
     )
     assert r_disc.status_code == 200
     assert r_disc.json()["resultType"] == "complete"
@@ -899,6 +931,7 @@ def test_mcp_october_2026_qa_audit_hardening_all_phases() -> None:
             "MCP-Protocol-Version": "2026-07-28",
         },
         json={
+            "jsonrpc": "2.0",
             "method": "server/discover",
             "params": {},
             "_meta": {"io.modelcontextprotocol/protocolVersion": "2026-07-28"},
@@ -912,7 +945,7 @@ def test_mcp_october_2026_qa_audit_hardening_all_phases() -> None:
         kn_http.post(
             "/mcp",
             headers={"Mcp-Method": "tools/list", "Mcp-Session-Id": "legacy-sess-1"},
-            json={"method": "tools/list", "params": {}},
+            json={"jsonrpc": "2.0", "method": "tools/list", "params": {}},
         ).status_code
         == 400
     )
@@ -920,7 +953,7 @@ def test_mcp_october_2026_qa_audit_hardening_all_phases() -> None:
         kn_http.post(
             "/mcp",
             headers={"Mcp-Method": "initialize"},
-            json={"method": "initialize", "params": {}},
+            json={"jsonrpc": "2.0", "method": "initialize", "params": {}},
         ).status_code
         == 400
     )
@@ -928,7 +961,7 @@ def test_mcp_october_2026_qa_audit_hardening_all_phases() -> None:
         kn_http.post(
             "/mcp",
             headers={"Mcp-Method": "tools/list", "MCP-Protocol-Version": "2025-03-26"},
-            json={"method": "tools/list", "params": {}},
+            json={"jsonrpc": "2.0", "method": "tools/list", "params": {}},
         ).status_code
         == 400
     )
@@ -936,7 +969,7 @@ def test_mcp_october_2026_qa_audit_hardening_all_phases() -> None:
         kn_http.post(
             "/mcp",
             headers={"Mcp-Method": "tools/list", "X-Forwarded-Host": "evil.attacker.org"},
-            json={"method": "tools/list", "params": {}},
+            json={"jsonrpc": "2.0", "method": "tools/list", "params": {}},
         ).status_code
         == 403
     )
@@ -944,7 +977,7 @@ def test_mcp_october_2026_qa_audit_hardening_all_phases() -> None:
         kn_http.post(
             "/mcp",
             headers={"Mcp-Method": "tools/list", "Content-Type": "application/json"},
-            content=b'{"method": "tools/list", "params": {"bad": "null\x00byte"}}',
+            content=b'{"jsonrpc": "2.0", "method": "tools/list", "params": {"bad": "null\x00byte"}}',
         ).status_code
         == 400
     )
@@ -989,7 +1022,7 @@ def test_mcp_october_2026_qa_audit_hardening_all_phases() -> None:
                 "Mcp-Name": "knowledge",
                 "Mcp-Session-Id": "legacy-sess-gw",
             },
-            json={"method": "tools/list", "params": {}},
+            json={"jsonrpc": "2.0", "method": "tools/list", "params": {}},
         ).status_code
         == 400
     )
@@ -1001,7 +1034,11 @@ def test_mcp_october_2026_qa_audit_hardening_all_phases() -> None:
                 "Mcp-Name": "knowledge",
                 "MCP-Protocol-Version": "2025-03-26",
             },
-            json={"method": "tools/call", "params": {"name": "list_forms", "arguments": {}}},
+            json={
+                "jsonrpc": "2.0",
+                "method": "tools/call",
+                "params": {"name": "list_forms", "arguments": {}},
+            },
         ).status_code
         == 400
     )
@@ -1018,8 +1055,13 @@ def test_mcp_october_2026_qa_audit_hardening_all_phases() -> None:
     task_id_gw = r_gw_task.json()["task"]["taskId"]
     r_gw_upd = gw_http.post(
         "/mcp",
-        headers={"Mcp-Method": "tasks/update", "Mcp-Name": "knowledge"},
+        headers={
+            "Mcp-Method": "tasks/update",
+            "Mcp-Name": "knowledge",
+            "Authorization": task_bearer,
+        },
         json={
+            "jsonrpc": "2.0",
             "method": "tasks/update",
             "params": {"taskId": task_id_gw, "inputResponses": [{"ok": True}]},
         },
@@ -1143,6 +1185,6 @@ def test_a_malformed_date_is_the_callers_error(as_of: str) -> None:
 )
 def test_a_malformed_request_body_is_answered_with_400(body: dict[str, object]) -> None:
     client = AsgiTestClient(create_tax_facts_mcp_server().create_fastapi_app())
-    res = client.post("/mcp", json=body)
+    res = client.post("/mcp", json={"jsonrpc": "2.0", **body})
     assert res.status_code == 400
     assert res.json()["error"]["code"] == "VALIDATION_FAILED"

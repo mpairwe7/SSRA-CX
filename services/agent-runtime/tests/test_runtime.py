@@ -363,7 +363,7 @@ def test_agentgateway_stateless_mcp_routing_spend_cap_and_a2a_stub() -> None:
     r_list = gw_client.post(
         "/mcp",
         headers={"Mcp-Method": "tools/list", "Mcp-Name": "tax-facts"},
-        json={},
+        json={"jsonrpc": "2.0", "method": "tools/list"},
     )
     assert r_list.status_code == 200
     assert r_list.json()["_meta"]["protocolVersion"] == "2026-07-28"
@@ -372,7 +372,11 @@ def test_agentgateway_stateless_mcp_routing_spend_cap_and_a2a_stub() -> None:
     r_call = gw_client.post(
         "/mcp",
         headers={"Mcp-Method": "tools/call", "Mcp-Name": "tax-facts"},
-        json={"params": {"name": "get_tax_fact", "arguments": {"key": "paye.filing.deadline_day"}}},
+        json={
+            "jsonrpc": "2.0",
+            "method": "tools/call",
+            "params": {"name": "get_tax_fact", "arguments": {"key": "paye.filing.deadline_day"}},
+        },
     )
     assert r_call.status_code == 200
     assert r_call.json()["structured_content"]["fact"]["value"] == "15"
@@ -395,7 +399,11 @@ def test_agentgateway_stateless_mcp_routing_spend_cap_and_a2a_stub() -> None:
                 "Mcp-Name": "tax-facts",
                 "X-SSRA-Auth-Level": "INVALID_LEVEL",
             },
-            json={"params": {"name": "list_tax_facts", "arguments": {}}},
+            json={
+                "jsonrpc": "2.0",
+                "method": "tools/call",
+                "params": {"name": "list_tax_facts", "arguments": {}},
+            },
         ).status_code
         == 401
     )
@@ -407,7 +415,11 @@ def test_agentgateway_stateless_mcp_routing_spend_cap_and_a2a_stub() -> None:
                 "Mcp-Name": "tax-facts",
                 "X-SSRA-Subject-Ref": "../etc/passwd",
             },
-            json={"params": {"name": "list_tax_facts", "arguments": {}}},
+            json={
+                "jsonrpc": "2.0",
+                "method": "tools/call",
+                "params": {"name": "list_tax_facts", "arguments": {}},
+            },
         ).status_code
         == 403
     )
@@ -420,7 +432,11 @@ def test_agentgateway_stateless_mcp_routing_spend_cap_and_a2a_stub() -> None:
                 "X-SSRA-Auth-Level": "ANONYMOUS",
                 "X-SSRA-Subject-Ref": "sub_taxpayer_amina_01",
             },
-            json={"params": {"name": "list_tax_facts", "arguments": {}}},
+            json={
+                "jsonrpc": "2.0",
+                "method": "tools/call",
+                "params": {"name": "list_tax_facts", "arguments": {}},
+            },
         ).status_code
         == 401
     )
@@ -433,7 +449,11 @@ def test_agentgateway_stateless_mcp_routing_spend_cap_and_a2a_stub() -> None:
                 "X-SSRA-Auth-Level": "T1_TIN_BOUND",
                 "X-SSRA-Subject-Ref": "sub_taxpayer_amina_01",
             },
-            json={"params": {"name": "get_balance", "arguments": {}}},
+            json={
+                "jsonrpc": "2.0",
+                "method": "tools/call",
+                "params": {"name": "get_balance", "arguments": {}},
+            },
         ).status_code
         == 401
     )
@@ -454,7 +474,11 @@ def test_agentgateway_stateless_mcp_routing_spend_cap_and_a2a_stub() -> None:
                 "Authorization": f"Bearer {tok_amina}",
                 "X-SSRA-Subject-Ref": "sub_taxpayer_deng_02",
             },
-            json={"params": {"name": "list_tax_facts", "arguments": {}}},
+            json={
+                "jsonrpc": "2.0",
+                "method": "tools/call",
+                "params": {"name": "list_tax_facts", "arguments": {}},
+            },
         ).status_code
         == 403
     )
@@ -467,7 +491,11 @@ def test_agentgateway_stateless_mcp_routing_spend_cap_and_a2a_stub() -> None:
                 "Authorization": f"Bearer {tok_amina}",
                 "X-SSRA-Auth-Level": "T3_STEP_UP",
             },
-            json={"params": {"name": "list_tax_facts", "arguments": {}}},
+            json={
+                "jsonrpc": "2.0",
+                "method": "tools/call",
+                "params": {"name": "list_tax_facts", "arguments": {}},
+            },
         ).status_code
         == 403
     )
@@ -534,7 +562,11 @@ def test_agentgateway_mcp_dpop_verification() -> None:
                 "Authorization": "DPoP bogus.token",
                 "DPoP": bogus_tok_proof,
             },
-            json={"params": {"name": "list_tax_facts", "arguments": {}}},
+            json={
+                "jsonrpc": "2.0",
+                "method": "tools/call",
+                "params": {"name": "list_tax_facts", "arguments": {}},
+            },
         ).status_code
         == 401
     )
@@ -546,7 +578,11 @@ def test_agentgateway_mcp_dpop_verification() -> None:
             "Authorization": f"DPoP {tok_dpop}",
             "DPoP": valid_proof,
         },
-        json={"params": {"name": "list_tax_facts", "arguments": {}}},
+        json={
+            "jsonrpc": "2.0",
+            "method": "tools/call",
+            "params": {"name": "list_tax_facts", "arguments": {}},
+        },
     )
     assert dpop_ok.status_code == 200
     assert (
@@ -558,7 +594,11 @@ def test_agentgateway_mcp_dpop_verification() -> None:
                 "Authorization": f"DPoP {tok_dpop}",
                 "DPoP": valid_proof,
             },
-            json={"params": {"name": "list_tax_facts", "arguments": {}}},
+            json={
+                "jsonrpc": "2.0",
+                "method": "tools/call",
+                "params": {"name": "list_tax_facts", "arguments": {}},
+            },
         ).status_code
         == 401
     )
@@ -583,7 +623,11 @@ def test_agentgateway_mcp_dpop_verification() -> None:
             gw.post(
                 "/mcp",
                 headers={"Mcp-Method": "tools/call", "Mcp-Name": "tax-facts", **bad_headers},
-                json={"params": {"name": "list_tax_facts", "arguments": {}}},
+                json={
+                    "jsonrpc": "2.0",
+                    "method": "tools/call",
+                    "params": {"name": "list_tax_facts", "arguments": {}},
+                },
             ).status_code
             == 401
         )
@@ -601,7 +645,11 @@ def test_agentgateway_mcp_dpop_verification() -> None:
                     token=tok_dpop,
                 ),
             },
-            json={"params": {"name": "list_tax_facts", "arguments": {}}},
+            json={
+                "jsonrpc": "2.0",
+                "method": "tools/call",
+                "params": {"name": "list_tax_facts", "arguments": {}},
+            },
         ).status_code
         == 403
     )
@@ -609,6 +657,7 @@ def test_agentgateway_mcp_dpop_verification() -> None:
         gw.post(
             "/mcp",
             headers={"Mcp-Method": "tools/list", "Mcp-Name": "tax-facts", "DPoP": fresh_proof},
+            json={"jsonrpc": "2.0", "method": "tools/list"},
         ).status_code
         == 401
     )
@@ -633,7 +682,11 @@ def test_agentgateway_mcp_dpop_verification() -> None:
                     token=read_only_cases_tok,
                 ),
             },
-            json={"params": {"name": "create_case", "arguments": {}}},
+            json={
+                "jsonrpc": "2.0",
+                "method": "tools/call",
+                "params": {"name": "create_case", "arguments": {}},
+            },
         ).status_code
         == 403
     )
@@ -655,7 +708,11 @@ def test_agentgateway_mcp_dpop_verification() -> None:
                 "Authorization": f"DPoP {tok_dpop}",
                 "DPoP": cross_proof,
             },
-            json={"params": {"name": "list_tax_facts", "arguments": {}}},
+            json={
+                "jsonrpc": "2.0",
+                "method": "tools/call",
+                "params": {"name": "list_tax_facts", "arguments": {}},
+            },
         ).status_code
         == 200
     )
@@ -668,7 +725,11 @@ def test_agentgateway_mcp_dpop_verification() -> None:
                 "Authorization": f"DPoP {tok_dpop}",
                 "DPoP": cross_proof,
             },
-            json={"params": {"name": "list_tax_facts", "arguments": {}}},
+            json={
+                "jsonrpc": "2.0",
+                "method": "tools/call",
+                "params": {"name": "list_tax_facts", "arguments": {}},
+            },
         ).status_code
         == 401
     )

@@ -134,8 +134,70 @@ def test_base_stack_declares_reference_mode(service: str) -> None:
     assert evaluate_sovereign_and_production_readiness(env) == []
 
 
+@pytest.mark.parametrize(
+    "name", ["docker-compose.yml", "docker-compose.gpu.yml", "docker-compose.prod.yml"]
+)
+def test_every_published_port_listens_on_loopback_only(name: str) -> None:
+    doc = yaml.safe_load((_COMPOSE_DIR / name).read_text(encoding="utf-8"))
+    reachable_from_outside = {
+        f"{service} {port}"
+        for service, cfg in doc["services"].items()
+        for port in cfg.get("ports", [])
+        if not str(port).startswith("127.0.0.1:")
+    }
+    assert reachable_from_outside == set()
+
+
+@pytest.mark.parametrize(
+    "path",
+    ["compose/docker-compose.yml", "compose/docker-compose.gpu.yml", "space/start.sh"],
+)
+def test_reference_stacks_mint_and_verify_tokens_in_one_process(path: str) -> None:
+    """Token keys are per process here; a stack that sends MCP calls over HTTP must share one."""
+    text = (_COMPOSE_DIR.parent / path).read_text(encoding="utf-8")
+    assert "SSRA_MCP_TRANSPORT" not in text
+
+
 def test_base_stack_passes_the_operators_gateway_token_to_both_ends() -> None:
     doc = yaml.safe_load((_COMPOSE_DIR / "docker-compose.yml").read_text(encoding="utf-8"))
     for service in ("agentgateway", "agent-runtime"):
         value = doc["services"][service]["environment"]["SSRA_GATEWAY_INTERNAL_TOKEN"]
         assert value == "${SSRA_GATEWAY_INTERNAL_TOKEN:-}"
+
+
+@pytest.mark.parametrize(
+    "files",
+    [("docker-compose.yml",), ("docker-compose.yml", "docker-compose.prod.yml")],
+    ids=["base", "production"],
+)
+@pytest.mark.parametrize(
+    ("service", "names"),
+    [
+        (
+            "frontend",
+            {
+                "SSRA_TRUSTED_PROXY_HOPS",
+                "SSRA_LIMIT_CONCURRENT_CALLS",
+                "SSRA_LIMIT_CONCURRENT_CALLS_PER_CLIENT",
+                "SSRA_LIMIT_TURNS_BURST",
+                "SSRA_LIMIT_TURNS_PER_MINUTE",
+                "SSRA_LIMIT_VOICE_BURST",
+                "SSRA_LIMIT_VOICE_PER_MINUTE",
+                "SSRA_LIMIT_SIGN_IN_BURST",
+                "SSRA_LIMIT_SIGN_IN_PER_MINUTE",
+                "SSRA_LIMIT_FORGET_BURST",
+                "SSRA_LIMIT_FORGET_PER_MINUTE",
+            },
+        ),
+        ("agent-runtime", {"SSRA_VOICE_SILENT_SESSION_TTL_SECONDS"}),
+    ],
+)
+def test_the_limits_of_the_operator_reach_the_service_that_applies_them(
+    service: str, names: set[str], files: tuple[str, ...]
+) -> None:
+    """An empty value means the default of the code, and for the proxy hops that nobody set them."""
+    env: dict[str, str] = {}
+    for name in files:
+        doc = yaml.safe_load((_COMPOSE_DIR / name).read_text(encoding="utf-8"))
+        env |= doc["services"][service]["environment"]
+    assert {name: env.get(name) for name in names} == {name: f"${{{name}:-}}" for name in names}

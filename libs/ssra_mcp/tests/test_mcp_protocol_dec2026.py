@@ -12,6 +12,8 @@ Covers:
 
 from __future__ import annotations
 
+import json
+import time
 from pathlib import Path
 from typing import Any
 
@@ -270,11 +272,16 @@ def test_mcp_5_state_tasks_lifecycle_and_http_elicitation_and_retry_headers() ->
 
     # HTTP /mcp elicitation/create + 503 Retry-After header
     client = AsgiTestClient(srv.create_fastapi_app())
-    headers = {"Host": "localhost:8107", "MCP-Protocol-Version": MCP_PROTOCOL_VERSION}
+    headers = {
+        "Host": "localhost:8107",
+        "MCP-Protocol-Version": MCP_PROTOCOL_VERSION,
+        "Authorization": _bearer(srv, "sub_1"),
+    }
     r_elicit = client.post(
         "/mcp",
         headers={**headers, "Mcp-Method": "elicitation/create", "Mcp-Name": "tcc"},
         json={
+            "jsonrpc": "2.0",
             "method": "elicitation/create",
             "params": {
                 "message": "Confirm corridor",
@@ -296,6 +303,7 @@ def test_mcp_5_state_tasks_lifecycle_and_http_elicitation_and_retry_headers() ->
         "/mcp",
         headers={**headers, "Mcp-Method": "elicitation/create", "Mcp-Name": "tcc"},
         json={
+            "jsonrpc": "2.0",
             "method": "elicitation/create",
             "params": {"message": "Missing schema"},
             "_meta": {"protocolVersion": MCP_PROTOCOL_VERSION},
@@ -307,6 +315,7 @@ def test_mcp_5_state_tasks_lifecycle_and_http_elicitation_and_retry_headers() ->
         "/mcp",
         headers={**headers, "Mcp-Method": "tools/call", "Mcp-Name": "tcc"},
         json={
+            "jsonrpc": "2.0",
             "method": "tools/call",
             "params": {"name": "upstream_down", "arguments": {}},
             "_meta": {"protocolVersion": MCP_PROTOCOL_VERSION},
@@ -586,3 +595,177 @@ def test_elicitation_coderabbit_hardening_keywords_union_types_remote_ref_and_me
         with pytest.raises(SSRAError) as msg_err:
             srv.handle_elicitation_create({"message": bad_msg, "requestedSchema": valid_schema})
         assert msg_err.value.status_code == 400
+
+
+_PROTECTED_METHODS = (
+    "elicitation/create",
+    "tasks/create",
+    "tasks/get",
+    "tasks/update",
+    "tasks/cancel",
+)
+
+
+def _form(prop: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "$schema": JSON_SCHEMA_2020_12,
+        "type": "object",
+        "additionalProperties": False,
+        "properties": {"x": prop},
+    }
+
+
+def _post(
+    srv: StatelessMcpServer,
+    method: str,
+    params: dict[str, Any],
+    *,
+    authorization: str | None = None,
+) -> Any:
+    headers = {"Mcp-Method": method, "Mcp-Name": srv.server_name}
+    if authorization is not None:
+        headers["Authorization"] = authorization
+    return AsgiTestClient(srv.create_fastapi_app()).post(
+        "/mcp",
+        headers=headers,
+        json={"jsonrpc": "2.0", "id": 1, "method": method, "params": params},
+    )
+
+
+def _bearer(srv: StatelessMcpServer, subject_ref: str, audience: str | None = None) -> str:
+    token = srv.token_service.mint_exchanged_token(
+        audience=audience or srv.audience,
+        auth_level=AuthLevel.T1_TIN_BOUND,
+        subject_ref=subject_ref,
+    )
+    return f"Bearer {token}"
+
+
+def test_elicitation_schema_takes_no_regular_expression() -> None:
+    srv = StatelessMcpServer(server_name="tcc")
+    started = time.perf_counter()
+    with pytest.raises(SSRAError, match=r"unsupported keyword\(s\): \['pattern'\]") as refused:
+        srv.handle_elicitation_create(
+            {
+                "message": "Confirm the value",
+                "requestedSchema": _form({"type": "string", "pattern": "^(a+)+$"}),
+                "response": {"action": "accept", "content": {"x": "a" * 27 + "!"}},
+            }
+        )
+    assert time.perf_counter() - started < 1.0
+    assert refused.value.status_code == 400
+
+
+def test_elicitation_work_and_answer_size_are_bounded() -> None:
+    srv = StatelessMcpServer(server_name="tcc")
+    wide = _form({"type": "string"})
+    wide["properties"] = {f"p{i}": {"type": "string"} for i in range(64)}
+    assert srv.handle_elicitation_create({"requestedSchema": wide})["resultType"] == "complete"
+    wide["properties"]["one_more"] = {"type": "string"}
+    with pytest.raises(SSRAError, match="at most 64 properties") as too_wide:
+        srv.handle_elicitation_create({"requestedSchema": wide})
+    assert too_wide.value.status_code == 400
+
+    nested: list[Any] = []
+    for _ in range(400):
+        nested = [nested]
+    for content in ({"x": nested}, {"x": ["marker"] * 10_000}):
+        with pytest.raises(SSRAError, match="failed requestedSchema validation") as bad_content:
+            srv.handle_elicitation_create(
+                {
+                    "requestedSchema": _form({"type": "string"}),
+                    "response": {"action": "accept", "content": content},
+                }
+            )
+        assert bad_content.value.status_code == 400
+        assert len(bad_content.value.message) < 200
+
+
+@pytest.mark.parametrize("authorization", [None, "", "Bearer ", "Bearer {}.forged"])
+@pytest.mark.parametrize("method", _PROTECTED_METHODS)
+def test_elicitation_and_tasks_refuse_a_caller_without_a_verified_token(
+    method: str, authorization: str | None
+) -> None:
+    srv = StatelessMcpServer(server_name="tcc")
+    res = _post(
+        srv,
+        method,
+        {"requestedSchema": _sample_schema(), "taskId": "task_unknown"},
+        authorization=authorization,
+    )
+    assert res.status_code == 401
+    assert res.json()["error"]["code"] == "NOT_AUTHORIZED"
+    assert (
+        "/.well-known/oauth-protected-resource/servers/mcp-tcc" in res.headers["WWW-Authenticate"]
+    )
+
+
+def test_elicitation_and_tasks_serve_the_subject_of_a_verified_token() -> None:
+    srv = StatelessMcpServer(server_name="tcc")
+    owner = _bearer(srv, "sub_1")
+    elicited = _post(
+        srv, "elicitation/create", {"requestedSchema": _sample_schema()}, authorization=owner
+    )
+    assert elicited.status_code == 200
+
+    created = _post(srv, "tasks/create", {"operation": "audit_export"}, authorization=owner)
+    assert created.status_code == 200
+    task = {"taskId": created.json()["task"]["taskId"]}
+    for method in ("tasks/get", "tasks/update", "tasks/cancel"):
+        stranger = _post(srv, method, task, authorization=_bearer(srv, "sub_2"))
+        assert stranger.status_code == 403, method
+        assert _post(srv, method, task, authorization=owner).status_code == 200, method
+
+    other_audience = _bearer(srv, "sub_1", audience="mcp-ledger")
+    assert _post(srv, "tasks/get", task, authorization=other_audience).status_code == 403
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        {},
+        {"method": "tools/list"},
+        {"jsonrpc": "1.0", "method": "tools/list"},
+        {"jsonrpc": 2.0, "method": "tools/list"},
+        {"jsonrpc": None, "method": "tools/list"},
+        {"jsonrpc": "2.0", "id": 1},
+        {"jsonrpc": "2.0", "method": None},
+        {"jsonrpc": "2.0", "method": ["tools/list"]},
+        {"jsonrpc": "2.0", "method": "tools/list", "CALLER_KEY": 1},
+        {"jsonrpc": "2.0", "method": "tools/list", "id": {"CALLER_KEY": 1}},
+        {"jsonrpc": "2.0", "method": "tools/list", "_meta": None},
+        {"jsonrpc": "2.0", "method": "tools/list", "_meta": ["CALLER_KEY"]},
+        {"jsonrpc": "2.0", "method": "tools/list", "params": {"_meta": None}},
+        {"jsonrpc": "2.0", "method": "tools/list", "params": {"_meta": "CALLER_KEY"}},
+        [],
+        ["CALLER_KEY"],
+        "CALLER_KEY",
+        None,
+    ],
+)
+def test_a_malformed_json_rpc_envelope_is_an_invalid_request(body: Any) -> None:
+    res = AsgiTestClient(StatelessMcpServer(server_name="tcc").create_fastapi_app()).post(
+        "/mcp", headers={"Content-Type": "application/json"}, content=json.dumps(body)
+    )
+    assert res.status_code == 400
+    assert res.json()["error"]["code"] == "VALIDATION_FAILED"
+    assert "CALLER_KEY" not in res.text
+    if isinstance(body, dict):
+        assert "-32600" in res.json()["error"]["message"]
+
+
+@pytest.mark.parametrize("method", ["tools/list", "server/discover"])
+def test_a_well_formed_envelope_reads_the_catalogue_without_a_token(method: str) -> None:
+    client = AsgiTestClient(StatelessMcpServer(server_name="tcc").create_fastapi_app())
+    for request_id in ("rpc_1", 1, None):
+        res = client.post(
+            "/mcp",
+            json={
+                "jsonrpc": "2.0",
+                "id": request_id,
+                "method": method,
+                "params": {"_meta": {"traceparent": "00-" + "1" * 32 + "-" + "2" * 16 + "-01"}},
+                "_meta": {"protocolVersion": MCP_PROTOCOL_VERSION},
+            },
+        )
+        assert res.status_code == 200

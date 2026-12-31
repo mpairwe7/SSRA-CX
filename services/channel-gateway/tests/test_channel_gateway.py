@@ -409,6 +409,28 @@ def test_channel_gateway_fails_closed_without_reference_mode_and_bounds_opt_out(
     assert check_first.json()["sender_opted_out"] is True
 
 
+def test_reference_mode_webhook_key_is_shared_in_the_process_and_not_in_the_source(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from ssra_channel_gateway import main
+
+    for name in ("SSRA_ENV", "APP_ENV", "SSRA_CHANNEL_WEBHOOK_SECRET"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.delenv("SSRA_CHANNEL_WEBHOOK_SECRET_FILE", raising=False)
+    payload = _webhook_body()
+
+    def _status(key: str) -> int:
+        signature = "sha256=" + hmac.new(key.encode(), payload, hashlib.sha256).hexdigest()
+        client = AsgiTestClient(create_channel_gateway_app())
+        return client.post(
+            "/v1/webhooks/inbound", content=payload, headers={"X-Hub-Signature-256": signature}
+        ).status_code
+
+    assert _status("ssra-dev-webhook-key") == 401
+    process_key = main._PROCESS_WEBHOOK_KEY  # pyright: ignore[reportPrivateUsage]
+    assert _status(process_key) == 200
+
+
 def test_p0_webhook_production_secret_and_timestamp_replay_guard(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

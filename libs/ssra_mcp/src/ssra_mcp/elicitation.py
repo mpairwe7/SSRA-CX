@@ -29,7 +29,6 @@ _ALLOWED_PROP_SCHEMA_KEYS = frozenset(
         "default",
         "minLength",
         "maxLength",
-        "pattern",
         "format",
         "minimum",
         "maximum",
@@ -38,6 +37,7 @@ _ALLOWED_PROP_SCHEMA_KEYS = frozenset(
         "multipleOf",
     }
 )
+MAX_ELICITATION_PROPERTIES = 64
 
 
 def _deny_remote_ref(uri: str) -> Resource[Any]:
@@ -86,7 +86,10 @@ def _contains_nul(value: Any) -> bool:
 
 
 def validate_elicitation_schema(schema: dict[str, Any]) -> None:
-    """Enforce MCP Form-Mode flat-primitive JSON Schema 2020-12 constraints and block $ref/nested keywords."""
+    """Enforce MCP Form-Mode flat-primitive JSON Schema 2020-12 constraints and block $ref/nested keywords.
+
+    Only keywords with a bounded cost are allowed, so no regular expression is taken from a request.
+    """
     if _contains_nul(schema):
         raise SSRAError(
             McpErrorCode.VALIDATION_FAILED,
@@ -117,6 +120,12 @@ def validate_elicitation_schema(schema: dict[str, Any]) -> None:
         raise SSRAError(
             McpErrorCode.VALIDATION_FAILED,
             "Elicitation requestedSchema must declare at least one primitive property.",
+            status_code=400,
+        )
+    if len(props) > MAX_ELICITATION_PROPERTIES:
+        raise SSRAError(
+            McpErrorCode.VALIDATION_FAILED,
+            f"Elicitation requestedSchema may declare at most {MAX_ELICITATION_PROPERTIES} properties.",
             status_code=400,
         )
     for prop_name, prop_def in props.items():
@@ -202,7 +211,7 @@ def validate_elicitation_response(
     except (jsonschema.ValidationError, Unresolvable) as exc:
         raise SSRAError(
             McpErrorCode.VALIDATION_FAILED,
-            f"Elicitation content failed requestedSchema validation: {exc}",
+            "Elicitation content failed requestedSchema validation.",
             status_code=400,
         ) from exc
     return ElicitationVerdict(

@@ -14,6 +14,17 @@
 - **Not done:** The stacks were not started with a container engine. The database log is not copied to another computer yet (OQ-003). The page "Flags" of the staff console still shows samples (OQ-014).
 - **Threat-model delta:** A `.env` file can no longer switch the sovereign mode off in production. Cloud speech is off in the local template.
 
+## 0.70 Limits for Visitors & Verified Callers (2026-12-31)
+
+- **Web server (ADR-048; `apps/web/request-limits.js`, `apps/web/server.js`):** Limits requests per client and route group, and open calls to the runtime in total and per client. Over a limit the chat page shows a calm message in `en`, `pga` and `ar`, and a sign-in form gets a readable page. Turn, stream, forget, feedback and voice posts accept only JSON and no cross-site browser request. Deletions and feedback have a small total limit of their own.
+- **Voice (`services/agent-runtime/src/ssra_runtime/main.py`, `services/asr-whisper/server.py`, `services/voice`):** A full call store drops the oldest call in which nobody has spoken, then the one that has been quiet for more than 5 minutes. A call in which nobody speaks ends after 2 minutes. Speech recognition checks the caller's time limit before the model starts and after each segment. It refuses a recording longer than 20 s, which then does not go to a cloud service. Cloud speech is charged by length. The public voice status shows only what the page and the checks read.
+- **Tool gateway and servers (`libs/ssra_mcp`, `gateway_server.py`):** `elicitation/create` and `tasks/*` need a verified token. The JSON-RPC envelope is checked, and a form schema takes no regular expression.
+- **Keys (`libs/ssra_security`, `services/channel-gateway`):** Reference mode uses random keys for each process. A token lives at most 60 s and carries its issue time.
+- **Entrances (`infra/compose`, `infra/edge/nginx.conf`):** Every published port listens on `127.0.0.1`. The edge passes on only the `ssra` realm and the listed `/v1/` routes. `tools/verify_supply_chain_and_signatures.py` checks this.
+- **Settings:** The new limits are in `infra/config/settings.yaml` and reach the services of the base and production stack. `SSRA_TRUSTED_PROXY_HOPS` is unset in every template (OQ-027).
+- **Checked:** The full Python, TypeScript and browser tests, the static gates and the evaluation. The pinned nginx image accepts the edge configuration, refuses the closed paths and passes on the open ones. The stacks were not started with a container engine.
+- **Threat-model delta:** Five rows for ADR-048 in the [threat model](./security/threat-model.md). No new dependency.
+
 ## 0.68 Orchestrated Changes (2026-12-31)
 
 - **Skill (ADR-046; `.agents/skills/orchestrate-changes`, `.claude/agents/change-*.md`):** `/orchestrate-changes <the change>` starts a planner on Opus 5.6 that hands the parts of a change to executors on Opus 5.6 and Sonnet 5.6, checks each result and commits on a branch.

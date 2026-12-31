@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import importlib.util
+import re
 import shutil
 from collections.abc import Callable
 from pathlib import Path
@@ -570,3 +571,54 @@ def test_claude_code_finds_the_orchestration_skill(tmp_path: Path) -> None:
     (another_skill / "SKILL.md").write_text("---\nname: renamed\n---\n")
     with pytest.raises(AssertionError, match="orchestrate-changes"):
         _verify_change_agents(tmp_path)
+
+
+EDGE_CONF = REPOSITORY_ROOT / "infra" / "edge" / "nginx.conf"
+
+
+def _verify_edge_routes(conf_text: str) -> None:
+    spec = importlib.util.spec_from_file_location("supply_chain_verifier", VERIFY_SUPPLY_CHAIN_PATH)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    cast(Callable[[str], None], module.__dict__["verify_edge_routes"])(conf_text)
+
+
+def test_the_edge_limits_turns_and_passes_only_public_routes() -> None:
+    _verify_edge_routes(EDGE_CONF.read_text(encoding="utf-8"))
+
+
+@pytest.mark.parametrize(
+    ("old", "new", "message"),
+    [
+        ("turns|chat/stream|", "turns|", "/api/chat/stream must use the ssra_turns_rps zone"),
+        ("|conversations/forget", "", "/api/conversations/forget must use the ssra_turns_rps zone"),
+        (
+            "zone=ssra_turns_rps burst=20",
+            "zone=ssra_general_rps burst=20",
+            "/api/turns must use the ssra_turns_rps zone",
+        ),
+        ("proxy_buffering off;", "", "/api/chat/stream must not be buffered"),
+        ("if ($request_uri ~ ^//)", "if ($request_uri ~ ^///)", "starts with //"),
+        ("(?:realms/ssra|resources)/ {", "(?:realms|resources)/ {", "only the ssra realm"),
+        ("(?:realms/ssra|resources)/ {", "(?:realms/ssra.*|resources)/ {", "/realms/ssra2/"),
+        ("location ~* ^/realms(?:/|$)", "location ~* ^/realms-off$", "/realms/master/"),
+        (
+            "location /v1/ {",
+            "location /v1/ {\n            proxy_pass http://api:8000;",
+            "location '/v1/' passes requests to the core API",
+        ),
+        (
+            "location = /v1/analytics/feedback {",
+            "location ~ ^/v1/a {",
+            "/v1/admin/feature-flags must get 404",
+        ),
+        ("mcp|a2a", "mcp", "/a2a must stay closed"),
+    ],
+)
+def test_the_edge_check_rejects_a_wider_route(old: str, new: str, message: str) -> None:
+    source = EDGE_CONF.read_text(encoding="utf-8")
+    changed = source.replace(old, new)
+    assert changed != source
+    with pytest.raises(AssertionError, match=re.escape(message)):
+        _verify_edge_routes(changed)

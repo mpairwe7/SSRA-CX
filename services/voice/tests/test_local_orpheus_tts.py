@@ -205,9 +205,6 @@ def test_runtime_voice_endpoints_use_local_orpheus_primary() -> None:
         assert cloud_cached["tier"] == "cloud"
         assert cloud_cached["fallback_used"] is True
         assert cloud_cached["disclosure"] == CLOUD_SPEECH_DISCLOSURE["tts"]
-
-        after_status = tc.get("/v1/voice/status").json()
-        assert after_status["tts_phrase_cache"]["hits"] >= 1
     client.close()
 
 

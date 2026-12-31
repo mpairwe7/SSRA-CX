@@ -432,6 +432,7 @@ Scope: `services/voice` (`ssra_voice`), `packages/chat-ui/src/call-receptionist.
 - Impact: Anyone on the host's network can call the model and the Core API directly, without the BFF or gateway controls.
 - Fix: Proposed: bind these ports to `127.0.0.1`, pin or remove Orpheus, and route model access through the gateway. This is shared infrastructure, so a human must decide before the bindings change.
 - Phase: R3 · Owner: Platform · Status: Open; decision needed.
+- Note (2026-12-31, [ADR-048](../adr/0048-limits-for-visitors-and-verified-callers.md)): every published port of the three Compose files is now bound to `127.0.0.1`, including the frontend port. `libs/ssra_security/tests/test_compose_secrets.py` checks this. A running stack takes the new bindings when its containers are recreated. This note covers the port bindings only; the text above records what was seen on 2026-10-24.
 
 ### AUD-044 · S2 · Speech recognition robustness · Text an ASR model invents on silence could reach the runtime
 

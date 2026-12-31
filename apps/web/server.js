@@ -40,6 +40,7 @@ import {
   SSRA_THEME_COLORS,
   SSRA_THEME_STORAGE_KEY,
 } from "../../packages/ui/theme.js";
+import { createRequestLimiter } from "./request-limits.js";
 
 const DARK = SSRA_PALETTE.dark;
 const HC = SSRA_PALETTE["high-contrast"];
@@ -1853,6 +1854,9 @@ function renderPwaShellHtml(locale, nonce) {
           netStatusOffline: "Offline · reconnect to get current guidance",
           netStatusLowData: "Low-data mode · online",
           netStatusOnline: "Online",
+          tooManyQuestions: "Too many questions were sent in a short time, so this one wasn’t answered.",
+          waitSeconds: "Wait {seconds} seconds, then try again.",
+          waitMoment: "Wait a moment, then try again.",
           chipTexts: [
             "How do I register for a TIN step by step?",
             "How much is PAYE salary tax on 250,000 SSP per month?",
@@ -1895,6 +1899,9 @@ function renderPwaShellHtml(locale, nonce) {
           netStatusOffline: "Offline · arja' ittasal aashan talga irshad al-hali",
           netStatusLowData: "Wad' tawfir al-bayanat (Low-data mode) · online",
           netStatusOnline: "Online",
+          tooManyQuestions: "Nas rasal as'ila ketir fi wakit gisayir, ashan kida su'al de ma ligo ijaba.",
+          waitSeconds: "Intazir {seconds} sawani, ba'den jarrib tani.",
+          waitMoment: "Intazir shwaya, ba'den jarrib tani.",
           chipTexts: [
             "Kif ana aml tasjil ta TIN khatwa bi khatwa?",
             "Kam dariba ta PAYE ala ماهية 250,000 SSP fi al-shahar?",
@@ -1937,6 +1944,9 @@ function renderPwaShellHtml(locale, nonce) {
           netStatusOffline: "غير متصل · أعد الاتصال للحصول على الإرشادات المحدثة",
           netStatusLowData: "وضع توفير البيانات (Low-data mode) · متصل",
           netStatusOnline: "متصل الآن",
+          tooManyQuestions: "أُرسلت أسئلة كثيرة خلال وقت قصير، لذلك لم تتم الإجابة عن هذا السؤال.",
+          waitSeconds: "انتظر (المدة بالثواني: {seconds})، ثم حاول مرة أخرى.",
+          waitMoment: "انتظر قليلاً، ثم حاول مرة أخرى.",
           chipTexts: [
             "كيف أسجل الرقم الضريبي TIN خطوة بخطوة؟",
             "كم تبلغ ضريبة الدخل PAYE على راتب شهري 250,000 جنيه؟",
@@ -3396,8 +3406,10 @@ function renderPwaShellHtml(locale, nonce) {
         return blocksHtml.join("");
       }
 
-      // Failure and system messages exist only in English, whatever the page language (OQ-008).
+      // Failure and system messages exist only in English, whatever the page language (OQ-008). Only
+      // the message about too many questions has translations, and it names its language.
       const ENGLISH_ATTRS = ' lang="en" dir="ltr"';
+      const TRANSLATED_ATTRS = new Map([["pga", ' lang="pga" dir="ltr"'], ["ar", ' lang="ar" dir="rtl"']]);
       function renderTurnHtml(turn, index) {
         if (turn.role === "user") {
           const spokenDict = LOCALE_UI_STRINGS[state.locale] || LOCALE_UI_STRINGS.en;
@@ -3424,7 +3436,7 @@ function renderPwaShellHtml(locale, nonce) {
 
         return '<article class="message-row message-row-assistant" aria-label="SSRA Assist response">' +
           '<div class="avatar assistant" aria-hidden="true">' + ICONS.ssraCrest + "</div>" +
-          '<div class="bubble assistant"' + (meta.kind === "failure" ? ENGLISH_ATTRS : "") + ">" +
+          '<div class="bubble assistant"' + (meta.kind === "failure" ? TRANSLATED_ATTRS.get(meta.lang) || ENGLISH_ATTRS : "") + ">" +
             renderTrustPills(meta) +
             '<div class="turn-content-text">' + renderStructuredAnswerHtml(turn.content) + "</div>" +
             (meta.kind === "failure" ? "" : renderPublicCard(meta.ui_component, citationCount)) +
@@ -3853,21 +3865,24 @@ function renderPwaShellHtml(locale, nonce) {
         return "thr_web_" + Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
       }
 
-      function failureTurn(content, retryText) {
+      function failureTurn(content, retryText, lang = "en") {
         return {
           role: "assistant",
           content,
-          meta: { tier: "T0", kind: "failure", outcome_verified: false, citations: [], retry_text: retryText },
+          meta: { tier: "T0", kind: "failure", outcome_verified: false, citations: [], retry_text: retryText, lang },
         };
       }
 
+      function describeTooManyQuestions(retryAfter) {
+        const lang = LOCALE_UI_STRINGS[state.locale] ? state.locale : "en";
+        const dict = LOCALE_UI_STRINGS[lang];
+        const seconds = Number.parseInt(String(retryAfter || ""), 10);
+        const wait = seconds > 1 ? dict.waitSeconds.replace("{seconds}", String(seconds)) : dict.waitMoment;
+        return { lang, text: dict.tooManyQuestions + " " + wait };
+      }
+
       // Describe only what the HTTP status tells us; never show a raw error body.
-      function describeHttpFailure(status, retryAfter) {
-        if (status === 429) {
-          const seconds = Number.parseInt(String(retryAfter || ""), 10);
-          return "Too many questions were sent in a short time, so this one wasn’t answered. " +
-            (Number.isFinite(seconds) && seconds > 0 ? "Wait " + seconds + " seconds, then try again." : "Wait a moment, then try again.");
-        }
+      function describeHttpFailure(status) {
         if (status === 413) return "Your message is too long to send. Shorten it and try again.";
         if (status === 400 || status === 422) return "SSRA Assist couldn’t read this request, so it wasn’t answered. Edit your message and try again.";
         if (status === 401 || status === 403) return "This request isn’t available in public chat. " + SIGN_IN_NOTICE;
@@ -3888,7 +3903,9 @@ function renderPwaShellHtml(locale, nonce) {
       function announceReply(reply) {
         const text = cleanAnswerTextForCopy(reply.content || "");
         const summary = text.length > 280 ? text.slice(0, 277) + "…" : text;
-        if (reply.meta?.kind === "failure") announce("Not answered. " + summary);
+        // The translated message already says that the question was not answered.
+        if (TRANSLATED_ATTRS.has(reply.meta?.lang)) announce(summary, reply.meta.lang);
+        else if (reply.meta?.kind === "failure") announce("Not answered. " + summary);
         else announce("Answer received. " + summary, document.documentElement.lang);
       }
 
@@ -3965,7 +3982,7 @@ function renderPwaShellHtml(locale, nonce) {
           const offlineReply = { role: "assistant", content: offline.content, meta: { ...offline.meta, ...exchange } };
           conv.turns.push(offlineReply);
           if (callBackdrop?.classList.contains("open")) {
-            appendCallCaption("assistant", offline.content, true);
+            appendCallCaption("assistant", offline.content, "en");
           }
           restoreDraft(trimmed);
           saveState();
@@ -4027,8 +4044,11 @@ function renderPwaShellHtml(locale, nonce) {
           if (!isStillOpen()) return renderApp();
           const segments = Array.isArray(data?.answer?.segments) ? data.answer.segments : [];
           const replyText = segments.map((s) => (typeof s?.text === "string" ? s.text : "")).join(" ").trim();
-          if (!res.ok) {
-            reply = failureTurn(describeHttpFailure(res.status, res.headers.get("retry-after")), trimmed);
+          if (res.status === 429) {
+            const { lang, text } = describeTooManyQuestions(res.headers.get("retry-after"));
+            reply = failureTurn(text, trimmed, lang);
+          } else if (!res.ok) {
+            reply = failureTurn(describeHttpFailure(res.status), trimmed);
           } else if (!replyText) {
             reply = failureTurn("SSRA Assist sent a reply it couldn’t display, so your question wasn’t answered. You can try again.", trimmed);
           } else {
@@ -4093,7 +4113,11 @@ function renderPwaShellHtml(locale, nonce) {
         if (callBackdrop?.classList.contains("open")) {
           document.getElementById("call-repeat-btn")?.classList.remove("is-hidden");
           document.getElementById("call-more-detail-btn")?.classList.remove("is-hidden");
-          appendCallCaption("assistant", reply.content, reply.meta?.kind === "failure");
+          appendCallCaption(
+            "assistant",
+            reply.content,
+            reply.meta?.kind === "failure" ? reply.meta.lang || "en" : undefined,
+          );
         }
         if (reply.meta?.kind === "failure") {
           showStatus(
@@ -5344,11 +5368,15 @@ function renderPwaShellHtml(locale, nonce) {
         });
       }
 
-      function markEnglish(el) {
-        el.lang = "en";
-        el.dir = "ltr";
+      function markLanguage(el, lang) {
+        el.lang = lang;
+        el.dir = lang === "ar" ? "rtl" : "ltr";
       }
-      function appendCallCaption(speaker, text, isEnglish) {
+      function markEnglish(el) {
+        markLanguage(el, "en");
+      }
+      // The language is given only for a text that is not in the language of the page.
+      function appendCallCaption(speaker, text, lang) {
         if (!callThreadEl || !text) return;
         const row = document.createElement("div");
         if (speaker === "caller") {
@@ -5367,7 +5395,7 @@ function renderPwaShellHtml(locale, nonce) {
           row.className = "call-turn call-turn--agent";
           const s = document.createElement("div");
           s.className = "call-say";
-          if (isEnglish) markEnglish(s);
+          if (lang) markLanguage(s, lang);
           const lines = String(text || "")
             .replace(/(?<=[:.!?؟؛;])\\s+(?=(?:\\((?:\\d{1,2}|[٠-٩]{1,2})\\)|(?:\\d{1,2}|[٠-٩]{1,2})[.)]|(?:Step|الخطوة|Khatwa|Dhöl|Dia|Daket|Di|Yoo)\\s+(?:\\d{1,2}|[٠-٩]{1,2})[:.)])\\s+\\S)/gi, "\\n")
             .split(/\\n+/)
@@ -5620,10 +5648,18 @@ function renderPwaShellHtml(locale, nonce) {
 
       let voiceStatusSeq = 0;
 
-      function setVoiceStatus(message) {
+      function setVoiceStatus(message, lang = "en") {
         voiceStatusSeq += 1;
-        if (callVoiceStatusEl) callVoiceStatusEl.textContent = message;
-        if (hintEl) hintEl.textContent = message;
+        for (const el of [callVoiceStatusEl, hintEl]) {
+          if (!el) continue;
+          el.textContent = message;
+          if (lang === "en") continue;
+          // The status lines are marked as English, so a translation brings its own language.
+          const part = document.createElement("span");
+          markLanguage(part, lang);
+          part.textContent = message;
+          el.replaceChildren(part);
+        }
         syncComposerRecordingUi();
       }
 
@@ -6372,6 +6408,14 @@ function renderPwaShellHtml(locale, nonce) {
                   asrAbortController = null;
                 }
                 if (cancelled || captureEpoch !== voiceTurnEpoch) return;
+                if (resp.status === 429) {
+                  // Server speech recognition still works, so do not switch to the browser's.
+                  const { lang, text } = describeTooManyQuestions(resp.headers.get("retry-after"));
+                  voiceContinuousActive = false;
+                  syncVoiceModalButtons();
+                  setVoiceStatus(text, lang);
+                  return;
+                }
                 if (!resp.ok || !data || data.status !== "ok") {
                   fallbackFromServerAsrFailure("Server speech recognition failed. Type your question instead.");
                   return;
@@ -7406,6 +7450,113 @@ async function readRequestBody(req, maxBytes = 1_048_576) {
 
 class InvalidTurnRequestError extends Error {}
 
+const REQUEST_LIMITER = createRequestLimiter();
+const BUSY_RETRY_SECONDS = 5;
+
+function sendTooManyRequests(res, secHeaders, error, retryAfterSeconds) {
+  res.writeHead(429, {
+    "Content-Type": "application/json",
+    "Retry-After": String(retryAfterSeconds),
+    ...secHeaders,
+  });
+  res.end(JSON.stringify({ error }));
+}
+
+/** Answers with 429 and returns true when this client has used up its requests for the group. */
+function refuseOverLimit(req, res, secHeaders, group) {
+  const retryAfterSeconds = REQUEST_LIMITER.retryAfter(req, group);
+  if (retryAfterSeconds === 0) return false;
+  sendTooManyRequests(res, secHeaders, "BFF_RATE_LIMITED", retryAfterSeconds);
+  return true;
+}
+
+/**
+ * Answers with 403 and returns true when the page of another origin sent this request. A program,
+ * which sends neither `Sec-Fetch-Site` nor `Origin`, passes.
+ */
+function refuseOtherOrigin(req, res, headers, expectedOrigin, action) {
+  const originCheck = isTrustedSameOriginPost(req, expectedOrigin);
+  if (originCheck.ok) return false;
+  res.writeHead(403, { "Content-Type": "application/json", ...headers });
+  res.end(JSON.stringify({ error: `${originCheck.reason}_${action}_FORBIDDEN` }));
+  return true;
+}
+
+/**
+ * `refuseOverLimit` for the sign-in routes: a submitted form gets a page that a person can read.
+ * Each route refuses foreign requests first, so another site cannot use up a visitor's tokens.
+ */
+function refuseSignInOverLimit(req, res, secHeaders, nonce) {
+  const fetchMode = req.headers["sec-fetch-mode"];
+  const isPageNavigation = fetchMode
+    ? fetchMode === "navigate"
+    : String(req.headers.accept ?? "")
+        .toLowerCase()
+        .includes("text/html");
+  if (!isPageNavigation) return refuseOverLimit(req, res, secHeaders, "signIn");
+  const retryAfterSeconds = REQUEST_LIMITER.retryAfter(req, "signIn");
+  if (retryAfterSeconds === 0) return false;
+  sendBodyWithCompression(
+    req,
+    res,
+    429,
+    {
+      "Content-Type": "text/html; charset=utf-8",
+      "Retry-After": String(retryAfterSeconds),
+      ...secHeaders,
+      "Cache-Control": "no-store",
+    },
+    renderSignInLimitHtml(nonce, retryAfterSeconds),
+  );
+  return true;
+}
+
+function renderSignInLimitHtml(nonce, retryAfterSeconds) {
+  const wait = `${retryAfterSeconds} ${retryAfterSeconds === 1 ? "second" : "seconds"}`;
+  return `<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Too many sign-in requests — SSRA Assist</title>
+  <style nonce="${nonce}">
+    body { margin: 0; padding: 24px 16px; background: #F8FAFC; color: #0F172A; font-family: "IBM Plex Sans", system-ui, -apple-system, sans-serif; line-height: 1.5; }
+    main { max-width: 440px; margin: 0 auto; }
+    h1 { font-size: 1.45rem; font-weight: 600; }
+    a { display: inline-block; padding: 10px 0; color: #005DB4; font-weight: 600; }
+    a:focus-visible { outline: 3px solid #005DB4; outline-offset: 2px; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Too many sign-in requests</h1>
+    <p>Too many sign-in or registration requests came from your network connection in a short time. Your last request was not processed.</p>
+    <p>Wait ${wait}, then start again from the sign-in page.</p>
+    <a href="/signin">Back to the sign-in page</a>
+  </main>
+</body>
+</html>`;
+}
+
+/**
+ * Answers and returns true unless the body is JSON and no browser says that another site sent it.
+ * Clients that are not browsers send no `Sec-Fetch-Site`.
+ */
+function refuseForeignPost(req, res, secHeaders, errorPrefix) {
+  const contentType = String(req.headers["content-type"] ?? "").toLowerCase();
+  if (!contentType.startsWith("application/json")) {
+    res.writeHead(415, { "Content-Type": "application/json", ...secHeaders });
+    res.end(JSON.stringify({ error: `${errorPrefix}_UNSUPPORTED_MEDIA_TYPE` }));
+    return true;
+  }
+  if (isCrossSiteRequest(req)) {
+    res.writeHead(403, { "Content-Type": "application/json", ...secHeaders });
+    res.end(JSON.stringify({ error: `${errorPrefix}_CROSS_SITE_FORBIDDEN` }));
+    return true;
+  }
+  return false;
+}
+
 // Pass through only the content type and a delta-seconds Retry-After from upstream.
 function upstreamResponseHeaders(upstream, fallbackContentType) {
   const headers = { "Content-Type": upstream.headers.get("content-type") ?? fallbackContentType };
@@ -7586,16 +7737,14 @@ function buildClearKcFlowStateCookies(secure) {
   return cookies;
 }
 
+function isCrossSiteRequest(req) {
+  const secFetchSite = String(req.headers["sec-fetch-site"] ?? "").toLowerCase();
+  return !["", "same-origin", "same-site", "none"].includes(secFetchSite);
+}
+
 function isTrustedSameOriginPost(req, expectedOrigin) {
   const secFetchSite = String(req.headers["sec-fetch-site"] ?? "").toLowerCase();
-  if (
-    secFetchSite &&
-    secFetchSite !== "same-origin" &&
-    secFetchSite !== "same-site" &&
-    secFetchSite !== "none"
-  ) {
-    return { ok: false, reason: "CROSS_SITE" };
-  }
+  if (isCrossSiteRequest(req)) return { ok: false, reason: "CROSS_SITE" };
   const rawOrigin = req.headers.origin;
   if (rawOrigin !== undefined) {
     const cleanOrigin = String(rawOrigin).trim();
@@ -8377,6 +8526,8 @@ const server = http.createServer(async (req, res) => {
       (pathname === "/realms/ssra/protocol/openid-connect/auth" ||
         pathname === "/realms/ssra/protocol/openid-connect/registrations")
     ) {
+      if (refuseOtherOrigin(req, res, noStoreHeaders, expectedOrigin, "AUTH")) return;
+      if (refuseSignInOverLimit(req, res, secHeaders, nonce)) return;
       try {
         const rawBody = await readRequestBody(req);
         const form = new URLSearchParams(rawBody);
@@ -8535,6 +8686,8 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (method === "POST" && pathname === "/realms/ssra/protocol/openid-connect/token") {
+      if (refuseOtherOrigin(req, res, noStoreHeaders, expectedOrigin, "AUTH")) return;
+      if (refuseSignInOverLimit(req, res, secHeaders, nonce)) return;
       try {
         const rawBody = await readRequestBody(req);
         const params = rawBody.startsWith("{")
@@ -8590,19 +8743,8 @@ const server = http.createServer(async (req, res) => {
 
     if (method === "POST" && pathname === "/realms/ssra/protocol/openid-connect/session-exchange") {
       try {
-        const originCheck = isTrustedSameOriginPost(req, expectedOrigin);
-        if (!originCheck.ok) {
-          res.writeHead(403, { "Content-Type": "application/json", ...noStoreHeaders });
-          res.end(
-            JSON.stringify({
-              error:
-                originCheck.reason === "CROSS_SITE"
-                  ? "CROSS_SITE_SESSION_EXCHANGE_FORBIDDEN"
-                  : "ORIGIN_MISMATCH_SESSION_EXCHANGE_FORBIDDEN",
-            }),
-          );
-          return;
-        }
+        if (refuseOtherOrigin(req, res, noStoreHeaders, expectedOrigin, "SESSION_EXCHANGE")) return;
+        if (refuseSignInOverLimit(req, res, secHeaders, nonce)) return;
         const rawBody = await readRequestBody(req);
         const params = new URLSearchParams(rawBody);
         const code = (params.get("code") ?? "").trim();
@@ -8696,19 +8838,7 @@ const server = http.createServer(async (req, res) => {
       const urlObj = new URL(req.url ?? pathname, "http://127.0.0.1");
 
       if (method === "POST") {
-        const originCheck = isTrustedSameOriginPost(req, expectedOrigin);
-        if (!originCheck.ok) {
-          res.writeHead(403, { "Content-Type": "application/json", ...noStoreHeaders });
-          res.end(
-            JSON.stringify({
-              error:
-                originCheck.reason === "CROSS_SITE"
-                  ? "CROSS_SITE_LOGOUT_FORBIDDEN"
-                  : "ORIGIN_MISMATCH_LOGOUT_FORBIDDEN",
-            }),
-          );
-          return;
-        }
+        if (refuseOtherOrigin(req, res, noStoreHeaders, expectedOrigin, "LOGOUT")) return;
         const activeToken = readKcCookie(req, "ssra_kc_session");
         revokeKeycloakToken(activeToken);
         const isAjaxLogout = String(req.headers["x-ssra-logout"] ?? "").trim() === "1";
@@ -8844,19 +8974,8 @@ const server = http.createServer(async (req, res) => {
       "Cache-Control": "no-store",
       Pragma: "no-cache",
     };
-    const originCheck = isTrustedSameOriginPost(req, expectedOrigin);
-    if (!originCheck.ok) {
-      res.writeHead(403, { "Content-Type": "application/json", ...noStoreHeaders });
-      res.end(
-        JSON.stringify({
-          error:
-            originCheck.reason === "CROSS_SITE"
-              ? "CROSS_SITE_AUTH_FORBIDDEN"
-              : "ORIGIN_MISMATCH_AUTH_FORBIDDEN",
-        }),
-      );
-      return;
-    }
+    if (refuseOtherOrigin(req, res, noStoreHeaders, expectedOrigin, "AUTH")) return;
+    if (refuseSignInOverLimit(req, res, secHeaders, nonce)) return;
     try {
       const rawBody = await readRequestBody(req);
       const form = new URLSearchParams(rawBody);
@@ -9163,15 +9282,28 @@ const server = http.createServer(async (req, res) => {
   }
 
   const browserPost = {
-    "/api/turns": { sanitize: sanitizeBrowserTurnBody, upstreamPath: "/v1/turns" },
+    "/api/turns": {
+      group: "turns",
+      sanitize: sanitizeBrowserTurnBody,
+      upstreamPath: "/v1/turns",
+    },
     "/api/conversations/forget": {
+      group: "forget",
       sanitize: sanitizeForgetBody,
       upstreamPath: "/v1/conversations/forget",
     },
   }[pathname];
   if (method === "POST" && browserPost) {
+    if (refuseForeignPost(req, res, secHeaders, "BFF_TURN")) return;
+    if (refuseOverLimit(req, res, secHeaders, browserPost.group)) return;
+    let releaseSlot;
     try {
       const safeBody = browserPost.sanitize(await readRequestBody(req));
+      releaseSlot = REQUEST_LIMITER.takeSlot(req, browserPost.group);
+      if (!releaseSlot) {
+        sendTooManyRequests(res, secHeaders, "BFF_BUSY", BUSY_RETRY_SECONDS);
+        return;
+      }
       const upstreamUrl = `${INTERNAL_RUNTIME_URL}${browserPost.upstreamPath}`;
       const upstream = await fetchUpstreamWithReloadRetry(upstreamUrl, {
         method: "POST",
@@ -9194,6 +9326,8 @@ const server = http.createServer(async (req, res) => {
             : 502;
       res.writeHead(code, { "Content-Type": "application/json", ...secHeaders });
       res.end(JSON.stringify({ error: "BFF_TURN_PROXY_ERROR" }));
+    } finally {
+      releaseSlot?.();
     }
     return;
   }
@@ -9226,30 +9360,21 @@ const server = http.createServer(async (req, res) => {
       pathname === "/api/voice/asr" ||
       pathname === "/api/voice/receptionist/turn")
   ) {
-    const contentType = String(req.headers["content-type"] ?? "").toLowerCase();
-    if (!contentType.startsWith("application/json")) {
-      res.writeHead(415, { "Content-Type": "application/json", ...secHeaders });
-      res.end(JSON.stringify({ error: "BFF_VOICE_UNSUPPORTED_MEDIA_TYPE" }));
-      return;
-    }
-    const secFetchSite = String(req.headers["sec-fetch-site"] ?? "").toLowerCase();
-    if (
-      secFetchSite &&
-      secFetchSite !== "same-origin" &&
-      secFetchSite !== "same-site" &&
-      secFetchSite !== "none"
-    ) {
-      res.writeHead(403, { "Content-Type": "application/json", ...secHeaders });
-      res.end(JSON.stringify({ error: "BFF_VOICE_CROSS_SITE_FORBIDDEN" }));
-      return;
-    }
+    if (refuseForeignPost(req, res, secHeaders, "BFF_VOICE")) return;
+    if (refuseOverLimit(req, res, secHeaders, "voice")) return;
     const upstreamPath = pathname.replace(/^\/api\/voice/, "/v1/voice");
     const maxBodyLimit = pathname === "/api/voice/asr" ? 3_145_728 : 1_048_576;
+    let releaseSlot;
     try {
       const rawBodyStr = await readRequestBody(req, maxBodyLimit);
       const parsedBody = JSON.parse(rawBodyStr);
       if (parsedBody === null || typeof parsedBody !== "object" || Array.isArray(parsedBody)) {
         throw new InvalidTurnRequestError("INVALID_VOICE_BODY");
+      }
+      releaseSlot = REQUEST_LIMITER.takeSlot(req);
+      if (!releaseSlot) {
+        sendTooManyRequests(res, secHeaders, "BFF_BUSY", BUSY_RETRY_SECONDS);
+        return;
       }
       const fwdHeaders = { "Content-Type": "application/json", traceparent };
       if (req.headers["x-voice-session-token"]) {
@@ -9279,25 +9404,31 @@ const server = http.createServer(async (req, res) => {
             : 502;
       res.writeHead(code, { "Content-Type": "application/json", ...secHeaders });
       res.end(JSON.stringify({ error: "BFF_VOICE_PROXY_ERROR" }));
+    } finally {
+      releaseSlot?.();
     }
     return;
   }
 
   if (method === "POST" && pathname === "/api/chat/stream") {
+    if (refuseForeignPost(req, res, secHeaders, "BFF_TURN")) return;
+    if (refuseOverLimit(req, res, secHeaders, "turns")) return;
+    let releaseSlot;
     const ac = new AbortController();
-    let inactivityTimer = setTimeout(() => ac.abort(), 15_000);
+    let inactivityTimer;
     const resetInactivityTimeout = () => {
       clearTimeout(inactivityTimer);
       inactivityTimer = setTimeout(() => ac.abort(), 15_000);
     };
-    res.on("close", () => {
-      clearTimeout(inactivityTimer);
-      if (!res.writableEnded) {
-        ac.abort();
-      }
-    });
     try {
       const safeBody = sanitizeBrowserTurnBody(await readRequestBody(req));
+      releaseSlot = REQUEST_LIMITER.takeSlot(req);
+      if (!releaseSlot) {
+        sendTooManyRequests(res, secHeaders, "BFF_BUSY", BUSY_RETRY_SECONDS);
+        return;
+      }
+      // The wait starts here, so a slowly sent body cannot shorten the time that the slot is held.
+      resetInactivityTimeout();
       const upstream = await fetchUpstreamWithReloadRetry(
         `${INTERNAL_RUNTIME_URL}/v1/agui/stream`,
         {
@@ -9307,6 +9438,13 @@ const server = http.createServer(async (req, res) => {
           signal: ac.signal,
         },
       );
+      // The runtime answers when the turn is done, and an abort before that does not stop the turn.
+      // So only from here on does a reader who leaves end the call and give back its slot.
+      if (res.destroyed) {
+        ac.abort();
+        return;
+      }
+      res.on("close", () => ac.abort());
       resetInactivityTimeout();
       res.writeHead(upstream.status, {
         "Content-Type": upstream.headers.get("content-type") ?? "text/event-stream",
@@ -9338,6 +9476,7 @@ const server = http.createServer(async (req, res) => {
       }
     } finally {
       clearTimeout(inactivityTimer);
+      releaseSlot?.();
     }
     return;
   }
@@ -9361,7 +9500,10 @@ const server = http.createServer(async (req, res) => {
       res.end(JSON.stringify({ error: "PUBLIC_BFF_ROUTE_NOT_ALLOWED" }));
       return;
     }
+    if (refuseForeignPost(req, res, secHeaders, "BFF_FEEDBACK")) return;
+    if (refuseOverLimit(req, res, secHeaders, "forget")) return;
     const upstreamBase = INTERNAL_API_URL;
+    let releaseSlot;
     try {
       const hasBody = method === "POST";
       const bodyStr = hasBody ? await readRequestBody(req) : undefined;
@@ -9380,6 +9522,11 @@ const server = http.createServer(async (req, res) => {
           fwdHeaders[hName] = rawVal;
         }
       }
+      releaseSlot = REQUEST_LIMITER.takeSlot(req, "forget");
+      if (!releaseSlot) {
+        sendTooManyRequests(res, secHeaders, "BFF_BUSY", BUSY_RETRY_SECONDS);
+        return;
+      }
       const upstream = await fetch(`${upstreamBase}${pathname}`, {
         method,
         headers: fwdHeaders,
@@ -9396,6 +9543,8 @@ const server = http.createServer(async (req, res) => {
       const code = err instanceof Error && err.message === "PAYLOAD_TOO_LARGE" ? 413 : 502;
       res.writeHead(code, { "Content-Type": "application/json", ...secHeaders });
       res.end(JSON.stringify({ error: "UPSTREAM_V1_PROXY_ERROR" }));
+    } finally {
+      releaseSlot?.();
     }
     return;
   }

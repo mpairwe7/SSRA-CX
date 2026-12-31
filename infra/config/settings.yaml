@@ -92,7 +92,9 @@ groups:
       SSRA_LOCAL_TTS_TIER2_URL: {kind: url, what: "Second speech output, for when the first one fails."}
       SSRA_LOCAL_TTS_TIER2_TIMEOUT_SECONDS: {kind: number, what: "How long to wait for it."}
       SSRA_VOICE_SESSION_IDLE_TTL_SECONDS: {kind: number, what: "Ends a call after this time without a word."}
-      SSRA_ASR_MAX_AUDIO_SECONDS: {kind: number, space: optional, what: "Longest recording that is accepted."}
+      SSRA_VOICE_SILENT_SESSION_TTL_SECONDS: {kind: number, space: optional, what: "Ends a call in which nobody has spoken yet after this time. Default 120, and never longer than `SSRA_VOICE_SESSION_IDLE_TTL_SECONDS`."}
+      SSRA_ASR_MAX_AUDIO_SECONDS: {kind: number, space: optional, what: "Longest recording, in seconds, that the local speech recognition accepts. Default 20. A recording that it refuses as too long is not sent to the cloud speech. Neither is a WAV over 20 seconds, whatever this value is."}
+      SSRA_ASR_MAX_DECODE_SECONDS: {kind: number, space: optional, what: "Time limit, in seconds, for one recording in the local speech recognition. Default 18. It is checked before the model starts and after each segment. A segment that has started is always finished, so the work can take longer."}
       SSRA_ASR_ENABLED: {kind: switch, space: optional, what: "`0` leaves the local speech recognition out of the Space."}
       SSRA_LOCAL_TTS_ENABLED: {kind: switch, space: optional, what: "`0` leaves the local speech output out of the Space."}
       SSRA_SUNFLOWER_ENABLED: {kind: switch, space: optional, what: "`0` leaves the text model out of the Space."}
@@ -133,6 +135,21 @@ groups:
       SSRA_CONSOLE_USERS_FILE: {what: "Demo accounts of the staff console, in reference mode only."}
       SSRA_REVOCATION_STORE_PATH: {what: "File that remembers sessions that were ended."}
       SSRA_FEATURE_FLAGS_OVERRIDE_FILE: {what: "Signed changes of the feature flags in `ai/policies/feature-flags.yaml`."}
+
+  - title: Request limits of the public page
+    note: "The web server applies these to each visitor, except where a line says otherwise. A limit is a whole number from 1. An empty or wrong value means the default."
+    settings:
+      SSRA_TRUSTED_PROXY_HOPS: {kind: integer, space: optional, what: "Where the web server finds the address of a visitor. Unset: a request with `X-Forwarded-For` meets only the total limits, and sign-in requests of all such visitors share five times the limit of one. `0`: there is no proxy, and the address of the connection counts. `1` to `10`: the entry that many places from the right of `X-Forwarded-For`. With too high a number, visitors can invent their address."}
+      SSRA_LIMIT_CONCURRENT_CALLS: {kind: integer, space: optional, what: "Questions and voice requests that may be open at the same time, for all visitors together. Default 32."}
+      SSRA_LIMIT_CONCURRENT_CALLS_PER_CLIENT: {kind: integer, space: optional, what: "The same, for one visitor. Default 8."}
+      SSRA_LIMIT_TURNS_BURST: {kind: integer, space: optional, what: "Questions that may come at once. Default 60."}
+      SSRA_LIMIT_TURNS_PER_MINUTE: {kind: integer, space: optional, what: "Questions for each minute after that. Default 120."}
+      SSRA_LIMIT_VOICE_BURST: {kind: integer, space: optional, what: "Voice requests that may come at once. Default 30."}
+      SSRA_LIMIT_VOICE_PER_MINUTE: {kind: integer, space: optional, what: "Voice requests for each minute after that. Default 60."}
+      SSRA_LIMIT_SIGN_IN_BURST: {kind: integer, space: optional, what: "Sign-in requests that may come at once. Default 40."}
+      SSRA_LIMIT_SIGN_IN_PER_MINUTE: {kind: integer, space: optional, what: "Sign-in requests for each minute after that. Default 60."}
+      SSRA_LIMIT_FORGET_BURST: {kind: integer, space: optional, what: "Requests to delete a conversation, and feedback on answers, that may come at once. Default 20."}
+      SSRA_LIMIT_FORGET_PER_MINUTE: {kind: integer, space: optional, what: "The same, for each minute after that. Default 30."}
 
   - title: Data stores
     settings:

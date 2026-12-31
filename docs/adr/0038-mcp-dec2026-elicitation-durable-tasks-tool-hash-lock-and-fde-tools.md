@@ -4,6 +4,7 @@
 - **Date:** 2026-12-18
 - **Deciders:** SSRA Forward Deployed Engineering, SecOps, Architecture & ICT
 - **Tags:** `mcp`, `mcp-2026-07-28`, `elicitation`, `tasks`, `owasp-mcp`, `supply-chain`, `fde`, `agentgateway`
+- Amended by ADR-048
 
 ---
 
@@ -36,9 +37,10 @@ Following the ADR-037 FDE operational resilience suite (offline W3C VC 2.0 verif
 Adopted a 4-phase MCP hardening and domain expansion:
 
 1. **Phase 1 — MCP 2026 Protocol Core (`libs/ssra_mcp/`):**
-   - Added `libs/ssra_mcp/src/ssra_mcp/elicitation.py`: Form-Mode `elicitation/create` request/response models and validator enforcing flat-primitive JSON Schema 2020-12 (`additionalProperties: false`), NUL-byte rejection, and closed UI binding (`ConfirmActionSheet` | `CalculatorForm`).
+   - Added `libs/ssra_mcp/src/ssra_mcp/elicitation.py`: Form-Mode `elicitation/create` request/response models and validator enforcing flat-primitive JSON Schema 2020-12 (`additionalProperties: false`), NUL-byte rejection, and closed UI binding (`ConfirmActionSheet` | `CalculatorForm`). A form has at most 64 properties, `pattern` is not an allowed keyword, and no regular expression is taken from a request.
    - Added `libs/ssra_mcp/src/ssra_mcp/stores.py`: typed `McpTaskStore` and `McpIdempotencyStore` protocols with thread-safe `InMemory*` defaults and a zero-dependency restart-safe WAL-mode `SqliteMcpStateStore`.
    - Upgraded `StatelessMcpServer` in `libs/ssra_mcp/src/ssra_mcp/server_base.py`: 5-state task lifecycle (`working`, `input_required`, `completed`, `failed`, `cancelled`), terminal-state transition lock (`409`), high-entropy `task_<secrets.token_urlsafe(18)>` IDs, `pollIntervalMs`, `elicitation/create` handler, `inputSchemaSha256`/`outputSchemaSha256`/`combinedSha256` digests in `tools/list`, resilience provenance fields (`retryable`, `retry_after_seconds`, `stale_as_of`, `degraded_mode`), and `Retry-After: 30` headers on `429`/`503`.
+   - `elicitation/create` and every `tasks/*` method need a verified token (`401` otherwise). A request body must be a JSON-RPC 2.0 envelope: `jsonrpc` exactly `"2.0"`, a string `method`, only the keys `jsonrpc`, `id`, `method`, `params` and `_meta`, and `_meta` an object. Anything else is refused as Invalid Request (HTTP `400`) without echoing the body. `agentgateway` applies the same checks.
 2. **Phase 2 — 8 FDE Domain MCP Tools Across Existing 5 Servers (33 -> 41 Governed Tools):**
    - `tcc.verify_offline_vc_qr` (`T0`): Offline `SSRAVC2:` W3C VC 2.0 Ed25519 verification (`OQ-019`, defaults to empty fail-closed `IssuerTrustRegistry()`).
    - `tcc.get_vc_revocation_status` (`T0`): Offline revocation registry check (`OQ-019`).
