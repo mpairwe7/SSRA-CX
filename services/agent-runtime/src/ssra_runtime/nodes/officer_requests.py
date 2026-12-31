@@ -10,6 +10,7 @@ from __future__ import annotations
 import re
 
 from ssra_runtime.nodes.amounts import fold_amount_text
+from ssra_runtime.nodes.channel_candidates import WEB_ADDRESS_RE
 
 _SENTENCE_END_RE = re.compile(r"[.?!؟;\n]+")
 _MAX_SENTENCE_CHARS = 800
@@ -214,7 +215,8 @@ _GREETING_RE = re.compile(
 
 
 def _sentences(text: str) -> list[str]:
-    parts = _SENTENCE_END_RE.split(_GREETING_RE.sub(" ", text))
+    # "nra-refund.com" asks for no refund.
+    parts = _SENTENCE_END_RE.split(_GREETING_RE.sub(" ", WEB_ADDRESS_RE.sub(" ", text)))
     return [fold_amount_text(part)[:_MAX_SENTENCE_CHARS] for part in parts]
 
 

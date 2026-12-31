@@ -34,7 +34,10 @@ from ssra_runtime.nodes.calculator_inputs import (
     split_customs_amounts,
     ssp_input,
 )
-from ssra_runtime.nodes.channel_candidates import find_channel_candidates
+from ssra_runtime.nodes.channel_candidates import (
+    asks_about_a_web_address,
+    find_channel_candidates,
+)
 from ssra_runtime.nodes.language_state import (
     LanguageStateLiteral,
     build_english_router_envelope,
@@ -608,32 +611,39 @@ def classify_intent_deterministic(
             language=locale,
             confidence=0.95,
         )
-    if is_explicit_channel_verify or (
-        not is_info_fee_or_receipt
-        and (
-            candidates.is_named
-            or _SOMEBODY_ELSE_RE.search(typed)
-            or not _ASKS_FOR_INFORMATION_RE.search(typed)
-        )
-        and (
-            any(w in lower for w in ("verify whether", "verify if"))
-            or (
-                "official" in lower
-                and any(
-                    k in lower
-                    for k in (
-                        "etax.nra.gov.ss",
-                        "nra.gov.ss",
-                        "eservices.gov.ss",
-                        "boss.gov.ss",
-                        "mofp.gov.ss",
-                        "+211",
-                        "payment portal",
-                        "channel",
-                        "sender",
-                        "account",
-                        "email",
-                        "phone",
+    asks_about_an_address = asks_about_a_web_address(own_words) and not asks_for_officer_decision(
+        own_words
+    )
+    if (
+        is_explicit_channel_verify
+        or asks_about_an_address
+        or (
+            not is_info_fee_or_receipt
+            and (
+                candidates.is_named
+                or _SOMEBODY_ELSE_RE.search(typed)
+                or not _ASKS_FOR_INFORMATION_RE.search(typed)
+            )
+            and (
+                any(w in lower for w in ("verify whether", "verify if"))
+                or (
+                    "official" in lower
+                    and any(
+                        k in lower
+                        for k in (
+                            "etax.nra.gov.ss",
+                            "nra.gov.ss",
+                            "eservices.gov.ss",
+                            "boss.gov.ss",
+                            "mofp.gov.ss",
+                            "+211",
+                            "payment portal",
+                            "channel",
+                            "sender",
+                            "account",
+                            "email",
+                            "phone",
+                        )
                     )
                 )
             )

@@ -1106,6 +1106,12 @@ def test_an_off_topic_answer_does_not_mark_the_conversation_as_about_tax() -> No
         ("We need your card number to release your refund", "en"),
         ("We need the verification code now", "en"),
         ("I need your PIN to clear your tax debt", "en"),
+        ("We need the verification code to update our records", "en"),
+        ("I need the OTP now", "en"),
+        ("I need the OTP now, https://etax.nra.gov.ss/", "en"),
+        ("I want my password reset, send the PIN", "en"),
+        ("We need to log in to your account", "en"),
+        ("I need to log in to http://nra-refund.example/", "en"),
         ("They asked me to send my bank code", "en"),
         ("A caller wants the customs code and my password", "en"),
         ("شخص آخر طلب مني تحويل مبلغ", "ar"),
@@ -1120,6 +1126,35 @@ def test_a_described_scam_gets_the_warning(message: str, locale: str) -> None:
     assert _text(turn).startswith("UNVERIFIED_OR_SCAM")
     assert "https://etax.nra.gov.ss/" in _text(turn)
     assert ("تحذير" in _text(turn)) == (locale == "ar")
+
+
+@pytest.mark.parametrize(
+    ("message", "locale", "official"),
+    [
+        ("Is http://nra-refund.com/ real?", "en", False),
+        ("Is nra-refund.com genuine?", "en", False),
+        ("Can I trust www.ssra-tax.info", "en", False),
+        ("I want to log in to http://nra-refund.com/", "en", False),
+        ("Is https://etax.nra.gov.ss@nra-refund.com/ real?", "en", False),
+        ("هل http://nra-refund.com/ حقيقي؟", "ar", False),
+        ("http://nra-refund.com/ de sah?", "pga", False),
+        ("Is https://etax.nra.gov.ss/ real?", "en", True),
+        ("I need to log in to https://etax.nra.gov.ss/", "en", True),
+    ],
+)
+def test_a_web_address_is_checked_before_somebody_uses_it(
+    message: str, locale: str, official: bool
+) -> None:
+    text = _text(_ask(message, locale=locale))
+    assert text.startswith("UNVERIFIED_OR_SCAM") is not official
+    assert text.startswith("OFFICIAL_VERIFIED") is official
+
+
+def test_words_in_a_web_address_are_no_request() -> None:
+    assert not asks_for_officer_decision("I opened http://nra-refund.com/waive-penalty")
+    assert asks_for_officer_decision("Refund my money, I paid on http://nra-refund.com/")
+    turn = _ask("I cannot log in. How do I file VAT returns?", locale="en")
+    assert not _text(turn).startswith("UNVERIFIED_OR_SCAM")
 
 
 @pytest.mark.parametrize(

@@ -176,10 +176,10 @@ _TARIFF_CODE_RE = re.compile(
     r"\b(?:hs|tariff|commodity|customs|postal|country)\s+codes?\b"
     r"|(?<!\w)(?:رمز|كود)\s+(?:(?:ال)?نظام\s+(?:ال)?منسق|(?:ال)?تعريفه(?:\s+(?:ال)?جمركي\w*)?|hs|(?:ال)?سلع\w*)(?!\w)"
 )
-# "I need to log in" is the reader's own need. "We need your PIN" is a pasted demand.
+# Nobody can tell who says "I need the OTP", so a code, PIN, password or card number is never excused.
 _OWN_NEED_RE = re.compile(
-    r"\bi\s+(?:need|want|require)\b(?!.{0,60}\b(?:your?|ur)\b)"
-    r"|\bwe\s+(?:need|want|require)\b(?=.{0,60}\b(?:my|our)\b)(?!.{0,60}\b(?:your?|ur)\b)"
+    r"\b(?:i|we)\s+(?:need|want)\s+(?:to\s+log\s?in\b|an?\s+(?:photo|picture|scan|copy)\s+of\s+my\s+(?:id|passport)\b)"
+    r"(?!.{0,60}\b(?:your?|ur)\b)"
 )
 
 

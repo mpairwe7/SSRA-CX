@@ -12,6 +12,7 @@ import re
 from dataclasses import dataclass
 from typing import Literal
 
+from ssra_runtime.nodes.amounts import fold_amount_text
 from ssra_runtime.safety_replies import UNVERIFIED_CONTACT
 
 UNVERIFIED_ACCOUNT = "unverified-collector-account"
@@ -38,6 +39,18 @@ _MASKED_NUMBER_RE = re.compile(r"•+\d*")
 _DOMAIN_RE = re.compile(
     r"(?<![\w@/.-])((?:[^\s/$.?#()\[\]<>\"'“”,;:]{1,63}\.){1,126}[a-z\u0400-\u04ff]{2,}(?::[0-9A-Za-z]+)?(?:/\S*)?)",
     re.IGNORECASE,
+)
+# Bare names need a well-known ending: "I cannot log in.Please help" holds no address.
+WEB_ADDRESS_RE = re.compile(
+    r"(?:\bhttps?://|\bwww\.)\S{0,500}[^\s.,;:!?)\]،؛؟]"
+    r"|(?<![\w@/.-])(?:[\w-]{1,63}\.){1,10}(?:com|net|org|info|ss|xyz|online|site|shop|top)\b(?:/[^\s.,;:!?،؛؟]*)?",
+    re.IGNORECASE,
+)
+# A web address stands as "@" here.
+_USES_OR_DOUBTS_AN_ADDRESS_RE = re.compile(
+    r"\breal\b(?![\s-]+(?:estate|property|time))|\b(?:genuine|legit\w*|fake|safe|trust\w*)\b"
+    r"|(?<!\w)(?:و|ف)?(?:ال)?(?:حقيقي\w*|صحيح\w*|امن\w*|موثوق\w*|مزيف\w*|اثق)(?!\w)|\bde\s+sah?\b|\bamin\b"
+    r"|^(?!.*\bhow\b).*\b(?:log|sign)\s?in\s+(?:(?:to|on|at|via|through|with)\s+)?@"
 )
 # Only the whole word is official, apart from punctuation around it: "EVIL-TSA-ETAX-BANK" and
 # "TSA-ETAX-BANK:2" are other names.
@@ -158,6 +171,12 @@ def _sender_names(text: str) -> list[str]:
         if name:
             names.append(name)
     return names
+
+
+def asks_about_a_web_address(text: str) -> bool:
+    """Tell whether *text* doubts a web address or wants to log in there."""
+    marked, found = WEB_ADDRESS_RE.subn(" @ ", text)
+    return found > 0 and _USES_OR_DOUBTS_AN_ADDRESS_RE.search(fold_amount_text(marked)) is not None
 
 
 def find_channel_candidates(text: str) -> ChannelCandidates:

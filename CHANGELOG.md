@@ -4,6 +4,7 @@
 
 - A question that does not say it is about tax, such as "How do I open a bank account?", no longer gets a plain tax answer. The assistant asks what is meant, or opens with "If your question is about tax or customs in South Sudan" (ADR-042).
 - Scam warnings work in Arabic and Juba Arabic, and in many more English wordings. The warning, the referral to an officer and the "no answer" texts now exist in Arabic. A native speaker still has to review them (OQ-008).
+- A message that asks if a web address is real, or wants to log in to one, gets that address checked against the official list.
 - "What is a penalty waiver?" gets an answer. "Lower the penalty please" goes to an officer.
 - The customs duty estimate appears as a card with its warning that the figures are samples.
 - "Section 49" in a source no longer supports "49 years" in a model reply.
