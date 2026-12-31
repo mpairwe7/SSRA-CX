@@ -1,0 +1,283 @@
+# Set Up and Change the System's Settings
+
+`infra/config/settings.yaml` lists every setting once. The templates and the tables below are written from it ([ADR-049](../adr/0049-one-catalogue-for-all-settings.md)).
+
+## Set up the local stack
+
+```bash
+task settings:init     # writes .env with random passwords; an existing .env stays as it is
+task settings:check    # names what is wrong, never a value
+```
+
+The Compose files read `.env` in the main folder. The GPU stack passes every line on to the runtime, the gateway, the core API, the two web servers and the data stores. The speech and text models get only what the file lists for them. The base stack and the production stack pass on only the names that their files list. The last column below says where a setting works.
+
+## Set up a production stack
+
+1. Copy `.env.production.example` to `.env.production` and fill in the empty lines. A line that ends in `_FILE` takes the path of a file.
+2. Let OpenBao write the secrets to `/run/ssra-secrets/`. Without OpenBao, for example on a test server, make them with:
+
+   ```bash
+   uv run python tools/configure.py secrets /run/ssra-secrets
+   ```
+
+   Only the owner can open the folder. The files in it can be read, because the services run under other user numbers. A file that exists is never replaced. `openbao_token` and `valkey_acl` come from OpenBao and from the Valkey administrator.
+3. Put the certificates of the services into the folder of `SSRA_PKI_DIR`, one folder for each service. The [restore runbook](./dr-restore-drill.md) names them. The database does not start without its certificate. The check below sees a missing folder, but not a wrong certificate.
+4. Check the settings:
+
+   ```bash
+   uv run python tools/configure.py check --target production --env-file .env.production
+   ```
+
+   `WRONG` is a fault to correct. `DECIDE` is a setting that is switched on although SSRA has not decided about it: switch it off. `CLOSED` names what keeps production closed whatever the settings are.
+5. Start the stack:
+
+   ```bash
+   docker compose --env-file .env.production -f infra/compose/docker-compose.yml -f infra/compose/docker-compose.prod.yml --profile prod --profile observability up -d --wait
+   ```
+
+   `--profile observability` starts Prometheus and Alertmanager. Without it nobody is told about a fault. Send a test alert and see it arrive before you rely on it.
+
+The database log is copied to a second volume on the same computer only. Until SSRA has chosen a place for backups (OQ-003), copy both volumes to another computer yourself.
+
+Production answers 503 until SSRA has answered the questions that the check names and has approved the start. Do not set `SSRA_RUNTIME_MODE=reference` to get around this: it would serve synthetic data to taxpayers.
+
+## Change the public demo
+
+The demo takes its settings from the dashboard of the Hugging Face Space (Settings, "Variables and secrets"), or from the command line:
+
+```bash
+uv run python tools/configure.py template space > space.env
+hf spaces variables add <owner>/<space> --env-file space.env
+```
+
+A change restarts the Space. Put a secret under "Secrets" and never under "Variables", because everybody can read a variable. A value in the dashboard wins over the one in the image, also after the next deployment.
+
+## Change a feature flag
+
+The flags in `ai/policies/feature-flags.yaml` belong to the code and change through a pull request. The page "Flags" of the staff console shows samples only, until staff can sign in (OQ-014).
+
+## Add a setting
+
+Add it to `infra/config/settings.yaml` and run `task gen`. A test fails when the code reads a name that is not listed there.
+
+## All settings
+
+<!-- settings: written by tools/configure.py -->
+
+### Mode and logs
+
+| Setting | What it does | Values | Works in |
+|---|---|---|---|
+| `SSRA_RUNTIME_MODE` | `reference` serves synthetic data for tests and the public demo. Anything else, also a missing value, is production, which stays closed until it is approved. The Compose files set it, so it has no place in `.env`. | `production`, `reference` | GPU stack, Space dashboard |
+| `SSRA_ENV` | Name of the environment. A name other than development switches the production start-up checks on. | `development`, `staging`, `production` | GPU stack |
+| `APP_ENV` | Used when `SSRA_ENV` is empty. | `development`, `staging`, `production` | GPU stack |
+| `SSRA_SOVEREIGN_MODE` | Refuses to start with keys of cloud AI services, or with model addresses outside the local network. The production stack always sets it. | switch | GPU stack |
+| `LOG_FORMAT` | `json` keeps thread, trace and audit ids in each line. | `json`, `text` | GPU stack, base stack, production stack, Space dashboard |
+| `LOG_LEVEL` | Least important kind of message that is logged. | `DEBUG`, `INFO`, `WARNING`, `ERROR` | GPU stack, base stack, production stack, Space dashboard |
+| `OTEL_EXPORTER_OTLP_ENDPOINT` | Collector for traces and metrics. The production stack sets its own. | address | GPU stack, base stack |
+| `OTEL_INSTRUMENTATION_GENAI_CAPTURE_CONTENT` | Keeps questions and answers out of traces. | `NO_CONTENT` | GPU stack, base stack, production stack |
+| `STORE_RAW_PROMPTS` | Would store questions unmasked. Production refuses it. | switch | GPU stack |
+| `SSRA_ALERTMANAGER_WEBHOOK_FILE` | File with the address that receives alerts. Without it nobody is told. |  | base stack, production stack |
+
+### Passwords and keys
+
+Never commit these. `python tools/configure.py secrets DIR` makes the random ones. Give the file form (`NAME_FILE`) where there is one.
+
+| Setting | What it does | Values | Works in |
+|---|---|---|---|
+| `POSTGRES_PASSWORD` or `SSRA_POSTGRES_PASSWORD_FILE` | Password of the database. | secret | GPU stack, base stack, production stack |
+| `KEYCLOAK_ADMIN_PASSWORD` or `SSRA_KEYCLOAK_ADMIN_PASSWORD_FILE` | First administrator of the sign-in service. Replace that account by personal ones after the first start. | secret | base stack, production stack |
+| `SSRA_CONFIRM_HMAC_SECRET` or `SSRA_CONFIRM_HMAC_SECRET_FILE` | Signs the confirmation of an action. | secret | GPU stack, production stack |
+| `SSRA_FLAG_HMAC_SECRET` or `SSRA_FLAG_HMAC_SECRET_FILE` | Signs changes of feature flags. | secret | GPU stack, production stack |
+| `SSRA_TOKEN_EXCHANGE_SECRET` or `SSRA_TOKEN_EXCHANGE_SECRET_FILE` | Signs the short tokens for tools. | secret | GPU stack, production stack |
+| `SSRA_CHANNEL_WEBHOOK_SECRET` or `SSRA_CHANNEL_WEBHOOK_SECRET_FILE` | Checks that a message really comes from the channel provider. | secret | production stack |
+| `SSRA_METRICS_TOKEN` or `SSRA_METRICS_TOKEN_FILE` | Needed to read `/metrics`. | secret | GPU stack, base stack, production stack |
+| `METRICS_TOKEN` | Older name of `SSRA_METRICS_TOKEN`. | secret | GPU stack |
+| `SSRA_GATEWAY_INTERNAL_TOKEN` or `SSRA_GATEWAY_INTERNAL_TOKEN_FILE` | The runtime shows it to the gateway. | secret | GPU stack, base stack, production stack |
+| `SSRA_OIDC_SIGNING_PRIVATE_KEY_PEM` or `SSRA_OIDC_SIGNING_PRIVATE_KEY_PEM_FILE` | Private key with which the web server signs in to the sign-in service. | secret | GPU stack, production stack |
+| `SSRA_OPENBAO_TRANSIT_KEY` or `SSRA_OPENBAO_TRANSIT_KEY_FILE` | Encrypts fields when no OpenBao server is used. | secret | GPU stack, production stack |
+| `OPENBAO_TOKEN` or `SSRA_OPENBAO_TOKEN_FILE` | Token for the OpenBao server. OpenBao issues it. | secret | GPU stack, production stack |
+| `SSRA_VALKEY_PASSWORD` or `SSRA_VALKEY_PASSWORD_FILE` | Password for Valkey. The same password must be in the access list. | secret | GPU stack, production stack |
+| `SSRA_VALKEY_ACL_FILE` | Access list of Valkey. |  | production stack |
+| `SSRA_AUDIT_HMAC_KEY` | Signs the digests of turns in the log. | secret | GPU stack |
+| `SSRA_VOICE_CARRYOVER_HMAC_KEY` | Signs the link that continues a call as text. Without it that link is off. | secret | GPU stack |
+| `OPENBAO_ADDR` | Address of the OpenBao server. | address | GPU stack, production stack |
+| `SSRA_PKI_DIR` | Folder with the certificates of the internal services. |  | production stack |
+
+### Answers and the text model
+
+| Setting | What it does | Values | Works in |
+|---|---|---|---|
+| `SSRA_LLM_COMPOSE_MODE` | `off` answers word for word from the approved source. `rephrase` lets the model word the answer. A check of words cannot prove that the meaning is kept. Production waits for OQ-018. | `off`, `rephrase` | GPU stack, base stack, production stack, Space dashboard |
+| `SSRA_LLM_GATEWAY_URL` | Address of the gateway for the text model. The GPU stack sets it. Without it no model is asked. | address | GPU stack, base stack, production stack |
+| `SSRA_LLM_UPSTREAM_URL` | Where the gateway finds the text model. | address | GPU stack, base stack, production stack |
+| `SSRA_LLM_UPSTREAM_API_KEY` | Key that the gateway shows to the text model. | secret | GPU stack |
+| `SSRA_LLM_MODEL` | Name of the text model. |  | GPU stack, base stack, production stack |
+| `SSRA_LLM_TIMEOUT_SECONDS` | How long an answer may wait for the model. | number | GPU stack |
+| `SSRA_LLM_UPSTREAM_TIMEOUT_SECONDS` | How long the gateway waits for the model. | number | GPU stack |
+| `SSRA_LLM_MAX_TOKENS` | Longest model answer that the runtime asks for. | integer | GPU stack |
+| `SSRA_LLM_MAX_TOKENS_CAP` | Longest model answer that the gateway allows. | integer | GPU stack |
+| `SSRA_LLM_INPUT_COST_PER_1K_USD` | Price of 1,000 tokens read. At 0, the spending limit never stops anything. | number | GPU stack |
+| `SSRA_LLM_OUTPUT_COST_PER_1K_USD` | Price of 1,000 tokens written. | number | GPU stack |
+| `SSRA_LLM_UNVERIFIED_LOCALES` | Languages in which model answers are kept although nothing can check them, such as `din,bfa`. |  | GPU stack |
+| `LLM_TRUST_REMOTE_CODE` | Would run code that comes with a model. Production refuses it. | switch | GPU stack |
+| `SSRA_GATEWAY_ROUTES_FILE` | List of routes of the gateway. |  | base stack, production stack |
+
+### Check of the found sections (ADR-041)
+
+Read `docs/runbooks/tax-ontology-and-evidence-decisions.md` first.
+
+| Setting | What it does | Values | Works in |
+|---|---|---|---|
+| `SSRA_DECISION_MODE` | `shadow` only logs what the check would do. `enforce` lets it drop or reorder sections. Production waits for OQ-026. | `off`, `shadow`, `enforce` | GPU stack, base stack, production stack, Space dashboard |
+| `SSRA_DECISION_GATEWAY_URL` | Address of the gateway for the check. | address | GPU stack, base stack, production stack |
+| `SSRA_DECISION_UPSTREAM_URL` | Where the gateway finds the decision model. | address | GPU stack, base stack, production stack |
+| `SSRA_DECISION_ALLOW_HOSTED` | `1` allows a decision model outside the local network. Questions then leave the country. Production waits for OQ-004. | switch | GPU stack, base stack, production stack |
+| `SSRA_DECISION_MODEL` | Name of the decision model. |  | GPU stack, base stack, production stack |
+| `SSRA_DECISION_LOCALES` | Languages whose questions are checked. |  | GPU stack, base stack, production stack |
+| `SSRA_DECISION_TIMEOUT_SECONDS` | How long an answer may wait for the check. | number | GPU stack, base stack, production stack |
+| `SSRA_DECISION_UPSTREAM_API_KEY` or `SSRA_DECISION_UPSTREAM_API_KEY_FILE` | Key of the decision service. | secret | GPU stack |
+
+### Tools that act for a taxpayer
+
+| Setting | What it does | Values | Works in |
+|---|---|---|---|
+| `SSRA_ENABLE_UPSTREAM_T3_TCC` | `1` opens requests for a tax clearance certificate. Production waits for OQ-001. | `0`, `1` | GPU stack |
+| `SSRA_ENABLE_UPSTREAM_T3_PAYMENT_REF` | `1` opens the making of payment references. Production waits for OQ-006. | `0`, `1` | GPU stack |
+| `SSRA_MCP_TRANSPORT` | `http` sends tool calls through the gateway. | `http` | GPU stack |
+| `SSRA_AGENTGATEWAY_URL` | Address of the gateway for tool calls. | address | GPU stack |
+
+### Voice
+
+| Setting | What it does | Values | Works in |
+|---|---|---|---|
+| `SSRA_LOCAL_ASR_URL` | Speech recognition in the local network. | address | GPU stack |
+| `SSRA_LOCAL_ASR_TIMEOUT_SECONDS` | How long to wait for it. | number | GPU stack |
+| `SSRA_LOCAL_TTS_URL` | Speech output in the local network. | address | GPU stack |
+| `SSRA_LOCAL_TTS_TIMEOUT_SECONDS` | How long to wait for it. | number | GPU stack |
+| `ORPHEUS_TTS_URL` | Older name for the speech output, used when `SSRA_LOCAL_TTS_URL` is empty. | address | GPU stack |
+| `SSRA_LOCAL_TTS_TIER2_ENABLED` | `0` leaves the second speech output out of the Space. | switch | Space dashboard |
+| `SSRA_LOCAL_TTS_TIER2_URL` | Second speech output, for when the first one fails. | address | GPU stack |
+| `SSRA_LOCAL_TTS_TIER2_TIMEOUT_SECONDS` | How long to wait for it. | number | GPU stack |
+| `SSRA_VOICE_SESSION_IDLE_TTL_SECONDS` | Ends a call after this time without a word. | number | GPU stack |
+| `SSRA_ASR_MAX_AUDIO_SECONDS` | Longest recording that is accepted. | number | Space dashboard |
+| `SSRA_ASR_ENABLED` | `0` leaves the local speech recognition out of the Space. | switch | Space dashboard |
+| `SSRA_LOCAL_TTS_ENABLED` | `0` leaves the local speech output out of the Space. | switch | Space dashboard |
+| `SSRA_SUNFLOWER_ENABLED` | `0` leaves the text model out of the Space. | switch | Space dashboard |
+| `SSRA_ORPHEUS_2VCPU_MAX_CHARS` | Longest text that the speech model reads on a small machine: a number, or `auto`. |  | Space dashboard |
+
+### Speech in the cloud, only when the local speech fails
+
+Recordings and texts leave the country. The production stack does not pass these names on, so this stays off there (OQ-004).
+
+| Setting | What it does | Values | Works in |
+|---|---|---|---|
+| `FLAG_CLOUDFLARE_FALLBACK` | Switches the cloud speech on. Production waits for OQ-004. | switch | GPU stack, Space dashboard |
+| `SSRA_OQ004_CLOUD_SPEECH_APPROVED` | Says that SSRA has approved the cloud speech. Production waits for OQ-004. | switch | GPU stack |
+| `CLOUDFLARE_ACCOUNT_ID` | Cloudflare account. |  | GPU stack, Space dashboard |
+| `CLOUDFLARE_API_TOKEN` | Token for that account. | secret | GPU stack, Space dashboard |
+| `CF_AIG_GATEWAY` | Name of the Cloudflare AI gateway. |  | GPU stack, Space dashboard |
+| `CF_AIG_TOKEN` | Token for that gateway. | secret | GPU stack, Space dashboard |
+| `CF_ALLOW_DIRECT_REST_FALLBACK` | Allows calls that go around that gateway. | switch | GPU stack, Space dashboard |
+| `CF_NEURON_DAILY_BUDGET` | Units of cloud speech for one day. | integer | GPU stack, Space dashboard |
+| `STT_FALLBACK_BACKEND` | Service for speech recognition. |  | GPU stack, Space dashboard |
+| `STT_FALLBACK_MODEL` | First model for speech recognition. |  | GPU stack, Space dashboard |
+| `STT_FALLBACK_MODEL_2` | Second model for speech recognition. |  | GPU stack, Space dashboard |
+| `TTS_FALLBACK_BACKEND` | Service for speech output. |  | GPU stack, Space dashboard |
+| `TTS_FALLBACK_MODEL` | First model for speech output. |  | GPU stack, Space dashboard |
+| `TTS_FALLBACK_MODEL_2` | Second model for speech output. |  | GPU stack, Space dashboard |
+| `GEMINI_API_KEY` | Last resort for speech on the public demo. | secret | GPU stack, Space dashboard |
+
+### Sign-in, consoles and web pages
+
+| Setting | What it does | Values | Works in |
+|---|---|---|---|
+| `KC_HOSTNAME` | Public address of the sign-in service. Production waits for OQ-014. | address | production stack |
+| `KC_BOOTSTRAP_ADMIN_USERNAME` | Name of the first administrator. |  | base stack, production stack |
+| `KC_BOOTSTRAP_ADMIN_PASSWORD` | Replaces `KEYCLOAK_ADMIN_PASSWORD` when it is set. | secret | base stack |
+| `KEYCLOAK_ADMIN` | Older name for the first administrator. |  | base stack, production stack |
+| `KEYCLOAK_LOGOUT_PUBLIC_KEY` | Public key with which the web server checks a sign-out that the sign-in service sends. |  | GPU stack |
+| `INTERNAL_API_URL` | Where the web server finds the core API. | address | GPU stack |
+| `INTERNAL_RUNTIME_URL` | Where the web server finds the runtime. | address | GPU stack |
+| `PUBLIC_WEB_URL` | Address of the public page, for links in the staff console. | address | GPU stack |
+| `NEXT_PUBLIC_WEB_URL` | Older name of `PUBLIC_WEB_URL`. | address | GPU stack |
+| `SSRA_HF_SPACE_EMBED` | Allows huggingface.co to show the page in a frame. | switch | GPU stack, Space dashboard |
+| `SSRA_KEYCLOAK_USERS_FILE` | Demo accounts, in reference mode only. |  | GPU stack |
+| `SSRA_CONSOLE_USERS_FILE` | Demo accounts of the staff console, in reference mode only. |  | GPU stack |
+| `SSRA_REVOCATION_STORE_PATH` | File that remembers sessions that were ended. |  | GPU stack |
+| `SSRA_FEATURE_FLAGS_OVERRIDE_FILE` | Signed changes of the feature flags in `ai/policies/feature-flags.yaml`. |  | GPU stack |
+
+### Data stores
+
+| Setting | What it does | Values | Works in |
+|---|---|---|---|
+| `POSTGRES_USER` | User of the database. |  | GPU stack |
+| `POSTGRES_DB` | Name of the database. |  | GPU stack |
+| `SSRA_POSTGRES_IMAGE` | Database image of the GPU stack. |  | GPU stack |
+| `SSRA_MEMORY_VECTOR_BACKEND` | Store for vectors. |  | GPU stack |
+| `SSRA_QDRANT_URL` | Address of Qdrant. | address | GPU stack |
+| `SSRA_REDIS_URL` | Address of Valkey in the GPU stack. |  | GPU stack |
+| `SSRA_VALKEY_URL` | Address of Valkey. Confirmations and tokens can be used once only across several processes when it is set. The production stack sets it. |  | GPU stack |
+| `SSRA_AUDIT_LOG_PATH` | File of the audit log. Without it the log is lost at a restart. |  | GPU stack |
+| `WAL_ARCHIVE_S3_BUCKET` | Has no effect yet. It is meant for copies of the database log outside this computer. Today the log stays on two volumes of the same computer. Production waits for OQ-003. |  | production stack |
+
+### Ports on this computer
+
+| Setting | What it does | Values | Works in |
+|---|---|---|---|
+| `SSRA_NGROK_PORT` | Public page, for a tunnel. | integer | GPU stack |
+| `SSRA_WEB_PORT` | Public page. | integer | GPU stack |
+| `SSRA_CONSOLE_PORT` | Staff console. | integer | GPU stack |
+| `SSRA_API_PORT` | Core API. | integer | GPU stack |
+| `SSRA_API_PUBLIC_PORT` | Core API, second port. | integer | GPU stack |
+| `SSRA_RUNTIME_PORT` | Runtime. | integer | GPU stack |
+| `SSRA_ORPHEUS_PORT` | Speech output. | integer | GPU stack |
+| `SSRA_SUNFLOWER_PORT` | Text model. | integer | GPU stack |
+| `SSRA_SUNFLOWER_FP8_PORT` | Text model on a GPU. | integer | GPU stack |
+| `SSRA_REASONER_PORT` | Second text model. | integer | GPU stack |
+| `POSTGRES_PORT` | Database. | integer | GPU stack |
+| `SSRA_QDRANT_HOST_PORT` | Qdrant. | integer | GPU stack |
+| `SSRA_VALKEY_HOST_PORT` | Valkey. | integer | GPU stack |
+| `SSRA_EDGE_PORT` | nginx, the entrance of the base and production stack. | integer | base stack, production stack |
+
+### Models and graphics cards of the GPU stack
+
+| Setting | What it does | Values | Works in |
+|---|---|---|---|
+| `HF_HOME` | Folder with downloaded models. |  | GPU stack |
+| `SSRA_HF_CACHE_DIR` | The same folder, as the containers mount it. |  | GPU stack |
+| `HF_HUB_OFFLINE` | Models are read from the folder and never downloaded. The production stack always sets it. | switch | GPU stack |
+| `TRANSFORMERS_OFFLINE` | The same, for the transformers library. | switch | GPU stack |
+| `LLM_BACKEND` | Server that runs the text model. |  | GPU stack |
+| `LLM_MODEL` | Model name that the GPU stack gives to the gateway. |  | GPU stack |
+| `VLLM_BASE_URL` | Address of the text model in the GPU stack. | address | GPU stack |
+| `REASONER_BASE_URL` | Address of the second text model. | address | GPU stack |
+| `SSRA_ENABLE_THINKING` | Lets the second model think before it answers. | switch | GPU stack |
+| `SSRA_GPU_DEVICE_ID` | Graphics card of the speech recognition. | integer | GPU stack |
+| `SUNFLOWER_GPU_ID` | Graphics card of the text model. | integer | GPU stack |
+| `REASONER_GPU_ID` | Graphics card of the second text model. | integer | GPU stack |
+| `SUNFLOWER_IMAGE` | Image of the text model. |  | GPU stack |
+| `SUNFLOWER_IMAGE_TAG` | Tag of that image. |  | GPU stack |
+| `SUNFLOWER_IMAGE_TARGET` | `runtime` downloads the model once. `embedded` has it in the image. |  | GPU stack, base stack, production stack |
+| `SUNFLOWER_CPUS` | Processors for the text model. | number | GPU stack, base stack, production stack |
+| `SUNFLOWER_MEMORY` | Memory for the text model. |  | GPU stack, base stack, production stack |
+| `SUNFLOWER_MAX_MODEL_LEN` | Longest text that the model reads. | integer | GPU stack, base stack, production stack |
+| `SUNFLOWER_PARALLEL` | Answers that the text model writes at the same time. | integer | GPU stack, base stack |
+| `SUNFLOWER_THREADS` | Processor threads of the text model, or `auto`. |  | GPU stack, base stack |
+| `SUNFLOWER_LOCAL_MODEL_DIR` | Folder of the full model for `--profile vllm-fp8`. |  | GPU stack |
+| `SUNFLOWER_QUANTIZATION` | Number format of that model. |  | GPU stack |
+| `SUNFLOWER_KV_CACHE_DTYPE` | Number format of its cache. |  | GPU stack |
+| `SUNFLOWER_VLLM_MAX_MODEL_LEN` | Longest text that it reads. | integer | GPU stack |
+| `SUNFLOWER_GPU_MEM_UTIL` | Share of the graphics memory that it may use. | number | GPU stack |
+| `SUNFLOWER_MAX_NUM_SEQS` | Answers that it writes at the same time. | integer | GPU stack |
+| `REASONER_MODEL` | Name of the second text model. |  | GPU stack |
+| `REASONER_LOCAL_MODEL_DIR` | Its folder. |  | GPU stack |
+| `REASONER_DTYPE` | Its number format. |  | GPU stack |
+| `REASONER_KV_CACHE_DTYPE` | Number format of its cache. |  | GPU stack |
+| `REASONER_MAX_MODEL_LEN` | Longest text that it reads. | integer | GPU stack |
+| `REASONER_GPU_MEM_UTIL` | Share of the graphics memory that it may use. | number | GPU stack |
+| `REASONER_MAX_NUM_SEQS` | Answers that it writes at the same time. | integer | GPU stack |
+| `WHISPER_SALT_MODEL` | Speech recognition model of the GPU stack. |  | GPU stack |
+| `ORPHEUS_CPUS` | Processors for the speech output. | number | GPU stack |
+| `ORPHEUS_MEMORY` | Memory for the speech output. |  | GPU stack |
+| `SSRA_ORPHEUS_BUILD_TARGET` | Build target of the speech output image. |  | GPU stack |

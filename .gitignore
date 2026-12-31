@@ -25,6 +25,7 @@ test-results/
 .env.*
 infra/compose/.env
 !.env.example
+!.env.production.example
 *.pem
 *.key
 

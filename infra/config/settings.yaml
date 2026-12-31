@@ -1,0 +1,306 @@
+# Every setting that a person can choose, in one place (ADR-049).
+# `task gen` writes .env.example, .env.production.example and docs/runbooks/configuration.md from it.
+#
+# what        what it does, for the person who sets it
+# kind        choice | switch | integer | number | url | secret | text (default: text)
+# local       value in .env.example, for the local stack
+# production  `required`, or the value in .env.production.example. Left out: the default is right.
+# space       value for the Hugging Face Space dashboard, or `optional`
+# decision    open question that SSRA has to answer before production may use it
+# danger      switch value that production refuses
+
+groups:
+  - title: Mode and logs
+    settings:
+      SSRA_RUNTIME_MODE: {kind: choice, values: [production, reference], space: reference, what: "`reference` serves synthetic data for tests and the public demo. Anything else, also a missing value, is production, which stays closed until it is approved. The Compose files set it, so it has no place in `.env`."}
+      SSRA_ENV: {kind: choice, values: [development, staging, production], local: development, what: "Name of the environment. A name other than development switches the production start-up checks on."}
+      APP_ENV: {kind: choice, values: [development, staging, production], local: development, what: "Used when `SSRA_ENV` is empty."}
+      SSRA_SOVEREIGN_MODE: {kind: switch, local: "true", what: "Refuses to start with keys of cloud AI services, or with model addresses outside the local network. The production stack always sets it."}
+      LOG_FORMAT: {kind: choice, values: [json, text], local: json, production: json, space: json, what: "`json` keeps thread, trace and audit ids in each line."}
+      LOG_LEVEL: {kind: choice, values: [DEBUG, INFO, WARNING, ERROR], local: INFO, production: INFO, space: optional, what: "Least important kind of message that is logged."}
+      OTEL_EXPORTER_OTLP_ENDPOINT: {kind: url, what: "Collector for traces and metrics. The production stack sets its own."}
+      OTEL_INSTRUMENTATION_GENAI_CAPTURE_CONTENT: {kind: choice, values: [NO_CONTENT], local: NO_CONTENT, production: NO_CONTENT, what: "Keeps questions and answers out of traces."}
+      STORE_RAW_PROMPTS: {kind: switch, danger: "true", what: "Would store questions unmasked. Production refuses it."}
+      SSRA_ALERTMANAGER_WEBHOOK_FILE: {production: required, what: "File with the address that receives alerts. Without it nobody is told."}
+
+  - title: Passwords and keys
+    note: "Never commit these. `python tools/configure.py secrets DIR` makes the random ones. Give the file form (`NAME_FILE`) where there is one."
+    settings:
+      POSTGRES_PASSWORD: {kind: secret, local: "", production: required, file: SSRA_POSTGRES_PASSWORD_FILE, generate: true, what: "Password of the database."}
+      KEYCLOAK_ADMIN_PASSWORD: {kind: secret, local: "", production: required, file: SSRA_KEYCLOAK_ADMIN_PASSWORD_FILE, generate: true, what: "First administrator of the sign-in service. Replace that account by personal ones after the first start."}
+      SSRA_CONFIRM_HMAC_SECRET: {kind: secret, production: required, file: SSRA_CONFIRM_HMAC_SECRET_FILE, generate: true, what: "Signs the confirmation of an action."}
+      SSRA_FLAG_HMAC_SECRET: {kind: secret, production: required, file: SSRA_FLAG_HMAC_SECRET_FILE, generate: true, what: "Signs changes of feature flags."}
+      SSRA_TOKEN_EXCHANGE_SECRET: {kind: secret, production: required, file: SSRA_TOKEN_EXCHANGE_SECRET_FILE, generate: true, what: "Signs the short tokens for tools."}
+      SSRA_CHANNEL_WEBHOOK_SECRET: {kind: secret, production: required, file: SSRA_CHANNEL_WEBHOOK_SECRET_FILE, generate: true, what: "Checks that a message really comes from the channel provider."}
+      SSRA_METRICS_TOKEN: {kind: secret, production: required, file: SSRA_METRICS_TOKEN_FILE, generate: true, what: "Needed to read `/metrics`."}
+      METRICS_TOKEN: {kind: secret, what: "Older name of `SSRA_METRICS_TOKEN`."}
+      SSRA_GATEWAY_INTERNAL_TOKEN: {kind: secret, production: required, file: SSRA_GATEWAY_INTERNAL_TOKEN_FILE, generate: true, what: "The runtime shows it to the gateway."}
+      SSRA_OIDC_SIGNING_PRIVATE_KEY_PEM: {kind: secret, production: required, file: SSRA_OIDC_SIGNING_PRIVATE_KEY_PEM_FILE, generate: pem, what: "Private key with which the web server signs in to the sign-in service."}
+      SSRA_OPENBAO_TRANSIT_KEY: {kind: secret, production: required, file: SSRA_OPENBAO_TRANSIT_KEY_FILE, generate: true, what: "Encrypts fields when no OpenBao server is used."}
+      OPENBAO_TOKEN: {kind: secret, file: SSRA_OPENBAO_TOKEN_FILE, production: required, what: "Token for the OpenBao server. OpenBao issues it."}
+      SSRA_VALKEY_PASSWORD: {kind: secret, file: SSRA_VALKEY_PASSWORD_FILE, production: required, generate: true, what: "Password for Valkey. The same password must be in the access list."}
+      SSRA_VALKEY_ACL_FILE: {production: required, what: "Access list of Valkey."}
+      SSRA_AUDIT_HMAC_KEY: {kind: secret, generate: true, what: "Signs the digests of turns in the log."}
+      SSRA_VOICE_CARRYOVER_HMAC_KEY: {kind: secret, generate: true, what: "Signs the link that continues a call as text. Without it that link is off."}
+      OPENBAO_ADDR: {kind: url, production: "https://openbao:8200", what: "Address of the OpenBao server."}
+      SSRA_PKI_DIR: {production: /run/ssra-pki, what: "Folder with the certificates of the internal services."}
+
+  - title: Answers and the text model
+    settings:
+      SSRA_LLM_COMPOSE_MODE: {kind: choice, values: ["off", rephrase], local: "off", production: "off", space: "off", decision: OQ-018, what: "`off` answers word for word from the approved source. `rephrase` lets the model word the answer. A check of words cannot prove that the meaning is kept."}
+      SSRA_LLM_GATEWAY_URL: {kind: url, what: "Address of the gateway for the text model. The GPU stack sets it. Without it no model is asked."}
+      SSRA_LLM_UPSTREAM_URL: {kind: url, what: "Where the gateway finds the text model."}
+      SSRA_LLM_UPSTREAM_API_KEY: {kind: secret, what: "Key that the gateway shows to the text model."}
+      SSRA_LLM_MODEL: {what: "Name of the text model."}
+      SSRA_LLM_TIMEOUT_SECONDS: {kind: number, local: "9", what: "How long an answer may wait for the model."}
+      SSRA_LLM_UPSTREAM_TIMEOUT_SECONDS: {kind: number, what: "How long the gateway waits for the model."}
+      SSRA_LLM_MAX_TOKENS: {kind: integer, local: "256", what: "Longest model answer that the runtime asks for."}
+      SSRA_LLM_MAX_TOKENS_CAP: {kind: integer, what: "Longest model answer that the gateway allows."}
+      SSRA_LLM_INPUT_COST_PER_1K_USD: {kind: number, what: "Price of 1,000 tokens read. At 0, the spending limit never stops anything."}
+      SSRA_LLM_OUTPUT_COST_PER_1K_USD: {kind: number, what: "Price of 1,000 tokens written."}
+      SSRA_LLM_UNVERIFIED_LOCALES: {local: "", what: "Languages in which model answers are kept although nothing can check them, such as `din,bfa`."}
+      LLM_TRUST_REMOTE_CODE: {kind: switch, danger: "true", what: "Would run code that comes with a model. Production refuses it."}
+      SSRA_GATEWAY_ROUTES_FILE: {what: "List of routes of the gateway."}
+
+  - title: Check of the found sections (ADR-041)
+    note: "Read `docs/runbooks/tax-ontology-and-evidence-decisions.md` first."
+    settings:
+      SSRA_DECISION_MODE: {kind: choice, values: ["off", shadow, enforce], local: "off", production: "off", space: "off", decision: OQ-026, what: "`shadow` only logs what the check would do. `enforce` lets it drop or reorder sections."}
+      SSRA_DECISION_GATEWAY_URL: {kind: url, local: "", what: "Address of the gateway for the check."}
+      SSRA_DECISION_UPSTREAM_URL: {kind: url, local: "", what: "Where the gateway finds the decision model."}
+      SSRA_DECISION_ALLOW_HOSTED: {kind: switch, decision: OQ-004, what: "`1` allows a decision model outside the local network. Questions then leave the country."}
+      SSRA_DECISION_MODEL: {what: "Name of the decision model."}
+      SSRA_DECISION_LOCALES: {what: "Languages whose questions are checked."}
+      SSRA_DECISION_TIMEOUT_SECONDS: {kind: number, what: "How long an answer may wait for the check."}
+      SSRA_DECISION_UPSTREAM_API_KEY: {kind: secret, file: SSRA_DECISION_UPSTREAM_API_KEY_FILE, what: "Key of the decision service."}
+
+  - title: Tools that act for a taxpayer
+    settings:
+      SSRA_ENABLE_UPSTREAM_T3_TCC: {kind: choice, values: ["0", "1"], decision: OQ-001, what: "`1` opens requests for a tax clearance certificate."}
+      SSRA_ENABLE_UPSTREAM_T3_PAYMENT_REF: {kind: choice, values: ["0", "1"], decision: OQ-006, what: "`1` opens the making of payment references."}
+      SSRA_MCP_TRANSPORT: {kind: choice, values: [http], what: "`http` sends tool calls through the gateway."}
+      SSRA_AGENTGATEWAY_URL: {kind: url, what: "Address of the gateway for tool calls."}
+
+  - title: Voice
+    settings:
+      SSRA_LOCAL_ASR_URL: {kind: url, what: "Speech recognition in the local network."}
+      SSRA_LOCAL_ASR_TIMEOUT_SECONDS: {kind: number, what: "How long to wait for it."}
+      SSRA_LOCAL_TTS_URL: {kind: url, what: "Speech output in the local network."}
+      SSRA_LOCAL_TTS_TIMEOUT_SECONDS: {kind: number, what: "How long to wait for it."}
+      ORPHEUS_TTS_URL: {kind: url, what: "Older name for the speech output, used when `SSRA_LOCAL_TTS_URL` is empty."}
+      SSRA_LOCAL_TTS_TIER2_ENABLED: {kind: switch, space: optional, what: "`0` leaves the second speech output out of the Space."}
+      SSRA_LOCAL_TTS_TIER2_URL: {kind: url, what: "Second speech output, for when the first one fails."}
+      SSRA_LOCAL_TTS_TIER2_TIMEOUT_SECONDS: {kind: number, what: "How long to wait for it."}
+      SSRA_VOICE_SESSION_IDLE_TTL_SECONDS: {kind: number, what: "Ends a call after this time without a word."}
+      SSRA_ASR_MAX_AUDIO_SECONDS: {kind: number, space: optional, what: "Longest recording that is accepted."}
+      SSRA_ASR_ENABLED: {kind: switch, space: optional, what: "`0` leaves the local speech recognition out of the Space."}
+      SSRA_LOCAL_TTS_ENABLED: {kind: switch, space: optional, what: "`0` leaves the local speech output out of the Space."}
+      SSRA_SUNFLOWER_ENABLED: {kind: switch, space: optional, what: "`0` leaves the text model out of the Space."}
+      SSRA_ORPHEUS_2VCPU_MAX_CHARS: {space: optional, what: "Longest text that the speech model reads on a small machine: a number, or `auto`."}
+
+  - title: Speech in the cloud, only when the local speech fails
+    note: "Recordings and texts leave the country. The production stack does not pass these names on, so this stays off there (OQ-004)."
+    settings:
+      FLAG_CLOUDFLARE_FALLBACK: {kind: switch, local: "false", space: optional, decision: OQ-004, what: "Switches the cloud speech on."}
+      SSRA_OQ004_CLOUD_SPEECH_APPROVED: {kind: switch, decision: OQ-004, what: "Says that SSRA has approved the cloud speech."}
+      CLOUDFLARE_ACCOUNT_ID: {space: optional, what: "Cloudflare account."}
+      CLOUDFLARE_API_TOKEN: {kind: secret, space: optional, what: "Token for that account."}
+      CF_AIG_GATEWAY: {space: optional, what: "Name of the Cloudflare AI gateway."}
+      CF_AIG_TOKEN: {kind: secret, space: optional, what: "Token for that gateway."}
+      CF_ALLOW_DIRECT_REST_FALLBACK: {kind: switch, space: optional, what: "Allows calls that go around that gateway."}
+      CF_NEURON_DAILY_BUDGET: {kind: integer, space: optional, what: "Units of cloud speech for one day."}
+      STT_FALLBACK_BACKEND: {space: optional, what: "Service for speech recognition."}
+      STT_FALLBACK_MODEL: {space: optional, what: "First model for speech recognition."}
+      STT_FALLBACK_MODEL_2: {space: optional, what: "Second model for speech recognition."}
+      TTS_FALLBACK_BACKEND: {space: optional, what: "Service for speech output."}
+      TTS_FALLBACK_MODEL: {space: optional, what: "First model for speech output."}
+      TTS_FALLBACK_MODEL_2: {space: optional, what: "Second model for speech output."}
+      GEMINI_API_KEY: {kind: secret, space: optional, what: "Last resort for speech on the public demo."}
+
+  - title: Sign-in, consoles and web pages
+    settings:
+      KC_HOSTNAME: {kind: url, local: "https://sso.ssra.gov.ss", production: "https://sso.ssra.gov.ss", decision: OQ-014, what: "Public address of the sign-in service."}
+      KC_BOOTSTRAP_ADMIN_USERNAME: {local: admin, production: required, what: "Name of the first administrator."}
+      KC_BOOTSTRAP_ADMIN_PASSWORD: {kind: secret, what: "Replaces `KEYCLOAK_ADMIN_PASSWORD` when it is set."}
+      KEYCLOAK_ADMIN: {local: admin, what: "Older name for the first administrator."}
+      KEYCLOAK_LOGOUT_PUBLIC_KEY: {what: "Public key with which the web server checks a sign-out that the sign-in service sends."}
+      INTERNAL_API_URL: {kind: url, local: "http://ssra-api:8000", what: "Where the web server finds the core API."}
+      INTERNAL_RUNTIME_URL: {kind: url, local: "http://ssra-agent-runtime:8001", what: "Where the web server finds the runtime."}
+      PUBLIC_WEB_URL: {kind: url, what: "Address of the public page, for links in the staff console."}
+      NEXT_PUBLIC_WEB_URL: {kind: url, what: "Older name of `PUBLIC_WEB_URL`."}
+      SSRA_HF_SPACE_EMBED: {kind: switch, space: "1", what: "Allows huggingface.co to show the page in a frame."}
+      SSRA_KEYCLOAK_USERS_FILE: {what: "Demo accounts, in reference mode only."}
+      SSRA_CONSOLE_USERS_FILE: {what: "Demo accounts of the staff console, in reference mode only."}
+      SSRA_REVOCATION_STORE_PATH: {what: "File that remembers sessions that were ended."}
+      SSRA_FEATURE_FLAGS_OVERRIDE_FILE: {what: "Signed changes of the feature flags in `ai/policies/feature-flags.yaml`."}
+
+  - title: Data stores
+    settings:
+      POSTGRES_USER: {local: ssra, what: "User of the database."}
+      POSTGRES_DB: {local: ssra_cx, what: "Name of the database."}
+      SSRA_POSTGRES_IMAGE: {local: "bsms-postgres:18-pgaudit", what: "Database image of the GPU stack."}
+      SSRA_MEMORY_VECTOR_BACKEND: {local: qdrant, what: "Store for vectors."}
+      SSRA_QDRANT_URL: {kind: url, local: "http://ssra-qdrant:6333", what: "Address of Qdrant."}
+      SSRA_REDIS_URL: {local: "redis://ssra-valkey:6379/0", what: "Address of Valkey in the GPU stack."}
+      SSRA_VALKEY_URL: {what: "Address of Valkey. Confirmations and tokens can be used once only across several processes when it is set. The production stack sets it."}
+      SSRA_AUDIT_LOG_PATH: {what: "File of the audit log. Without it the log is lost at a restart."}
+      WAL_ARCHIVE_S3_BUCKET: {decision: OQ-003, what: "Has no effect yet. It is meant for copies of the database log outside this computer. Today the log stays on two volumes of the same computer."}
+
+  - title: Ports on this computer
+    settings:
+      SSRA_NGROK_PORT: {kind: integer, local: "3032", what: "Public page, for a tunnel."}
+      SSRA_WEB_PORT: {kind: integer, local: "3033", what: "Public page."}
+      SSRA_CONSOLE_PORT: {kind: integer, local: "3034", what: "Staff console."}
+      SSRA_API_PORT: {kind: integer, local: "18000", what: "Core API."}
+      SSRA_API_PUBLIC_PORT: {kind: integer, local: "8083", what: "Core API, second port."}
+      SSRA_RUNTIME_PORT: {kind: integer, local: "18001", what: "Runtime."}
+      SSRA_ORPHEUS_PORT: {kind: integer, local: "18100", what: "Speech output."}
+      SSRA_SUNFLOWER_PORT: {kind: integer, local: "8011", what: "Text model."}
+      SSRA_SUNFLOWER_FP8_PORT: {kind: integer, local: "8013", what: "Text model on a GPU."}
+      SSRA_REASONER_PORT: {kind: integer, local: "8012", what: "Second text model."}
+      POSTGRES_PORT: {kind: integer, local: "25432", what: "Database."}
+      SSRA_QDRANT_HOST_PORT: {kind: integer, local: "26333", what: "Qdrant."}
+      SSRA_VALKEY_HOST_PORT: {kind: integer, local: "26379", what: "Valkey."}
+      SSRA_EDGE_PORT: {kind: integer, local: "8443", production: "8443", what: "nginx, the entrance of the base and production stack."}
+
+  - title: Models and graphics cards of the GPU stack
+    settings:
+      HF_HOME: {local: /home/developer/huggingface_cache, what: "Folder with downloaded models."}
+      SSRA_HF_CACHE_DIR: {local: /home/developer/huggingface_cache, what: "The same folder, as the containers mount it."}
+      HF_HUB_OFFLINE: {kind: switch, local: "1", what: "Models are read from the folder and never downloaded. The production stack always sets it."}
+      TRANSFORMERS_OFFLINE: {kind: switch, local: "1", what: "The same, for the transformers library."}
+      LLM_BACKEND: {local: vllm, what: "Server that runs the text model."}
+      LLM_MODEL: {what: "Model name that the GPU stack gives to the gateway."}
+      VLLM_BASE_URL: {kind: url, what: "Address of the text model in the GPU stack."}
+      REASONER_BASE_URL: {kind: url, what: "Address of the second text model."}
+      SSRA_ENABLE_THINKING: {kind: switch, what: "Lets the second model think before it answers."}
+      SSRA_GPU_DEVICE_ID: {kind: integer, local: "2", what: "Graphics card of the speech recognition."}
+      SUNFLOWER_GPU_ID: {kind: integer, local: "4", what: "Graphics card of the text model."}
+      REASONER_GPU_ID: {kind: integer, local: "7", what: "Graphics card of the second text model."}
+      SUNFLOWER_IMAGE: {local: ssra-sunflower-llm, what: "Image of the text model."}
+      SUNFLOWER_IMAGE_TAG: {local: local, what: "Tag of that image."}
+      SUNFLOWER_IMAGE_TARGET: {local: runtime, what: "`runtime` downloads the model once. `embedded` has it in the image."}
+      SUNFLOWER_CPUS: {kind: number, local: "8.0", what: "Processors for the text model."}
+      SUNFLOWER_MEMORY: {local: 16G, what: "Memory for the text model."}
+      SUNFLOWER_MAX_MODEL_LEN: {kind: integer, local: "8192", what: "Longest text that the model reads."}
+      SUNFLOWER_PARALLEL: {kind: integer, what: "Answers that the text model writes at the same time."}
+      SUNFLOWER_THREADS: {what: "Processor threads of the text model, or `auto`."}
+      SUNFLOWER_LOCAL_MODEL_DIR: {what: "Folder of the full model for `--profile vllm-fp8`."}
+      SUNFLOWER_QUANTIZATION: {what: "Number format of that model."}
+      SUNFLOWER_KV_CACHE_DTYPE: {what: "Number format of its cache."}
+      SUNFLOWER_VLLM_MAX_MODEL_LEN: {kind: integer, what: "Longest text that it reads."}
+      SUNFLOWER_GPU_MEM_UTIL: {kind: number, what: "Share of the graphics memory that it may use."}
+      SUNFLOWER_MAX_NUM_SEQS: {kind: integer, what: "Answers that it writes at the same time."}
+      REASONER_MODEL: {what: "Name of the second text model."}
+      REASONER_LOCAL_MODEL_DIR: {what: "Its folder."}
+      REASONER_DTYPE: {what: "Its number format."}
+      REASONER_KV_CACHE_DTYPE: {what: "Number format of its cache."}
+      REASONER_MAX_MODEL_LEN: {kind: integer, what: "Longest text that it reads."}
+      REASONER_GPU_MEM_UTIL: {kind: number, what: "Share of the graphics memory that it may use."}
+      REASONER_MAX_NUM_SEQS: {kind: integer, what: "Answers that it writes at the same time."}
+      WHISPER_SALT_MODEL: {what: "Speech recognition model of the GPU stack."}
+      ORPHEUS_CPUS: {kind: number, what: "Processors for the speech output."}
+      ORPHEUS_MEMORY: {what: "Memory for the speech output."}
+      SSRA_ORPHEUS_BUILD_TARGET: {what: "Build target of the speech output image."}
+
+# Names that our images and start scripts set for themselves. Change them in the image, not in a .env file.
+set_by_the_images:
+  - APP_VERSION
+  - METRICS_MAX_SERIES_PER_METRIC
+  - OPENBAO_TOKEN_FILE
+  - ORPHEUS_API_KEY_FILE
+  - ORPHEUS_BATCH_SIZE
+  - ORPHEUS_BATCH_THREADS
+  - ORPHEUS_CACHE_RAM_MIB
+  - ORPHEUS_CORS_ORIGINS
+  - ORPHEUS_FLASH_ATTN
+  - ORPHEUS_HTTP_THREADS
+  - ORPHEUS_KEY_FILE
+  - ORPHEUS_KV_CACHE_TYPE
+  - ORPHEUS_LD_LIBRARY_PATH
+  - ORPHEUS_LLAMA_HOST
+  - ORPHEUS_LLAMA_PORT
+  - ORPHEUS_MAX_MODEL_LEN
+  - ORPHEUS_MODEL
+  - ORPHEUS_MODEL_PATH
+  - ORPHEUS_PARALLEL
+  - ORPHEUS_POLL
+  - ORPHEUS_REPO
+  - ORPHEUS_REVISION
+  - ORPHEUS_SERVER_BIN
+  - ORPHEUS_SLOT_PROMPT_SIMILARITY
+  - ORPHEUS_THREADS
+  - ORPHEUS_UBATCH_SIZE
+  - OTEL_EXPORTER_OTLP_CERTIFICATE
+  - OTEL_EXPORTER_OTLP_CLIENT_CERTIFICATE
+  - OTEL_EXPORTER_OTLP_CLIENT_KEY
+  - OTEL_SERVICE_NAME
+  - SOVEREIGN_MODE
+  - SPEECHT5_DIR
+  - SPEECHT5_REPO
+  - SPEECHT5_REVISION
+  - SPEECHT5_THREADS
+  - SSRA_ASR_BEAM_SIZE
+  - SSRA_ASR_COMPUTE_TYPE
+  - SSRA_ASR_CPU_THREADS
+  - SSRA_ASR_DEVICE
+  - SSRA_ASR_HOST
+  - SSRA_ASR_MAX_AUDIO_BYTES
+  - SSRA_ASR_MAX_NEW_TOKENS
+  - SSRA_ASR_MODEL
+  - SSRA_ASR_PORT
+  - SSRA_ASR_REVISION
+  - SSRA_ASR_VAD_MIN_SILENCE_MS
+  - SSRA_ASR_VAD_SPEECH_PAD_MS
+  - SSRA_DEPLOYMENT_STAGE
+  - SSRA_LLM_TIMEOUT_COOLDOWN_SECONDS
+  - SSRA_SPEECHT5_CHUNK_MAX_CHARS
+  - SSRA_SPEECHT5_CPU_THREADS
+  - SSRA_SPEECHT5_HOST
+  - SSRA_SPEECHT5_MAX_BODY_BYTES
+  - SSRA_SPEECHT5_MAX_CHARS
+  - SSRA_SPEECHT5_MIN_RAW_RMS
+  - SSRA_SPEECHT5_MIN_RMS
+  - SSRA_SPEECHT5_MODEL_DIR
+  - SSRA_SPEECHT5_PORT
+  - SSRA_SPEECHT5_TIMEOUT_SECONDS
+  - SSRA_TTS_CHUNK_MAX_CHARS
+  - SSRA_TTS_CPU_THREADS
+  - SSRA_TTS_HOST
+  - SSRA_TTS_LLAMA_API_KEY
+  - SSRA_TTS_LLAMA_API_KEY_FILE
+  - SSRA_TTS_LLAMA_HOST
+  - SSRA_TTS_LLAMA_PORT
+  - SSRA_TTS_LLAMA_TIMEOUT_SECONDS
+  - SSRA_TTS_MAX_BODY_BYTES
+  - SSRA_TTS_MAX_CHARS
+  - SSRA_TTS_MAX_TOKENS
+  - SSRA_TTS_MIN_RMS
+  - SSRA_TTS_PORT
+  - SSRA_TTS_SNAC_ONNX_PATH
+  - SSRA_VALKEY_CA_FILE
+  - SSRA_VALKEY_CLIENT_CERT_FILE
+  - SSRA_VALKEY_CLIENT_KEY_FILE
+  - SSRA_VALKEY_USERNAME
+  - SUNFLOWER_API_KEY_FILE
+  - SUNFLOWER_BATCH_SIZE
+  - SUNFLOWER_BATCH_THREADS
+  - SUNFLOWER_CACHE_RAM_MIB
+  - SUNFLOWER_CORS_ORIGINS
+  - SUNFLOWER_FLASH_ATTN
+  - SUNFLOWER_HOST
+  - SUNFLOWER_HTTP_THREADS
+  - SUNFLOWER_KEY_FILE
+  - SUNFLOWER_KV_CACHE_TYPE
+  - SUNFLOWER_LD_LIBRARY_PATH
+  - SUNFLOWER_MODEL
+  - SUNFLOWER_MODEL_PATH
+  - SUNFLOWER_POLL
+  - SUNFLOWER_PORT
+  - SUNFLOWER_REASONING
+  - SUNFLOWER_SERVER_BIN
+  - SUNFLOWER_SLOT_PROMPT_SIMILARITY
+  - SUNFLOWER_UBATCH_SIZE
+
+# Production stays closed until SSRA has answered these. `tools/configure.py check` names them.
+production_waits_for: [OQ-001, OQ-003, OQ-005, OQ-009, OQ-010, OQ-014, OQ-015, OQ-016, OQ-018]

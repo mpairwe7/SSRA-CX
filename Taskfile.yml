@@ -13,15 +13,26 @@ tasks:
       - task --list
 
   gen:
-    desc: Generate Pydantic v2, TypeScript, Zod 4 schemas, OpenAPI client, ingested corpus snapshot manifest, CycloneDX SBOM, SLSA v1.0 provenance, and SARIF v2.1.0 security telemetry
+    desc: Generate settings templates and their reference page, Pydantic v2, TypeScript, Zod 4 schemas, OpenAPI client, ingested corpus snapshot manifest, CycloneDX SBOM, SLSA v1.0 provenance, and SARIF v2.1.0 security telemetry
     cmds:
       - uv run python tools/codegen/generate_contracts.py
       - uv run python tools/codegen/export_openapi.py
       - uv run python tools/ingest_public_corpus.py
       - uv run python tools/generate_mcp_tool_lock.py
       - uv run python tools/build_design_tokens.py
+      - uv run python tools/configure.py generate
       - uv run python tools/generate_sbom.py
       - uv run python tools/run_sast_dast_sec_pipeline.py --emit-sarif
+
+  settings:init:
+    desc: Write .env for the local stack with random passwords; an existing .env stays as it is
+    cmds:
+      - uv run python tools/configure.py init
+
+  settings:check:
+    desc: Name what is wrong in a settings file, e.g. `task settings:check -- --target production --env-file .env.production`
+    cmds:
+      - uv run python tools/configure.py check {{.CLI_ARGS}}
 
   lint:
     desc: Run Ruff, basedpyright (strict), import-linter, JSON Schema validation, SAST/DAST/CI-model verification, gitleaks, Biome, and TypeScript tsc

@@ -137,6 +137,8 @@ services:
       - /tmp:rw,noexec,nosuid,size=64m
     environment:
       SSRA_RUNTIME_MODE: reference
+      LOG_FORMAT: ${LOG_FORMAT:-json}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
       SSRA_METRICS_TOKEN: ${SSRA_METRICS_TOKEN:-}
     ports:
       - "127.0.0.1:8000:8000"
@@ -177,6 +179,8 @@ services:
       - /tmp:rw,noexec,nosuid,size=32m
     environment:
       SSRA_RUNTIME_MODE: reference
+      LOG_FORMAT: ${LOG_FORMAT:-json}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
       SSRA_GATEWAY_INTERNAL_TOKEN: ${SSRA_GATEWAY_INTERNAL_TOKEN:-}
       SSRA_GATEWAY_ROUTES_FILE: /etc/agentgateway/routes.yaml
       SSRA_LLM_UPSTREAM_URL: ${SSRA_LLM_UPSTREAM_URL:-http://sunflower-llm:8001/v1}
@@ -209,6 +213,8 @@ services:
       - /tmp:rw,noexec,nosuid,size=64m
     environment:
       SSRA_RUNTIME_MODE: reference
+      LOG_FORMAT: ${LOG_FORMAT:-json}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
       # ADR-0032: agentgateway LLM route (e.g. http://agentgateway:8090/v1). Empty keeps answers
       # retrieval-only; the GPU stack (docker-compose.gpu.yml) sets it by default.
       SSRA_LLM_GATEWAY_URL: ${SSRA_LLM_GATEWAY_URL:-}
@@ -253,6 +259,8 @@ services:
       - /tmp:rw,noexec,nosuid,size=64m
     environment:
       SSRA_RUNTIME_MODE: reference
+      LOG_FORMAT: ${LOG_FORMAT:-json}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
     ports:
       - "127.0.0.1:8002:8002"
     networks:
