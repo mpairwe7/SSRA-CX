@@ -51,6 +51,12 @@ _STRONG_TRIGRAM_ONLY_SIMILARITY = 0.38
 _MIN_BM25_RELEVANCE = 1.15
 _STRONG_BM25_RELEVANCE = 2.6
 
+# A question that shows no sign of tax ("How do I open a bank account?") shares a few words with some
+# section by chance. Below the first value it gets no answer. Below the second the answer says that it
+# holds only for tax. Measured on the development questions (ADR-042).
+_MIN_RELEVANCE_IF_SUBJECT_UNCLEAR = 5.0
+_CLEAR_RELEVANCE = 9.0
+
 # Rank bonus for a section the ontology names as evidence for a topic in the question (ADR-041).
 _TOPIC_RANK_BOOST = 8.0
 
@@ -163,6 +169,8 @@ class KnowledgeSearchResult:
     cross_ref_anchors: tuple[str, ...] = ()
     linked_topics: tuple[str, ...] = ()
     unsourced_topic: bool = False
+    subject_unclear: bool = False
+    """Nothing in the question shows that it is about tax, and the match is not strong either."""
 
 
 def compute_query_lexical_alpha(query: str) -> float:
@@ -683,6 +691,7 @@ class KnowledgeCorpusAdapter:
         top_k: int = 3,
         as_of: date | None = None,
         audience: str = "PUBLIC",
+        subject_is_known: bool = False,
     ) -> KnowledgeSearchResult:
         """Execute BM25F + DBSF/Dynamic-Alpha RRF + Compound Query Decomposition + CRAwLeR + CRAG grading."""
         target_date = as_of or juba_today()
@@ -752,6 +761,9 @@ class KnowledgeCorpusAdapter:
                 rank_boost_map[cid] = max(rank_boost_map.get(cid, 0.0), boost_map.get(cid, 0.0))
                 by_id[cid] = item
 
+        subject_unclear = not subject_is_known and self._ontology.is_subject_unclear(
+            bounded_query, language=language
+        )
         if not by_id:
             return KnowledgeSearchResult(
                 results=[],
@@ -762,6 +774,7 @@ class KnowledgeCorpusAdapter:
                 lexical_alpha=alpha,
                 decomposed_subqueries=subqueries if len(subqueries) > 1 else (),
                 linked_topics=linked_topics,
+                subject_unclear=subject_unclear,
             )
 
         # Combine dynamic-alpha RRF + DBSF convex score + bounded ranking signal (anchor_boost ranks qualified candidates only) + bounded locale tie-breaker
@@ -798,12 +811,18 @@ class KnowledgeCorpusAdapter:
         # Calibrated confidence in [0.0, 1.0] combining absolute lexical strength and rank margin
         calibrated_conf = round(1.0 / (1.0 + math.exp(-0.45 * (top_rel - 2.0))), 4)
 
+        subject_unclear = subject_unclear and top_rel < _CLEAR_RELEVANCE
+
         # Corrective RAG (CRAG) sufficiency grade
-        if top_rel >= _STRONG_BM25_RELEVANCE:
-            grade: RetrievalGrade = "CORRECT"
+        if subject_unclear and top_rel < _MIN_RELEVANCE_IF_SUBJECT_UNCLEAR:
+            grade: RetrievalGrade = "INCORRECT"
+        elif top_rel >= _STRONG_BM25_RELEVANCE:
+            grade = "CORRECT"
         elif top_rel >= _MIN_BM25_RELEVANCE:
             grade = "AMBIGUOUS"
         else:
+            grade = "INCORRECT"
+        if grade == "INCORRECT":
             return KnowledgeSearchResult(
                 results=[],
                 retrieval_grade="INCORRECT",
@@ -815,6 +834,7 @@ class KnowledgeCorpusAdapter:
                 lexical_alpha=alpha,
                 decomposed_subqueries=subqueries if len(subqueries) > 1 else (),
                 linked_topics=linked_topics,
+                subject_unclear=subject_unclear,
             )
 
         # One chunk per section first; repeated sections only fill what is left of top_k.
@@ -850,6 +870,7 @@ class KnowledgeCorpusAdapter:
             decomposed_subqueries=subqueries if len(subqueries) > 1 else (),
             cross_ref_anchors=top_item.cross_ref_anchors,
             linked_topics=linked_topics,
+            subject_unclear=subject_unclear,
         )
 
     def search_knowledge(

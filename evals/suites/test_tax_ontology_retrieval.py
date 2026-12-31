@@ -19,6 +19,7 @@ from ssra_mcp_knowledge.ontology import (
 )
 from ssra_mcp_knowledge.server import create_knowledge_mcp_server
 from ssra_runtime.main import SSRAConversationRuntime
+from ssra_runtime.safety_replies import SafetyReply, safety_reply
 from ssra_testing import make_conversation_event
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -92,17 +93,24 @@ def test_a_one_word_phrase_alone_does_not_make_a_question_about_tax() -> None:
     assert _topics("What is the penalty for paying tax late?") == {"penalties-extensions"}
 
 
-def test_off_topic_questions_are_answered_no_more_often_than_before_the_ontology() -> None:
-    """Measured 2026-12-31 through whole turns: 9 of 50 answered, against 12 before the ontology."""
+def test_off_topic_questions_rarely_get_a_tax_answer() -> None:
+    """Measured 2026-12-31 through whole turns (ADR-042): 1 of 50 gets a plain answer, against 9.
+
+    Three more get an answer that opens with "If your question is about tax or customs".
+    """
     runtime = SSRAConversationRuntime()
-    answered = [
-        case["query"]
-        for case in load_off_topic("test")
-        if not runtime.run_turn(
-            make_conversation_event(case["query"], locale=LocaleCode(case["locale"]))
-        ).answer.abstained
-    ]
-    assert len(answered) <= 12, answered
+    plain: list[str] = []
+    conditional: list[str] = []
+    for case in load_off_topic("test"):
+        locale = LocaleCode(case["locale"])
+        answer = runtime.run_turn(make_conversation_event(case["query"], locale=locale)).answer
+        if not answer.abstained:
+            opens_with_a_condition = answer.segments[0].text.startswith(
+                safety_reply(SafetyReply.IF_ABOUT_TAX, locale)
+            )
+            (conditional if opens_with_a_condition else plain).append(case["query"])
+    assert len(plain) <= 2, plain
+    assert len(plain) + len(conditional) <= 6, conditional
 
 
 def test_a_section_repeats_only_after_every_other_section_was_listed() -> None:
@@ -200,3 +208,11 @@ def test_retrieval_on_untuned_everyday_questions_stays_above_the_gate() -> None:
     assert with_ontology.recall_at_3 >= 0.72
     assert with_ontology.abstained >= 9
     assert with_ontology.first > without.first
+
+
+def test_a_question_with_no_match_at_all_is_still_unclear_about_its_subject() -> None:
+    adapter = KnowledgeCorpusAdapter()
+    question = "Where can I buy bread?"
+    assert adapter.search_knowledge_with_diagnostics(query=question).subject_unclear
+    known = adapter.search_knowledge_with_diagnostics(query=question, subject_is_known=True)
+    assert not known.subject_unclear

@@ -49,6 +49,14 @@ test("estimates render only with an approved source and an estimate label", asyn
   await expect(uncited.locator(".gen-kv")).toHaveCount(0);
   await expect(uncited).toContainText("No source cited");
 
+  const duty = await askScenario(page, "synthetic-scenario:customs-estimate");
+  await expect(duty).toContainText("Customs duty estimate");
+  await expect(duty).toContainText("Synthetic sample figures.");
+  await expect(duty.locator(".gen-kv")).toContainText("222");
+
+  const unwarned = await askScenario(page, "synthetic-scenario:customs-estimate-without-warning");
+  await expect(unwarned.locator(".gen-ui-card")).toHaveCount(0);
+
   const unregistered = await askScenario(page, "synthetic-scenario:unregistered-calculator-type");
   await expect(unregistered).toContainText("Synthetic scenario response.");
   await expect(unregistered.locator(".gen-ui-card")).toHaveCount(0);

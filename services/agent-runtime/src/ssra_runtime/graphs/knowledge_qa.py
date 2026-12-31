@@ -321,6 +321,7 @@ def _run_public_tools(
                 "language": locale.value,
                 "top_k": 5,
                 "as_of": as_of_today.isoformat(),
+                "subject_is_known": bool(guided_query) or state.get("tax_subject_known", False),
             },
             auth_level=auth_level,
             subject_ref=subject_ref,
@@ -395,6 +396,7 @@ def _run_public_tools(
         "result_count": len(post_res.chunks),
         "linked_topics": list(kn_art.structured_content.get("linked_topics", [])),
         "unsourced_topic": bool(kn_art.structured_content.get("unsourced_topic", False)),
+        "subject_unclear": bool(kn_art.structured_content.get("subject_unclear", False)),
         "evidence_decision": post_res.evidence_decision,
     }
 

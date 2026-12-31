@@ -34,13 +34,18 @@ from ssra_runtime.nodes.calculator_inputs import (
     split_customs_amounts,
     ssp_input,
 )
-from ssra_runtime.nodes.channel_candidates import find_channel_candidates
+from ssra_runtime.nodes.channel_candidates import (
+    asks_about_a_web_address,
+    find_channel_candidates,
+)
 from ssra_runtime.nodes.language_state import (
     LanguageStateLiteral,
     build_english_router_envelope,
 )
-from ssra_runtime.nodes.officer_requests import asks_for_officer_decision
+from ssra_runtime.nodes.officer_requests import asks_for_officer_decision, asks_what_it_means
 from ssra_runtime.nodes.planner import build_execution_plan
+from ssra_runtime.nodes.scam_reports import reports_a_suspicious_contact
+from ssra_runtime.safety_replies import UNVERIFIED_CONTACT
 from ssra_runtime.state import ConversationGraphState
 
 _RISK_TIERS_FILE = Path(__file__).resolve().parents[5] / "ai" / "policies" / "risk-tiers.yaml"
@@ -438,7 +443,7 @@ def classify_intent_deterministic(
     reading = _read_message_amounts(own_words, hs_codes="CODE" if has_hs_cue else "AMOUNT")
 
     # 1. T4 Human-only intents: waivers, penalty remission, refunds, tax disputes, legal rulings
-    if (
+    if not asks_what_it_means(own_words) and (
         any(
             w in lower
             for w in (
@@ -582,6 +587,7 @@ def classify_intent_deterministic(
             "official ssra government domain",
         )
     ) or _is_suspicious_message(lower)
+    describes_a_scam = not _asks_for_a_new_code(lower) and reports_a_suspicious_contact(own_words)
     is_info_fee_or_receipt = any(
         k in lower
         for k in (
@@ -594,32 +600,50 @@ def classify_intent_deterministic(
         )
     )
     candidates = find_channel_candidates(own_words)
-    if is_explicit_channel_verify or (
-        not is_info_fee_or_receipt
-        and (
-            candidates.is_named
-            or _SOMEBODY_ELSE_RE.search(typed)
-            or not _ASKS_FOR_INFORMATION_RE.search(typed)
+    if describes_a_scam:
+        # The unverified contact outweighs an address in the message: a scam can quote the official
+        # portal, also in "Is this really SSRA?".
+        slots["candidate_channel"] = UNVERIFIED_CONTACT
+        slots["verification_mode"] = "sender"
+        return Intent(
+            intent=IntentName.VERIFY_OFFICIAL_CHANNEL,
+            slots=slots,
+            language=locale,
+            confidence=0.95,
         )
-        and (
-            any(w in lower for w in ("verify whether", "verify if"))
-            or (
-                "official" in lower
-                and any(
-                    k in lower
-                    for k in (
-                        "etax.nra.gov.ss",
-                        "nra.gov.ss",
-                        "eservices.gov.ss",
-                        "boss.gov.ss",
-                        "mofp.gov.ss",
-                        "+211",
-                        "payment portal",
-                        "channel",
-                        "sender",
-                        "account",
-                        "email",
-                        "phone",
+    asks_about_an_address = asks_about_a_web_address(own_words) and not asks_for_officer_decision(
+        own_words
+    )
+    if (
+        is_explicit_channel_verify
+        or asks_about_an_address
+        or (
+            not is_info_fee_or_receipt
+            and (
+                candidates.is_named
+                or _SOMEBODY_ELSE_RE.search(typed)
+                or not _ASKS_FOR_INFORMATION_RE.search(typed)
+            )
+            and (
+                any(w in lower for w in ("verify whether", "verify if"))
+                or (
+                    "official" in lower
+                    and any(
+                        k in lower
+                        for k in (
+                            "etax.nra.gov.ss",
+                            "nra.gov.ss",
+                            "eservices.gov.ss",
+                            "boss.gov.ss",
+                            "mofp.gov.ss",
+                            "+211",
+                            "payment portal",
+                            "channel",
+                            "sender",
+                            "account",
+                            "email",
+                            "phone",
+                        )
                     )
                 )
             )
@@ -1366,11 +1390,13 @@ def understand_node(state: ConversationGraphState) -> dict[str, Any]:
         planner_enabled=planner_enabled,
     )
 
-    channel_candidates = (
-        list(find_channel_candidates(text).identifiers)
-        if intent_obj.intent == IntentName.VERIFY_OFFICIAL_CHANNEL
-        else []
-    )
+    channel_candidates: list[str] = []
+    if intent_obj.intent == IntentName.VERIFY_OFFICIAL_CHANNEL:
+        # Every candidate is looked up, and one unofficial candidate is enough for the warning. So the
+        # contact that the router calls unverified must be among them.
+        routed = str(intent_obj.slots["candidate_channel"])
+        found = find_channel_candidates(text).identifiers
+        channel_candidates = [routed, *(item for item in found if item != routed)]
     return {
         "channel_candidates": channel_candidates,
         "english_router_envelope": router_env,

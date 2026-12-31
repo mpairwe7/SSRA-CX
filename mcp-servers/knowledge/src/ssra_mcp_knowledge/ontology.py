@@ -22,6 +22,7 @@ _REPO_ROOT = Path(__file__).resolve().parents[4]
 ONTOLOGY_JSONLD = _REPO_ROOT / "knowledge" / "ontology" / "tax-topics.jsonld"
 GLOSSARY_YAML = _REPO_ROOT / "ai" / "termbase" / "glossary.yaml"
 
+_MISSPELLED_WORD_CHARS = 5
 _GLOSSARY_LOCALES = ("ar", "pga", "din", "nus", "bfa", "zne", "shk")
 # Digits that belong to a name, such as "form 17A" or "B2B". Any other digit in a label is a figure.
 _DIGITS_IN_A_NAME_RE = re.compile(r"\bform 17a\b|\bb2b\b", flags=re.IGNORECASE)
@@ -93,6 +94,19 @@ def _stems(text: str) -> tuple[str, ...]:
     return tuple(_stem(tok) for tok in tokenize_for_retrieval(text, drop_stopwords=True))
 
 
+def _is_one_letter_off(word: str, other: str) -> bool:
+    """Tell whether one added, missing or wrong letter turns *word* into *other*."""
+    if word == other or abs(len(word) - len(other)) > 1:
+        return word == other
+    start = 0
+    while start < min(len(word), len(other)) and word[start] == other[start]:
+        start += 1
+    end = 0
+    while end < min(len(word), len(other)) - start and word[-1 - end] == other[-1 - end]:
+        end += 1
+    return max(len(word), len(other)) - start - end <= 1
+
+
 def _glossary_labels(entry: dict[str, Any]) -> Iterator[str]:
     """Yield the reviewed local-language names of a glossary term, without the bracketed acronym."""
     for locale in _GLOSSARY_LOCALES:
@@ -145,11 +159,21 @@ class TaxOntology:
     """Validated topics with deterministic question linking."""
 
     def __init__(
-        self, concepts: tuple[Concept, ...], *, version: str, tax_words: frozenset[str]
+        self,
+        concepts: tuple[Concept, ...],
+        *,
+        version: str,
+        tax_words: frozenset[str],
+        tax_word_locales: frozenset[str] = frozenset(),
     ) -> None:
         self.version = version
         self._tax_words = tax_words
+        self._tax_word_locales = tax_word_locales
         self.concepts = concepts
+        one_word_names = {n[0] for c in concepts for n in c.names if len(n) == 1}
+        self._spellings = [
+            word for word in tax_words | one_word_names if len(word) >= _MISSPELLED_WORD_CHARS - 1
+        ]
         self._by_id = {c.concept_id: c for c in concepts}
         if len(self._by_id) != len(concepts):
             raise ValueError("Ontology topic ids must be unique")
@@ -180,6 +204,23 @@ class TaxOntology:
                 found.add(topic)
                 queue.extend(_parents(self._by_id[topic]) if topic in self._by_id else ())
         return frozenset(found)
+
+    def is_subject_unclear(self, question: str, *, language: str) -> bool:
+        """True when nothing in *question* shows that it is about tax: no topic and no tax word.
+
+        A tax word or a one-word topic name also counts with one wrong letter, as in "PAYEE". The rule
+        covers the languages whose tax words the file lists. In any other one a missing word proves
+        nothing.
+        """
+        if language not in self._tax_word_locales or self.link(question).concepts:
+            return False
+        stems = _stems(question)
+        return self._tax_words.isdisjoint(stems) and not any(
+            _is_one_letter_off(stem, word)
+            for stem in stems
+            if len(stem) >= _MISSPELLED_WORD_CHARS
+            for word in self._spellings
+        )
 
     def link(self, question: str) -> LinkedTopics:
         """Return the topics a question names, dropping vaguer matches that a better one explains.
@@ -272,4 +313,5 @@ def load_tax_ontology(
         tuple(_parse_concept(item, glossary) for item in raw["concepts"]),
         version=str(raw["version"]),
         tax_words=frozenset(stem for w in _labels(raw, "questionContext") for stem in _stems(w)),
+        tax_word_locales=frozenset(raw.get("questionContext", {})),
     )

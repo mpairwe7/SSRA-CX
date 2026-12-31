@@ -1,6 +1,6 @@
 # Runbook: Tax Ontology and Evidence Decisions
 
-**Decision:** [ADR-041](../adr/0041-tax-topic-ontology-and-typed-evidence-decisions.md)
+**Decisions:** [ADR-041](../adr/0041-tax-topic-ontology-and-typed-evidence-decisions.md), [ADR-042](../adr/0042-unclear-questions-scam-signs-and-officer-requests.md)
 
 ## Change a topic or a label
 
@@ -18,6 +18,14 @@
 If the knowledge server does not start and the error names an ontology topic, the file was refused. The message says which rule it broke. Restore the last good file.
 
 If the error says that knowledge files differ from the published manifest, someone changed the ontology, the corpus, the source list or the glossary without `task gen`. Compare the four files with the released commit before you sign them again. Reference mode does not make this check.
+
+## A genuine question is refused as unclear
+
+The reply says "I am not sure that your question is about tax or customs". The answer card has the reason `SUBJECT_UNCLEAR`, and `retrieval_diagnostics.subject_unclear` is true.
+
+1. If the question uses a word that belongs to tax, add the word to `questionContext` in its language. If it uses a phrase that can only mean this tax topic, add the phrase to `specificLabel`. A phrase in `hiddenLabel` does not help here: it counts only beside a tax word. If the phrase has other meanings, such as "late return", leave the question as it is. The assistant should ask what is meant.
+2. Do not lower the two score limits in `adapters.py` for one question. They were measured on 101 questions.
+3. Run `uv run pytest evals/suites/test_tax_ontology_retrieval.py evals/suites/test_message_recognition.py`.
 
 ## Turn on evidence decisions
 

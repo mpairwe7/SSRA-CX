@@ -85,11 +85,11 @@ def test_hybrid_bm25_crag_abstains_on_out_of_corpus_and_recalls_arabic_variants(
 
     # Out-of-corpus real-world questions must abstain instead of returning unrelated TIN guides
     rt = SSRAConversationRuntime()
-    for ooc_query in (
-        "zzzz_nonmatching_token_xyz",
-        "How do I renew my South Sudan drivers license?",
-        "What is the hospital address in Juba?",
-        "What is the capital gains tax on Mars?",
+    for ooc_query, reason in (
+        ("zzzz_nonmatching_token_xyz", "SUBJECT_UNCLEAR"),
+        ("How do I renew my South Sudan drivers license?", "INSUFFICIENT_EVIDENCE"),
+        ("What is the hospital address in Juba?", "SUBJECT_UNCLEAR"),
+        ("What is the capital gains tax on Mars?", "INSUFFICIENT_EVIDENCE"),
     ):
         res = adapter.search_knowledge_with_diagnostics(query=ooc_query, language="en")
         assert res.results == [], f"Expected abstention for {ooc_query!r}, got {res.results}"
@@ -100,7 +100,7 @@ def test_hybrid_bm25_crag_abstains_on_out_of_corpus_and_recalls_arabic_variants(
         assert turn.answer.abstained is True
         assert turn.answer.citations == []
         assert turn.answer.ui_component is not None
-        assert turn.answer.ui_component.props.get("reason") == "INSUFFICIENT_EVIDENCE"
+        assert turn.answer.ui_component.props.get("reason") == reason
 
     # Arabic orthographic variants (no hamza, ha instead of teh marbuta) still retrieve exact statutes
     ar_bpt = adapter.search_knowledge_with_diagnostics(query="ضريبه ارباح الاعمال", language="ar")

@@ -1,6 +1,6 @@
 # ADR-041: Tax Topic Ontology and Typed Evidence Decisions (Jev) in Retrieval
 
-- **Status:** Accepted for the ontology. The decision model is built and switched off; production use waits for OQ-004.
+- **Status:** Accepted for the ontology. The decision model is built and switched off; production use waits for OQ-004. [ADR-042](./0042-unclear-questions-scam-signs-and-officer-requests.md) refines the off-topic rule.
 - **Date:** 2026-12-31
 - **Deciders:** Project owner (asked for both on 2026-12-30), SSRA Assist engineering
 - **Reversal Cost:** Low. The ontology is one data file and one module. The decision model is one setting.

@@ -86,6 +86,29 @@ const SCENARIOS = {
       { citations: [SYNTHETIC_CITATION], is_estimate: true },
     ),
   ],
+  "synthetic-scenario:customs-estimate": () => [
+    200,
+    syntheticCard(
+      "CalculatorForm",
+      {
+        calculator_type: "CUSTOMS_DUTY",
+        customs_value_ssp: "333",
+        disclaimer: "ESTIMATE ONLY. Synthetic sample figures.",
+        estimated_duty_ssp: "222",
+        hs_code: "9999.99",
+        is_estimate: true,
+      },
+      { citations: [SYNTHETIC_CITATION], is_estimate: true },
+    ),
+  ],
+  "synthetic-scenario:customs-estimate-without-warning": () => [
+    200,
+    syntheticCard(
+      "CalculatorForm",
+      { calculator_type: "CUSTOMS_DUTY", estimated_duty_ssp: "222", is_estimate: true },
+      { citations: [SYNTHETIC_CITATION], is_estimate: true },
+    ),
+  ],
   "synthetic-scenario:estimate-without-source": () => [
     200,
     syntheticCard(

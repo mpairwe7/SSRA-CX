@@ -12,6 +12,7 @@ import os
 import re
 import threading
 import time
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Any, NamedTuple
 
@@ -190,6 +191,21 @@ def compute_turn_faithfulness(resp: RuntimeTurnResponse) -> TurnFaithfulness:
     return TurnFaithfulness(score, score, "partially_grounded")
 
 
+_TAX_SERVERS = frozenset({"customs", "knowledge", "ledger", "tax-facts", "taxpayer"})
+
+
+def _is_about_tax(answer: object, artifacts: Sequence[ToolArtifact]) -> bool:
+    """Tell whether an answer shows that the conversation is about tax. A check of a sender does not."""
+    # The tax facts beside a conditional answer come from the section it guessed.
+    is_conditional = any(art.structured_content.get("subject_unclear") for art in artifacts)
+    return (
+        isinstance(answer, Answer)
+        and not answer.abstained
+        and not is_conditional
+        and any(art.server in _TAX_SERVERS for art in artifacts)
+    )
+
+
 class SSRAConversationRuntime:
     """Deterministic LangGraph supervisor runtime with checkpointer and governed MCP gateway."""
 
@@ -355,6 +371,7 @@ class SSRAConversationRuntime:
                     "prior_intent",
                     "prior_slots",
                     "running_summary",
+                    "tax_subject_known",
                 )
                 if k in prev_chk
             },
@@ -406,6 +423,13 @@ class SSRAConversationRuntime:
                 },
                 "prior_intent": next_prior_intent,
                 "prior_slots": next_prior_slots,
+                # Another turn of this conversation may have ended since this one began.
+                "tax_subject_known": bool(
+                    self._checkpoint_state_by_thread.get(safe_thread_id, {}).get(
+                        "tax_subject_known"
+                    )
+                )
+                or _is_about_tax(state.get("answer"), state.get("artifacts") or []),
                 "running_summary": str(state.get("running_summary", ""))[:280],
             }
             self._evict_overflow_threads()
@@ -762,6 +786,11 @@ class SSRAConversationRuntime:
                     safety_flags=[],
                     audit_event_hash=aud_ev.hash,
                 )
+                if _is_about_tax(cached_answer, cached_artifacts):
+                    with self._state_lock:
+                        checkpoint = self._checkpoint_state_by_thread.setdefault(safe_thread_id, {})
+                        checkpoint["tax_subject_known"] = True
+                        self._evict_overflow_threads()
                 self._emit_turn_telemetry(
                     cached_resp,
                     user_text=user_text,

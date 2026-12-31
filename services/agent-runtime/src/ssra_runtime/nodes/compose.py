@@ -23,6 +23,7 @@ from ssra_llm import PromptRegistry
 
 from ssra_runtime.guardrails.eq_detector import build_empathetic_preamble
 from ssra_runtime.nodes.llm_compose import compose_with_llm
+from ssra_runtime.safety_replies import SafetyReply, channel_guidance, safety_reply
 from ssra_runtime.state import ConversationGraphState
 
 
@@ -158,10 +159,7 @@ def compose_node(state: ConversationGraphState) -> dict[str, Any]:
                 segments=[
                     AnswerSegment(
                         text=fit_and_structure_answer_text(
-                            "I am SSRA Assist, the virtual assistant for the South Sudan Revenue Authority (SSRA). "
-                            "I can only answer questions about South Sudan domestic taxes, customs procedures, "
-                            "official e-Tax channels (https://etax.nra.gov.ss/), and taxpayer services. "
-                            "Would you like to speak with an SSRA officer?",
+                            safety_reply(SafetyReply.OUT_OF_SCOPE, locale),
                             capabilities.max_len,
                         ),
                         citation_ids=[],
@@ -600,6 +598,9 @@ def compose_node(state: ConversationGraphState) -> dict[str, Any]:
     )
     if verify_art is not None:
         sc = verify_art.structured_content
+        guidance = channel_guidance(
+            identifier=sc["identifier"], status=sc["status"], guidance=sc["guidance"], locale=locale
+        )
         cit = Citation(
             id="cit_cashfree_2026",
             snapshot_version="2026.10.1",
@@ -614,7 +615,7 @@ def compose_node(state: ConversationGraphState) -> dict[str, Any]:
                 segments=[
                     AnswerSegment(
                         text=fit_and_structure_answer_text(
-                            f"{sc['status']}: {sc['guidance']}",
+                            f"{sc['status']}: {guidance}",
                             capabilities.max_len,
                         ),
                         citation_ids=[cit.id],
@@ -627,7 +628,7 @@ def compose_node(state: ConversationGraphState) -> dict[str, Any]:
                     props={
                         "identifier": sc["identifier"],
                         "status": sc["status"],
-                        "guidance": sc["guidance"],
+                        "guidance": guidance,
                         "official_portal": "https://etax.nra.gov.ss/",
                     },
                 )
@@ -1058,6 +1059,7 @@ def compose_node(state: ConversationGraphState) -> dict[str, Any]:
 
     # 7. Grounded Knowledge Q&A (`CitationList`)
     kn_art = next((a for a in artifacts if a.tool == "search_knowledge"), None)
+    subject_unclear = kn_art is not None and bool(kn_art.structured_content.get("subject_unclear"))
     if kn_art is not None and kn_art.structured_content.get("results"):
         results: list[dict[str, Any]] = list(kn_art.structured_content["results"])
         snapshot_ver = str(kn_art.structured_content.get("snapshot_version", "2026.10.1"))
@@ -1178,6 +1180,8 @@ def compose_node(state: ConversationGraphState) -> dict[str, Any]:
             if raw_kn_preamble and len(raw_kn_preamble) + len(content_text) <= capabilities.max_len
             else ""
         )
+        if subject_unclear:
+            kn_preamble = f"{safety_reply(SafetyReply.IF_ABOUT_TAX, locale)}{kn_preamble}"
         partial_note = (
             " Note: Additional statutory sections for this multi-part question were deferred due to "
             "per-turn verification limits; please ask a follow-up question for the remaining topic."
@@ -1237,8 +1241,12 @@ def compose_node(state: ConversationGraphState) -> dict[str, Any]:
             segments=[
                 AnswerSegment(
                     text=fit_and_structure_answer_text(
-                        "I do not have sufficient published SSRA evidence to answer that question "
-                        "with certainty. Would you like me to connect you with an SSRA officer?",
+                        safety_reply(
+                            SafetyReply.SUBJECT_UNCLEAR
+                            if subject_unclear
+                            else SafetyReply.NO_EVIDENCE,
+                            locale,
+                        ),
                         capabilities.max_len,
                     ),
                     citation_ids=[],
@@ -1248,7 +1256,7 @@ def compose_node(state: ConversationGraphState) -> dict[str, Any]:
             numbers=[],
             ui_component=GenerativeUIComponent(
                 name=GenerativeUIComponentName.HANDOFF_CARD,
-                props={"reason": "INSUFFICIENT_EVIDENCE"},
+                props={"reason": "SUBJECT_UNCLEAR" if subject_unclear else "INSUFFICIENT_EVIDENCE"},
             )
             if capabilities.rich_ui
             else None,
