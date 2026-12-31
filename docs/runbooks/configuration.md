@@ -160,7 +160,9 @@ Read `docs/runbooks/tax-ontology-and-evidence-decisions.md` first.
 | `SSRA_LOCAL_TTS_TIER2_URL` | Second speech output, for when the first one fails. | address | GPU stack |
 | `SSRA_LOCAL_TTS_TIER2_TIMEOUT_SECONDS` | How long to wait for it. | number | GPU stack |
 | `SSRA_VOICE_SESSION_IDLE_TTL_SECONDS` | Ends a call after this time without a word. | number | GPU stack |
-| `SSRA_ASR_MAX_AUDIO_SECONDS` | Longest recording that is accepted. | number | Space dashboard |
+| `SSRA_VOICE_SILENT_SESSION_TTL_SECONDS` | Ends a call in which nobody has spoken yet after this time. Default 120, and never longer than `SSRA_VOICE_SESSION_IDLE_TTL_SECONDS`. | number | GPU stack, base stack, production stack, Space dashboard |
+| `SSRA_ASR_MAX_AUDIO_SECONDS` | Longest recording, in seconds, that the local speech recognition accepts. Default 20. A recording that it refuses as too long is not sent to the cloud speech. | number | Space dashboard |
+| `SSRA_ASR_MAX_DECODE_SECONDS` | Time limit, in seconds, for one recording in the local speech recognition. Default 18. It is checked before the model starts and after each segment. A segment that has started is always finished, so the work can take longer. | number | Space dashboard |
 | `SSRA_ASR_ENABLED` | `0` leaves the local speech recognition out of the Space. | switch | Space dashboard |
 | `SSRA_LOCAL_TTS_ENABLED` | `0` leaves the local speech output out of the Space. | switch | Space dashboard |
 | `SSRA_SUNFLOWER_ENABLED` | `0` leaves the text model out of the Space. | switch | Space dashboard |
@@ -206,6 +208,24 @@ Recordings and texts leave the country. The production stack does not pass these
 | `SSRA_CONSOLE_USERS_FILE` | Demo accounts of the staff console, in reference mode only. |  | GPU stack |
 | `SSRA_REVOCATION_STORE_PATH` | File that remembers sessions that were ended. |  | GPU stack |
 | `SSRA_FEATURE_FLAGS_OVERRIDE_FILE` | Signed changes of the feature flags in `ai/policies/feature-flags.yaml`. |  | GPU stack |
+
+### Request limits of the public page
+
+The web server applies these to each visitor, except where a line says otherwise. A limit is a whole number from 1. An empty or wrong value means the default.
+
+| Setting | What it does | Values | Works in |
+|---|---|---|---|
+| `SSRA_TRUSTED_PROXY_HOPS` | Where the web server finds the address of a visitor. Unset: a request with `X-Forwarded-For` meets only the total limit. `0`: there is no proxy, and the address of the connection counts. `1` to `10`: the entry that many places from the right of `X-Forwarded-For`. With too high a number, visitors can invent their address. | integer | base stack, production stack, Space dashboard |
+| `SSRA_LIMIT_CONCURRENT_CALLS` | Questions and voice requests that may be open at the same time, for all visitors together. Default 32. | integer | base stack, production stack, Space dashboard |
+| `SSRA_LIMIT_CONCURRENT_CALLS_PER_CLIENT` | The same, for one visitor. Default 8. | integer | base stack, production stack, Space dashboard |
+| `SSRA_LIMIT_TURNS_BURST` | Questions that may come at once. Default 60. | integer | base stack, production stack, Space dashboard |
+| `SSRA_LIMIT_TURNS_PER_MINUTE` | Questions for each minute after that. Default 120. | integer | base stack, production stack, Space dashboard |
+| `SSRA_LIMIT_VOICE_BURST` | Voice requests that may come at once. Default 30. | integer | base stack, production stack, Space dashboard |
+| `SSRA_LIMIT_VOICE_PER_MINUTE` | Voice requests for each minute after that. Default 60. | integer | base stack, production stack, Space dashboard |
+| `SSRA_LIMIT_SIGN_IN_BURST` | Sign-in requests that may come at once. Default 40. | integer | base stack, production stack, Space dashboard |
+| `SSRA_LIMIT_SIGN_IN_PER_MINUTE` | Sign-in requests for each minute after that. Default 60. | integer | base stack, production stack, Space dashboard |
+| `SSRA_LIMIT_FORGET_BURST` | Requests to delete a conversation, and feedback on answers, that may come at once. Default 20. | integer | base stack, production stack, Space dashboard |
+| `SSRA_LIMIT_FORGET_PER_MINUTE` | The same, for each minute after that. Default 30. | integer | base stack, production stack, Space dashboard |
 
 ### Data stores
 

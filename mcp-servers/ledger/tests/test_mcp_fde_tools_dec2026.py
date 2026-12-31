@@ -19,6 +19,7 @@ from ssra_runtime.gateway_server import create_agentgateway_app
 from ssra_runtime.tools import GovernedMcpGatewayClient, load_mcp_tool_hash_lock
 from ssra_security import (
     IssuerTrustRegistry,
+    TokenExchangeService,
     VcCredentialType,
     encode_vc_qr_payload,
     generate_ed25519_issuer_keypair,
@@ -521,10 +522,21 @@ def test_owasp_mcp02_03_09_tool_hash_lockfile_and_gateway_elicitation(
         "required": ["corridor"],
         "properties": {"corridor": {"type": "string", "enum": ["JUBA_NIMULE", "JUBA_KAYA"]}},
     }
+    elicit_token = TokenExchangeService().mint_exchanged_token(
+        audience="mcp-official-channels",
+        auth_level=AuthLevel.T1_TIN_BOUND,
+        subject_ref="sub_taxpayer_amina_01",
+    )
+    elicit_headers = {
+        "Mcp-Method": "elicitation/create",
+        "Mcp-Name": "official-channels",
+        "Authorization": f"Bearer {elicit_token}",
+    }
     r_elicit = gw_http.post(
         "/mcp",
-        headers={"Mcp-Method": "elicitation/create", "Mcp-Name": "official-channels"},
+        headers=elicit_headers,
         json={
+            "jsonrpc": "2.0",
             "method": "elicitation/create",
             "params": {
                 "message": "Select the highway corridor for your checkpoint report.",
@@ -540,8 +552,9 @@ def test_owasp_mcp02_03_09_tool_hash_lockfile_and_gateway_elicitation(
     # Invalid ui_component rejected (400)
     r_bad_ui = gw_http.post(
         "/mcp",
-        headers={"Mcp-Method": "elicitation/create", "Mcp-Name": "official-channels"},
+        headers=elicit_headers,
         json={
+            "jsonrpc": "2.0",
             "method": "elicitation/create",
             "params": {
                 "message": "Select corridor",
@@ -555,8 +568,9 @@ def test_owasp_mcp02_03_09_tool_hash_lockfile_and_gateway_elicitation(
     # Malformed elicitation response rejected (400 instead of 500)
     r_bad_resp = gw_http.post(
         "/mcp",
-        headers={"Mcp-Method": "elicitation/create", "Mcp-Name": "official-channels"},
+        headers=elicit_headers,
         json={
+            "jsonrpc": "2.0",
             "method": "elicitation/create",
             "params": {
                 "message": "Select corridor",
@@ -571,7 +585,7 @@ def test_owasp_mcp02_03_09_tool_hash_lockfile_and_gateway_elicitation(
     r_unsup = gw_http.post(
         "/mcp",
         headers={"Mcp-Method": "prompts/get", "Mcp-Name": "knowledge"},
-        json={"method": "prompts/get", "params": {}},
+        json={"jsonrpc": "2.0", "method": "prompts/get", "params": {}},
     )
     assert r_unsup.status_code == 400
 
@@ -583,6 +597,7 @@ def test_owasp_mcp02_03_09_tool_hash_lockfile_and_gateway_elicitation(
         "/mcp",
         headers={"Mcp-Method": "tools/call", "Mcp-Name": "customs"},
         json={
+            "jsonrpc": "2.0",
             "method": "tools/call",
             "params": {"name": "verify_epermit", "arguments": {"permit_ref": "EP-NIM-2026-0042"}},
         },

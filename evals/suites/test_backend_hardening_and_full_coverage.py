@@ -375,7 +375,7 @@ def test_mcp_server_base_and_all_11_servers_branches() -> None:
     assert (
         mcp_client.post(
             "/mcp",
-            json={"method": "tools/list", "params": {}},
+            json={"jsonrpc": "2.0", "method": "tools/list", "params": {}},
             headers={"Host": "evil.rebind.example.com"},
         ).status_code
         == 403
@@ -383,7 +383,7 @@ def test_mcp_server_base_and_all_11_servers_branches() -> None:
     assert (
         mcp_client.post(
             "/mcp",
-            json={"method": "tools/list", "params": {}},
+            json={"jsonrpc": "2.0", "method": "tools/list", "params": {}},
             headers={"Origin": "null"},
         ).status_code
         == 403
@@ -392,6 +392,7 @@ def test_mcp_server_base_and_all_11_servers_branches() -> None:
         mcp_client.post(
             "/mcp",
             json={
+                "jsonrpc": "2.0",
                 "method": "tools/list",
                 "params": {},
                 "_meta": {"protocolVersion": "1999-01-01"},
@@ -402,7 +403,7 @@ def test_mcp_server_base_and_all_11_servers_branches() -> None:
     assert (
         mcp_client.post(
             "/mcp",
-            json={"method": "tools/list", "params": {}},
+            json={"jsonrpc": "2.0", "method": "tools/list", "params": {}},
             headers={"Mcp-Method": "tools/call"},
         ).status_code
         == 400
@@ -410,7 +411,7 @@ def test_mcp_server_base_and_all_11_servers_branches() -> None:
     assert (
         mcp_client.post(
             "/mcp",
-            json={"method": "tools/list", "params": {}},
+            json={"jsonrpc": "2.0", "method": "tools/list", "params": {}},
             headers={"Mcp-Name": "wrong-srv"},
         ).status_code
         == 400
@@ -418,14 +419,14 @@ def test_mcp_server_base_and_all_11_servers_branches() -> None:
     assert (
         mcp_client.post(
             "/mcp",
-            json={"method": "prompts/list", "params": {}},
+            json={"jsonrpc": "2.0", "method": "prompts/list", "params": {}},
         ).status_code
         == 400
     )
     assert (
         mcp_client.post(
             "/mcp",
-            json={"method": "tools/list", "params": {}},
+            json={"jsonrpc": "2.0", "method": "tools/list", "params": {}},
             headers={"Mcp-Method": "tools/list", "Mcp-Name": "test-srv"},
         ).status_code
         == 200
@@ -433,7 +434,11 @@ def test_mcp_server_base_and_all_11_servers_branches() -> None:
     assert (
         mcp_client.post(
             "/mcp",
-            json={"method": "tools/call", "params": {"name": "read_op", "arguments": {}}},
+            json={
+                "jsonrpc": "2.0",
+                "method": "tools/call",
+                "params": {"name": "read_op", "arguments": {}},
+            },
             headers={"Mcp-Method": "tools/call", "Mcp-Name": "test-srv"},
         ).status_code
         == 200
@@ -904,16 +909,21 @@ def test_runtime_nodes_subgraphs_gateway_and_channels_remaining_branches() -> No
     assert r_spend.status_code == 200
     r_cap = gw_client.post(
         "/mcp",
-        json={"method": "tools/list", "params": {}},
+        json={"jsonrpc": "2.0", "method": "tools/list", "params": {}},
         headers={"Mcp-Method": "tools/list", "Mcp-Name": "knowledge"},
     )
     assert r_cap.status_code == 429
     gw_client2 = AsgiTestClient(create_agentgateway_app(daily_usd_cap=100.0))
-    assert gw_client2.post("/mcp", json={"method": "tools/list", "params": {}}).status_code == 400
+    assert (
+        gw_client2.post(
+            "/mcp", json={"jsonrpc": "2.0", "method": "tools/list", "params": {}}
+        ).status_code
+        == 400
+    )
     assert (
         gw_client2.post(
             "/mcp",
-            json={"method": "tools/list", "params": {}},
+            json={"jsonrpc": "2.0", "method": "tools/list", "params": {}},
             headers={"Mcp-Method": "tools/list", "Mcp-Name": "unknown-srv"},
         ).status_code
         == 404
@@ -925,7 +935,11 @@ def test_runtime_nodes_subgraphs_gateway_and_channels_remaining_branches() -> No
     assert (
         gw_client2.post(
             "/mcp",
-            json={"method": "tools/call", "params": {"name": "list_forms", "arguments": {}}},
+            json={
+                "jsonrpc": "2.0",
+                "method": "tools/call",
+                "params": {"name": "list_forms", "arguments": {}},
+            },
             headers={
                 "Mcp-Method": "tools/call",
                 "Mcp-Name": "knowledge",
@@ -2633,7 +2647,7 @@ def test_cloudflare_voice_fallback_and_receptionist_endpoints(
 
     st_res = client.get("/v1/voice/status")
     assert st_res.status_code == 200
-    assert st_res.json()["cloudflare_fallback"]["tts_fallback_active"] is True
+    assert st_res.json()["speech_engines"]["tts"]["cloud_fallback"] is True
 
     tts_res = client.post(
         "/v1/voice/tts",

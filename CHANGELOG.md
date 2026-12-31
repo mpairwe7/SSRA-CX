@@ -2,6 +2,14 @@
 
 ## 2026-12-31
 
+- The web server limits how many questions, voice requests, sign-ins, deletions and feedback one visitor can send in a short time (ADR-048). For questions and voice, the chat page asks in English, Juba Arabic or Arabic to wait. `SSRA_LIMIT_*` changes the numbers.
+- `/api/turns`, `/api/chat/stream`, `/api/conversations/forget` and `/v1/analytics/feedback` accept only `application/json` and refuse a browser request from another site.
+- A call in which nobody speaks ends after 2 minutes. The local speech recognition takes recordings of up to 20 seconds (`SSRA_ASR_MAX_AUDIO_SECONDS`).
+- `/api/voice/status` returns only `speech_engines` and `local_health`.
+- Requests to `/mcp` need `"jsonrpc": "2.0"` and a `method`. `elicitation/create` and `tasks/*` need a verified token, and a form schema may not hold `pattern`.
+- In reference mode, keys that are not configured are random for each process. Set the same secret at both ends if separate processes must check each other's tokens or webhooks.
+- The GPU stack opens ports 3032 and 8083 on this computer only. An ngrok agent on the same computer still reaches them.
+- The edge passes on only the `ssra` realm, and under `/v1/` only feedback and the channel routes.
 - All settings are listed in `infra/config/settings.yaml`. `task settings:init` writes a `.env` with random passwords, and `task settings:check` names what is wrong in a settings file before a start (ADR-049).
 - The local template leaves the cloud speech off. Set `FLAG_CLOUDFLARE_FALLBACK=true` to use it as before.
 - Developers can hand a change with several parts to `/orchestrate-changes` in Claude Code (ADR-046).

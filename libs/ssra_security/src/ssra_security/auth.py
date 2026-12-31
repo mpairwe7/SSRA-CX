@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import hmac
 import json
+import secrets
 import threading
 from collections.abc import Callable
 from datetime import datetime, timedelta
@@ -36,6 +37,7 @@ class SubjectTokenClaims(BaseModel):
     auth_level: AuthLevel = AuthLevel.ANONYMOUS
     step_up_verified_at: datetime | None = None
     cnf_jkt: str | None = None  # RFC 9449 DPoP JWK SHA-256 thumbprint binding (ASVS 5.0 V10.3.5 L3)
+    iat: datetime | None = None  # Always minted; verification refuses a token without it
     exp: datetime
 
 
@@ -123,6 +125,12 @@ def compute_action_digest(
 
 MAX_CONFIRMATION_RECORDS = 2048
 MAX_STEP_UP_AGE_SECONDS = 300
+MAX_EXCHANGED_TOKEN_TTL_SECONDS = 60  # The longest lifetime that any caller asks for
+MAX_CLOCK_SKEW_SECONDS = 120  # As for the `iat` of a DPoP proof (keycloak.py)
+# Reference mode without a configured secret: every instance in this process shares these keys, and
+# another process cannot verify what they sign. Processes that must agree need the secret configured.
+_PROCESS_TOKEN_EXCHANGE_KEY = secrets.token_urlsafe(48)
+_PROCESS_CONFIRM_KEY = secrets.token_urlsafe(48)
 _SHARED_JTI_LOCK = threading.Lock()
 _SHARED_CONSUMED_JTIS: dict[str, datetime] = {}
 _SHARED_CONFIRM_LOCK = threading.Lock()
@@ -149,7 +157,7 @@ class ConfirmationTokenManager:
             explicit_secret=signing_secret,
             env_var="SSRA_CONFIRM_HMAC_SECRET",
             file_env_var="SSRA_CONFIRM_HMAC_SECRET_FILE",
-            dev_fallback="ssra-dev-confirm-hmac-key",
+            dev_fallback=_PROCESS_CONFIRM_KEY,
         ).encode("utf-8")
         self._lock = threading.Lock()
         self._records: dict[str, ConfirmationRecord] = {}
@@ -396,7 +404,7 @@ class TokenExchangeService:
             explicit_secret=signing_secret,
             env_var="SSRA_TOKEN_EXCHANGE_SECRET",
             file_env_var="SSRA_TOKEN_EXCHANGE_SECRET_FILE",
-            dev_fallback="ssra-dev-hmac-key",
+            dev_fallback=_PROCESS_TOKEN_EXCHANGE_KEY,
         ).encode("utf-8")
         self._consumed_jtis = _SHARED_CONSUMED_JTIS
         self._replay_store = replay_store
@@ -412,9 +420,11 @@ class TokenExchangeService:
         caller_workload: str = "ssra-agent-runtime",
         step_up_verified_at: datetime | None = None,
         cnf_jkt: str | None = None,
-        ttl_seconds: int = 60,
+        ttl_seconds: int = MAX_EXCHANGED_TOKEN_TTL_SECONDS,
     ) -> str:
         """Mint an RFC 8693 audience-, resource-, least-privilege-scope-, and optional RFC 9449 DPoP-bound JWT."""
+        if ttl_seconds > MAX_EXCHANGED_TOKEN_TTL_SECONDS:
+            raise ValueError(f"ttl_seconds must not exceed {MAX_EXCHANGED_TOKEN_TTL_SECONDS}")
         now = utc_now()
         srv = audience.removeprefix("mcp-")
         if scope is not None:
@@ -440,6 +450,7 @@ class TokenExchangeService:
             auth_level=auth_level,
             step_up_verified_at=resolved_step_up,
             cnf_jkt=cnf_jkt,
+            iat=now,
             exp=now + timedelta(seconds=ttl_seconds),
         )
         payload_json = claims.model_dump_json()
@@ -479,8 +490,19 @@ class TokenExchangeService:
                 f"RFC 8707 resource '{claims.resource}' does not match '{expected_resource}'",
                 status_code=403,
             )
-        if utc_now() > claims.exp:
+        current = utc_now()
+        if current > claims.exp:
             raise SSRAError(McpErrorCode.NOT_AUTHORIZED, "Bearer token expired", status_code=401)
+        if (
+            claims.iat is None
+            or claims.iat > current + timedelta(seconds=MAX_CLOCK_SKEW_SECONDS)
+            or claims.exp - claims.iat > timedelta(seconds=MAX_EXCHANGED_TOKEN_TTL_SECONDS)
+        ):
+            raise SSRAError(
+                McpErrorCode.NOT_AUTHORIZED,
+                "Bearer token issue time or lifetime is not acceptable",
+                status_code=401,
+            )
 
         if dpop_jkt_verifier is not None:
             if not claims.cnf_jkt:

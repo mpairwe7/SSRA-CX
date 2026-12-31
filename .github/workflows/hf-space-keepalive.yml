@@ -92,11 +92,13 @@ jobs:
               if parsed="$(jq -er '
                 select(
                   (type == "object")
-                  and (.fallback_chain | type == "object")
-                  and (.fallback_chain.asr_chain | type == "array" and length >= 3)
-                  and (.fallback_chain.tts_chain | type == "array" and length >= 4)
-                  and (.local_health | type == "object")
                   and (.speech_engines | type == "object")
+                  and (.speech_engines.stt.available | type == "boolean")
+                  and (.speech_engines.tts.available | type == "boolean")
+                  and (.local_health | type == "object")
+                  and (.local_health.stt.configured | type == "boolean")
+                  and (.local_health.tts.configured | type == "boolean")
+                  and (.local_health.tts_tier2.configured | type == "boolean")
                 )
                 | (
                     ((.local_health.stt.configured // false) == true

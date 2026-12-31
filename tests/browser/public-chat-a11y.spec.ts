@@ -847,6 +847,17 @@ test("sovereign MediaRecorder dictation posts audio to /api/voice/asr without br
   expect(asrPayload).not.toBeNull();
   expect(asrPayload?.locale).toBe("en");
   expect(typeof asrPayload?.audio_base64).toBe("string");
+
+  // Over the limit, the page asks the person to wait and keeps the recording off the browser's service.
+  await page.route("**/api/voice/asr", (route) =>
+    route.fulfill({ status: 429, headers: { "Retry-After": "7" }, json: { error: "BFF_RATE_LIMITED" } }),
+  );
+  await dictateBtn.click();
+  await expect(page.locator("#composer-recording-bar")).toBeVisible();
+  await page.locator("#composer-rec-confirm").click();
+  await expect(page.locator("#composer-hint")).toHaveText(
+    "Too many questions were sent in a short time, so this one wasn’t answered. Wait 7 seconds, then try again.",
+  );
   expect(
     await page.evaluate(
       () => (window as unknown as { __sovereignVoiceCheck: { wasBrowserSrUsed: () => boolean } }).__sovereignVoiceCheck.wasBrowserSrUsed(),

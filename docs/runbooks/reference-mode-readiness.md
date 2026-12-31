@@ -37,6 +37,31 @@ The production Compose overlay reads them from `/run/ssra-secrets/`, where the O
 
 Tools in `tools/` import the synthetic apps. `task` sets `SSRA_RUNTIME_MODE=reference` for them. Set it yourself when you run one by hand.
 
+## Keys in reference mode
+
+Without a configured secret, the token-exchange key, the confirmation key and the webhook key are random for each process. The reference stacks need no secret for the first two, because the runtime calls the tool servers inside its own process.
+
+When separate processes must verify each other's tokens, configure `SSRA_TOKEN_EXCHANGE_SECRET` and `SSRA_CONFIRM_HMAC_SECRET` (or the `_FILE` form) with the same value at both ends. To send signed webhooks from another process, configure `SSRA_CHANNEL_WEBHOOK_SECRET` at both ends.
+
+## Client addresses behind proxies
+
+The web server limits requests for each client. `SSRA_TRUSTED_PROXY_HOPS` (0 to 10) tells it how to find the client address:
+
+| Value | Client address |
+|---|---|
+| 1 to 10 | The entry that many places from the right of `X-Forwarded-For` |
+| 0 | The socket address (no proxy) |
+| Not set | The socket address. A request with `X-Forwarded-For` meets the total limit only |
+
+To find the number:
+
+1. Leave the variable unset and start the web server.
+2. Ask one question through the public address, without adding an `X-Forwarded-For` header of your own.
+3. Read the log line `ssra-web: X-Forwarded-For has N entries and SSRA_TRUSTED_PROXY_HOPS is not set`. It is written once for each process and holds no address.
+4. Set `SSRA_TRUSTED_PROXY_HOPS` to the number of trusted proxies, which is N when each of them adds one entry. Restart the web server.
+
+No such line means that the request carried no `X-Forwarded-For` header. On the Hugging Face R&D Space, leave the variable unset until OQ-027 is answered.
+
 ## Limits a client can meet
 
 | Answer | Cause | What to do |
@@ -44,6 +69,12 @@ Tools in `tools/` import the synthetic apps. `task` sets `SSRA_RUNTIME_MODE=refe
 | 413 | A message longer than 4,096 characters | Shorten it |
 | 409 | The same idempotency key is still being processed | Wait, then send the same request again |
 | 429 on sign-in | Too many password checks at the same time | Try again after the time in `Retry-After` |
+| 429 on a sign-in or sign-up form | Too many sign-in requests from one client (`SSRA_LIMIT_SIGN_IN_BURST`, `SSRA_LIMIT_SIGN_IN_PER_MINUTE`). A form gets a readable page; a program gets `BFF_RATE_LIMITED` as JSON | Try again after the time in `Retry-After` |
+| 429 `BFF_RATE_LIMITED` on feedback | Feedback on answers shares the limit for deleting conversations (`SSRA_LIMIT_FORGET_BURST`, `SSRA_LIMIT_FORGET_PER_MINUTE`) | Try again after the time in `Retry-After` |
+| 429 on a new voice call | All 512 places hold calls in which a caller has spoken in the last five minutes | Try again when a call has ended |
+| 429 `BFF_RATE_LIMITED` | Too many requests from one client in a short time (`SSRA_LIMIT_*_BURST`, `SSRA_LIMIT_*_PER_MINUTE`) | Try again after the time in `Retry-After` |
+| 429 `BFF_BUSY` | No free slot for a call to the runtime (`SSRA_LIMIT_CONCURRENT_CALLS`, `SSRA_LIMIT_CONCURRENT_CALLS_PER_CLIENT`). Deletions and feedback have a total limit of 8 open calls of their own. A stream left before the runtime has answered keeps its place until the answer or the end of the wait | Try again after the time in `Retry-After` |
+| 415 or 403 on a turn, stream, forget, feedback or voice post | The post is not `application/json` (415), or it is a cross-site browser request (403) | Send JSON from the same site |
 | 503 on demo sign-in | Demo accounts exist only in reference mode | Use the approved identity provider (OQ-014) |
 
 ## Responding to 503 readiness failures

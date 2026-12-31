@@ -8,7 +8,7 @@ Run regression tests against a running SSRA Assist stack, after a merge or befor
 
 1. You are on an up-to-date `main` in the checkout that holds the `.env` used by Compose. Do not print or copy that file.
 2. The GPUs named in `infra/compose/docker-compose.gpu.yml` (`SUNFLOWER_GPU_ID`, `REASONER_GPU_ID`, `ORPHEUS_GPU_ID`, `SSRA_GPU_DEVICE_ID`) are idle. Check with `nvidia-smi` before you start. Another workload must not share them.
-3. The profile's host ports are free: `3032`, `3033`, `3034`, `8011`, `8012`, `8083`, `18000`, `18001`, `18100`, `25432`, `26333`, and `26379`.
+3. The profile's host ports are free: `3032`, `3033`, `3034`, `8011`, `8012`, `8083`, `18000`, `18001`, `18100`, `25432`, `26333`, and `26379`. All of them, including `3032` and `8083`, listen on `127.0.0.1`. Another machine cannot reach them directly.
 4. Other sessions may use the same host and stack. Before you stop or rebuild containers you did not start, check `docker ps` and coordinate.
 5. Use a local `TMPDIR` for browser tools (see [the browser-flow runbook](./browser-flow-assurance.md)).
 
@@ -39,7 +39,7 @@ Confirm that the running files match the checkout, for example `docker exec ssra
 
 ## Layer 1: public BFF and staff preview
 
-`ssra-frontend` publishes port `3032` for a public tunnel and `3033` on loopback. Run against the public tunnel URL when one is configured, otherwise against `http://127.0.0.1:3033`:
+`ssra-frontend` listens on `127.0.0.1:3032` and `127.0.0.1:3033`. For a public URL, an ngrok agent on the same machine tunnels to `127.0.0.1:3032`. Run against the public tunnel URL when one is configured, otherwise against `http://127.0.0.1:3033`:
 
 ```bash
 LIVE_WEB_URL=https://<tunnel-host> LIVE_CONSOLE_URL=http://127.0.0.1:3034 \

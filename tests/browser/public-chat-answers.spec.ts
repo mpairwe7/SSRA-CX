@@ -95,6 +95,39 @@ test("failed turns state what happened without raw error bodies", async ({ page 
   await expect(page.locator("article.message-row-assistant").last()).toContainText("didn’t reply in time");
 });
 
+for (const { locale, dir, text, spoken } of [
+  {
+    locale: "en",
+    dir: "ltr",
+    text: "Too many questions were sent in a short time, so this one wasn’t answered. Wait 7 seconds, then try again.",
+    spoken: /^Not answered\. Too many questions/,
+  },
+  {
+    locale: "ar",
+    dir: "rtl",
+    text: "أُرسلت أسئلة كثيرة خلال وقت قصير، لذلك لم تتم الإجابة عن هذا السؤال. انتظر (المدة بالثواني: 7)، ثم حاول مرة أخرى.",
+    spoken: /^أُرسلت أسئلة كثيرة/,
+  },
+  {
+    locale: "pga",
+    dir: "ltr",
+    text: "Nas rasal as'ila ketir fi wakit gisayir, ashan kida su'al de ma ligo ijaba. Intazir 7 sawani, ba'den jarrib tani.",
+    spoken: /^Nas rasal as'ila ketir/,
+  },
+]) {
+  test(`a question over the limit gets a calm message in the page language (${locale})`, async ({ page }) => {
+    await page.goto(`/${locale}`);
+    const reply = await askScenario(page, "synthetic-scenario:rate-limited");
+    await expect(reply.locator(".turn-content-text")).toHaveText(text);
+    const bubble = reply.locator(".bubble.assistant");
+    await expect(bubble).toHaveAttribute("lang", locale);
+    await expect(bubble).toHaveAttribute("dir", dir);
+    await expect(page.locator("#chat-announcer")).toHaveText(spoken);
+    await expect(page.locator("#chat-announcer")).toHaveAttribute("lang", locale);
+    await expect(page.getByRole("textbox", { name: "Ask SSRA Assist" })).toHaveValue("synthetic-scenario:rate-limited");
+  });
+}
+
 test("copy reports failure truthfully and thread ids are unguessable", async ({ page, request }) => {
   const reply = await askScenario(page, "Synthetic public guidance question");
   await page.evaluate(() => {

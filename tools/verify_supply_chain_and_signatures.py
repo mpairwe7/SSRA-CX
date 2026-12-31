@@ -8,6 +8,7 @@ Verifies:
    cooldown and the selected package-manager trust policies.
 3. The deployed frontend is the explicit Node BFF runtime, without stale Next.js configuration.
 4. `ai/routing/model-routing.yaml` keeps `external_providers.enabled: false` by default (`OQ-004`).
+5. `infra/edge/nginx.conf` limits every turn route and passes on only the public routes.
 """
 
 from __future__ import annotations
@@ -16,6 +17,7 @@ import json
 import re
 import tomllib
 from pathlib import Path
+from typing import NamedTuple, cast
 
 import yaml
 
@@ -41,6 +43,17 @@ _CHANGE_AGENT_MODELS = {
 }
 _DEPENDABOT_ECOSYSTEMS = ("npm", "uv", "github-actions")
 _NODE_ENGINE = ">=24.0.0 <25.0.0"
+_EDGE_TURN_ROUTES = (
+    "/api/turns",
+    "/api/chat/stream",
+    "/api/conversations/forget",
+    "/api/ag-ui",
+    "/api/voice/asr",
+    "/api/voice/tts",
+    "/api/voice/receptionist/turn",
+)
+# Browsers reach the core API only through the web server, so no edge location passes to it.
+_EDGE_CORE_API_LOCATIONS: frozenset[str] = frozenset()
 
 
 def _load_workflow(workflow_path: Path) -> dict[object, object]:
@@ -597,6 +610,138 @@ def verify_uv_cooldown_policy(repo_root: Path) -> None:
     )
 
 
+class _EdgeDirective(NamedTuple):
+    block: tuple[str, ...]
+    words: tuple[str, ...]
+
+
+class _EdgeLocation(NamedTuple):
+    modifier: str
+    pattern: str
+    directives: tuple[tuple[str, ...], ...]
+
+    def values(self, name: str) -> list[str]:
+        return [" ".join(words[1:]) for words in self.directives if words[0] == name]
+
+
+def _edge_directives(conf_text: str) -> list[_EdgeDirective]:
+    """Return each nginx directive with the header of the block that holds it."""
+    parts = cast(
+        list[str],
+        re.findall(
+            r"""#[^\n]*|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|[;{}](?=\s|$)|[^\s;]+""", conf_text
+        ),
+    )
+    found: list[_EdgeDirective] = []
+    blocks: list[tuple[str, ...]] = [()]
+    words: list[str] = []
+    for part in parts:
+        if part.startswith("#"):
+            continue
+        if part not in {";", "{", "}"}:
+            words.append(part)
+            continue
+        if words:
+            found.append(_EdgeDirective(blocks[-1], tuple(words)))
+        if part == "{":
+            blocks.append(tuple(words))
+        elif part == "}":
+            blocks.pop()
+        words = []
+    assert len(blocks) == 1 and not words, "infra/edge/nginx.conf has an unclosed block"
+    return found
+
+
+def _edge_locations(directives: list[_EdgeDirective]) -> list[_EdgeLocation]:
+    headers = [directive.words for directive in directives if directive.words[0] == "location"]
+    assert len(set(headers)) == len(headers), "infra/edge/nginx.conf repeats a location"
+    return [
+        _EdgeLocation(
+            modifier=header[1] if len(header) == 3 else "",
+            pattern=header[-1],
+            directives=tuple(
+                directive.words for directive in directives if directive.block == header
+            ),
+        )
+        for header in headers
+    ]
+
+
+def _edge_location_for(locations: list[_EdgeLocation], path: str) -> _EdgeLocation:
+    """Choose a location as nginx does: exact, then regexes in order, then the longest prefix."""
+    for location in locations:
+        if location.modifier == "=" and location.pattern == path:
+            return location
+    longest = max(
+        (
+            location
+            for location in locations
+            if location.modifier in {"", "^~"} and path.startswith(location.pattern)
+        ),
+        key=lambda location: len(location.pattern),
+    )
+    if longest.modifier == "^~":
+        return longest
+    for location in locations:
+        flags = re.IGNORECASE if location.modifier == "~*" else 0
+        if location.modifier in {"~", "~*"} and re.search(location.pattern, path, flags):
+            return location
+    return longest
+
+
+def verify_edge_routes(conf_text: str) -> None:
+    """Verify that the edge limits every turn route and passes on only the public routes."""
+    directives = _edge_directives(conf_text)
+    locations = _edge_locations(directives)
+    for path in _EDGE_TURN_ROUTES:
+        limits = _edge_location_for(locations, path).values("limit_req")
+        assert any("zone=ssra_turns_rps" in limit.split() for limit in limits), (
+            f"infra/edge/nginx.conf: {path} must use the ssra_turns_rps zone"
+        )
+    assert _edge_location_for(locations, "/api/chat/stream").values("proxy_buffering") == ["off"], (
+        "infra/edge/nginx.conf: /api/chat/stream must not be buffered"
+    )
+    # The web server reads //host/api/turns as /api/turns, but nginx looks for a location for
+    # /host/api/turns, which has no turn limit.
+    assert _EdgeDirective(("if", "($request_uri", "~", "^//)"), ("return", "400")) in directives, (
+        "infra/edge/nginx.conf must refuse a request target that starts with //"
+    )
+
+    core_api_hosts = {"api:8000"} | {
+        directive.block[1]
+        for directive in directives
+        if directive.block[:1] == ("upstream",) and directive.words[:2] == ("server", "api:8000")
+    }
+    for location in locations:
+        targets = location.values("proxy_pass")
+        hosts = {target.split("://")[-1].split("/")[0] for target in targets}
+        assert not hosts & core_api_hosts or location.pattern in _EDGE_CORE_API_LOCATIONS, (
+            f"infra/edge/nginx.conf: location '{location.pattern}' passes requests to the core API"
+            " but is not in _EDGE_CORE_API_LOCATIONS"
+        )
+        assert not targets or not re.search(r"realms(?!/ssra)", location.pattern), (
+            f"infra/edge/nginx.conf: location '{location.pattern}' must pass only the ssra realm"
+        )
+
+    for path in (
+        "/realms/master/protocol/openid-connect/auth",
+        "/realms/ssra2/account",
+        "/v1/admin/feature-flags",
+        "/v1/conversations/inbox",
+        "/v1/turns",
+        "/v1/webhooks/inbound-other",
+    ):
+        location = _edge_location_for(locations, path)
+        statuses = [value.split()[0] for value in location.values("return")]
+        assert statuses == ["404"] and not location.values("proxy_pass"), (
+            f"infra/edge/nginx.conf: {path} must get 404 at the edge"
+        )
+    for path in ("/metrics", "/internal", "/mcp", "/a2a"):
+        assert not _edge_location_for(locations, path).values("proxy_pass"), (
+            f"infra/edge/nginx.conf: {path} must stay closed at the edge"
+        )
+
+
 def main() -> None:
     """Verify CI action SHA pinning, 7-day cooldowns, contract SHA parity, and Docker Compose hardening."""
     # 1. Verify GitHub Actions integrity, explicit token scopes, scanners, and workflow ownership.
@@ -909,6 +1054,7 @@ def main() -> None:
     assert "SSRA_REVOCATION_STORE_PATH=" in space_start_txt, (
         "infra/space/start.sh must wire SSRA_REVOCATION_STORE_PATH into apps/web/server.js"
     )
+    verify_edge_routes((ROOT / "infra" / "edge" / "nginx.conf").read_text(encoding="utf-8"))
     nft_path = ROOT / "infra" / "edge" / "nftables-sovereign.conf"
     nft_text = nft_path.read_text(encoding="utf-8")
     assert (
