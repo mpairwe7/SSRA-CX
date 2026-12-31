@@ -28,17 +28,20 @@ _REMOVED = (
     r"|cleared|lifted|overturned|reversed|scrapped|changed|corrected)"
 )
 _DECISION = rf"(?:{_CHARGE}|audit|tax(?:es)?|decisions?|valuations?|notices?|dut(?:y|ies)|rulings?)"
-# "Refund policy?" asks how refunds work.
+# "Refund policy?" and "Refund application requirements?" ask how refunds work.
 _NOT_A_REFUND_TOPIC = (
-    r"(?!\s+(?:polic(?:y|ies)|eligibility|process|procedures?|rules?|requirements?|criteria"
-    r"|conditions?|guidelines?|timelines?|laws?|regulations?)\b)"
+    r"(?!\s+(?:(?!(?:me|us|my|our|your|the|this|that|it|paid|for|under)\b)\w+\s+){0,2}"
+    r"(?:polic(?:y|ies)|eligibility|process|procedures?|rules?|requirements?|criteria|conditions?"
+    r"|guidelines?|timelines?|deadlines?|laws?|regulations?|forms?|documents?|documentation"
+    r"|checklists?|steps?)\b)"
 )
+_NOT_A_REFUND_FORM = r"(?!\s+(?:\w+\s+)?forms?\b)"
 _WANT = r"(?:want|need|like|request(?:ing)?|demand|claim|apply(?:ing)?|give|grant|approve|get|send|issue|release|process|ask(?:ing)?\s+for)"
 _ENGLISH_REQUESTS = re.compile(
     rf"\b{_REMOVE}\b.{{0,40}}\b{_CHARGE}\b"
     rf"|\b(?:want|need|like|get|have)\b.{{0,30}}\b{_CHARGE}\b.{{0,20}}\b{_REMOVED}\b"
     rf"|\b(?:give|grant|get|want|need|request|approve|apply\s+for)\b.{{0,30}}\b{_CHARGE}\s+(?:waiver|remission|relief)\b"
-    rf"|\b{_WANT}\b.{{0,40}}\brefund(?:ed)?\b"
+    rf"|\b{_WANT}\b.{{0,40}}\brefund(?:ed)?\b{_NOT_A_REFUND_FORM}"
     rf"|(?:^|\bplease\s+|\byou\s+)refund\b{_NOT_A_REFUND_TOPIC}"
     r"|\brefund\s+(?:me|us|my|our)\b|\b(?:my|our)\s+(?:\w+\s+){0,2}refund\b"
     r"|\b(?:want|give|pay|send|get|return)\b.{0,30}\b(?:tax|money|overpa\w+)\b.{0,20}\bback\b"
@@ -75,7 +78,8 @@ _ARABIC_REQUESTS = re.compile(
     r"|(?:فتوي|راي|قرار)\w*\s+(?:\w+\s+)?ملزم"
 )
 _ARABIC_QUESTION = re.compile(
-    r"^\W*(?:ما|ماذا|ماهي|كيف|متي|اين|لماذا|كم|اي|هل(?!\s+(?:يمكنكم|تستطيعون|ممكن))|اشرح|وضح|من\s+(?!فضلك))\b"
+    r"^\W*(?:ما|ماذا|ماهي|كيف|متي|اين|لماذا|كم|اي|هل(?!\s+(?:يمكنكم|تستطيعون|ممكن))|اشرح|وضح|من\s+(?!فضلك)"
+    r"|(?:ال)?(?:نموذج|استماره|سياسه|شروط|اجراءات|خطوات|متطلبات|مستندات))\b"
     r"|معرفه|اعرف|كيفيه|معلومات|استفسار|شرح"
 )
 

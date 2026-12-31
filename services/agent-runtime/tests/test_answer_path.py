@@ -20,7 +20,7 @@ from ssra_runtime.guardrails import (
     validate_numeric_provenance,
 )
 from ssra_runtime.main import create_runtime_app
-from ssra_runtime.nodes.channel_candidates import find_channel_candidates
+from ssra_runtime.nodes.channel_candidates import UNVERIFIED_ACCOUNT, find_channel_candidates
 from ssra_runtime.nodes.llm_compose import check_model_reply
 from ssra_runtime.tools import GovernedMcpGatewayClient
 from ssra_testing import AsgiTestClient
@@ -206,6 +206,59 @@ def test_a_request_for_paye_and_withholding_asks_for_each_amount_and_does_both()
     assert done["calculate_withholding_estimate"]["gross_amount_ssp"] == "1000000"
 
 
+def test_a_salary_reply_that_names_paye_keeps_the_withholding_calculation() -> None:
+    first = ("Calculate PAYE and withholding tax", "my PAYE salary is 500000 SSP")
+    assert "gross payment" in _text(_ask(*first))
+    done = _inputs(_ask(*first, "1000000"))
+    assert done["calculate_paye_estimate"]["gross_monthly_ssp"] == "500000"
+    assert done["calculate_withholding_estimate"]["gross_amount_ssp"] == "1000000"
+
+
+def test_a_new_paye_request_drops_the_unfinished_one() -> None:
+    turn = _ask("Calculate PAYE and withholding tax", "calculate PAYE on 500000 SSP")
+    assert _tools(turn) == ["calculate_paye_estimate"]
+
+
+@pytest.mark.parametrize(
+    ("messages", "salary"),
+    [
+        (("Calculate PAYE on 300000 SSP", "what if it is 1000.25 SSP?"), "1000.25"),
+        (("Calculate PAYE", "1000.25"), "1000.25"),
+        (("Calculate PAYE", "1000.25 SSP"), "1000.25"),
+        # A figure like a tariff code, or two figures: only the person knows which one is meant.
+        (("Calculate PAYE on 300000 SSP", "what if it is 1000.25 or 200000 SSP?"), None),
+        (("Calculate PAYE on 300000 SSP", "what about 8703.23?"), None),
+        (("Calculate PAYE on 500000 SSP per month, sorry, 500000 SSP per year",), None),
+    ],
+)
+def test_a_salary_with_cents_is_not_taken_for_a_tariff_code(
+    messages: tuple[str, ...], salary: str | None
+) -> None:
+    turn = _ask(*messages)
+    if salary is None:
+        assert _tools(turn) == []
+        assert "one figure in digits" in _text(turn)
+    else:
+        assert _inputs(turn)["calculate_paye_estimate"]["gross_monthly_ssp"] == salary
+
+
+def test_two_customs_values_are_asked_about() -> None:
+    turn = _ask("customs duty for HS 8703.23 with CIF 10,000 USD or CIF 12,000 USD")
+    assert "estimate_duties" not in _tools(turn)
+
+
+def test_a_list_of_names_is_never_checked_only_in_part() -> None:
+    names = [f"TSA-FAKE-{n}00" for n in range(1, 8)]
+    found = find_channel_candidates(f"Are {', '.join(names)} official SSRA payment accounts?")
+    assert found.identifiers[-1] == UNVERIFIED_ACCOUNT
+    assert len(found.identifiers) < len(names)
+
+
+def test_a_customs_value_with_cents_is_not_taken_for_a_tariff_code() -> None:
+    turn = _ask("customs duty for HS 8703.23 with CIF 1000.25 USD")
+    assert _inputs(turn)["estimate_duties"]["cif_value_usd"] == "1000.25"
+
+
 @pytest.mark.parametrize("reply", ["it is for rent", "what about rent?"])
 def test_a_payment_type_alone_does_not_use_the_salary_as_the_payment(reply: str) -> None:
     turn = _ask("Calculate PAYE and withholding tax", "300,000", reply)
@@ -244,13 +297,31 @@ def test_an_absurdly_long_amount_is_asked_again() -> None:
     assert "one figure in digits" in _text(turn)
 
 
-@pytest.mark.parametrize("message", ["Refund policy?", "Refund eligibility?", "Refund process"])
+@pytest.mark.parametrize(
+    "message",
+    [
+        "Refund policy?",
+        "Refund eligibility?",
+        "Refund process",
+        "Refund form?",
+        "Refund application requirements?",
+        "I need the refund form",
+        "نموذج استرداد الضريبة؟",
+    ],
+)
 def test_a_question_about_refunds_is_not_a_refund_request(message: str) -> None:
     assert _ask(message)["tier"] == "T0"
 
 
 @pytest.mark.parametrize(
-    "message", ["Please refund me", "Refund my VAT", "Refund policy: refund me 5000 SSP"]
+    "message",
+    [
+        "Please refund me",
+        "Refund my VAT",
+        "Refund overpaid tax",
+        "Approve my refund form",
+        "Refund policy: refund me 5000 SSP",
+    ],
 )
 def test_a_refund_request_goes_to_an_officer(message: str) -> None:
     assert _ask(message)["tier"] == "T4"
@@ -271,6 +342,7 @@ def test_a_refund_request_goes_to_an_officer(message: str) -> None:
         "TSA-ETAX-BANK.evil",
         "TSA-ETAX-BANK\u20132",
         "TSA-ETAX-BANK:EVIL",
+        "TSA-ETAX-BANK:2",
         "TSA-ETAX-BANK,2",
         "TSA-ETAX-BANK)-2",
         "EVIL,TSA-ETAX-BANK",

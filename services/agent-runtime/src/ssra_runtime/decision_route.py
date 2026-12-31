@@ -127,13 +127,13 @@ async def _decide_one(
             if len(reply) > _MAX_REPLY_BYTES:
                 raise ValueError("upstream reply is too long")
     payload = json.loads(reply)
-    if payload["model"] != model:
-        raise ValueError("another model version answered")
     tokens = payload["usage"]["input_tokens"]
     if type(tokens) is not int or tokens < 0:
         raise ValueError("usage is not a token count")
     # The vendor bills this section whatever happens to its answer or to the other sections.
     charge(tokens)
+    if payload["model"] != model:
+        raise ValueError("another model version answered")
     answers = payload["answers"]
     return EvidenceDecision(
         passage_id=passage.passage_id,
@@ -189,6 +189,10 @@ def register_evidence_decision_route(
         except RuntimeError:
             return _error(
                 503, McpErrorCode.UPSTREAM_UNAVAILABLE, "Decision API key file is unavailable"
+            )
+        if api_key and urlparse(upstream).scheme != "https":
+            return _error(
+                403, McpErrorCode.NOT_AUTHORIZED, "A decision key is sent only over HTTPS"
             )
         if may_identify_someone(asked.question):
             return _error(

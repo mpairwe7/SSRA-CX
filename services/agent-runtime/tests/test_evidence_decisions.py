@@ -296,14 +296,33 @@ def test_a_failed_section_does_not_hide_what_the_others_cost(
     assert gateway.get("/healthz").json()["daily_spend_usd"] == pytest.approx(3 * 0.000042)
 
 
+def test_a_reply_from_another_model_version_is_refused_and_still_counted(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("SSRA_DECISION_UPSTREAM_URL", "https://api.typesafe.ai/v1")
+    monkeypatch.setenv("SSRA_DECISION_ALLOW_HOSTED", "1")
+    monkeypatch.setenv("SSRA_DECISION_UPSTREAM_API_KEY", "synthetic-key")
+    gateway = _gateway(FakeJev(model="jev-1.14.0"))
+    assert gateway.post(ROUTE, json=_body("Section"), headers=T0).status_code == 502
+    assert gateway.get("/healthz").json()["daily_spend_usd"] == pytest.approx(0.000042)
+
+
+def test_a_key_is_never_sent_without_encryption(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("SSRA_DECISION_UPSTREAM_API_KEY", "synthetic-key")
+    jev = FakeJev()
+    assert _gateway(jev).post(ROUTE, json=_body("Section"), headers=T0).status_code == 403
+    assert jev.requests == []
+
+
 @pytest.mark.parametrize(
     "jev",
     [
         FakeJev(model="jev-1.14.0"),
         FakeJev(lambda _s: {**_yes(""), "relevant": 1.7}),
+        FakeJev(lambda _s: {**_yes(""), "relevant": True}),
         FakeJev(lambda _s: {"relevant": 0.9}),
     ],
-    ids=["other-model-version", "not-a-probability", "missing-answer"],
+    ids=["other-model-version", "not-a-probability", "not-a-number", "missing-answer"],
 )
 def test_gateway_rejects_an_answer_it_cannot_trust(jev: FakeJev) -> None:
     assert _gateway(jev).post(ROUTE, json=_body("Section"), headers=T0).status_code == 502
@@ -357,6 +376,24 @@ def test_gateway_stops_at_the_daily_spend_cap() -> None:
     )
     assert capped.post(ROUTE, json=_body("Section"), headers=T0).status_code == 429
     assert jev.requests == []
+
+
+def test_the_daily_spend_starts_again_on_the_next_day_in_juba(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("SSRA_DECISION_UPSTREAM_URL", "https://api.typesafe.ai/v1")
+    monkeypatch.setenv("SSRA_DECISION_ALLOW_HOSTED", "1")
+    monkeypatch.setenv("SSRA_DECISION_UPSTREAM_API_KEY", "synthetic-key")
+    today = "2026-12-31"
+    monkeypatch.setattr("ssra_runtime.gateway_server._today_juba", lambda: today)
+    transport = httpx.MockTransport(FakeJev().handle)
+    gateway = TestClient(
+        create_agentgateway_app(daily_usd_cap=0.00004, decision_transport=transport)
+    )
+    assert gateway.post(ROUTE, json=_body("Section"), headers=T0).status_code == 200
+    assert gateway.post(ROUTE, json=_body("Section"), headers=T0).status_code == 429
+    today = "2027-01-01"
+    assert gateway.post(ROUTE, json=_body("Section"), headers=T0).status_code == 200
 
 
 def test_gateway_reports_an_upstream_error_without_its_details() -> None:

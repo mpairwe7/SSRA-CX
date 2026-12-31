@@ -15,6 +15,7 @@ from typing import Literal
 
 type Currency = Literal["SSP", "USD", "OTHER"]
 type Period = Literal["MONTH", "OTHER"]
+type HsCodeReading = Literal["AMOUNT", "CODE", "UNCLEAR"]
 
 MASK_CHAR = "•"
 _MAX_DIGITS = 15
@@ -50,6 +51,11 @@ _CURRENCIES: tuple[tuple[Currency, str], ...] = (
 _CURRENCY_RE = "|".join(f"(?P<{name}>{pattern})" for name, pattern in _CURRENCIES)
 _CURRENCY_AFTER_RE = re.compile(rf"[\s)]*(?:/[=-])?[\s(]*(?:in\s+)?(?:{_CURRENCY_RE})(?![^\W\d_])")
 _CURRENCY_BEFORE_RE = re.compile(rf"(?<![^\W\d_])(?:{_CURRENCY_RE})[\s):=]*$")
+_HS_CODE_RE = re.compile(r"\b\d{4}\.\d{2}\b")
+# In "5000 USD 8703.23" the currency belongs to the number before it.
+_OWN_LABEL_BEFORE_RE = re.compile(
+    rf"(?<!\d)(?<!\d )(?<![^\W\d_])(?:{_CURRENCY_RE})[\s):=]*$|\bcif(?: value)?(?: is| of)?[\s:=]*$"
+)
 _CIF_BEFORE_RE = re.compile(r"\bcif\b[^\d.;?!]{0,24}$")
 _CIF_AFTER_RE = re.compile(r"\s*(?:\(\s*)?cif\b")
 
@@ -191,16 +197,22 @@ def _period_of(before: str, after: str, *, elsewhere: Period | None) -> Period |
 
 
 def _merge_repeats(amounts: list[StatedAmount]) -> tuple[StatedAmount, ...]:
-    """Join repeats of one figure, so '300,000 SSP ... 300000' is one amount and not a conflict."""
+    """Join repeats of one figure, so '300,000 SSP ... 300000' is one amount and not a conflict.
+
+    "500,000 a month, sorry, 500,000 a year" stays two amounts, because only the person knows which.
+    """
     merged: list[StatedAmount] = []
     for amount in amounts:
         for i, seen in enumerate(merged):
-            if seen.value == amount.value and (
-                seen.currency == amount.currency or None in (seen.currency, amount.currency)
+            if (
+                seen.value == amount.value
+                and (seen.currency == amount.currency or None in (seen.currency, amount.currency))
+                and (seen.period == amount.period or None in (seen.period, amount.period))
             ):
                 merged[i] = replace(
                     seen,
                     currency=seen.currency or amount.currency,
+                    period=seen.period or amount.period,
                     is_cif=seen.is_cif or amount.is_cif,
                 )
                 break
@@ -309,14 +321,36 @@ def _is_ambiguous(number: _Number, text: str, before: str, after: str) -> bool:
     )
 
 
-def read_amounts(raw_text: str, *, answers_request: bool = False) -> AmountReading:
+def find_hs_codes(folded_text: str) -> list[re.Match[str]]:
+    """Find figures written like a tariff code, such as 8703.23, that have no currency of their own."""
+    return [
+        match
+        for match in _HS_CODE_RE.finditer(folded_text)
+        if not _OWN_LABEL_BEFORE_RE.search(
+            folded_text[max(0, match.start() - _CONTEXT_CHARS) : match.start()]
+        )
+        and (
+            (currency := _CURRENCY_AFTER_RE.match(folded_text, match.end())) is None
+            or _NUMBER_NEXT_RE.match(folded_text, currency.end()) is not None
+        )
+    ]
+
+
+def read_amounts(
+    raw_text: str, *, answers_request: bool = False, hs_codes: HsCodeReading = "AMOUNT"
+) -> AmountReading:
     """Read every money amount stated in *raw_text*.
 
     Set *answers_request* when the text is only a figure that we asked for in the turn before.
+    *hs_codes* says what a figure such as 8703.23 without a currency is: an amount, a tariff code,
+    or either, so that we have to ask.
     """
     text = fold_amount_text(raw_text)
     if len(text) > _MAX_TEXT_CHARS or len(_NUMBER_RE.findall(text)) > _MAX_NUMBERS:
         return AmountReading(unreadable=True)
+    codes = find_hs_codes(text) if hs_codes != "AMOUNT" else []
+    for code in codes:
+        text = f"{text[: code.start()]}{' ' * len(code[0])}{text[code.end() :]}"
     period_elsewhere: Period | None = None
     if _OTHER_PERIOD_RE.search(text):
         period_elsewhere = "OTHER"
@@ -324,7 +358,7 @@ def read_amounts(raw_text: str, *, answers_request: bool = False) -> AmountReadi
         period_elsewhere = "MONTH"
 
     amounts: list[StatedAmount] = []
-    unreadable = False
+    unreadable = bool(codes) and hs_codes == "UNCLEAR"
     unread_text = list(text)
     currency_free_from = 0
     for match in _NUMBER_RE.finditer(text):

@@ -41,7 +41,7 @@ To stop at once, set `SSRA_DECISION_MODE=off` and restart the runtime.
 | `SSRA_DECISION_LOCALES` | runtime | `en` | Comma-separated languages that may be sent |
 | `SSRA_DECISION_UPSTREAM_URL` | gateway | unset | Decision server base URL |
 | `SSRA_DECISION_MODEL` | gateway | `jev-1.16.0` | Exact model version; an answer from another version is refused |
-| `SSRA_DECISION_UPSTREAM_API_KEY`, `SSRA_DECISION_UPSTREAM_API_KEY_FILE` | gateway | unset | Upstream key; use the file form |
+| `SSRA_DECISION_UPSTREAM_API_KEY`, `SSRA_DECISION_UPSTREAM_API_KEY_FILE` | gateway | unset | Upstream key; use the file form. With a key, an upstream that is not `https` is refused with 403 |
 | `SSRA_DECISION_ALLOW_HOSTED` | gateway | unset | `1` allows the vendor's hosted API, in reference mode only |
 
 Compose passes every setting except the upstream key. Its network has no way out, so a hosted upstream also needs an override file of your own that adds an outbound network and mounts the key file.

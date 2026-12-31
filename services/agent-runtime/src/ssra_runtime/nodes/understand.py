@@ -20,7 +20,13 @@ from ssra_core import (
 )
 from ssra_security import validate_inter_model_handoff
 
-from ssra_runtime.nodes.amounts import AmountReading, read_amounts
+from ssra_runtime.nodes.amounts import (
+    AmountReading,
+    HsCodeReading,
+    find_hs_codes,
+    fold_amount_text,
+    read_amounts,
+)
 from ssra_runtime.nodes.calculator_inputs import (
     CalculatorInput,
     CalculatorType,
@@ -49,7 +55,6 @@ def _load_intent_tiers() -> dict[str, RiskTier]:
 
 _INTENT_TIERS = _load_intent_tiers()
 _ARABIC_DIGIT_TRANS = str.maketrans("٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹٬", "01234567890123456789,")
-_HS_CODE_RE = re.compile(r"\b(\d{4}\.\d{2})\b")
 _HS_CUE_RE = re.compile(
     r"\b(?:hs|hs\s+code|tariff|customs|duty|duties)\b",
     re.IGNORECASE,
@@ -149,14 +154,11 @@ def _extract_scam_suspected_identifier(text: str) -> str:
 
 
 def _read_message_amounts(
-    text: str, *, without_hs_codes: bool, answers_request: bool = False
+    text: str, *, hs_codes: HsCodeReading, answers_request: bool = False
 ) -> AmountReading:
-    """Read the stated amounts. An HS code such as 8703.23 is not one of them."""
+    """Read the stated amounts from what the person typed."""
     digits_text = collapse_spaced_tax_acronyms(text.translate(_ARABIC_DIGIT_TRANS))
-    return read_amounts(
-        _HS_CODE_RE.sub(" ", digits_text) if without_hs_codes else digits_text,
-        answers_request=answers_request,
-    )
+    return read_amounts(digits_text, answers_request=answers_request, hs_codes=hs_codes)
 
 
 # The slots of one calculation request. They lapse when a turn does not use them.
@@ -429,11 +431,11 @@ def classify_intent_deterministic(
     slots: dict[str, str | int | float | bool] = {}
 
     has_hs_cue = _HS_CUE_RE.search(lower) is not None
-    hs_match = _HS_CODE_RE.search(normalized_digits_text) if has_hs_cue else None
+    hs_match = next(iter(find_hs_codes(fold_amount_text(text))), None) if has_hs_cue else None
     if hs_match:
-        slots["hs_code"] = hs_match.group(1)
+        slots["hs_code"] = hs_match.group(0)
 
-    reading = _read_message_amounts(own_words, without_hs_codes=has_hs_cue)
+    reading = _read_message_amounts(own_words, hs_codes="CODE" if has_hs_cue else "AMOUNT")
 
     # 1. T4 Human-only intents: waivers, penalty remission, refunds, tax disputes, legal rulings
     if (
@@ -1148,20 +1150,29 @@ def _resolve_multiturn_followup(
 
     # 2. Follow-ups on the previous calculator. They carry over only when the message leans on the
     #    previous turn (an anaphor, or a reply to our request for a figure) and names no other topic.
-    if prior_intent is None or intent_obj.intent not in (
-        IntentName.KNOWLEDGE_QA,
-        IntentName.CALCULATE_WITHHOLDING,
+    asked_for = prior_slots.get("amount_needed_for")
+    # "My PAYE salary is 500,000 SSP" answers our request. "Calculate PAYE on 500,000" is a new one.
+    is_paye_reply = (
+        intent_obj.intent == IntentName.CALCULATE_PAYE
+        and asked_for == "PAYE"
+        and _is_only_a_figure(_PAYE_FIGURE_RE.sub(" ", own_words), _SALARY_WORDS)
+    )
+    if prior_intent is None or not (
+        is_paye_reply
+        or intent_obj.intent in (IntentName.KNOWLEDGE_QA, IntentName.CALCULATE_WITHHOLDING)
     ):
         return intent_obj, updated_stack
-    reading = _read_message_amounts(own_words, without_hs_codes=True)
+    is_about_goods = _HS_CUE_RE.search(lower) is not None or (
+        "hs_code" in prior_slots and prior_intent == IntentName.KNOWLEDGE_QA.value
+    )
+    reading = _read_message_amounts(own_words, hs_codes="CODE" if is_about_goods else "UNCLEAR")
     is_anaphoric = _ANAPHORIC_FOLLOWUP_RE.search(lower) is not None
-    asked_for = prior_slots.get("amount_needed_for")
     if (
         asked_for is not None
-        and not reading.mentions_money
+        and not reading.amounts
         and _is_only_a_figure(own_words, _WORDS_BESIDE[asked_for])
     ):
-        reading = _read_message_amounts(own_words, without_hs_codes=True, answers_request=True)
+        reading = _read_message_amounts(own_words, hs_codes="AMOUNT", answers_request=True)
     is_reply_to_request = asked_for is not None and reading.mentions_money
     is_import_value = "hs_code" in prior_slots and _is_only_a_figure(own_words, _IMPORT_WORDS)
     if not (
@@ -1211,7 +1222,9 @@ def _resolve_multiturn_followup(
             _resume_request(reply, prior_intent=prior_intent, prior_slots=prior_slots),
             updated_stack,
         )
-    if intent_obj.intent != IntentName.KNOWLEDGE_QA or "hs_code" in intent_obj.slots:
+    if (
+        intent_obj.intent != IntentName.KNOWLEDGE_QA and not is_paye_reply
+    ) or "hs_code" in intent_obj.slots:
         return intent_obj, updated_stack
 
     # 2b. Customs: a CIF value or a duty question for the HS code of the previous turn

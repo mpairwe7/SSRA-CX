@@ -32,8 +32,8 @@ _OFFICIAL_HELPDESK_DIGITS: frozenset[str] = frozenset(
 # stays linear in the length of the text.
 _SEP = r"[ \t\u2010-\u2015-]"
 _DOT_SEP = r"[ .\u2010-\u2015-]"
-# After "TIN", the digit groups may stand on lines of their own.
-_TIN_SEP = r"[ \t\r\n\u2010-\u2015-]"
+# Beside the word "TIN", the digit groups may stand on lines of their own.
+_TIN_SEP = r"(?:\r\n|[ \t\r\n\u2010-\u2015-])"
 _NO_WORD_BEFORE = r"(?<![0-9A-Za-z_])"
 _NO_WORD_AFTER = r"(?![0-9A-Za-z_])"
 _FILLER = (
@@ -49,6 +49,16 @@ _TIN_NAME = (
     r"|tax(?:\s?payer)?(?:'?s)?\s{1,3}identification"
     r"|(?:ال)?رقم(?:ي|ك|نا|ه|ها)?\s{1,3}(?:التعريف\s{1,3})?(?:ال)?ضريبي)"
 )
+_CURRENCY = (
+    r"(?:SSP|USD|EUR|GBP|UGX|KES|ETB|SDG|US\$|[$£€]"
+    r"|pounds?|dollars?|euros?|shillings?|birr|جنيه(?:ات|ا)?|دولار(?:ات|ا)?|يورو)"
+)
+# "100234000 SSP is my TIN"
+_TIN_NAME_AFTER = (
+    rf"(?:[ \t]{{0,3}}{_CURRENCY})?\s{{1,3}}(?:is|was)\s{{1,3}}(?:my|our|your|his|her|their|the)\s{{1,3}}"
+    rf"(?:\w{{1,20}}\s{{1,3}})?{_TIN_NAME}(?![A-Za-z])"
+)
+_TIN_NAME_AFTER_RE = re.compile(_TIN_NAME_AFTER, flags=re.IGNORECASE)
 
 # One left-to-right scan over number-like text. The first alternative that fits decides what it is.
 _NUMBER_RE = re.compile(
@@ -63,6 +73,7 @@ _NUMBER_RE = re.compile(
       )
     | (?P<label>(?<![A-Za-z0-9]){_TIN_NAME}[,،]?{_FILLER})
       (?:\d{{9,12}}(?!\d)|\d{{3}}{_TIN_SEP}\d{{3}}{_TIN_SEP}?\d{{3,4}}(?!\d)|\d(?:{_DOT_SEP}?\d){{8,11}}(?!\d))
+    | {_NO_WORD_BEFORE}\d{{3}}{_TIN_SEP}\d{{3}}{_TIN_SEP}?\d{{3,4}}(?={_TIN_NAME_AFTER})
     | (?P<phone_without_plus>
           {_NO_WORD_BEFORE}211{_SEP}?
           (?:9\d\d{_SEP}?\d{{3}}{_SEP}?\d{{3}}|9\d{_SEP}?\d{{3}}{_SEP}?\d{{4}}){_NO_WORD_AFTER}
@@ -72,16 +83,6 @@ _NUMBER_RE = re.compile(
       (?:\d{{9,12}}|\d{{3}}{_SEP}\d{{3}}{_SEP}?\d{{3,4}}){_NO_WORD_AFTER}
     """,
     flags=re.IGNORECASE | re.VERBOSE,
-)
-_CURRENCY = (
-    r"(?:SSP|USD|EUR|GBP|UGX|KES|ETB|SDG|US\$|[$£€]"
-    r"|pounds?|dollars?|euros?|shillings?|birr|جنيه(?:ات|ا)?|دولار(?:ات|ا)?|يورو)"
-)
-# "100234000 SSP is my TIN"
-_TIN_NAME_AFTER_RE = re.compile(
-    rf"(?:[ \t]{{0,3}}{_CURRENCY})?\s{{1,3}}(?:is|was)\s{{1,3}}(?:my|our|your|his|her|their|the)\s{{1,3}}"
-    rf"(?:\w{{1,20}}\s{{1,3}})?{_TIN_NAME}(?![A-Za-z])",
-    flags=re.IGNORECASE,
 )
 _CURRENCY_BEFORE_RE = re.compile(
     rf"(?<![0-9A-Za-z])(?<!\d[ ]){_CURRENCY}[ \t:=(\"']{{0,4}}$", flags=re.IGNORECASE
@@ -99,7 +100,7 @@ _IDENTITY_BEFORE_RE = re.compile(
     r"|(?:رقم\s{1,3})?(?:ال|ب|ل)?(?:حساب|هاتف|موبايل|تلفون|جوال|محفظة|هوية|جنسية|جواز)(?:ي|تي|نا|ه)?(?:\s{1,3}(?:ال)?(?:بنكي|مصرفي))?"
     r"|(?:ال)?(?:هويتي|جنسيتي|محفظتي)"
     r"|رقم(?:(?:ي|نا)|\s{1,3}(?:ال)?(?:وطني|قومي|بنكي|مصرفي)))"
-    rf"{_FILLER}$",
+    rf"{_FILLER}(?:{_CURRENCY}[ \t:=(\"']{{0,4}})?$",
     flags=re.IGNORECASE,
 )
 # "رقم الحساب بالجنيه ..." names a number a few words before its digits.

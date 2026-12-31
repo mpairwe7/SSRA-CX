@@ -75,6 +75,17 @@ def test_keeps_two_different_amounts_apart() -> None:
     assert [a.value for a in reading.amounts] == ["300000", "400000"]
 
 
+def test_a_currency_between_two_numbers_belongs_to_the_second() -> None:
+    reading = read_amounts("salary SSP 300,000 USD 10,000 goods")
+    assert [(a.value, a.currency) for a in reading.amounts] == [("300000", "SSP"), ("10000", "USD")]
+
+
+def test_a_text_full_of_numbers_is_not_read_as_an_amount() -> None:
+    reading = read_amounts("PAYE on 300000 SSP " + "7 " * 300)
+    assert reading.unreadable
+    assert reading.amounts == ()
+
+
 def test_marks_the_amount_labelled_cif() -> None:
     reading = read_amounts("salary 300,000 SSP and CIF value 10,000 USD")
     assert [(a.value, a.currency, a.is_cif) for a in reading.amounts] == [

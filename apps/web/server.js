@@ -2174,7 +2174,14 @@ function renderPwaShellHtml(locale, nonce) {
           const theirs = unseen.get(mine.id);
           unseen.delete(mine.id);
           if (isDeleted(mine)) return false;
-          if ((mine.turns || []).some((t) => t.meta?.kind === "pending")) return true;
+          if ((mine.turns || []).some((t) => t.meta?.kind === "pending")) {
+            // Another tab went on with this conversation. Its turns come first, then the question
+            // and the pending answer of this tab, which are always the last two.
+            if (theirs && theirs.updatedAtMs !== syncedVersions.get(mine.id)) {
+              mine.turns = [...theirs.turns, ...mine.turns.slice(-2)];
+            }
+            return true;
+          }
           if (!theirs) {
             // With saving off the store is empty, which says nothing about deletions.
             const deletedElsewhere =
@@ -2340,6 +2347,8 @@ function renderPwaShellHtml(locale, nonce) {
         forgetConversations();
         saveState();
         if (input) input.value = "";
+        const callDraft = document.getElementById("call-text-input");
+        if (callDraft) callDraft.value = "";
         lastHeardVoiceTranscript = "";
         lastSpokenAssistantText = "";
         pendingAttachments = [];
@@ -3882,6 +3891,11 @@ function renderPwaShellHtml(locale, nonce) {
           subject_ref: null,
         };
 
+        // Read the store first: another tab's storage event can still be on its way.
+        const isStillOpen = () => {
+          mergeStoredChats({ saving: false });
+          return state.conversations.includes(conv);
+        };
         const controller = new AbortController();
         activeTurnAbortController = controller;
         voiceTurnEpoch += 1;
@@ -3936,6 +3950,7 @@ function renderPwaShellHtml(locale, nonce) {
               },
             };
             const isStaleVoiceTurn =
+              !isStillOpen() ||
               turnEpoch !== voiceTurnEpoch ||
               callStatusPillEl?.getAttribute("data-status") === "ended";
             if (
@@ -3961,7 +3976,10 @@ function renderPwaShellHtml(locale, nonce) {
           syncComposerRecordingUi();
         }
         // The conversation was deleted, or its owner signed out, while the answer was loading.
-        if (!state.conversations.includes(conv)) return;
+        if (!isStillOpen()) {
+          renderApp();
+          return;
+        }
         conv.turns[conv.turns.length - 1] = reply;
         conv.updatedAtMs = Date.now();
         if (fromVoiceLoop || voiceContinuousActive || callBackdrop?.classList.contains("open")) {

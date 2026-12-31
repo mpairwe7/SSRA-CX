@@ -195,6 +195,65 @@ test("a conversation deleted in one tab stays deleted when another tab's answer 
   expect(raw).not.toMatch(/thr_web_[0-9a-f]{13}/);
 });
 
+test("an answer to a conversation deleted in another tab is not read aloud", async ({ page, context }) => {
+  await page.addInitScript(() => {
+    const spoken: string[] = [];
+    Object.defineProperty(window, "__spoken", { value: spoken });
+    window.speechSynthesis.speak = (utterance: SpeechSynthesisUtterance) => {
+      spoken.push(utterance.text);
+    };
+  });
+  const spoken = (): Promise<string[]> =>
+    page.evaluate(() => (window as unknown as { __spoken: string[] }).__spoken);
+  await page.goto("/en");
+  await page.evaluate((key) => {
+    localStorage.setItem(key, JSON.stringify({ autoNarrate: true, conversations: [], saveHistory: true }));
+  }, STORE_KEY);
+  await page.reload();
+  await ask(page, "Question to delete");
+  await expect.poll(async () => (await spoken()).length).toBeGreaterThan(0);
+  const before = (await spoken()).length;
+
+  await composerOf(page).fill("synthetic-scenario:slow");
+  await composerOf(page).press("Enter");
+  await expect(pendingOf(page)).toBeVisible();
+  const answered = page.waitForResponse("**/api/turns");
+  const other = await context.newPage();
+  await other.goto("/en");
+  await openPrivacySettings(other);
+  await other.locator("#purge-local-btn").click();
+  await other.locator("#confirm-modal-backdrop").getByRole("button", { name: /delete/i }).click();
+  await expect(pendingOf(page)).toHaveCount(0);
+  await answered;
+  await nextTheme(page);
+  expect((await spoken()).length).toBe(before);
+});
+
+test("two tabs asking in the same conversation keep both answers", async ({ page, context }) => {
+  await page.goto("/en");
+  await ask(page, "Shared question");
+  const other = await context.newPage();
+  await other.goto("/en");
+  await railOf(other).getByText("Shared question").click();
+  await expect(repliesOf(other)).toHaveCount(1);
+
+  await composerOf(page).fill("synthetic-scenario:slow");
+  await composerOf(page).press("Enter");
+  await expect(pendingOf(page)).toBeVisible();
+  await ask(other, "Quick question from the other tab");
+  await expect(pendingOf(page)).toBeVisible();
+
+  await expect(repliesOf(page)).toHaveCount(3, { timeout: 10_000 });
+  await expect(repliesOf(other)).toHaveCount(3);
+  for (const tab of [page, other]) {
+    await expect(tab.locator("#main-content")).toContainText("Quick question from the other tab");
+    await expect(tab.locator("#main-content")).toContainText("synthetic-scenario:slow");
+  }
+  const { raw } = await stored(page);
+  expect(raw).toContain("Quick question from the other tab");
+  expect(raw).toContain("synthetic-scenario:slow");
+});
+
 test("signing out clears the chat, the draft, the files and the answer in flight", async ({ page }) => {
   await registerAndOpenChat(page);
   await ask(page, "Private question one");
@@ -227,9 +286,14 @@ test("signing out in one tab clears the chat in the other signed-in tab", async 
   await other.goto("/en");
   await ask(other, "Private question two");
   await composerOf(other).fill("Private draft");
+  await other.locator("#open-call-btn").click();
+  await other.getByTestId("call-type-toggle-btn").click();
+  await other.getByTestId("call-text-input").fill("Private call draft");
   await page.getByRole("button", { name: /sign out/i }).click();
   await expect(other.locator("article.message-row")).toHaveCount(0);
   await expect(composerOf(other)).toHaveValue("");
+  await expect(other.getByTestId("call-text-input")).toHaveValue("");
+  await other.keyboard.press("Escape");
   await nextTheme(other);
   expect((await stored(other)).titles).toEqual([]);
 });
