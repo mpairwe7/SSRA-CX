@@ -169,6 +169,7 @@
   3. Who reviews the public web interface strings? As of 2026-10-23 (AUD-020), the web shell shows interface text only for `en`, `pga`, and `ar`; the five Phase 4 locales show English with a notice. The current Latin-script `pga` landing subtitle contains one Arabic-script word (`الموظفين`); a qualified reviewer should correct it rather than an engineer. As of 2026-12-16, `.composer-disclosure` (EU AI Act Art. 50), HTTP error messages, offline abstentions, and turn-action labels remain English in `pga` and `ar` pending SSRA bilingual linguistic sign-off.
   4. Who approves voice launch evidence? As of 2026-10-24 (AUD-037), `ssra_voice.APPROVED_VOICE_WER_EVIDENCE` is empty, so no language runs on voice and callers are transferred to an officer. Each entry needs a measured WER on a named SSRA test set, its date, and its utterance count.
   5. Who reviews the fixed safety replies? As of 2026-12-31 (ADR-042), the scam warnings, the referral to an officer and the "no answer" texts in `services/agent-runtime/src/ssra_runtime/safety_replies.py` exist in Arabic without a native speaker's review. Juba Arabic has none, so those readers get English. The Arabic and Juba Arabic messages in `evals/datasets/contact-scams-and-officer-requests-dec2026.json` need the same review.
+  6. Who fills in the review sheet? `SSRA_RUNTIME_MODE=reference uv run python tools/build_language_review_sheet.py OUT.csv` writes these texts with their place in the code, their English where it exists, and a column for a better wording. It covers the safety replies, the sentences in the runtime, the two text tables of `apps/web/server.js`, the tax terms and the test messages. Texts elsewhere in the web page, in `packages/chat-ui`, in `packages/i18n` and in the voice service are not in it.
 
 ### OQ-009 — Legal Retention, Taxpayer Secrecy & Fiscal Calendar Confirmation
 - **Blocks:** Phase 1
@@ -227,4 +228,4 @@
 - **Specific Questions for SSRA Management, Legal, SecOps & AI Governance:**
   1. Is a hosted processor outside South Sudan acceptable for anonymous tax questions, and under which contract (OQ-004)? Questions with long numbers are held back. Names are masked only where the message introduces them, which finds about half (ADR-043).
   2. If not, which self-hosted model with this interface may be used, with which licence and trust evidence (OQ-012, OQ-018)?
-  3. Who labels the shadow-mode sample that decides whether to enforce the check?
+  3. Who labels the shadow-mode sample that decides whether to enforce the check? The trial on synthetic questions needs no labels (`tools/eval_retrieval.py --decisions`). Nobody has run it against a real decision server yet.

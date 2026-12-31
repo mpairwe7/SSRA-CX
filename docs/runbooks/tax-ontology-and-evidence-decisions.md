@@ -34,8 +34,14 @@ The check is off. Turn it on in this order.
 1. **Approval.** For production, OQ-004 and OQ-026 must be closed. Without that, only reference mode with synthetic or public questions is allowed. Tell users of a public demo that questions go to an outside service before you turn it on there.
 2. **Gateway.** Set `SSRA_DECISION_UPSTREAM_URL` to a self-hosted server with the System One interface, for example `http://decision-model:8020/v1`. For the vendor's hosted API in reference mode, set `https://api.typesafe.ai/v1`, `SSRA_DECISION_ALLOW_HOSTED=1`, and the key in the file named by `SSRA_DECISION_UPSTREAM_API_KEY_FILE`.
 3. **Runtime.** Set `SSRA_DECISION_GATEWAY_URL=http://agentgateway:8090/v1` and `SSRA_DECISION_MODE=shadow`.
-4. **Compare.** Read the runtime log lines that start with `evidence_decision_shadow`. `irrelevant_ids`, `injected_ids` and `answering_ids` show what would have changed. The line holds no question text. Label a sample by hand.
-5. **Enforce** only when shadow results are better than the current ranking on your own questions: `SSRA_DECISION_MODE=enforce`.
+4. **Try it on the labelled questions.** In a shell with the settings of step 3, run `SSRA_RUNTIME_MODE=reference uv run python tools/eval_retrieval.py --decisions`. It asks the English synthetic questions of the held-out and off-topic sets, once without and once with the decisions, and ends each half with one of these results:
+   - `BETTER`: more questions are handled correctly, and chance is an unlikely reason (paired p below 0.05).
+   - `NOT BETTER`: keep the check off.
+   - `INCOMPLETE`: some calls got no decision. Correct the cause and run it again.
+
+   The command enforces the decisions in its own process only. It does not measure how well the model finds instructions hidden in a section.
+5. **Compare on real wording.** Read the runtime log lines that start with `evidence_decision_shadow`. `irrelevant_ids`, `injected_ids` and `answering_ids` show what would have changed. The line holds no question text. Label a sample by hand.
+6. **Enforce** only when steps 4 and 5 are both better than the current ranking: `SSRA_DECISION_MODE=enforce`.
 
 To stop at once, set `SSRA_DECISION_MODE=off` and restart the runtime.
 

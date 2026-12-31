@@ -2,6 +2,9 @@
 
 ## 2026-12-31
 
+- `tools/eval_retrieval.py --decisions` compares the optional decision check with the current ranking on labelled synthetic questions.
+- `tools/build_language_review_sheet.py` writes the Arabic and Juba Arabic texts into one sheet for a native speaker.
+- Dinka readers get the calming sentence in English. The Dinka version held letters of other scripts and was never reviewed.
 - Images are published, signed and deployed from `landwind22/SSRA-CX` (ADR-045). Signatures of new images carry that identity.
 - Deleting a conversation, clearing it, clearing all of them, or signing out now also deletes the server's copy. If that fails, the page says so and tries again while it is open (ADR-043).
 - Names that a message introduces, such as "my name is …", are masked in logs and in what goes to a model. About half of all names are found. What an officer receives keeps the names.
