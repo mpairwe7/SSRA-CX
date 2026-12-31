@@ -1,5 +1,5 @@
 # Hardened Multi-Stage Keycloak 26.4.11 Container (Quarkus Pre-Built Optimized Image — CIS Docker Benchmark v1.7)
-FROM quay.io/keycloak/keycloak:26.4.11@sha256:f8f53f5990775d2b3056f5d5e19538909887821b6064232d032a27a4d5014140 AS builder
+FROM quay.io/keycloak/keycloak:26.8.4-2@sha256:d6fa62cdbf02f731d58ecc23d26dc90d3696a7bd839d6452189ad19b454bb165 AS builder
 
 ENV KC_DB=postgres \
     KC_TRANSACTION_XA_ENABLED=false \
@@ -19,7 +19,7 @@ RUN mkdir -p /opt/keycloak/data/tmp /opt/keycloak/data/import && \
     --vault=file \
     --features=passkeys,token-exchange-standard:v2,dpop
 
-FROM quay.io/keycloak/keycloak:26.4.11@sha256:f8f53f5990775d2b3056f5d5e19538909887821b6064232d032a27a4d5014140 AS runtime
+FROM quay.io/keycloak/keycloak:26.8.4-2@sha256:d6fa62cdbf02f731d58ecc23d26dc90d3696a7bd839d6452189ad19b454bb165 AS runtime
 
 LABEL org.opencontainers.image.title="ssra-keycloak" \
       org.opencontainers.image.vendor="South Sudan Revenue Authority (SSRA)" \
