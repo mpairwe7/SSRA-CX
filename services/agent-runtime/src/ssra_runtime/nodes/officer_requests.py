@@ -107,11 +107,18 @@ _ARABIC_LINK = (
 )
 # "نموذج استرداد" (refund form) and "I do not want a refund" name a refund without asking for one.
 # The rest of the sentence can still ask.
-_NOT_REQUESTS = re.compile(
+_REFUND_PAPERS = re.compile(
     rf"\bو?{_ARABIC_PAPERS}\s+(?:{_ARABIC_LINK}\s+){{0,5}}(?:ال|لل?|ب)?(?:{_ARABIC_RETURN}|{_ARABIC_REMOVE})"
-    rf"|\bلا\s+(?:اريد|نريد|اطلب|نطلب|(?:ارغب|نرغب)\s+في)\s+(?:ال)?(?:{_ARABIC_RETURN}|{_ARABIC_REMOVE})"
+)
+_NOT_WANTED = re.compile(
+    rf"\bلا\s+(?:اريد|نريد|اطلب|نطلب|(?:ارغب|نرغب)\s+في)\s+(?:ال)?(?:{_ARABIC_RETURN}|{_ARABIC_REMOVE})"
     r"|\b(?:do\s+not|don['’]?t|not)\s+(?:want(?:ing)?|need|ask(?:ing)?\s+for|request(?:ing)?)\s+(?:an?y?\s+)?refund\b"
 )
+# "Approve my request, because the conditions for a refund are met" asks for the refund.
+_ARABIC_MY_REQUEST = re.compile(
+    r"\b[وف]?[بل]?(?:طلب(?:ي|نا|اتي|اتنا)|معاملت(?:ي|نا)|طلب\s+(?:\w+\s+){0,2}(?:ال)?خاص\s+ب(?:ي|نا))\b"
+)
+_ARABIC_RETURN_RE = re.compile(_ARABIC_RETURN)
 
 
 def asks_for_officer_decision(text: str) -> bool:
@@ -120,7 +127,11 @@ def asks_for_officer_decision(text: str) -> bool:
         sentence = fold_amount_text(raw_sentence)[:_MAX_SENTENCE_CHARS]
         if _ENGLISH_ASKS_ANYWAY.search(sentence):
             return True
-        stated = _NOT_REQUESTS.sub(" ", sentence)
+        stated = _NOT_WANTED.sub(" ", sentence)
+        if not _ARABIC_MY_REQUEST.search(stated):
+            stated = _REFUND_PAPERS.sub(" ", stated)
+        elif _ARABIC_RETURN_RE.search(stated) and not _ARABIC_QUESTION.search(sentence):
+            return True
         if any(ask.search(stated) and not info.search(sentence) for ask, info in _REQUESTS):
             return True
     return False

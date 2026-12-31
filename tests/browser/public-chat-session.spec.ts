@@ -3,6 +3,7 @@ import { expect, test, type Locator, type Page } from "@playwright/test";
 // Privacy of the device store, several open tabs, sign-out, and questions asked while an answer loads.
 // Replies come from the synthetic runtime; names, numbers and addresses are made up.
 const STORE_KEY = "ssra-chat-store-v2";
+const REPLY = "Synthetic browser verification response.";
 
 const composerOf = (page: Page): Locator => page.getByRole("textbox", { name: "Ask SSRA Assist" });
 const repliesOf = (page: Page): Locator =>
@@ -288,13 +289,18 @@ for (const clock of ["running", "stopped"]) test(`two tabs asking in the same co
   expect(await savedQuestions(page)).toEqual(questions);
 });
 
-const savedQuestions = (page: Page): Promise<string[]> =>
-  page.evaluate((key) => {
-    const store = JSON.parse(localStorage.getItem(key) ?? "{}") as {
-      conversations?: { turns: { role: string; content: string }[] }[];
-    };
-    return (store.conversations ?? []).flatMap((c) => c.turns.filter((t) => t.role === "user").map((t) => t.content));
-  }, STORE_KEY);
+const savedTurns = (page: Page, role: "user" | "assistant"): Promise<string[]> =>
+  page.evaluate(
+    ([key, wanted]) => {
+      const store = JSON.parse(localStorage.getItem(key!) ?? "{}") as {
+        conversations?: { turns: { role: string; content: string }[] }[];
+      };
+      return (store.conversations ?? []).flatMap((c) => c.turns.filter((t) => t.role === wanted).map((t) => t.content));
+    },
+    [STORE_KEY, role],
+  );
+const savedQuestions = (page: Page): Promise<string[]> => savedTurns(page, "user");
+const savedReplies = (page: Page): Promise<string[]> => savedTurns(page, "assistant");
 
 test("an answer that a simultaneous save in another tab wrote over is saved again", async ({ page, context }) => {
   await page.goto("/en");
@@ -311,6 +317,7 @@ test("an answer that a simultaneous save in another tab wrote over is saved agai
   // Another tab that had read the older store saves at the same moment.
   await third.evaluate(([key, raw]) => localStorage.setItem(key!, raw!), [STORE_KEY, older]);
   await expect.poll(() => savedQuestions(third)).toEqual(["Shared question", "Question that is written over"]);
+  expect(await savedReplies(third)).toEqual([REPLY, REPLY]);
   await expect(repliesOf(page)).toHaveCount(2);
   await expect(repliesOf(other)).toHaveCount(2);
 });
@@ -328,10 +335,31 @@ test("a question tried again appears once in every tab", async ({ page, context 
   await page.locator("[data-retry-turn]").click();
   await expect(page.locator("[data-retry-turn]")).toHaveCount(0);
   await expect(repliesOf(page)).toHaveCount(2);
-  await expect(repliesOf(other).last()).toContainText("Synthetic browser verification response.");
+  await expect(repliesOf(other).last()).toContainText(REPLY);
   await nextTheme(other);
   await expect(repliesOf(other)).toHaveCount(2);
   expect(await savedQuestions(page)).toEqual(["Shared question", "Question that fails first"]);
+});
+
+test("a failure that a retry turned into an officer handoff disappears in every tab", async ({ page, context }) => {
+  await page.goto("/en");
+  await page.route("**/api/turns", (route) => route.abort(), { times: 1 });
+  await ask(page, "Please refund my tax");
+  const other = await context.newPage();
+  await other.goto("/en");
+  await railOf(other).getByText("Please refund my tax").click();
+  await expect(repliesOf(other)).toHaveCount(1);
+
+  const handoff = { answer: { segments: [{ text: "An officer will help you." }] }, tier: "T4" };
+  await page.route("**/api/turns", (route) => route.fulfill({ json: handoff }), { times: 1 });
+  await page.locator("[data-retry-turn]").click();
+  await expect(repliesOf(page)).toContainText("An officer will help you.");
+  // The handoff is about one person's case, so only the question is stored.
+  await expect(repliesOf(other)).toHaveCount(0);
+  await nextTheme(other);
+  expect(await savedQuestions(page)).toEqual(["Please refund my tax"]);
+  expect(await savedReplies(page)).toEqual([]);
+  await expect(repliesOf(page)).toHaveCount(1);
 });
 
 test("clearing the browser's data empties the open chat", async ({ page, context }) => {
@@ -398,7 +426,7 @@ test("a follow-up typed while an answer loads is kept, and only Stop cancels", a
   await composerOf(page).press("Enter");
   await expect(hintOf(page)).toContainText("An answer is still loading.");
   await expect(repliesOf(page)).toHaveCount(1, { timeout: 10_000 });
-  await expect(repliesOf(page)).toContainText("Synthetic browser verification response.");
+  await expect(repliesOf(page)).toContainText(REPLY);
   await expect(composerOf(page)).toHaveValue("My follow-up");
   await expect(hintOf(page)).toContainText("The answer arrived.");
   await composerOf(page).press("Enter");

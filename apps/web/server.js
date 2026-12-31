@@ -2171,13 +2171,14 @@ function renderPwaShellHtml(locale, nonce) {
       // every exchange of both, in the order of the replies, then the one that this tab waits for.
       function mergeTurns(theirs, mine) {
         const inFlight = isAnswering(mine) ? mine.turns.slice(-2) : [];
-        const newest = new Map();
-        for (const turn of [...theirs.turns, ...mine.turns.slice(0, mine.turns.length - inFlight.length)]) {
-          const key = turn.meta.pair + turn.role;
-          // A question that was tried again keeps its pair, and the later reply counts.
-          if (!(newest.get(key)?.meta.at > turn.meta.at)) newest.set(key, turn);
-        }
-        return [...newest.values()]
+        const settled = [...theirs.turns, ...mine.turns.slice(0, mine.turns.length - inFlight.length)];
+        // A question that was tried again keeps its pair, and only the latest attempt counts. Its reply
+        // may be missing here, because replies about a person's own case are not stored.
+        const latest = new Map();
+        for (const { meta } of settled) latest.set(meta.pair, Math.max(latest.get(meta.pair) ?? 0, meta.at));
+        const kept = new Map();
+        for (const turn of settled) if (turn.meta.at === latest.get(turn.meta.pair)) kept.set(turn.meta.pair + turn.role, turn);
+        return [...kept.values()]
           .filter((turn) => turn.meta.pair !== inFlight[0]?.meta.pair)
           .sort((a, b) => a.meta.at - b.meta.at)
           .concat(inFlight);

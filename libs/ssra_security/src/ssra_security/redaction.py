@@ -103,6 +103,18 @@ _IDENTITY_BEFORE_RE = re.compile(
     rf"{_FILLER}(?:{_CURRENCY}[ \t:=(\"']{{0,4}})?$",
     flags=re.IGNORECASE,
 )
+# "100234000 SSP is my account number". The word "number" is needed, because "is my account balance"
+# states an amount.
+_IDENTITY_AFTER_RE = re.compile(
+    rf"(?:[ \t]{{0,3}}{_CURRENCY})?\s{{1,3}}(?:"
+    r"(?:is|was)\s{1,3}(?:my|our|your|his|her|their|the)\s{1,3}(?:\w{1,20}\s{1,3}){0,2}"
+    r"(?:iban|(?:account|acct?|a/c|wallet|phone|mobile|id|identity|passport|permit|licen[cs]e|registration)"
+    r"\s{1,3}(?:number|no))"
+    rf"|(?:هو|هي)\s{{1,3}}(?:{_TIN_NAME}"
+    r"|رقم\s{1,3}(?:ال)?(?:حساب|هاتف|موبايل|تلفون|جوال|محفظة|هوية|جنسية|جواز)(?:ي|تي|نا|ه)?))"
+    r"(?!\w)",
+    flags=re.IGNORECASE,
+)
 # "رقم الحساب بالجنيه ..." names a number a few words before its digits.
 _ARABIC_NUMBER_BEFORE_RE = re.compile(r"رقم[^\d.؟?!\n]{0,40}$")
 _IS_ACCOUNT_LABEL_RE = re.compile(
@@ -191,6 +203,8 @@ def _is_money(text: str, start: int, end: int) -> bool:
     piece is an amount only when it is round, or has cents, and stands beside a currency. Digits
     grouped in any other way than thousands, such as 123 456 0000, are never an amount.
     """
+    if _IDENTITY_AFTER_RE.match(text, end):
+        return False
     number = text[start:end].replace("\t", " ")
     if not (number.isdigit() or _THOUSANDS_RE.fullmatch(number)):
         return False
