@@ -252,46 +252,72 @@ _SUSPICIOUS_MESSAGE_RE = re.compile(
     r"\b(?:sms|texts?|texted|messages?|msg|whatsapp|emails?|emailed|called|caller)\b.{0,60}"
     r"(?:\b(?:won|prize|lottery|click|unless\s+i\s+pay|send\s+(?:\w+\s+)?(?:money|cash))\b"
     r"|\b(?:ask|want|need|send|share|give)\w*\b.{0,20}\botp\b)"
-    r"|\b(?:they|he|she|someone|somebody|man|woman|officer|official|collector|agent|caller)\b.{0,30}"
+    r"|\b(?:they|he|she|someone|somebody|man|woman|officer|official|collector|agent|caller"
+    r"|staff|bank|office|ssra|nra)\b.{0,30}"
     r"\b(?:ask|want|need|request|demand|requir|send|share|give)\w*\b.{0,20}\b(?:otp|pin|password|passcode)\b"
     r"|\b(?:called|texted|emailed|messaged)\s+me\b.{0,60}\b(?:otp|pin|password|passcode)\b"
 )
-# A message that mentions somebody else or a demand keeps its warning, whatever else it says.
-_SOMEBODY_ELSE = (
-    r"they|them|he|him|she|her|someone|somebody|people|person|m[ae]n|wom[ae]n|guy|officers?|an\s+official"
-    r"|collectors?|agents?|callers?|company\s+called\s+me|ask(?:s|ed|ing)?|wants|needs|requir\w*|request\w*"
-    r"|demand\w*|claim\w*|told|tells?|sa(?:y|ys|id|ying)|threat\w*|shar(?:e|ed|ing)|won|prize|lottery"
+# The exceptions below list what is harmless, so that a word nobody thought of keeps the warning.
+_NEW_CODE_REQUEST_WORDS = frozenset(
+    "a again and another any arrive arrived but by came can code come comes could did didn't do e etax for "
+    "get got has hasn't have haven't hello hi how i in it log login message my need never new no not now on "
+    "one otp phone please receive received resend send should sms so sorry still tax text the to want what "
+    "will with yet you".split()
 )
-_SOMEBODY_ELSE_RE = re.compile(rf"\b(?:{_SOMEBODY_ELSE})\b")
-# The person's own request for a new code.
-_CODE_NEVER_CAME_RE = re.compile(
-    r"^(?:(?:hello|hi|please|sorry)[\s,.!]+)?"
-    r"(?:i\b[^:]{0,30}\b(?:not|never|\w+n't)\s+(?:yet\s+)?(?:get|got|receiv\w+)\s+(?:\w+\s+){0,2}?(?:otp|code|sms|message)\b"
-    r"|(?:(?:my|the)\s+)?(?:otp|code|sms|message)\b[^:]{0,30}"
-    r"\b(?:not|never|\w+n't)\s+(?:yet\s+)?(?:get|got|receiv\w+|arriv\w+|come|came)\b)"
-    rf"(?!.*(?::|\b(?:{_SOMEBODY_ELSE}|call(?:s|ed)?|texted|from|us|your)\b))"
+# The words before "not" are the person's own: "I got an SMS the code did not come" is a relayed SMS.
+_NEVER_CAME_RE = re.compile(
+    r"^\W*(?:(?:hello|hi|please|sorry)\W+)?"
+    r"(?:i(?:\s+(?:have|did|do|still))*|(?:(?:my|the)\s+)?(?:otp|code|sms|message|text)"
+    r"(?:\s+(?:with|for|my|the|otp|code|login|has|have|did|still)){0,5})"
+    r"\s+(?:not|never|\w+n't)\b[^,.;?!]{0,20}\b(?:get|got|receiv\w+|arriv\w+|come|came)\b"
 )
-# "My shop is called ..." and "I emailed my return" are the person's own words about themselves.
-_NOT_A_RECEIVED_MESSAGE_RE = re.compile(
+_QUOTE_OR_CONTACT_RE = re.compile(r"[\"“”„«»:•@/\d]")
+# "My shop is called Prize Traders" is about a name, not about a call.
+_BUSINESS_NAME_RE = re.compile(
     r"\b(?:compan(?:y|ies)|shop|store|business|firm|lottery|enterprise|organi[sz]ation|ngo|hotel"
-    r"|school|restaurant|app|website)\s+(?:is|was)\s+called\s+(?:\w+\s*){1,3}"
+    r"|school|restaurant|app|website)\s+is\s+called\s+(?:\w+\s*){1,3}"
     r"|\b(?:my|our)\s+(?:company|shop|store|business|firm|enterprise|organi[sz]ation|ngo|hotel|school|restaurant)"
-    r"\s+called\s+(?:\w+\s*){1,3}"
-    r"|\bi\s+(?:have\s+)?emailed\s+my\b"
+    r"\s+called\s+(?!(?:me|us|by|and|to|from|about|for|on|at|this|last|today|yesterday)\b)(?:\w+\s*){1,3}"
 )
-# "What is the official SSRA phone number?" wants the contact details, not a check of a sender.
-_ASKS_FOR_A_CONTACT_RE = re.compile(
-    r"^\W*(?:what|which|where|how|is\s+there|do\s+you\s+have|give\s+me|tell\s+me)\b"
-    rf"(?!.*\b(?:this|that|{_SOMEBODY_ELSE})\b)"
+_SECRET_OR_PRIZE_RE = re.compile(
+    r"\b(?:otp|pin|password|passcode|code|won|prize|lottery|click|link|cash|money)\b"
 )
+_SOMEBODY_ELSE_RE = re.compile(
+    r"\b(?:they|them|he|him|she|her|some(?:one|body)|people|person|m[ae]n|wom[ae]n|guy|staff|officers?"
+    r"|an\s+official|collectors?|agents?|callers?|bank|ask(?:s|ed|ing)?|wants|needs|told|tells?"
+    r"|sa(?:y|ys|id|ying)|demand\w*|claim\w*|request\w*|requir\w*|threat\w*|shar(?:e|ed|ing))\b"
+)
+# "What is the official SSRA phone number?" and "How do I verify if a TCC is genuine?" want
+# information, not a check of a sender.
+_ASKS_FOR_INFORMATION_RE = re.compile(
+    r"^\W*(?:what|which|where|how|is\s+there|do\s+you\s+have|give\s+me|tell\s+me)\b(?!.*\b(?:this|that)\b)"
+    r"(?=.*(?:\bofficial\b.{0,30}\b(?:phone|e-?mail|numbers?|accounts?|portal|channels?|app|whatsapp|returns?)\b"
+    r"|\bchannels?\b.{0,30}\bofficial\b|\baccounts?\s+is\s+official\b"
+    r"|\b(?:tin|tcc|certificates?|invoices?|receipts?|suppliers?|compan(?:y|ies)|business)\b))"
+)
+
+
+def _asks_for_a_new_code(lower: str) -> bool:
+    """Recognise "I did not get the OTP, can you send it again?", with nothing else in the message."""
+    text = lower.replace("’", "'")
+    return (
+        _NEVER_CAME_RE.search(text) is not None
+        and _QUOTE_OR_CONTACT_RE.search(text) is None
+        and text.isascii()
+        and _NEW_CODE_REQUEST_WORDS.issuperset(_WORD_RE.findall(text))
+    )
 
 
 def _is_suspicious_message(lower: str) -> bool:
     """Recognise an unexpected offer or demand. In doubt the person gets the warning."""
-    if not _SUSPICIOUS_MESSAGE_RE.search(lower) or _CODE_NEVER_CAME_RE.search(lower):
+    if not _SUSPICIOUS_MESSAGE_RE.search(lower) or _asks_for_a_new_code(lower):
         return False
-    own_words = _NOT_A_RECEIVED_MESSAGE_RE.sub(" ", lower)
-    return bool(_SOMEBODY_ELSE_RE.search(own_words) or _SUSPICIOUS_MESSAGE_RE.search(own_words))
+    rest, removed = _BUSINESS_NAME_RE.subn(" ", lower)
+    return not removed or bool(
+        _SOMEBODY_ELSE_RE.search(lower)
+        or _SECRET_OR_PRIZE_RE.search(rest)
+        or _SUSPICIOUS_MESSAGE_RE.search(rest)
+    )
 
 
 _SCAM_REPORT_PHRASES: tuple[str, ...] = (
@@ -511,7 +537,11 @@ def classify_intent_deterministic(
     candidates = find_channel_candidates(own_words)
     if is_explicit_channel_verify or (
         not is_info_fee_or_receipt
-        and (candidates.is_named or not _ASKS_FOR_A_CONTACT_RE.search(typed))
+        and (
+            candidates.is_named
+            or _SOMEBODY_ELSE_RE.search(typed)
+            or not _ASKS_FOR_INFORMATION_RE.search(typed)
+        )
         and (
             any(w in lower for w in ("verify whether", "verify if"))
             or (

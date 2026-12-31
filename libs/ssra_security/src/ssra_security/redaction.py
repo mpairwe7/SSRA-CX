@@ -190,12 +190,13 @@ def _is_money(text: str, start: int, end: int) -> bool:
             and _SAYS_NUMBER_RE.search(label[0]) is None
         )
     has_cents = after is not None and after[0].startswith(".")
-    follows_number_word = _ARABIC_NUMBER_BEFORE_RE.search(before) is not None
+    number_word = _ARABIC_NUMBER_BEFORE_RE.search(before)
     if " " not in number:
-        return is_beside_currency and (has_cents or is_round) and not follows_number_word
-    if follows_number_word:
-        # "الرقم 1 250 000 جنيه" can only be an amount. Three digits in front can be an account.
-        return is_beside_currency and number.index(" ") < 3 and _is_spaced_thousands(number)
+        return is_beside_currency and (has_cents or is_round) and number_word is None
+    if number_word:
+        # Only "الرقم 1 250 000 جنيه" is an amount. Other words after "number" can name an account.
+        is_bare = number_word[0].rstrip(" :=") == "رقم"
+        return is_bare and is_beside_currency and is_round and number.index(" ") < 3
     if _is_spaced_thousands(number):
         return True
     return is_beside_currency and not (after and _NEXT_FIGURE_RE.match(text, after.end()))

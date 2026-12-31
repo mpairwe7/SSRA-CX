@@ -58,20 +58,14 @@ _RECEIVED_RE = re.compile(
     r"|letters?|notifications?|received|got|contacted|click|risala)\b|رسال[ةه]|اتصل|اتصال|مكالمة",
     re.IGNORECASE,
 )
-# "Is support@nra.gov.ss the official email?" asks about an address, not about a received message.
-_OFFICIAL_CONTACT_RE = re.compile(
-    r"\bofficial\s+(?:(?:ssra|nra)\s+)?(?:e-?mail|phone|call\s+cent(?:re|er)|whatsapp|sms|text)"
-    r"(?:\s+(?:address|number|line|id|sender))?\b(?!\s+from\b)",
-    re.IGNORECASE,
-)
-# One plain question about a contact. Any other wording is treated as a message that was received.
+# "Is support@nra.gov.ss the official email?" and "What is the official SSRA phone number?" ask about
+# a contact. The whole message must read like that. By then every identifier in it is a ";".
 _CONTACT_QUESTION_RE = re.compile(
-    r"^\W*(?:is|are|what|which|where|how|do|does|can|give|tell|verify|confirm|check)\b[^.?!]*[.?!\s]*$",
-    re.IGNORECASE,
-)
-_REPORTS_A_MESSAGE_RE = re.compile(
-    r"\b(?:this|from|sent|came|told|tells?|sa(?:y|ys|id|ying)|ask\w*|wants?|needs?|demand\w*|request\w*"
-    r"|claim\w*|threat\w*|block\w*|pay\w*|owe\w*|send\w*|my)\b",
+    r"^\W*(?:is\W+|(?:what|which|where)\s+(?:is|are)\s+|is\s+there\s+|do\s+you\s+have\s+"
+    r"|(?:please\s+)?(?:give|tell|send)\s+me\s+)(?:(?:the|an?|any)\s+)?official\s+(?:(?:ssra|nra)\s+)?"
+    r"(?:e-?mail|phone|call\s+cent(?:re|er)|whatsapp)(?:\s+(?:address|number|line|channel))?"
+    r"(?:\s+(?:of|for|in)\s+(?:the\s+)?\w+){0,2}\W*$"
+    r"|^\W*(?:verify|check|confirm)\s+(?:the\s+)?sender\s+(?:id|name)\s+(?:from\s+)?(?:ssra|nra)\s+sms\W*$",
     re.IGNORECASE,
 )
 _THIS_RE = re.compile(r"\bthis\b", re.IGNORECASE)
@@ -185,14 +179,7 @@ def find_channel_candidates(text: str) -> ChannelCandidates:
     has_contact |= take(_PHONE_OR_ACCOUNT_RE)
     take(_ACCOUNT_ID_RE)
 
-    if (
-        remaining.isascii()
-        and _CONTACT_QUESTION_RE.search(remaining)
-        and not _REPORTS_A_MESSAGE_RE.search(remaining)
-        and not _SENDER_CUE_RE.search(remaining)
-    ):
-        remaining = _OFFICIAL_CONTACT_RE.sub(" ; ", remaining)
-    if _RECEIVED_RE.search(remaining):
+    if _RECEIVED_RE.search(remaining) and not _CONTACT_QUESTION_RE.search(remaining):
         has_contact = True
         found.append(UNVERIFIED_CONTACT)
     names = _sender_names(remaining)

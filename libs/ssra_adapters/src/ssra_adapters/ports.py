@@ -296,7 +296,8 @@ class MockOfficialChannelsAdapter:
                 status="OFFICIAL_VERIFIED",
                 guidance=(
                     "OFFICIAL SENDER ID (Pending final MNO confirmation OQ-007): Official SSRA "
-                    "messages never ask for your password, OTP, or cash/personal mobile-money transfers."
+                    "messages never ask for your password, OTP, or cash/personal mobile-money transfers. "
+                    "A sender name can be forged, so a matching name does not prove that a message is genuine."
                 ),
                 verified_at=self._verified_time,
             ),
