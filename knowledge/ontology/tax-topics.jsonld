@@ -824,12 +824,12 @@
           "BPT",
           "business profit tax",
           "advance BPT",
-          "corporate income tax"
+          "corporate income tax",
+          "profit tax"
         ]
       },
       "hiddenLabel": {
         "en": [
-          "profit tax",
           "tax profit",
           "company tax",
           "corporate tax",
@@ -1189,9 +1189,7 @@
           "value goods calculated",
           "customs car",
           "customs vehicle",
-          "customs goods",
           "customs phone",
-          "pay customs",
           "free customs",
           "much customs",
           "customs duty free",

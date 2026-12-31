@@ -52,7 +52,18 @@ _ACCOUNT_ID_RE = re.compile(
 )
 
 _RECEIVED_FROM = r"\b(?:sms|texts?|messages?|msg|whatsapp|calls?|emails?|notifications?)(?:\s+\w+){0,3}?\s+from\b"
-_RECEIVED_FROM_RE = re.compile(_RECEIVED_FROM, re.IGNORECASE)
+# Any word for a message or a call. Its sender name and number can be forged.
+_RECEIVED_RE = re.compile(
+    r"\b(?:sms|text(?:s|ed)?|messag(?:es?|ed)|msg|whatsapp|call(?:s|ed|er)?|phoned|emails?|emailed"
+    r"|letters?|notifications?|received|got|contacted|click|risala)\b|رسال[ةه]|اتصل|اتصال|مكالمة",
+    re.IGNORECASE,
+)
+# "Is support@nra.gov.ss the official email?" asks about an address, not about a received message.
+_OFFICIAL_CONTACT_RE = re.compile(
+    r"\bofficial\s+(?:(?:ssra|nra)\s+)?(?:e-?mail|phone|call\s+cent(?:re|er)|whatsapp|sms|text)"
+    r"(?:\s+(?:address|number|line|id|sender))?\b(?!\s+from\b)",
+    re.IGNORECASE,
+)
 _SENDER_CUE_RE = re.compile(
     rf"(?:\bsender\b(?:\s+(?:id|name|number)\b)*|{_RECEIVED_FROM})"
     r"[\s:]*(?:(?:is|from|named|called|the|an?)\b[\s:]*)*",
@@ -98,6 +109,8 @@ class ChannelCandidates:
 
     identifiers: tuple[str, ...]
     mode: Literal["sender", "payment_account"]
+    is_named: bool
+    """False when the message names nothing to check, and the only identifier is a placeholder."""
 
 
 def _is_authority_name(name: str) -> bool:
@@ -161,7 +174,7 @@ def find_channel_candidates(text: str) -> ChannelCandidates:
     has_contact |= take(_PHONE_OR_ACCOUNT_RE)
     take(_ACCOUNT_ID_RE)
 
-    if _RECEIVED_FROM_RE.search(remaining):
+    if _RECEIVED_RE.search(_OFFICIAL_CONTACT_RE.sub(" ", remaining)):
         has_contact = True
         found.append(UNVERIFIED_CONTACT)
     names = _sender_names(remaining)
@@ -180,6 +193,7 @@ def find_channel_candidates(text: str) -> ChannelCandidates:
         or (bool(names) and _DOUBTED_RE.search(text) is not None)
         or ((bool(names) or has_contact) and _ASKS_FOR_SECRET_OR_CASH_RE.search(text) is not None)
     )
+    is_named = is_suspicious or bool(found)
     if is_suspicious or not found:
         found.append(UNVERIFIED_ACCOUNT)
 
@@ -189,4 +203,5 @@ def find_channel_candidates(text: str) -> ChannelCandidates:
     return ChannelCandidates(
         identifiers=tuple(unique),
         mode="sender" if is_sender_query or has_contact else "payment_account",
+        is_named=is_named,
     )

@@ -219,7 +219,7 @@ class TaxOntology:
         replaced = {parent for cid in kept for parent in self._ancestors(self._by_id[cid])}
         linked = sorted(
             (cid for cid in kept if cid not in replaced),
-            key=lambda cid: (-len(kept[cid]), min(kept[cid]), cid),
+            key=lambda cid: (cid not in named, -len(kept[cid]), min(kept[cid]), cid),
         )
         return LinkedTopics(tuple(self._by_id[cid] for cid in linked))
 

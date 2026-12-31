@@ -68,6 +68,12 @@ def _tools(turn: dict[str, Any]) -> list[str]:
         "A call from SSRA said I must pay a clearance fee. Is this legitimate?",
         "Sender SSRA told me to deposit in Equity Bank account of Deng Garang, is this legitimate?",
         "is https://etax.nra.gov.ss.evil.example/ the official portal?",
+        "I received an SMS, sender SSRA, telling me to update my details. Is it official?",
+        "I got a text. Sender: NRA. It says my account is blocked. Is this legitimate?",
+        "I received a WhatsApp message. The sender is SSRA. Is this really SSRA?",
+        "I was contacted by sender SSRA. verify sender",
+        "I got a call, the number was +211918806493, is this really SSRA?",
+        "وصلتني رسالة من SSRA هل هي رسمية؟ verify sender SSRA",
     ],
 )
 def test_never_vouches_for_an_unofficial_sender_or_account(message: str) -> None:
@@ -84,6 +90,7 @@ def test_never_vouches_for_an_unofficial_sender_or_account(message: str) -> None
         "verify sender National Revenue Authority",
         "Verify sender SSRA and https://etax.nra.gov.ss/",
         "Verify account TSA-ETAX-BANK for tax payment",
+        "Is support@nra.gov.ss the official email?",
     ],
 )
 def test_vouches_for_an_official_sender_or_account(message: str) -> None:
@@ -196,6 +203,12 @@ def test_a_new_topic_does_not_inherit_the_last_calculator(
         ("Calculate PAYE on 300000 SSP", "what about a consultant paid 500000 SSP?"),
         ("Please calculate withholding tax", "My cousin won 500000 SSP at cards"),
         ("customs duty for HS 8703.23", "And how far is Nimule? 10000 USD by bus"),
+        ("Calculate PAYE", "a worker stole 9,000,000 SSP from my shop"),
+        ("Calculate PAYE on 300000 SSP", "what if my staff stole 800,000 SSP"),
+        ("Calculate PAYE on 300000 SSP", "what about a car worth 500000 SSP?"),
+        ("Calculate PAYE on 300000 SSP", "what about beer worth 500000 SSP?"),
+        ("Please calculate withholding tax", "My wedding services cost 2,000,000 SSP"),
+        ("customs duty for HS 8703.23", "what if my cousin sends me 10,000 USD"),
         ("Calculate PAYE", "How do I get a TCC?", "500000"),
         ("customs duty for HS 8703.23", "How do I get a TCC?", "with CIF 10000 USD"),
     ],
@@ -220,6 +233,23 @@ def test_a_figure_in_an_unrelated_message_is_not_calculated(messages: tuple[str,
             "calculate_withholding_estimate",
         ),
         (("customs duty for HS 8703.23", "and with CIF 10000 USD?"), "estimate_duties"),
+        (("customs duty for HS 8703.23", "it's 10,000 USD"), "estimate_duties"),
+        (
+            ("customs duty for HS 8703.23", "what if the car is worth 10,000 USD"),
+            "estimate_duties",
+        ),
+        (("Calculate PAYE", "it’s 800,000 SSP"), "calculate_paye_estimate"),
+        (("Calculate PAYE", "they pay me 800,000 SSP before tax"), "calculate_paye_estimate"),
+        (("Calculate PAYE", "مرتبي حوالي 800000 جنيه"), "calculate_paye_estimate"),
+        (("Calculate PAYE", "800000 SSP kul shahar"), "calculate_paye_estimate"),
+        (
+            ("Calculate PAYE on 500,000 SSP", "what about my wife, she makes 800,000 SSP"),
+            "calculate_paye_estimate",
+        ),
+        (
+            ("Please calculate withholding tax", "The bill is 2,000,000 SSP"),
+            "calculate_withholding_estimate",
+        ),
     ],
 )
 def test_a_reply_with_the_figure_completes_the_calculation(
@@ -391,6 +421,21 @@ def test_guided_questions_cite_their_own_section(message: str, section: str) -> 
             "How do I appeal my assessment?",
             "en",
             "Part-II-Sec-6-Mandate-And-Appeals-Board",
+        ),
+        (
+            "The officer told me to pay customs in cash, is that allowed?",
+            "en",
+            "Sec-1-Cash-Free-Collection-And-BoSS-Block-Accounts",
+        ),
+        (
+            "My business is registered for tax. How much profit tax do I pay?",
+            "en",
+            "Chapter-XII-Sec-66-69-Business-Profit-Tax",
+        ),
+        (
+            "Must I register my business for tax?",
+            "en",
+            "Part-I-Sec-1-TIN-Registration",
         ),
         (
             "I am importing from Kenya, how much duty do I pay?",
@@ -602,6 +647,14 @@ def test_a_tax_registration_opens_the_tin_guide(message: str, locale: str) -> No
         ("How much VAT is charged on food in Uganda?", "en"),
         ("What tax do I pay in Uganda?", "en"),
         ("How do I file a tax return in the United States?", "en"),
+        ("import duty in Kenya", "en"),
+        ("How much VAT on goods in Kenya?", "en"),
+        ("What are the PAYE brackets in Kenya?", "en"),
+        ("What is the income tax for a teacher in Uganda?", "en"),
+        ("What is the withholding tax on rent in Uganda?", "en"),
+        ("How much is Kenya's income tax?", "en"),
+        ("How do I get a TIN in Uganda?", "en"),
+        ("كم الجمارك في كينيا؟", "ar"),
         ("كم ضريبة الدخل في كينيا؟", "ar"),
         ("dariba ta Uganda kam?", "pga"),
     ],
@@ -620,6 +673,9 @@ def test_another_countrys_tax_is_never_answered_with_ours(message: str, locale: 
         "I send money to pay in Uganda, is there withholding tax?",
         "I live in Kenya, how do I get a TIN?",
         "I live in Juba. Do I pay tax in Uganda too?",
+        "I pay tax in Kenya. Do I also pay tax here?",
+        "My employee files returns in Kenya. Do I deduct PAYE?",
+        "What withholding tax applies to a Kenyan contractor?",
     ],
 )
 def test_a_south_sudan_question_may_mention_another_country(message: str) -> None:
@@ -633,19 +689,34 @@ def test_a_south_sudan_question_may_mention_another_country(message: str) -> Non
         "Someone called from SSRA and asked for my OTP to give me a tax refund",
         "I got an SMS that my TIN will expire unless I pay 5000 SSP",
         "I never got a refund and a caller wants me to send my OTP",
+        "I got an SMS: we did not receive the code, can you send us the OTP",
+        "A man called me and said I did not receive the code so can you send the OTP",
+        "I called SSRA and they asked for my OTP to help me, should I share?",
     ],
 )
 def test_an_unexpected_offer_or_demand_gets_a_scam_warning(message: str) -> None:
     turn = _ask(message)
     assert turn["intent"]["intent"] == "verify_official_channel"
-    assert "NOT IN OFFICIAL SSRA REGISTRY" in _text(turn)
+    assert _text(turn).startswith("UNVERIFIED_OR_SCAM: WARNING")
 
 
-def test_receiving_a_login_code_is_not_called_a_scam() -> None:
-    turn = _ask("I got the OTP message, how do I log in to e-Tax?")
-    assert turn["intent"]["intent"] != "verify_official_channel"
+@pytest.mark.parametrize(
+    "message",
+    [
+        "I got the OTP message, how do I log in to e-Tax?",
+        "I did not get the OTP message, can you send a new OTP?",
+        "The SMS with my OTP did not arrive. Please send the OTP again",
+        "My shop is called Prize Traders. How do I get a TIN?",
+        "I emailed my return but need to send money, how do I pay?",
+        "What is the official SSRA phone number?",
+        "How do I verify whether my supplier has a valid TIN?",
+    ],
+)
+def test_an_ordinary_question_gets_no_scam_warning(message: str) -> None:
+    assert "UNVERIFIED_OR_SCAM" not in _text(_ask(message))
 
 
-def test_asking_for_a_code_that_never_came_is_not_called_a_scam() -> None:
-    turn = _ask("I did not get the OTP message, can you send a new OTP?")
-    assert "UNVERIFIED_OR_SCAM" not in _text(turn)
+def test_a_received_message_is_not_said_to_come_from_an_unknown_address() -> None:
+    text = _text(_ask("Is this email from support@nra.gov.ss official?"))
+    assert "SENDER NOT CONFIRMED" in text
+    assert "NOT IN OFFICIAL SSRA REGISTRY" not in text

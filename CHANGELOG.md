@@ -6,9 +6,11 @@
 - Questions about topics without an approved source, such as the sales tax rate, now abstain and offer an officer.
 - Added an optional check of retrieved sections by a typed decision model (Jev). It is off by default and not approved for production (OQ-004, OQ-026).
 - Calculators ask for a missing amount. They no longer assume one, and they no longer take a figure from an unrelated message.
-- A message or call that claims to come from SSRA is never confirmed as official, because a sender name can be forged. "Verify sender SSRA" still confirms the name.
+- A message or call that claims to come from SSRA is never confirmed as official, because a sender name can be forged. "Verify sender SSRA" still confirms the name. The warning now says that the sender cannot be confirmed, not that the address is unknown.
+- "What is the official SSRA phone number?" gets the contact details, not a scam warning.
+- After an estimate or a request for an amount, a usual reply such as "it's 800,000 SSP" or "they pay me 800,000 SSP" gives the estimate.
 - Refund, waiver and dispute requests go to a person. Questions about another country's tax are refused as out of scope.
-- An amount of 9 to 12 digits beside a currency is no longer masked as a TIN. A number that is labelled as a TIN, an account, an ID or a phone stays masked.
+- A round amount of 9 to 12 digits beside a currency, such as `100000000 SSP`, is no longer masked as a TIN. Any other number of that length stays masked. Write a large amount that is not round with commas: `123,456,789 SSP`.
 - Text that is not valid Unicode is refused with a 4xx answer.
 - Messages longer than 4,096 characters are refused with 413.
 - `POST /v1/field-officer/assist` answers 403 until staff sign-in is approved (OQ-014), and `auth_level` was removed from its request.

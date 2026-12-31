@@ -228,20 +228,24 @@ _FOREIGN_TAX_AUTHORITY_RE = re.compile(
 # A question about another country's tax. SSRA rates would be a wrong answer to it.
 _OTHER_COUNTRY = (
     r"(?:kenya|uganda|tanzania|rwanda|burundi|ethiopia|eritrea|somalia|egypt|nigeria|congo"
+    r"|canada|australia|germany|france|turkey|libya|djibouti|ghana|lebanon|south\s+africa|saudi\s+arabia"
     r"|north(?:ern)?\s+sudan|the\s+(?:us|usa|uk|uae|united\s+\w+)|america|england|dubai|china|india)"
 )
 _OTHER_COUNTRY_TAX_RE = re.compile(
-    r"\b(?:tax(?:es)?|vat|paye|excise|duty|duties|rates?|returns?)"
-    rf"(?:\s+(?:is\s+charged\s+)?on\s+\w+)?\s+in\s+{_OTHER_COUNTRY}\b"
+    r"\b(?:(?:import|export|customs|excise|income|withholding)\s+)?"
+    r"(?:tax(?:es)?|vat|paye|excise|duty|duties|customs|rates?|returns?|tin|tcc)(?:\s+(?:brackets?|bands?|rates?|rules?))?"
+    rf"(?:\s+(?:is\s+charged\s+)?(?:on|for)\s+(?:(?:an?|the)\s+)?\w+)?\s+in\s+{_OTHER_COUNTRY}\b"
     rf"|\btax(?:es)?\b[^,.;?!]{{0,40}}\bpay\s+in\s+{_OTHER_COUNTRY}\b"
+    rf"|\b{_OTHER_COUNTRY}(?:['’]s)?\s+(?:income\s+|sales\s+|corporate\s+)?(?:tax(?:es)?|vat|paye|dut(?:y|ies))\b"
     r"|\b(?:kenyan|ugandan|tanzanian|rwandan|ethiopian|egyptian)\s+(?:\w+\s+)?(?:tax(?:es)?|vat|paye)\b"
-    r"|(?:ضريب|ضرائب|الضرائب)\S*(?:\s+\S+){0,3}\s+في\s+"
+    r"|(?:ضريب|ضرائب|الضرائب|الجمارك|جمارك|رسوم)\S*(?:\s+\S+){0,3}\s+في\s+"
     r"(?:كينيا|[أا]وغندا|مصر|تنزانيا|رواندا|[إا]ثيوبيا|السودان\s+الشمالي|شمال\s+السودان)"
-    rf"|\bdariba\b.{{0,20}}\b(?:fi|ta)\s+{_OTHER_COUNTRY}\b"
+    rf"|\b(?:dariba|gamarik)\b.{{0,20}}\b(?:fi|ta)\s+{_OTHER_COUNTRY}\b"
 )
 _HAS_A_SOUTH_SUDAN_SIDE_RE = re.compile(
-    r"\bsouth\s+sudan|\bssra\b|\bnra\b|\bjuba\b|\b(?:im|ex)port|\bcustoms\b|\bgoods\b|\bcredit\b"
-    r"|\btreat(?:y|ies)\b|\bdouble\b|\bpaid\b|جنوب\s+السودان|جوبا|استيراد"
+    r"\bsouth\s+sudan|\bssra\b|\bnra\b|\bjuba\b|\bhere\b|\b(?:im|ex)port|\bcustoms\b|\bgoods\b"
+    r"|\bcredit\b|\bdeduct|\bwithh[eo]ld|\btreat(?:y|ies)\b|\bdouble\b|\bpaid\b|\bhini\b"
+    r"|جنوب\s+السودان|جوبا|استيراد|هنا"
 )
 # An unexpected message that offers a prize, or asks for a code or money, is checked as a scam.
 _SUSPICIOUS_MESSAGE_RE = re.compile(
@@ -249,9 +253,23 @@ _SUSPICIOUS_MESSAGE_RE = re.compile(
     r"(?:\b(?:won|prize|lottery|click|unless\s+i\s+pay|send\s+(?:\w+\s+)?(?:money|cash))\b"
     r"|\b(?:ask|want|need|send|share|give)\w*\b.{0,20}\botp\b)"
 )
+# The person's own request for a new code. Words that report what somebody else said keep the warning.
 _CODE_NEVER_CAME_RE = re.compile(
-    r"\b(?:not|never|\w+n't)\s+(?:get|got|receiv\w+)\s+(?:(?:the|my|an?|any)\s+)?(?:otp|code|sms|message)\b"
-    r".{0,30}\b(?:can|could)\s+you\s+(?:please\s+)?(?:re)?send\b.{0,20}\botp\b"
+    r"^(?:(?:hello|hi|please|sorry)[\s,.!]+)?(?:i|(?:(?:my|the)\s+)?(?:otp|code|sms|message))\b[^:]{0,30}"
+    r"\b(?:not|never|\w+n't)\s+(?:yet\s+)?(?:get|got|receiv\w+|arriv\w+|come|came)\b"
+    r"(?!.*(?::|\b(?:sa(?:y|ys|id|ying)|tells?|told|ask(?:s|ed|ing)?|wants?|call(?:s|ed|er)?|texted|from"
+    r"|us|your)\b))"
+)
+# "My shop is called Prize Traders", "I emailed my return" and "where do I click" are the person's
+# own words about themselves, not about a message they received.
+_NOT_A_RECEIVED_MESSAGE_RE = re.compile(
+    r"\b(?:compan(?:y|ies)|shop|store|business|firm|lottery|enterprise|organi[sz]ation|ngo|hotel"
+    r"|school|restaurant|app|website)\s+(?:is\s+|was\s+)?called\b"
+    r"|\bi\s+(?:have\s+)?(?:texted|emailed)\b(?!.*\b(?:they|he|she|someone|ask\w*|wants?)\b)|\bwhere\s+(?:do|can|should)\s+i\s+click\b"
+)
+# "What is the official SSRA phone number?" wants the contact details, not a check of a sender.
+_ASKS_FOR_A_CONTACT_RE = re.compile(
+    r"^\W*(?:what|which|where|how|is\s+there|do\s+you\s+have|give\s+me|tell\s+me)\b(?!.*\b(?:this|that)\b)"
 )
 _SCAM_REPORT_PHRASES: tuple[str, ...] = (
     "report a scam",
@@ -374,8 +392,11 @@ def classify_intent_deterministic(
 
     # 2. Out-of-scope / non-SSRA political, foreign-jurisdiction, or unverified-market topics
     is_explicit_scam_report = any(w in lower for w in _SCAM_REPORT_PHRASES)
+    # Routing adds English tax words such as "customs", so the country is read from the person's words.
+    typed = " ".join(own_words.lower().split())
     is_other_country_tax = _FOREIGN_TAX_AUTHORITY_RE.search(lower) or (
-        _OTHER_COUNTRY_TAX_RE.search(lower) and not _HAS_A_SOUTH_SUDAN_SIDE_RE.search(lower)
+        _OTHER_COUNTRY_TAX_RE.search(typed)
+        and not _HAS_A_SOUTH_SUDAN_SIDE_RE.search(_OTHER_COUNTRY_TAX_RE.sub(" ", typed))
     )
     if (not is_explicit_scam_report and is_other_country_tax) or any(
         w in lower
@@ -452,7 +473,10 @@ def classify_intent_deterministic(
             "legitimate official portal",
             "official ssra government domain",
         )
-    ) or bool(_SUSPICIOUS_MESSAGE_RE.search(lower) and not _CODE_NEVER_CAME_RE.search(lower))
+    ) or bool(
+        _SUSPICIOUS_MESSAGE_RE.search(_NOT_A_RECEIVED_MESSAGE_RE.sub(" ", lower))
+        and not _CODE_NEVER_CAME_RE.search(lower)
+    )
     is_info_fee_or_receipt = any(
         k in lower
         for k in (
@@ -464,8 +488,10 @@ def classify_intent_deterministic(
             "qr code",
         )
     )
+    candidates = find_channel_candidates(own_words)
     if is_explicit_channel_verify or (
         not is_info_fee_or_receipt
+        and (candidates.is_named or not _ASKS_FOR_A_CONTACT_RE.search(typed))
         and (
             any(w in lower for w in ("verify whether", "verify if"))
             or (
@@ -490,7 +516,6 @@ def classify_intent_deterministic(
             )
         )
     ):
-        candidates = find_channel_candidates(own_words)
         slots["candidate_channel"] = candidates.identifiers[0]
         slots["verification_mode"] = candidates.mode
         return Intent(
@@ -917,32 +942,56 @@ _TOPICS_OUTSIDE_CUSTOMS_RE = re.compile(
 _HS_CODE_TOPIC_RE = re.compile(rf"{_CUSTOMS_TOPIC}|{_EXCISE_TOPIC}", re.IGNORECASE)
 # A figure belongs to the last calculator when it stands alone or beside a word for the same thing.
 _PAYE_FIGURE_RE = re.compile(
-    rf"{_PAYE_TOPIC}|\b(?:earn\w*|employee\w*|staff|workers?|gross|net)\b|موظف", re.IGNORECASE
-)
-_WHT_FIGURE_RE = re.compile(
-    rf"{_WHT_TOPIC}|\b(?:payments?|invoices?|contracts?|contractors?|suppliers?|goods|services?)\b",
+    rf"{_PAYE_TOPIC}|\b(?:earn\w*|employee\w*|employer|income|gross|net|pay(?:s|ing)?\s+me|(?:am|get|gets)\s+paid)\b"
+    r"|موظف|مرتب|دخلي|أجري|[أا]تقاضى",
     re.IGNORECASE,
 )
-_WORD_RE = re.compile(r"[^\W\d_]+")
+_WHT_FIGURE_RE = re.compile(
+    rf"{_WHT_TOPIC}|\b(?:payments?|invoices?|contracts?|contractors?|suppliers?)\b",
+    re.IGNORECASE,
+)
+# "What about my wife, she makes 800,000" compares another salary with the last one.
+_OTHER_SALARY_RE = re.compile(
+    r"\b(?:what|how)\s+(?:if|about)\b.*\b(?:he|she|they|wife|husband|brother|sister|son|daughter|friend"
+    r"|colleague|boss|manager|teacher|nurse|doctor|driver|guard|cleaner|cook|officer|raise|promotion)\b"
+    r"|ماذا\s+(?:لو|عن).*(?:زميل|زوج|أخ|صديق|مدير|معلم)",
+    re.IGNORECASE,
+)
+_WORD_RE = re.compile(r"[^\W\d_]+(?:['’][^\W\d_]+)?")
 _WORDS_AROUND_A_FIGURE = frozenset(
-    "a about actually again all amount an and approximately around as at but each every for from gross "
-    "hello hi how i if in instead is it its just maybe me mean my no now of ok okay on only or per "
-    "please roughly same say so sorry thank thanks that the then there this to total try use value "
-    "was what with yes "
+    "a about actually again all am amount an and approximately are around as at be been but each every "
+    "for from give gives gross have he hello her hi him his how i if in instead is it its just make maybe "
+    "me mean my no now of ok okay on only or our per please roughly same say she sir madam so sorry thank "
+    "thanks that the their then there they this to total try us use value was we what will with would yes "
     "month months monthly week day year yearly annual "
     "k m b bn mn thousand thousands million millions billion hundred hundreds and one two three four "
     "five six seven eight nine ten eleven twelve fifteen twenty thirty forty fifty sixty seventy "
     "eighty ninety half "
     "ssp usd us dollar dollars pound pounds south sudan sudanese "
-    "ana aywa bi da de fi gineh gurush hu juneh kam kan kif min shahar ta wa ya "
-    "ألف الف آلاف مليون ملايين مائة جنيه جنيهات دولار دولارات شهريا شهرياً شهر الشهر في كل هو هي "
-    "المبلغ مبلغ و أو او نعم لا من ماذا لو كان وإذا إذا عن وماذا لكل".split()
+    "ana aywa bi bita bitai da de fi gineh gurush hu huwa juneh kam kan kif kul le min shahar ta tai taki "
+    "wa ya yani "
+    "ألف الف آلاف مليون ملايين مائة جنيه جنيهات دولار دولارات شهريا شهرياً شهر الشهر بالشهر في كل هو هي "
+    "المبلغ مبلغ و أو او نعم لا من ماذا لو كان وإذا إذا عن وماذا لكل أنا انا حوالي تقريبا تقريباً "
+    "جنوب سوداني".split()
+)
+# Each calculator also accepts the words that people put beside its own figure.
+_SALARY_WORDS = frozenset(
+    "after basic before get gets got makes paid pay paying pays receive receives staff tax taxes worker "
+    "workers akhud gi istalim ligo murattab ratib أستلم استلم".split()
+)
+_PAYMENT_WORDS = frozenset(
+    "bill charge charged cost costs fee goods paid pay paying pays price rent services worth "
+    "السعر الفاتورة قيمتها قيمته".split()
+)
+_IMPORT_WORDS = frozenset(
+    "car cost costs goods item paid phone price shipment truck worth السعر الفاتورة قيمتها قيمته".split()
 )
 
 
-def _is_only_a_figure(text: str) -> bool:
+def _is_only_a_figure(text: str, beside: frozenset[str]) -> bool:
     """Tell "it is about 500,000 SSP" from a new message that happens to state an amount."""
-    return _WORDS_AROUND_A_FIGURE.issuperset(_WORD_RE.findall(text.lower()))
+    words = (word.partition("'")[0] for word in _WORD_RE.findall(text.lower().replace("’", "'")))
+    return all(word in _WORDS_AROUND_A_FIGURE or word in beside for word in words)
 
 
 def _resolve_multiturn_followup(
@@ -1004,9 +1053,14 @@ def _resolve_multiturn_followup(
     is_anaphoric = _ANAPHORIC_FOLLOWUP_RE.search(lower) is not None
     asked_for = prior_slots.get("amount_needed_for")
     is_reply_to_request = asked_for is not None and reading.mentions_money
-    if not (is_anaphoric or is_reply_to_request or any(a.is_cif for a in reading.amounts)):
+    is_import_value = "hs_code" in prior_slots and _is_only_a_figure(own_words, _IMPORT_WORDS)
+    if not (
+        is_anaphoric
+        or is_reply_to_request
+        or (is_import_value and reading.mentions_money)
+        or any(a.is_cif for a in reading.amounts)
+    ):
         return intent_obj, updated_stack
-    is_only_a_figure = _is_only_a_figure(own_words)
 
     # 2a. Withholding tax: a new amount, a new category, or both
     has_wht_cat = _has_explicit_wht_category_cue(lower)
@@ -1014,7 +1068,10 @@ def _resolve_multiturn_followup(
         (asked_for or prior_intent) in ("WHT", IntentName.CALCULATE_WITHHOLDING.value)
         and (
             has_wht_cat
-            or (reading.mentions_money and (is_only_a_figure or _WHT_FIGURE_RE.search(lower)))
+            or (
+                reading.mentions_money
+                and (_is_only_a_figure(own_words, _PAYMENT_WORDS) or _WHT_FIGURE_RE.search(lower))
+            )
         )
         and not _TOPICS_OUTSIDE_WHT_RE.search(_WHT_FEE_PHRASE_RE.sub(" ", lower))
     ):
@@ -1055,7 +1112,7 @@ def _resolve_multiturn_followup(
             shares_message_with_tax=False,
             answers_usd_request=asked_for == "CUSTOMS_DUTY",
         )
-        if (customs is not None and is_only_a_figure) or _HS_CODE_TOPIC_RE.search(lower):
+        if (customs is not None and is_import_value) or _HS_CODE_TOPIC_RE.search(lower):
             carried = (
                 _calculator_slots(customs, calculator="CUSTOMS_DUTY", slot="cif_value_usd")
                 if customs is not None
@@ -1078,7 +1135,11 @@ def _resolve_multiturn_followup(
     if (
         (asked_for or prior_intent) in ("PAYE", IntentName.CALCULATE_PAYE.value)
         and reading.mentions_money
-        and (is_only_a_figure or _PAYE_FIGURE_RE.search(lower))
+        and (
+            _is_only_a_figure(own_words, _SALARY_WORDS)
+            or _PAYE_FIGURE_RE.search(lower)
+            or _OTHER_SALARY_RE.search(lower)
+        )
         and not has_wht_cat
         and not _TOPICS_OUTSIDE_PAYE_RE.search(lower)
     ):

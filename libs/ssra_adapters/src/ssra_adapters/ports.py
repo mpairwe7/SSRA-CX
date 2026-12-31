@@ -300,6 +300,20 @@ class MockOfficialChannelsAdapter:
                 ),
                 verified_at=self._verified_time,
             ),
+            # What the runtime looks up for a message or call that a person received.
+            "unverified-sender-contact": OfficialChannelEntry(
+                channel_type="SMS_SENDER_ID",
+                identifier="unverified-sender-contact",
+                status="UNVERIFIED_OR_SCAM",
+                guidance=(
+                    "WARNING — SENDER NOT CONFIRMED: SSRA cannot confirm who sent this message or made "
+                    "this call. A name, number or address can be forged. Do not pay money or share your "
+                    "TIN/OTP. Under the March 2026 directive, SSRA prohibits manual cash collection and "
+                    "personal account transfers. Always use https://etax.nra.gov.ss/ and report "
+                    "suspected scams."
+                ),
+                verified_at=self._verified_time,
+            ),
             "tsa-etax-bank": OfficialChannelEntry(
                 channel_type="BANK_TSA_PATH",
                 identifier="TSA-ETAX-BANK",
@@ -339,7 +353,12 @@ class MockOfficialChannelsAdapter:
         cleaned = lower_raw.removeprefix("mailto:").strip()
         if " ".join(cleaned.split()) in _AUTHORITY_NAMES:
             cleaned = "ssra"
-        if cleaned in ("support@nra.gov.ss", "ssra", "tsa-etax-bank"):
+        if cleaned in (
+            "support@nra.gov.ss",
+            "ssra",
+            "tsa-etax-bank",
+            "unverified-sender-contact",
+        ):
             return self._official_identifiers[cleaned]
 
         compact_phone = cleaned.replace(" ", "").replace("-", "")

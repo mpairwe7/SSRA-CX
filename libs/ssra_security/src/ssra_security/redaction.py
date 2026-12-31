@@ -37,7 +37,7 @@ _NO_WORD_AFTER = r"(?![0-9A-Za-z_])"
 _FILLER = r"[\s:=#_\"'()-]{0,8}(?:(?:is|was|no\.?|number|code|hu|bitai|هو|هي)[\s:=#\"'-]{1,8}){0,3}"
 _TIN_NAME = (
     r"(?:TIN|T\.\s?I\.\s?N\.?|tax(?:\s?payer)?(?:'?s)?(?:\s{1,3}identification)?\s{1,3}(?:id|number|no\.?)"
-    r"|(?:ال)?رقم(?:ي|ك|نا|ه|ها)?\s{1,3}(?:ال)?ضريبي)"
+    r"|(?:ال)?رقم(?:ي|ك|نا|ه|ها)?\s{1,3}(?:التعريف\s{1,3})?(?:ال)?ضريبي)"
 )
 
 # One left-to-right scan over number-like text. The first alternative that fits decides what it is.
@@ -75,22 +75,23 @@ _CURRENCY = (
 _CURRENCY_BEFORE_RE = re.compile(
     rf"(?<![0-9A-Za-z])(?<!\d[ ]){_CURRENCY}[ \t:=(\"']{{0,4}}$", flags=re.IGNORECASE
 )
-# A currency word may follow the number, but not when it starts the next figure ("100234567 SSP 5000").
 _CURRENCY_AFTER_RE = re.compile(
-    rf"(?:\.\d{{1,2}})?[ \t(\"']{{0,3}}"
-    rf"(?:(?:south[ ]sudan(?:ese)?|sudanese|us)[ ])?{_CURRENCY}(?![A-Za-z])(?![ \t:=]{{0,4}}\d)",
+    rf"(?:\.\d{{1,2}})?[ \t(\"'/=]{{0,3}}"
+    rf"(?:(?:south[ ]sudan(?:ese)?|sudanese|us)[ ])?{_CURRENCY}(?![A-Za-z])",
     flags=re.IGNORECASE,
 )
+_NEXT_FIGURE_RE = re.compile(r"[ \t:=]{0,4}\d")
 # Words that say the number right after them is an account, a document or a phone, not an amount.
 _IDENTITY_BEFORE_RE = re.compile(
     r"(?<![A-Za-z0-9])(?:account|acct|a/c|iban|id|identity|passport|licen[cs]e|permit|registration|phone"
     r"|telephone|tel|cell|mobile|whatsapp|wallet|hisab|hawiya|jinsiya|talifun|telefon"
     r"|(?:ال|ب|ل)?(?:حساب|هاتف|موبايل|تلفون|جوال|محفظة|هوية|جنسية|جواز)(?:ي|تي|نا|ه)?"
     r"|(?:ال)?(?:هويتي|جنسيتي|محفظتي)"
-    r"|رقم(?:ي|ك|نا|ه|ها)?(?:\s{1,3}(?:ال)?(?:وطني|قومي|بنكي|مصرفي))?)"
+    r"|رقم(?:(?:ي|نا)|\s{1,3}(?:ال)?(?:وطني|قومي|بنكي|مصرفي)))"
     rf"{_FILLER}$",
     flags=re.IGNORECASE,
 )
+_SAYS_NUMBER_RE = re.compile(r"number|\bno\b|رقم", flags=re.IGNORECASE)
 _NEIGHBOUR_CHARS = 96
 
 # 6-digit OTP codes next to the words that name them, on either side
@@ -164,13 +165,23 @@ def _is_spaced_thousands(number: str) -> bool:
 
 
 def _is_money(text: str, start: int, end: int) -> bool:
+    """Tell an amount from a TIN, account or phone number of the same length.
+
+    No list of labels covers every way to introduce an account number, so a number written in one
+    piece is an amount only when it is round, or has cents, and stands beside a currency.
+    """
+    number = text[start:end]
     before = text[max(0, start - _NEIGHBOUR_CHARS) : start]
-    if _IDENTITY_BEFORE_RE.search(before):
+    label = _IDENTITY_BEFORE_RE.search(before)
+    after = _CURRENCY_AFTER_RE.match(text, end)
+    is_beside_currency = after is not None or _CURRENCY_BEFORE_RE.search(before) is not None
+    has_cents = after is not None and after[0].startswith(".")
+    if is_beside_currency and (has_cents or number.endswith("000")):
+        return label is None or _SAYS_NUMBER_RE.search(label[0]) is None
+    if label or " " not in number:
         return False
-    return bool(
-        _is_spaced_thousands(text[start:end])
-        or _CURRENCY_AFTER_RE.match(text, end)
-        or _CURRENCY_BEFORE_RE.search(before)
+    return _is_spaced_thousands(number) or (
+        is_beside_currency and not (after and _NEXT_FIGURE_RE.match(text, after.end()))
     )
 
 
