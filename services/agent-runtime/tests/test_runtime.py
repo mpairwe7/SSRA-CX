@@ -176,9 +176,9 @@ def test_t2_write_triggers_confirmation_interrupt_and_executes_after_token() -> 
     )
     assert turn2.pending_confirmation is None
     assert any(a.tool == "book_appointment" for a in turn2.artifacts)
-    assert "CONFIRMED" in turn2.answer.segments[0].text
+    assert "is saved in this assistant only" in turn2.answer.segments[0].text
     assert verify_no_cross_subject_or_unmasked_pii(
-        "Appointment appt_019a1111-2222-7333-8444-123456789012 at office JUBA_HQ is CONFIRMED."
+        "Appointment appt_019a1111-2222-7333-8444-123456789012 at office JUBA_HQ is saved."
     ).passed
 
     # Deterministic HELP keyword, T1 filing_status & tcc_status, T2 create_case, and preference hydration
@@ -231,7 +231,7 @@ def test_t2_write_triggers_confirmation_interrupt_and_executes_after_token() -> 
         idempotency_key=case_t1.pending_confirmation.idempotency_key,
     )
     assert any(a.tool == "create_case" for a in case_t2.artifacts)
-    assert "OPEN" in case_t2.answer.segments[0].text
+    assert "exists only in this assistant" in case_t2.answer.segments[0].text
 
     # Cross-thread confirmation_token replay in confirm_or_execute_write_node is blocked
     import pytest
@@ -1973,9 +1973,9 @@ def test_october_2026_south_sudan_business_flows_wht_customs_verify_and_guided_i
 
     assert build_journey_stall_scaffolding("s1", "taxpayer_type", 0) is None
     stall_1 = build_journey_stall_scaffolding("s1", "taxpayer_type", 1)
-    assert stall_1 is not None and "Talk to an SSRA officer" not in stall_1["helper_actions"]
+    assert stall_1 is not None and "How to contact SSRA" not in stall_1["helper_actions"]
     stall_2 = build_journey_stall_scaffolding("s1", "taxpayer_type", 2, options=["yes", "no"])
-    assert stall_2 is not None and "Talk to an SSRA officer" in stall_2["helper_actions"]
+    assert stall_2 is not None and "How to contact SSRA" in stall_2["helper_actions"]
 
     assert generate_ssra_resume_code("unknown", 0) == ""
     code = generate_ssra_resume_code("tin_registration", 1)
@@ -2170,8 +2170,9 @@ def test_replay_enforces_subject_binding_and_voice_sessions_expire_by_ttl() -> N
     """Verify subject-bound replay requires matching X-SSRA-Subject-Ref and idle voice sessions expire."""
     import time
 
+    bound_rt = SSRAConversationRuntime()
     client = AsgiTestClient(
-        create_runtime_app(max_voice_call_sessions=1, voice_call_session_ttl_seconds=0.05)
+        create_runtime_app(bound_rt, max_voice_call_sessions=1, voice_call_session_ttl_seconds=0.05)
     )
     bound_res = client.post(
         "/v1/turns",
@@ -2209,21 +2210,45 @@ def test_replay_enforces_subject_binding_and_voice_sessions_expire_by_ttl() -> N
     assert ok_replay.status_code == 200
     assert ok_replay.json()[0]["subject_ref"] == "sub_taxpayer_deng_02"
 
-    # Subject binding persists even after > MAX_TURNS_PER_THREAD anonymous turns trim the replay window
+    # An anonymous turn does not continue the bound thread
+    anon_turn = {
+        "message": "How do I register for a TIN?",
+        "thread_id": "thr_bound_replay_01",
+        "locale": "en",
+        "channel": "web",
+    }
+    assert client.post("/v1/turns", json=anon_turn).status_code == 403
+
+    # Subject binding persists even after > MAX_TURNS_PER_THREAD turns trim the replay window
     from ssra_runtime.replay import MAX_TURNS_PER_THREAD
 
     for i in range(MAX_TURNS_PER_THREAD + 2):
-        anon_res = client.post(
+        trim_res = client.post(
             "/v1/turns",
+            headers={"X-SSRA-Subject-Ref": "sub_taxpayer_deng_02"},
             json={
                 "message": f"How do I register for a TIN? #{i}",
                 "thread_id": "thr_bound_replay_01",
                 "locale": "en",
                 "channel": "web",
+                "auth_level": "T1_TIN_BOUND",
+                "subject_ref": "sub_taxpayer_deng_02",
             },
         )
-        assert anon_res.status_code == 200
+        assert trim_res.status_code == 200
+    window = bound_rt.replay_store.reconstruct_thread("thr_bound_replay_01")
+    assert len(window) == MAX_TURNS_PER_THREAD
+    assert window[0].turn_index == 4
+
+    # It also persists when no record in the window and no working state names the subject
+    unnamed = window[-1].model_dump(exclude={"turn_index", "recorded_at", "subject_ref"})
+    for _ in range(MAX_TURNS_PER_THREAD):
+        bound_rt.replay_store.record_turn(**unnamed, subject_ref=None)
+    window = bound_rt.replay_store.reconstruct_thread("thr_bound_replay_01")
+    assert {record.subject_ref for record in window} == {None}
+    bound_rt._thread_subject_binding.clear()  # pyright: ignore[reportPrivateUsage]
     assert client.get("/v1/turns/thr_bound_replay_01/replay").status_code == 403
+    assert client.post("/v1/turns", json=anon_turn).status_code == 403
     assert (
         client.get(
             "/v1/turns/thr_bound_replay_01/replay",
@@ -2260,7 +2285,7 @@ def test_replay_enforces_subject_binding_and_voice_sessions_expire_by_ttl() -> N
             "channel": "web",
         },
     )
-    assert post_evict_anon.status_code == 200
+    assert post_evict_anon.status_code == 403
     assert rt_client.get("/v1/turns/thr_bound_evict_01/replay").status_code == 403
     assert (
         rt_client.get(

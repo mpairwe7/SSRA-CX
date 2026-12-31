@@ -22,6 +22,7 @@ from ssra_core import (
     SSRAError,
     compute_sms_segments,
     ensure_w3c_traceparent,
+    install_logging,
 )
 from ssra_core.deployment import is_reference_mode
 from ssra_security import resolve_runtime_secret
@@ -45,7 +46,6 @@ MAX_WEBHOOK_TIMESTAMP_SKEW_SECONDS = 300
 # Reference mode without a configured secret. To send signed webhooks from another process, configure
 # SSRA_CHANNEL_WEBHOOK_SECRET at both ends.
 _PROCESS_WEBHOOK_KEY = secrets.token_urlsafe(48)
-_UNSAFE_THREAD_CHAR_RE = re.compile(r"[^A-Za-z0-9_:-]+")
 _OPT_OUT_COMMANDS = frozenset({"STOP", "STOP ALL", "STOPALL", "UNSUBSCRIBE"})
 
 
@@ -183,6 +183,7 @@ def create_channel_gateway_app(
             "require_signature=True or non-dev environment requires an explicit non-default webhook_secret"
         ) from exc
     enforce_sig_by_default = require_signature
+    install_logging("ssra-channel-gateway")
     app = FastAPI(title="SSRA Assist Channel Gateway", version="0.1.0")
     seen_message_ids: dict[str, None] = {}
     sender_limiter = _SenderRateLimiter(max_requests_per_sender, rate_limit_window_seconds)
@@ -355,14 +356,20 @@ def create_channel_gateway_app(
             if body.channel == ChannelName.USSD
             else (160 if body.channel == ChannelName.SMS else 4096)
         )
-        safe_sender = _UNSAFE_THREAD_CHAR_RE.sub("_", body.sender_ref.strip())[:64] or "anon"
+        # The audit log and the traces hold the thread id, so it must not hold a phone number. A plain
+        # hash would not do, because somebody can try all numbers.
+        sender_key = hmac.new(
+            active_secret.encode("utf-8"),
+            f"thread:{body.channel.value}:{body.sender_ref.strip()}".encode(),
+            hashlib.sha256,
+        ).hexdigest()[:32]
         event: ConversationEvent = make_conversation_event(
             body.text,
             locale=body.locale,
             channel=body.channel,
             # A browser may name the threads that start with `thr_web_` (ADR-043), and this id can be
             # guessed, so it starts differently.
-            thread_id=f"thr_in_{body.channel.value}_{safe_sender}",
+            thread_id=f"thr_in_{body.channel.value}_{sender_key}",
             max_len=max_len,
             rich_ui=body.channel == ChannelName.WEB,
         )

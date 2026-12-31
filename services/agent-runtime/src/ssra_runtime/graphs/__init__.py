@@ -6,6 +6,7 @@ from ssra_runtime.graphs.complaint_intake import (
 )
 from ssra_runtime.graphs.conversation import (
     SSRAConversationRuntime,
+    SubjectAccessError,
     compute_turn_faithfulness,
     validate_safe_subject_ref,
     validate_safe_thread_id,
@@ -19,6 +20,7 @@ __all__ = [
     "GuidedJourneyStep",
     "MinimalComplaintTicket",
     "SSRAConversationRuntime",
+    "SubjectAccessError",
     "build_minimal_complaint_ticket",
     "compute_turn_faithfulness",
     "execute_handoff_subgraph",

@@ -27,6 +27,7 @@ SSRA_RUNTIME_MODE=reference uv run python tools/run_dr_restore_drill.py
    - Validate and load the host micro-segmentation policy (`nft -c -f infra/edge/nftables-sovereign.conf && nft -f infra/edge/nftables-sovereign.conf`) matching the pinned Compose bridge interfaces (`br-edge`, `br-data`, `br-auth`, `br-ai`).
    - Supply an HSM/OpenBao-managed `TF_VAR_state_encryption_passphrase` (minimum 32 characters) before running OpenTofu 1.8+ `plan`/`apply` against `infra/tofu/main.tf` (AES-GCM `state` & `plan` encryption enforced).
    - Ensure `valkey_data` mounts at `/var/lib/valkey` (matching `--dir /var/lib/valkey --appendonly yes` in `docker-compose.prod.yml`) and isolated `frontend_revocation_state` / `console_revocation_state` volumes mount at `/var/run/ssra-revocations` (pre-created `10001:10001` `0700` in the BFF Dockerfiles) so replay and logout revocation state survive container restarts.
+   - Back up the audit log volumes with the database: `agent_runtime_audit_log` and `agentgateway_audit_log` (GPU stack: `ssra_agent_runtime_audit_log`). Each holds its own hash chain in `/var/lib/ssra-audit` (`SSRA_AUDIT_LOG_PATH`). At each backup, note the number of events and the Merkle root of each file (command in step 4).
 2. **Provision Secondary NCA Host & Verify Signed Container Images (`infra/compose/docker-compose.prod.yml`):**
    - Verify Cosign image digests and the CycloneDX 1.6 Software + AI/ML-BOM (`infra/observability/cyclonedx-sbom.json`), then start the standby Docker Compose stack on the secondary NCA host:
      ```bash
@@ -35,5 +36,11 @@ SSRA_RUNTIME_MODE=reference uv run python tools/run_dr_restore_drill.py
 3. **PostgreSQL 18 Point-in-Time Recovery (`postgres` + `postgres-wal-archiver`):**
    - Restore the latest base backup and replay WAL segments from `s3://ssra-nca-backups/postgres18-wal` up to `recovery_target_time` inside the `postgres` Docker Compose service (`RPO <= 5 min`, `RTO <= 1 h`).
 4. **Verify Hash-Chained Audit & Knowledge Snapshot Integrity:**
+   - Restore each audit log volume before its service starts, or stop the service first. Keep the owner and mode of the file. Never merge two files.
+   - Verify each restored file. Loading it checks the hash chain and each stored payload, and a broken file raises `AuditChainIntegrityError`. A missing file loads as an empty log, so the command checks first that the file exists:
+     ```bash
+     uv run python -c 'import sys; from pathlib import Path; from ssra_security import HashChainedAuditLedger; p = Path(sys.argv[1]); assert p.is_file(), "no file"; ledger = HashChainedAuditLedger(p); print(len(ledger.events), ledger.compute_merkle_root())' /path/to/restored/audit.jsonl
+     ```
+   - Compare the number of events and the Merkle root with the values from the backup.
    - Admin and knowledge-release API routes currently return `403 NOT_AUTHORIZED`; they do not verify restored operational state. Use SSRA-approved database/backup integrity procedures and authenticated audit tooling for these checks.
    - Run `task eval` on the reference build to verify software behavior. Do not switch DNS/edge traffic based on a reference-mode test; production API/runtime remain unavailable until approved providers, staff authorization, and durable state are implemented.

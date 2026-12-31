@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import re
 from typing import Any
 
 from ssra_core import get_current_trace_id
@@ -12,6 +13,31 @@ from ssra_security import HashChainedAuditLedger
 from ssra_runtime.state import ConversationGraphState
 
 _audit_logger = logging.getLogger("ssra.audit")
+_CODE_RE = re.compile(r"[A-Z][A-Z0-9_]*")
+
+
+def _flag_codes(flags: list[str]) -> list[str]:
+    """Return the code of each safety flag. After the colon, a flag can quote the answer."""
+    codes = (flag.partition(":")[0] for flag in flags)
+    return sorted({code if _CODE_RE.fullmatch(code) else "UNRECOGNISED_FLAG" for code in codes})
+
+
+def _stopped_by(state: ConversationGraphState) -> str | None:
+    """Name the guard that kept the assistant from answering the turn itself, if one did."""
+    decision = state.get("policy_decision", "ALLOW")
+    ticket = state.get("handoff_state")
+    if ticket is not None and ticket.reason == "GUARD_FALLBACK":
+        return "input_guard" if decision == "DENY" else "output_guard"
+    return None if decision == "ALLOW" else "policy_gate"
+
+
+def _retrieval_record(diagnostics: dict[str, Any] | None) -> dict[str, Any] | None:
+    """Return the diagnostics with the number of sub-questions in place of their text."""
+    if diagnostics is None:
+        return None
+    record = {k: v for k, v in diagnostics.items() if k != "decomposed_subqueries"}
+    record["decomposed_subquery_count"] = len(diagnostics.get("decomposed_subqueries") or ())
+    return record
 
 
 def egress_node(
@@ -22,6 +48,7 @@ def egress_node(
     thread_id = state.get("thread_id", "thr_default")
     tier = state.get("tier")
     intent = state.get("intent")
+    artifacts = state.get("artifacts", [])
     trace_id = get_current_trace_id()
 
     event = audit_ledger.append(
@@ -35,14 +62,17 @@ def egress_node(
             "intent": intent.intent.value if intent else "deterministic",
             "tier": tier.value if tier else "T0",
             "policy_decision": state.get("policy_decision", "ALLOW"),
-            "artifact_ids": [a.id for a in state.get("artifacts", [])],
+            "stopped_by": _stopped_by(state),
+            "safety_flags": _flag_codes(state.get("safety_flags", [])),
+            "tools": list(dict.fromkeys(f"{a.server}/{a.tool}" for a in artifacts)),
+            "artifact_ids": [a.id for a in artifacts],
             "citation_ids": [c.id for c in (answer.citations if answer else [])],
             "abstained": answer.abstained if answer else True,
             "knowledge_snapshot": str(state.get("knowledge_snapshot_version") or "2026.10.1"),
             "prompt_version": PromptRegistry.load_default().version,
             "trace_id": trace_id,
             "generation": state.get("generation_trace"),
-            "retrieval": state.get("retrieval_diagnostics"),
+            "retrieval": _retrieval_record(state.get("retrieval_diagnostics")),
         },
     )
     _audit_logger.info(
@@ -50,6 +80,7 @@ def egress_node(
         extra={
             "audit_event_id": event.id,
             "audit_event_hash": event.hash,
+            "audit_payload": event.payload,
             "thread_id": thread_id,
             "trace_id": trace_id,
         },

@@ -1,6 +1,7 @@
 # ADR-034: Sunflower Q4_K_M GGUF Primary Model & Lean CPU Runtime
 
 - **Status:** Accepted as the repository model baseline; R&D Space details amended by [ADR-035](./0035-sunflower-gguf-rd-space-serving.md); not production authorization
+- **Amended by:** [ADR-047](./0047-truthful-replies-and-a-readable-audit-log.md) (2026-12-31): the R&D Space sets `SSRA_LLM_COMPOSE_MODE=off`, so the model does not word its answers.
 - **Date:** 2026-12-15
 - **Deciders:** SSRA Assist engineering maintainers
 - **Reversal Cost:** Medium

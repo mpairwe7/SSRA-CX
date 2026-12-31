@@ -450,7 +450,7 @@ export const SSRA_UI_TRANSLATIONS = {
     "landing.eyebrow": "Republic of South Sudan · SSRA / NRA Grounded AI Assistant",
     "landing.headline": "How can I help with your South Sudan taxes today?",
     "landing.subtitle":
-      "Ask about TIN registration, PAYE, TCC, customs, or e-Tax. Answers cite approved sources when available. If a source cannot be confirmed, SSRA Assist will say so and offer staff help.",
+      "Ask about TIN registration, PAYE, TCC, customs, or e-Tax. Answers cite approved sources when available. If a source cannot be confirmed, SSRA Assist will say so.",
     "composer.placeholder":
       "Ask about SSRA taxes, TIN, PAYE, TCC, or customs in English, Arabic, or Juba Arabic…",
     "composer.dropFiles":
@@ -465,7 +465,7 @@ export const SSRA_UI_TRANSLATIONS = {
     "landing.eyebrow": "Jumhuriya ta South Sudan · Musaa'id SSRA / NRA",
     "landing.headline": "Kif ana agdar asaidu inta fi darayib ta South Sudan al-yom?",
     "landing.subtitle":
-      "Is'al an TIN, PAYE, TCC, Jamarik, aw e-Tax. Ijaba bitzkur maraji SSRA lama yisanduha. Iza al-masdar mish mu'akkad, SSRA Assist bitwaddeh da wa bitqaddim musaa'ada min الموظفين.",
+      "Is'al an TIN, PAYE, TCC, Jamarik, aw e-Tax. Ijaba bitzkur maraji SSRA lama yisanduha. Iza al-masdar mish mu'akkad, SSRA Assist bitwaddeh da.",
     "composer.placeholder": "As'al ayi su'al ala TIN, PAYE, TCC, aw Jamarik bi Arabi Juba...",
     "composer.dropFiles":
       "Khalli malafat aw sura ta shasha hina (PDF, DOCX, XLSX, CSV, TXT, aw sura)",
@@ -479,7 +479,7 @@ export const SSRA_UI_TRANSLATIONS = {
     "landing.eyebrow": "جمهورية جنوب السودان · المساعد الذكي لهيئة الإيرادات (SSRA / NRA)",
     "landing.headline": "كيف يمكنني مساعدتك في ضرائب جنوب السودان اليوم؟",
     "landing.subtitle":
-      "اسأل عن تسجيل الرقم الضريبي أو PAYE أو شهادة الامتثال أو الجمارك أو e-Tax. تذكر الإجابات المصادر المعتمدة عند توفرها. إذا تعذر تأكيد المصدر، سنوضح ذلك ونقترح التواصل مع موظف.",
+      "اسأل عن تسجيل الرقم الضريبي أو PAYE أو شهادة الامتثال أو الجمارك أو e-Tax. تذكر الإجابات المصادر المعتمدة عند توفرها. إذا تعذر تأكيد المصدر، سنوضح ذلك.",
     "composer.placeholder":
       "اسأل عن الرقم الضريبي TIN أو ضريبة الدخل PAYE أو شهادة الامتثال TCC أو الجمارك...",
     "composer.dropFiles": "أفلت الملفات أو لقطات الشاشة هنا للفحص (PDF أو DOCX أو XLSX أو صورة)",

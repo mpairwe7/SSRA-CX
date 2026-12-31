@@ -10,9 +10,11 @@ from ssra_core import (
     ChannelName,
     Citation,
     HandoffTicket,
+    LocaleCode,
     RiskTier,
 )
 
+from ssra_runtime.safety_replies import SafetyReply, safety_reply
 from ssra_runtime.state import ConversationGraphState
 
 
@@ -32,8 +34,8 @@ def deterministic_router_node(state: ConversationGraphState) -> dict[str, Any]:
                 segments=[
                     AnswerSegment(
                         text=(
-                            "Your opt-out (STOP) preference has been recorded by SSRA Assist. "
-                            "You will no longer receive outbound notifications. Reply HELP at any time."
+                            "SSRA Assist sends no notifications from this chat, so there is "
+                            "nothing to stop. Reply HELP at any time."
                         ),
                         citation_ids=[],
                     )
@@ -63,10 +65,11 @@ def deterministic_router_node(state: ConversationGraphState) -> dict[str, Any]:
             "answer": Answer(
                 segments=[
                     AnswerSegment(
+                        # At most 160 characters, so that one SMS holds all of it.
                         text=(
-                            "SSRA Assist Help: Ask about TIN registration, PAYE/WHT calculators, "
-                            "or official payment verification at https://etax.nra.gov.ss/. "
-                            "Reply AGENT for an officer or STOP to opt out."
+                            "SSRA Assist Help: Ask about TIN registration, PAYE, WHT or payments. "
+                            "Portal: https://etax.nra.gov.ss/. "
+                            "Reply AGENT to read how to reach an SSRA officer."
                         ),
                         citation_ids=["cit_help_etax"],
                     )
@@ -96,9 +99,8 @@ def deterministic_router_node(state: ConversationGraphState) -> dict[str, Any]:
             "answer": Answer(
                 segments=[
                     AnswerSegment(
-                        text=(
-                            "Connecting you to an SSRA Contact-Centre Officer (Monday–Friday, "
-                            "08:00–17:00 Africa/Juba time, or scheduling a callback outside office hours)."
+                        text=safety_reply(
+                            SafetyReply.OFFICER_NOTICE, state.get("locale", LocaleCode.EN)
                         ),
                         citation_ids=[],
                     )
@@ -107,6 +109,38 @@ def deterministic_router_node(state: ConversationGraphState) -> dict[str, Any]:
                 numbers=[],
                 is_estimate=False,
                 abstained=True,
+            ),
+        }
+
+    # 2b. The page and its call button send this phrase. A search would answer it with a cited page
+    # first, and one SMS would then not hold the contact.
+    if upper.rstrip(" ?.") == "HOW TO CONTACT SSRA":
+        cit = Citation(
+            id="cit_contact_etax",
+            snapshot_version="2026.10.1",
+            doc_title="SSRA e-Tax Portal Guide",
+            section_anchor="Part-I-Sec-1-TIN-Registration",
+            effective_from="2021-07-01",
+            url="https://etax.nra.gov.ss/",
+        )
+        return {
+            "deterministic_handled": True,
+            "tier": RiskTier.T0,
+            "policy_decision": "ALLOW",
+            "citations": [cit],
+            "answer": Answer(
+                segments=[
+                    AnswerSegment(
+                        text=safety_reply(
+                            SafetyReply.CONTACT_SSRA, state.get("locale", LocaleCode.EN)
+                        ),
+                        citation_ids=[cit.id],
+                    )
+                ],
+                citations=[cit],
+                numbers=[],
+                is_estimate=False,
+                abstained=False,
             ),
         }
 
@@ -125,7 +159,7 @@ def deterministic_router_node(state: ConversationGraphState) -> dict[str, Any]:
             "1. TIN & eTax (etax.nra.gov.ss)\n"
             "2. Bank-Only Payment Rules\n"
             "3. Verify SSRA Sender\n"
-            "0. Request Officer Callback"
+            "Officers cannot be reached here yet. Contact SSRA: etax.nra.gov.ss"
         )[:182]
         return {
             "deterministic_handled": True,

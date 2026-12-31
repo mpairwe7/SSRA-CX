@@ -114,7 +114,8 @@ export const GENERATIVE_UI_STORYBOOK_FIXTURES: readonly GenerativeUIStoryFixture
       queue: "DOMESTIC_TAX",
       priority: "HIGH",
     },
-    fallbackText: "Routing to an SSRA Domestic Tax Officer.",
+    fallbackText:
+      "An SSRA officer has to handle this. This assistant cannot pass your request to an officer yet. Please contact SSRA yourself through https://etax.nra.gov.ss/.",
   },
 ] as const;
 

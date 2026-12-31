@@ -12,6 +12,7 @@ from ssra_security.a2a_contract import (
     verify_a2a_agent_card_jws,
 )
 from ssra_security.audit import (
+    AUDIT_OMITTED_MARK,
     GENESIS_HASH,
     AuditChainIntegrityError,
     AuditEvent,
@@ -19,6 +20,7 @@ from ssra_security.audit import (
     compute_audit_event_hash,
     compute_canonical_digest,
     compute_merkle_root,
+    redact_audit_payload,
 )
 from ssra_security.auth import (
     ConfirmationRecord,
@@ -111,6 +113,7 @@ __all__ = [
     "ALLOWED_JWT_SIGNING_ALGORITHMS",
     "ALLOWED_TOKEN_EXCHANGE_ACTORS",
     "ALLOWED_WEBAUTHN_ALGORITHMS",
+    "AUDIT_OMITTED_MARK",
     "COMMERCIAL_CLOUD_KEY_ENV_VARS",
     "DEFAULT_MAX_IN_MEMORY_ENTRIES",
     "DEV_RUNTIME_ENVS",
@@ -174,6 +177,7 @@ __all__ = [
     "mask_tin",
     "metrics_scrape_token",
     "read_secret_file",
+    "redact_audit_payload",
     "redact_for_logs_and_models",
     "redact_pii",
     "resolve_runtime_secret",

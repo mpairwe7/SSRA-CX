@@ -77,12 +77,14 @@ from ssra_runtime.field_officer import (
 )
 from ssra_runtime.graphs import (
     SSRAConversationRuntime,
+    SubjectAccessError,
     compute_turn_faithfulness,
     validate_safe_subject_ref,
     validate_safe_thread_id,
 )
 from ssra_runtime.memory import HydratedCognitiveContext
 from ssra_runtime.replay import ReconstructedTurnRecord
+from ssra_runtime.safety_replies import SafetyReply, safety_reply
 from ssra_runtime.schemas import RuntimeTurnResponse
 from ssra_runtime.streaming import stream_agui_events
 
@@ -697,17 +699,26 @@ def create_runtime_app(
         item: AguiStreamRequest, x_ssra_subject_ref: str | None
     ) -> None:
         """Enforce symmetric X-SSRA-Subject-Ref header and body subject_ref consistency (ASI03)."""
-        if item.subject_ref is not None:
-            validate_safe_subject_ref(item.subject_ref, auth_level=item.auth_level)
-        if x_ssra_subject_ref is not None:
-            hdr_sub = x_ssra_subject_ref.strip()
-            body_sub = (item.subject_ref or "").strip()
-            if not body_sub or hdr_sub != body_sub:
-                raise SSRAError(
-                    McpErrorCode.NOT_AUTHORIZED,
-                    "X-SSRA-Subject-Ref header mismatch with body subject_ref (ASI03)",
-                    status_code=403,
-                )
+        try:
+            if item.subject_ref is not None:
+                validate_safe_subject_ref(item.subject_ref, auth_level=item.auth_level)
+            if x_ssra_subject_ref is not None:
+                hdr_sub = x_ssra_subject_ref.strip()
+                body_sub = (item.subject_ref or "").strip()
+                if not body_sub or hdr_sub != body_sub:
+                    raise SubjectAccessError(
+                        "SUBJECT_HEADER_MISMATCH",
+                        "X-SSRA-Subject-Ref header mismatch with body subject_ref (ASI03)",
+                    )
+        except SSRAError as exc:
+            active_runtime.record_refused_turn(
+                exc,
+                thread_id=item.thread_id,
+                stage="subject_check",
+                channel=item.channel,
+                auth_level=item.auth_level,
+            )
+            raise
 
     @app.post("/v1/turns", response_model=RuntimeTurnResponse)
     def execute_turn(
@@ -1059,10 +1070,7 @@ def create_runtime_app(
                 and outcome.decision is not None
                 and outcome.decision.action == "WARM_TRANSFER_TO_OFFICER"
             ):
-                spoken_reply = (
-                    "Connecting you to an SSRA tax officer now. "
-                    "Please hold, or say call me back to schedule a callback."
-                )
+                spoken_reply = safety_reply(SafetyReply.OFFICER_NOTICE, sess.locale)
                 sess.record_assistant_reply(spoken_reply)
             voice_id_snapshot = sess.voice_id
             disclosure_playing_snapshot = sess.disclosure_playing

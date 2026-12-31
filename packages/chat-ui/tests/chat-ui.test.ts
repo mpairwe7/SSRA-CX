@@ -299,10 +299,10 @@ describe("@ssra/chat-ui Generative UI Registry", () => {
           priority: "HIGH",
         },
       },
-      "Routing to SSRA Officer.",
+      "An SSRA officer has to handle this. This assistant cannot pass your request to an officer yet. Please contact SSRA yourself through https://etax.nra.gov.ss/.",
     );
     expect(handoffCard.mode).toBe("component");
-    expect(handoffCard.safeHtml).toContain("SSRA Officer Assistance (DOMESTIC_TAX)");
+    expect(handoffCard.safeHtml).toContain("How to contact SSRA");
     expect(escapeHtmlStrict("`backtick` & 'quote'")).toContain("&#96;backtick&#96;");
 
     const microAr = buildHumanSubtleMicrocopy("searching", "ar", false);
@@ -789,6 +789,21 @@ describe("@ssra/chat-ui Generative UI Registry", () => {
     expect(classifySsraDocumentType("customs_nimule_declaration.pdf").docType).toBe(
       "customs_declaration",
     );
+    const assessment = classifySsraDocumentType("assessment_notice.pdf");
+    expect(assessment.suggestedPublicPrompts).toContain("How to contact SSRA");
+    for (const filename of [
+      "etax_screenshot.png",
+      "customs_declaration.pdf",
+      "tin_certificate.pdf",
+      "bank_receipt.pdf",
+      "wht_invoice.pdf",
+      "assessment_notice.pdf",
+      "other.pdf",
+    ]) {
+      for (const prompt of classifySsraDocumentType(filename).suggestedPublicPrompts) {
+        expect(prompt).not.toContain("speak with an SSRA");
+      }
+    }
     const receiptTxt = buildTruthfulAttachmentReportText({
       id: "att_01",
       name: "etax_500.png",
@@ -1383,5 +1398,34 @@ describe("@ssra/chat-ui Generative UI Registry", () => {
     expect(
       inspectOfficeContainerBytesPreflight(new TextEncoder().encode("PK\x03\x04../evil.xml")).ok,
     ).toBe(false);
+  });
+});
+
+describe("chat-ui promises no officer contact and states no unconfirmed hours (OQ-010)", () => {
+  const notice =
+    "An SSRA officer has to handle this. This assistant cannot pass your request to an officer yet. Please contact SSRA yourself through https://etax.nra.gov.ss/.";
+
+  it("renders the officer card with the notice and names no queue", () => {
+    const fixture = GENERATIVE_UI_STORYBOOK_FIXTURES.find((f) => f.componentName === "HandoffCard");
+    expect(fixture?.fallbackText).toBe(notice);
+    const card = renderGenerativeUICard(
+      { name: "HandoffCard", props: { ...fixture?.props } },
+      notice,
+    );
+    expect(card.safeHtml).toContain("<strong>How to contact SSRA</strong>");
+    expect(card.safeHtml).toContain(notice);
+    expect(card.safeHtml).not.toMatch(/Routing|Officer Assistance|\(DOMESTIC_TAX\)/);
+  });
+
+  it("offers no staff help on the landing page", () => {
+    for (const translation of Object.values(SSRA_UI_TRANSLATIONS)) {
+      expect(translation["landing.subtitle"]).not.toMatch(/staff help|musaa'ada|التواصل مع موظف/);
+    }
+  });
+
+  it("states no office hours", () => {
+    for (const office of OFFLINE_SSRA_OFFICE_DIRECTORY) {
+      expect(office.hoursAfricaJuba).toBe("Not confirmed. See https://etax.nra.gov.ss/");
+    }
   });
 });

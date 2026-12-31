@@ -38,6 +38,27 @@ _DOT_SEP = r"[ .\u2010-\u2015-]"
 _TIN_SEP = r"(?:\r\n|[ \t\r\n\u2010-\u2015-])"
 _NO_WORD_BEFORE = r"(?<![0-9A-Za-z_])"
 _NO_WORD_AFTER = r"(?![0-9A-Za-z_])"
+# One dot can be a decimal point (211912.345678), so the digits after 211 or "0." need two dots. The
+# last four never follow a space there: "10.211.95.100 2026" is an IP address and a year.
+_DOTTED_PHONE = (
+    rf"(?={_SEP}?\d{{0,3}}\.\d{{2,3}}\.){_DOT_SEP}?"
+    rf"(?:9\d\d{_DOT_SEP}?\d{{3}}{_DOT_SEP}?\d{{3}}|9\d{_DOT_SEP}?\d{{3}}\.?\d{{4}}"
+    rf"|9\d\d(?:{_DOT_SEP}?\d\d){{3}})"
+)
+_PHONE = rf"""
+    (?:\+|{_NO_WORD_BEFORE}00)[ ]?211(?:[\s().\u2010-\u2015-]{{0,3}}0)?
+    (?:[\s().\u2010-\u2015-]{{0,3}}\d){{9}}
+  | {_NO_WORD_BEFORE}0(?:{_SEP}?
+      (?:9\d\d{_DOT_SEP}?\d{{3}}{_DOT_SEP}?\d{{3}}|9\d{_DOT_SEP}?\d{{3}}{_DOT_SEP}?\d{{4}}|9\d\d(?:{_DOT_SEP}?\d\d){{3}})
+      |{_DOTTED_PHONE}){_NO_WORD_AFTER}
+"""
+_PHONE_WITHOUT_PLUS = rf"""
+    {_NO_WORD_BEFORE}211(?:{_SEP}?
+      (?:9\d\d{_SEP}?\d{{3}}{_SEP}?\d{{3}}|9\d{_SEP}?\d{{3}}{_SEP}?\d{{4}})
+      |{_DOTTED_PHONE}){_NO_WORD_AFTER}
+"""
+# Every phone number that `redact_pii` knows, for a check of text with ASCII digits.
+PHONE_RE = re.compile(rf"{_PHONE}|{_PHONE_WITHOUT_PLUS}", flags=re.VERBOSE)
 _FILLER = (
     r"[\s:=#_\"'()-]{0,8}(?:(?:is|was|no\.?|number|code|hu|bitai|رقم|هو|هي)[\s:=#\"'-]{1,8}){0,3}"
 )
@@ -66,20 +87,11 @@ _TIN_NAME_AFTER_RE = re.compile(_TIN_NAME_AFTER, flags=re.IGNORECASE)
 _NUMBER_RE = re.compile(
     rf"""
       (?P<uuid>(?<![0-9A-Fa-f])[0-9a-f]{{8}}(?:-[0-9a-f]{{4}}){{3}}-[0-9a-f]{{12}}(?![0-9a-f]))
-    | (?P<phone>
-          (?:\+|{_NO_WORD_BEFORE}00)[ ]?211(?:[\s().\u2010-\u2015-]{{0,3}}0)?
-          (?:[\s().\u2010-\u2015-]{{0,3}}\d){{9}}
-        | {_NO_WORD_BEFORE}0{_SEP}?
-          (?:9\d\d{_DOT_SEP}?\d{{3}}{_DOT_SEP}?\d{{3}}|9\d{_DOT_SEP}?\d{{3}}{_DOT_SEP}?\d{{4}}|9\d\d(?:{_DOT_SEP}?\d\d){{3}})
-          {_NO_WORD_AFTER}
-      )
+    | (?P<phone>{_PHONE})
     | (?P<label>(?<![A-Za-z0-9]){_TIN_NAME}[,،]?{_FILLER})
       (?:\d{{9,12}}(?!\d)|\d{{3}}{_TIN_SEP}\d{{3}}{_TIN_SEP}?\d{{3,4}}(?!\d)|\d(?:{_DOT_SEP}?\d){{8,11}}(?!\d))
     | {_NO_WORD_BEFORE}\d{{3}}{_TIN_SEP}\d{{3}}{_TIN_SEP}?\d{{3,4}}(?={_TIN_NAME_AFTER})
-    | (?P<phone_without_plus>
-          {_NO_WORD_BEFORE}211{_SEP}?
-          (?:9\d\d{_SEP}?\d{{3}}{_SEP}?\d{{3}}|9\d{_SEP}?\d{{3}}{_SEP}?\d{{4}}){_NO_WORD_AFTER}
-      )
+    | (?P<phone_without_plus>{_PHONE_WITHOUT_PLUS})
     | {_NO_WORD_BEFORE}\d{{1,3}}(?:[ ]\d{{3}}){{2,4}}(?![ ]?\d){_NO_WORD_AFTER}
     | (?:(?<![A-Za-z0-9])(?P<office>(?:NRA|SSRA)[-_]?)|{_NO_WORD_BEFORE})
       (?:\d{{9,12}}|\d{{3}}{_SEP}\d{{3}}{_SEP}?\d{{3,4}}){_NO_WORD_AFTER}
@@ -184,6 +196,11 @@ def mask_tin(raw_tin: str) -> str:
     if len(digits) < 4:
         return "••••"
     return f"••••{digits[-4:]}"
+
+
+def is_official_helpdesk(number: str) -> bool:
+    """Tell a published SSRA helpdesk number, in any grouping of its digits, from a personal one."""
+    return "".join(filter(str.isdigit, number)) in _OFFICIAL_HELPDESK_DIGITS
 
 
 _THOUSANDS_RE = re.compile(r"\d{1,3}(?: \d{3})+")

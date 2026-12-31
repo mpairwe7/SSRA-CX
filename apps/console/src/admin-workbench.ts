@@ -15,7 +15,7 @@ export const DEGRADATION_STEP_LABELS: Readonly<Record<DegradationLevel, string>>
   2: "Level 2 — Secondary Sovereign vLLM (Qwen/Qwen3-8B)",
   3: "Level 3 — Self-Hosted CPU Quantized Fallback",
   4: "Level 4 — Retrieval-Only Cited Answer Cards + Deterministic Calculators",
-  5: "Level 5 — Static Approved FAQs + Officer Callback Intake",
+  5: "Level 5 — Static Approved FAQs + Officer Callback Intake (planned, not built)",
 };
 
 export interface KillSwitchControlPlaneView {

@@ -23,3 +23,25 @@ No change to `ai/prompts/`, `ai/policies/`, `ai/routing/`, or `knowledge/` may b
 1. Codeowners sign-off from SSRA Legal (for knowledge/`TaxFact` changes) and SSRA SecOps (for policy/routing changes);
 2. Passing `task lint`, `task test`, and the full 600-item `task eval` + `ASI01`–`ASI10` red-team suite;
 3. Verified recovery and rollback controls in the SSRA-approved operational system. Local feature-flag and snapshot workflow helpers are reference-only; their HTTP control routes return 403.
+
+---
+
+## 3. Reconstruct an Incident from the Audit Log
+
+The runtime writes its audit log to the file that `SSRA_AUDIT_LOG_PATH` names. The Compose stacks keep it in `/var/lib/ssra-audit` on a named volume ([ADR-047](../adr/0047-truthful-replies-and-a-readable-audit-log.md)). The demo Space keeps its log in memory only. Copy the file, then verify the copy as the [DR runbook](./dr-restore-drill.md) shows. Work on the copy.
+
+Each line is one event, in JSON. `resource` names the conversation (`thread://...`), `at` the time, and `on_behalf_of` the subject, where one is recorded. The log holds no message text.
+
+| Question | Action | Fields of `payload` |
+|---|---|---|
+| What did a turn do? | `conversation.turn.egress` | `channel`, `locale`, `intent`, `tier`, `policy_decision`, `tools`, `artifact_ids`, `citation_ids`, `abstained` |
+| Did a guard stop it, and why? | `conversation.turn.egress` | `stopped_by`, `safety_flags` |
+| Which versions answered? | `conversation.turn.egress` | `knowledge_snapshot`, `prompt_version`, `generation`, `retrieval`, `trace_id` |
+| Was a turn answered in safe mode or from the cache? | `conversation.turn.safe_mode_egress`, `conversation.turn.cache_hit_egress` | `reason` (safe mode), `citation_ids` (cache) |
+| Was a request refused? | `conversation.turn.refused` | `error_code`, `status_code`, `stage`, `reason_code` |
+| Was a conversation deleted, or a deletion refused? | `conversation.thread.forgotten`, `conversation.thread.forget_refused` | `replay_record_count`, `reason_code` |
+| Did a tool write, and with what result? | `tool.write.intent`, then `tool.write.outcome` | `server`, `tool`, `tier`, `confirmation_ref`, `intent_event_id`, `status`, `record_id` |
+
+- An intent without an outcome means that the result of the call is not recorded. Check the record with the owner of the tool.
+- The application log line `audit_event_recorded` carries the egress payload as `audit_payload`, with `audit_event_id` and `audit_event_hash`.
+- Search the application log for `audit_event_not_recorded`. It marks an event that could not be stored.

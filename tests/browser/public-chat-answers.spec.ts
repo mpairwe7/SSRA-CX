@@ -20,7 +20,10 @@ test.beforeEach(async ({ page }) => {
 
 test("public cards never fill missing values with invented facts", async ({ page }) => {
   const handoff = await askScenario(page, "synthetic-scenario:handoff-reason-only");
-  await expect(handoff).toContainText("can’t confirm officer availability or contact hours");
+  await expect(handoff).toContainText("How to contact SSRA");
+  await expect(handoff).toContainText(
+    "An SSRA officer has to handle this. This assistant cannot pass your request to an officer yet. Please contact SSRA yourself through https://etax.nra.gov.ss/.",
+  );
   await expect(handoff).not.toContainText(/Duty Hours|08:00|Domestic Taxes Desk/);
 
   const personal = await askScenario(page, "synthetic-scenario:partial-personal-card");

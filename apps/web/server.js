@@ -1557,7 +1557,7 @@ function renderPwaShellHtml(locale, nonce) {
           </div>
         </div>
         <div class="call-dock-side">
-          <button type="button" id="call-officer-btn" class="call-ctl" aria-label="Request an SSRA officer" title="Request an SSRA officer">${ICONS.user}</button>
+          <button type="button" id="call-officer-btn" class="call-ctl" aria-label="How to contact SSRA" title="How to contact SSRA">${ICONS.user}</button>
           <button type="button" id="call-hangup-btn" class="call-ctl call-ctl--hangup" aria-label="End call" title="End call">${ICONS.phoneOff}</button>
         </div>
       </footer>
@@ -2880,9 +2880,8 @@ function renderPwaShellHtml(locale, nonce) {
         if (ui.name === "PaymentInstructionsCard") return renderPaymentCheckCard(p);
         if (!isFilledText(p.reason)) return "";
         return cardHtml(
-          "SSRA staff help",
-          "<p>An SSRA officer needs to answer this question. SSRA Assist can’t confirm officer availability or contact hours here.</p>" +
-            "<p>For SSRA contact information, use the official e-Tax portal: " + OFFICIAL_PORTAL + "</p>",
+          "How to contact SSRA",
+          "<p>An SSRA officer has to handle this. This assistant cannot pass your request to an officer yet. Please contact SSRA yourself through " + OFFICIAL_PORTAL + ".</p>",
         );
       }
 
@@ -5972,8 +5971,8 @@ function renderPwaShellHtml(locale, nonce) {
 
       function resetOfficerBtnUi() {
         if (!callOfficerBtn) return;
-        callOfficerBtn.setAttribute("aria-label", "Request an SSRA officer");
-        callOfficerBtn.setAttribute("title", "Request an SSRA officer");
+        callOfficerBtn.setAttribute("aria-label", "How to contact SSRA");
+        callOfficerBtn.setAttribute("title", "How to contact SSRA");
         setSafeHtml(callOfficerBtn, ICONS.user);
       }
 
@@ -5983,27 +5982,27 @@ function renderPwaShellHtml(locale, nonce) {
           // CallScreen.tsx requestCallback parity: one button changes its job when the wait starts.
           resetOfficerBtnUi();
           if (callStatusPillEl) callStatusPillEl.setAttribute("data-status", "ended");
-          if (callStatusLabelEl) callStatusLabelEl.textContent = "Call ended · Callback guidance";
+          if (callStatusLabelEl) callStatusLabelEl.textContent = "Call ended · How to contact SSRA";
           appendCallCaption(
             "system",
-            "Callback guidance requested. Use the official SSRA contact details in the chat transcript to schedule a call.",
+            "An SSRA officer has to handle this. This assistant cannot pass your request to an officer yet. Please contact SSRA yourself through https://etax.nra.gov.ss/.",
           );
           return;
         }
         if (activeTurnAbortController) {
-          tellStillAnswering("Request an officer when it arrives.");
+          tellStillAnswering("Ask how to contact SSRA when it arrives.");
           return;
         }
         if (callStatusPillEl) callStatusPillEl.setAttribute("data-status", "transferring");
-        if (callStatusLabelEl) callStatusLabelEl.textContent = "Transferring · Officer handoff";
-        callOfficerBtn.setAttribute("aria-label", "Request a callback instead");
-        callOfficerBtn.setAttribute("title", "Request a callback instead");
+        if (callStatusLabelEl) callStatusLabelEl.textContent = "How to contact SSRA";
+        callOfficerBtn.setAttribute("aria-label", "End call and show how to contact SSRA");
+        callOfficerBtn.setAttribute("title", "End call and show how to contact SSRA");
         setSafeHtml(callOfficerBtn, ICONS.phone);
         appendCallCaption(
           "system",
-          "Requesting an SSRA tax officer. No live telephony trunk is connected in this public browser session; preparing official contact and callback guidance.",
+          "An SSRA officer has to handle this. This assistant cannot pass your request to an officer yet. Please contact SSRA yourself through https://etax.nra.gov.ss/.",
         );
-        sendTurn("I would like to speak with an SSRA tax officer", { fromVoiceLoop: voiceContinuousActive });
+        sendTurn("How to contact SSRA", { fromVoiceLoop: voiceContinuousActive });
       });
 
       callHangupBtn?.addEventListener("click", () => {
@@ -6879,7 +6878,7 @@ function renderPwaShellHtml(locale, nonce) {
             docType: "assessment",
             prompts: [
               "How do I file and pay my tax return on e-Tax?",
-              "I would like to speak with an SSRA tax officer",
+              "How to contact SSRA",
             ],
           };
         }

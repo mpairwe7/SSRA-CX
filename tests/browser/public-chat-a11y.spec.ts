@@ -610,15 +610,15 @@ test("continuous voice conversation auto-advances across turns and filters speak
   await expect(page.locator("#call-text-form")).toBeHidden();
   await expect(page.locator("#call-modal-backdrop")).toHaveClass(/open/);
 
-  // Officer handoff -> Request a callback instead -> End call (CallScreen.tsx dock flows).
+  // How to contact SSRA -> End call and show how to contact SSRA (call dock button).
   const officerBtn = page.locator("#call-officer-btn");
-  await expect(officerBtn).toHaveAttribute("aria-label", "Request an SSRA officer");
+  await expect(officerBtn).toHaveAttribute("aria-label", "How to contact SSRA");
   await officerBtn.click();
   await expect(page.locator("#call-status-pill")).toHaveAttribute("data-status", "transferring");
-  await expect(officerBtn).toHaveAttribute("aria-label", "Request a callback instead");
+  await expect(officerBtn).toHaveAttribute("aria-label", "End call and show how to contact SSRA");
   await officerBtn.click();
   await expect(page.locator("#call-status-pill")).toHaveAttribute("data-status", "ended");
-  await expect(officerBtn).toHaveAttribute("aria-label", "Request an SSRA officer");
+  await expect(officerBtn).toHaveAttribute("aria-label", "How to contact SSRA");
 
   await page.locator("#call-hangup-btn").click();
   await expect(page.locator("#call-status-pill")).toHaveAttribute("data-status", "ended");

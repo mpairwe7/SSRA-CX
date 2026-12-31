@@ -135,8 +135,8 @@ def test_phase4_ussd_deterministic_menu_182_char_limit_and_sms_followup() -> Non
     r_ep_sms = render_ussd_screen(session_id="ussd_01", ussd_input="6*9", locale="en")
     assert r_ep_sms.send_sms_followup is True
     assert r_ep_sms.screen_text == (
-        "END Official E-Permit & MoFP Exemption link (https://eservices.gov.ss/) "
-        "queued for SMS delivery."
+        "END Official E-Permit & MoFP Exemption link (https://eservices.gov.ss/). "
+        "SMS delivery is not available yet."
     )
 
     r_rb_en = render_ussd_screen(session_id="ussd_01", ussd_input="7", locale="en")
@@ -148,9 +148,9 @@ def test_phase4_ussd_deterministic_menu_182_char_limit_and_sms_followup() -> Non
     r_tin_sms = render_ussd_screen(session_id="ussd_01", ussd_input="1*9", locale="en")
     assert r_tin_sms.send_sms_followup is True
     assert r_tin_sms.response_type == "END"
-    assert (
-        r_tin_sms.screen_text
-        == "END Official TIN Registration link (https://etax.nra.gov.ss/) queued for SMS delivery."
+    assert r_tin_sms.screen_text == (
+        "END Official TIN Registration link (https://etax.nra.gov.ss/). "
+        "SMS delivery is not available yet."
     )
 
     r_cust_pga = render_ussd_screen(session_id="ussd_01", ussd_input="5*9", locale="pga")
@@ -158,7 +158,7 @@ def test_phase4_ussd_deterministic_menu_182_char_limit_and_sms_followup() -> Non
     assert r_cust_pga.response_type == "END"
     assert (
         r_cust_pga.screen_text
-        == "END Rabit Jamarik ($500) (https://customs.eservices.gov.ss/) jahiz li irsal bil SMS li raqamak."
+        == "END Rabit Jamarik ($500) (https://customs.eservices.gov.ss/). SMS ma fi hassa."
     )
 
     r_cb_en = render_ussd_screen(session_id="ussd_01", ussd_input="1*0", locale="en")
@@ -638,3 +638,29 @@ def test_non_ascii_signature_and_negative_ussd_time_are_client_errors() -> None:
     assert forged.status_code == 401
     ussd = client.post("/v1/ussd/session", json={"session_id": "s", "elapsed_seconds": -1})
     assert ussd.status_code == 422
+
+
+def test_the_thread_id_of_a_message_does_not_hold_the_senders_number() -> None:
+    """The audit log and the traces store the thread id (ADR-047)."""
+
+    def thread_of(client: AsgiTestClient, message_id: str, sender: str, channel: str) -> str:
+        body = {
+            "message_id": message_id,
+            "channel": channel,
+            "sender_ref": sender,
+            "text": "What is VAT?",
+            "locale": "en",
+        }
+        response = client.post("/v1/webhooks/inbound", json=body)
+        assert response.status_code == 200
+        return response.json()["cloud_event"]["subject"]
+
+    client = AsgiTestClient(create_channel_gateway_app(webhook_secret="a" * 40))
+    first = thread_of(client, "n1", "+211912345678", "sms")
+    assert "912345678" not in first
+    assert thread_of(client, "n2", "+211912345678", "sms") == first, "the conversation goes on"
+    assert thread_of(client, "n3", "+211912345679", "sms") != first
+    assert thread_of(client, "n4", "+211912345678", "whatsapp") != first
+    # Without the key, someone who knows the number cannot work the id out.
+    other = AsgiTestClient(create_channel_gateway_app(webhook_secret="b" * 40))
+    assert thread_of(other, "n5", "+211912345678", "sms") != first

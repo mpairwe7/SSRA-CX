@@ -55,9 +55,14 @@ _VARIATION_SELECTOR_RE = re.compile(r"[\uFE00-\uFE0F\U000E0100-\U000E01EF]")
 _VALID_REQ_ID_CTX_RE = re.compile(r"^[A-Za-z0-9._:-]{1,64}$")
 _MAX_LOG_SCRUB_DEPTH = 8
 _LOG_BEARER_TOKEN_RE = re.compile(r"\b(Bearer)\s+[A-Za-z0-9._~+/=-]{1,}\b", re.IGNORECASE)
+# One dot can be a decimal point (211912.345678), so 211 without a plus and "0." need two dots, and
+# only a 9 may follow, because 211.100.200.123 is an IP address. Without a plus, a dot and a space
+# never mix in the last six digits: "0.0912 345.678" is two figures.
 _LOG_PHONE_RE = re.compile(
-    r"(?<!\w)(?:\+?211[\s-]?(?:\(0\)[\s-]?)?0?[19]\d{2}[\s-]?\d{3}[\s-]?\d{3}|"
-    r"0[179]\d{2}[\s-]?\d{3}[\s-]?\d{3}|07\d{8})(?!\w)"
+    r"(?<!\w)(?:\+211[\s.-]?(?:\(0\)[\s.-]?)?0?[19]\d{2}[\s.-]?\d{3}[\s.-]?\d{3}|"
+    r"211[\s-]?(?:\(0\)[\s-]?)?0?[19]\d{2}[\s-]?\d{3}[\s-]?\d{3}|"
+    r"0[179]\d{2}(?:[\s-]?\d{3}[\s-]?|\.?\d{3}\.?)\d{3}|"
+    r"(?:211|0)(?:\.9\d{2}\.\d{3}\.?|[\s-]?9\d{2}\.\d{3}\.)\d{3})(?!\w)"
 )
 _LOG_TIN_RE = re.compile(r"\b(?:\d{9,12}|\d{3}[\s-]\d{3}[\s-]?\d{4})\b")
 _LOG_EMAIL_RE = re.compile(r"\b([A-Za-z0-9._%+-]{1,64})@([A-Za-z0-9.-]+\.[A-Za-z]{2,})\b")

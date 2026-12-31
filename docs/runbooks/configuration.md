@@ -238,7 +238,7 @@ The web server applies these to each visitor, except where a line says otherwise
 | `SSRA_QDRANT_URL` | Address of Qdrant. | address | GPU stack |
 | `SSRA_REDIS_URL` | Address of Valkey in the GPU stack. |  | GPU stack |
 | `SSRA_VALKEY_URL` | Address of Valkey. Confirmations and tokens can be used once only across several processes when it is set. The production stack sets it. |  | GPU stack |
-| `SSRA_AUDIT_LOG_PATH` | File of the audit log. Without it the log is lost at a restart. |  | GPU stack |
+| `SSRA_AUDIT_LOG_PATH` | File of the audit log. Without it the log is lost at a restart, and production does not start. In the Compose stacks it has to lie in `/var/lib/ssra-audit`, because only that folder is kept. |  | GPU stack, base stack, production stack |
 | `WAL_ARCHIVE_S3_BUCKET` | Has no effect yet. It is meant for copies of the database log outside this computer. Today the log stays on two volumes of the same computer. Production waits for OQ-003. |  | production stack |
 
 ### Ports on this computer

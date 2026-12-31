@@ -30,4 +30,5 @@
 5. **"Is This Really SSRA?" Anti-Scam Verifier (`verify_official`):**
    - Checks any phone number, SMS sender ID, WhatsApp number, website URL, or bank account against `mcp-servers/official-channels` and offers 1-click `report_scam` (`T2` with confirmation).
 6. **One-Step Human Handoff & Complaint Intake (`handoff` / `complaint_intake`):**
-   - Connects to a live SSRA agent during `Africa/Juba` office hours or schedules a callback / logs a minimal-data case outside office hours.
+   - Now: says that an officer has to decide, that this assistant cannot pass the request on yet, and that SSRA can be reached through https://etax.nra.gov.ss/. A case exists in this assistant only, and SSRA has not received it ([ADR-047](../adr/0047-truthful-replies-and-a-readable-audit-log.md)).
+   - Target, after SSRA defines queues and hours (OQ-010): connect to a live SSRA agent during `Africa/Juba` office hours, or schedule a callback or log a minimal-data case outside them.

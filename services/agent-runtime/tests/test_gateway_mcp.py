@@ -62,6 +62,7 @@ def test_gateway_outside_reference_mode_needs_secrets_and_serves_no_fixtures(
             encoding="utf-8",
         )
         monkeypatch.setenv(f"{name}_FILE", str(secret_file))
+    monkeypatch.setenv("SSRA_AUDIT_LOG_PATH", str(tmp_path / "audit.jsonl"))
     client = AsgiTestClient(create_agentgateway_app())
     res = _call(client, {"name": "get_tax_fact", "arguments": {"fact_key": "paye"}})
     assert res.status_code == 503

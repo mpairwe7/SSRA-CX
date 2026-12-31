@@ -139,6 +139,7 @@ COPY --chmod=0555 infra/space/start.sh /usr/local/bin/ssra-space-start
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     PYTHONFAULTHANDLER=1 \
+    LOG_FORMAT=json \
     HF_HUB_OFFLINE=1 \
     SSRA_RUNTIME_MODE=production \
     NODE_ENV=production \
@@ -301,6 +302,7 @@ USER 10001:10001
 
 # Stable target name used by the R&D-only publisher and Space deploy workflow.
 # SpeechT5 ONNX Tier-2 fallback assets and non-overridable pins live exclusively in `space-rd`.
+# The text model is loaded and served, but it does not word the answers (ADR-047).
 FROM space-with-sunflower AS space-rd
 LABEL ai.ssra.tts.tier2.model.repo="Xenova/speecht5_tts" \
       ai.ssra.tts.tier2.model.revision="1723781b8ce2d02f0400c8337be04ae8ee3d6d56" \
@@ -309,7 +311,7 @@ LABEL ai.ssra.tts.tier2.model.repo="Xenova/speecht5_tts" \
 ENV SSRA_RUNTIME_MODE=reference \
     SSRA_DEPLOYMENT_STAGE=r-and-d \
     SSRA_SUNFLOWER_ENABLED=1 \
-    SSRA_LLM_COMPOSE_MODE=rephrase \
+    SSRA_LLM_COMPOSE_MODE=off \
     SSRA_LOCAL_TTS_ENABLED=1 \
     SSRA_LOCAL_TTS_URL="http://127.0.0.1:8004" \
     SPEECHT5_REPO="Xenova/speecht5_tts" \

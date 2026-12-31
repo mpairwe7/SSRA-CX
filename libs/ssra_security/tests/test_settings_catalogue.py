@@ -13,6 +13,7 @@ import yaml
 
 ROOT = Path(__file__).resolve().parents[3]
 MARKER = "do-not-show-this-value"
+_AUDIT_RULE = "has to lie in the folder that the production stack keeps"
 
 
 def _load_tool() -> ModuleType:
@@ -119,6 +120,15 @@ def test_the_finished_production_file_is_right_but_production_stays_closed(
         ("SSRA_LLM_COMPOSE_MOD", MARKER, "no such setting"),
         ("SSRA_VOICE_CARRYOVER_HMAC_KEY", MARKER, "do not pass it on"),
         ("SSRA_ALERTMANAGER_WEBHOOK_FILE", "", "is missing"),
+        ("SSRA_AUDIT_LOG_PATH", "", "must name a file on durable storage"),
+        ("SSRA_AUDIT_LOG_PATH", "/tmp/audit.jsonl", _AUDIT_RULE),  # noqa: S108
+        ("SSRA_AUDIT_LOG_PATH", f"/{MARKER}/audit.jsonl", _AUDIT_RULE),
+        ("SSRA_AUDIT_LOG_PATH", f"{MARKER}.jsonl", _AUDIT_RULE),
+        ("SSRA_AUDIT_LOG_PATH", "var/lib/ssra-audit/audit.jsonl", _AUDIT_RULE),
+        ("SSRA_AUDIT_LOG_PATH", "/var/lib/ssra-audit/../x", _AUDIT_RULE),
+        ("SSRA_AUDIT_LOG_PATH", "/var/lib/ssra-audit-old/audit.jsonl", _AUDIT_RULE),
+        ("SSRA_AUDIT_LOG_PATH", "/var/lib/ssra-audit", _AUDIT_RULE),
+        ("SSRA_AUDIT_LOG_PATH", "/var/lib/ssra-audit/", _AUDIT_RULE),
         ("METRICS_TOKEN", MARKER, "do not pass it on"),
         ("SSRA_ASR_PORT", "9000", "do not pass it on"),
         ("SSRA_ENABLE_UPSTREAM_T3_TCC", "true", "must be one of: 0, 1"),
@@ -136,6 +146,8 @@ def test_the_check_names_the_fault_and_not_the_value(
     shown = capsys.readouterr().out
     assert any(name in line and says in line for line in shown.splitlines()), shown
     assert MARKER not in shown
+    if says == _AUDIT_RULE:
+        assert value not in shown
 
 
 def test_a_weak_secret_in_a_file_is_a_fault(
@@ -198,6 +210,12 @@ def test_the_production_template_names_every_file_that_compose_mounts() -> None:
         secret["file"][2:].split(":")[0] for secret in yaml.safe_load(text)["secrets"].values()
     }
     assert mounted <= set(tool.read_env_file(ROOT / ".env.production.example"))
+
+
+def test_the_production_template_keeps_the_audit_log_where_compose_keeps_it() -> None:
+    text = (ROOT / "infra/compose/docker-compose.prod.yml").read_text(encoding="utf-8")
+    path = tool.read_env_file(ROOT / ".env.production.example").get("SSRA_AUDIT_LOG_PATH")
+    assert f"${{SSRA_AUDIT_LOG_PATH:-{path}}}" in text
 
 
 def test_the_local_template_is_not_finished_until_it_has_passwords(

@@ -101,7 +101,10 @@ def execute_self_service_subgraph(
                 tool="create_case",
                 arguments=case_args,
                 action_digest=rec.action_digest,
-                summary_text=f"Create SSRA taxpayer support case ({case_args['case_type']}).",
+                summary_text=(
+                    f"Create a support case ({case_args['case_type']}) in this assistant only. "
+                    "SSRA does not receive it yet."
+                ),
             )
         elif "appointments.book_appointment" in planned_steps:
             appt_args = {
@@ -121,7 +124,11 @@ def execute_self_service_subgraph(
                 tool="book_appointment",
                 arguments=appt_args,
                 action_digest=rec.action_digest,
-                summary_text=f"Book in-person appointment at {appt_args['office_code']} (slot {appt_args['slot_id']}).",
+                summary_text=(
+                    f"Save an appointment at {appt_args['office_code']} "
+                    f"(slot {appt_args['slot_id']}) in this assistant only. "
+                    "SSRA does not receive it yet."
+                ),
             )
         result: dict[str, Any] = {
             "artifacts": artifacts,
@@ -153,7 +160,10 @@ def execute_self_service_subgraph(
                 tool="report_scam",
                 arguments=args,
                 action_digest=rec.action_digest,
-                summary_text=f"Submit official scam report for identifier '{args['suspected_identifier']}' to SSRA SecOps.",
+                summary_text=(
+                    f"Save a scam report for identifier '{args['suspected_identifier']}' in this "
+                    "assistant only. SSRA does not receive it yet."
+                ),
             )
         }
 
@@ -176,7 +186,10 @@ def execute_self_service_subgraph(
                 tool="book_appointment",
                 arguments=args,
                 action_digest=rec.action_digest,
-                summary_text=f"Book in-person appointment at {args['office_code']} (slot {args['slot_id']}).",
+                summary_text=(
+                    f"Save an appointment at {args['office_code']} (slot {args['slot_id']}) "
+                    "in this assistant only. SSRA does not receive it yet."
+                ),
             )
         }
 
@@ -199,7 +212,10 @@ def execute_self_service_subgraph(
                 tool="create_case",
                 arguments=args,
                 action_digest=rec.action_digest,
-                summary_text=f"Create SSRA taxpayer support case ({args['case_type']}).",
+                summary_text=(
+                    f"Create a support case ({args['case_type']}) in this assistant only. "
+                    "SSRA does not receive it yet."
+                ),
             )
         }
 

@@ -30,6 +30,9 @@ COPY --chown=10001:10001 services/agent-runtime ./services/agent-runtime
 COPY --chown=10001:10001 services/voice ./services/voice
 COPY --chown=10001:10001 services/workers ./services/workers
 
+# A new named volume mounted here takes this owner, so the process can write its audit log.
+RUN install -d -o 10001 -g 10001 -m 0700 /var/lib/ssra-audit
+
 USER 10001:10001
 EXPOSE 8001
 HEALTHCHECK --interval=10s --timeout=5s --start-period=5s --retries=5 \

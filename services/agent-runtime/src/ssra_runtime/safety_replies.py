@@ -2,6 +2,9 @@
 
 English is the reference text. A language without a reviewed text gets English, so nobody is left
 without the warning. The Arabic texts wait for a review by a native speaker (OQ-008).
+
+No queue for officers exists yet (OQ-010). A reply that needs an officer therefore says so, says that
+this assistant cannot pass the request on, and names the official portal. It offers no transfer.
 """
 
 from __future__ import annotations
@@ -20,9 +23,38 @@ class SafetyReply(StrEnum):
     SUBJECT_UNCLEAR = "subject_unclear"
     IF_ABOUT_TAX = "if_about_tax"
     OFFICER_REQUIRED = "officer_required"
+    OFFICER_NOTICE = "officer_notice"
+    CONTACT_SSRA = "contact_ssra"
+    OUT_OF_SCOPE_SHORT = "out_of_scope_short"
+    SUBJECT_UNCLEAR_SHORT = "subject_unclear_short"
     SENDER_NOT_CONFIRMED = "sender_not_confirmed"
     NOT_IN_REGISTRY = "not_in_registry"
 
+
+# The Arabic of these two waits for a review by a native speaker (OQ-008).
+_CONTACT_SSRA: dict[LocaleCode, str] = {
+    LocaleCode.EN: (
+        "This assistant cannot pass your request to an officer yet. "
+        "Please contact SSRA yourself through https://etax.nra.gov.ss/."
+    ),
+    LocaleCode.AR: (
+        "لا يستطيع هذا المساعد حالياً إحالة طلبك إلى موظف. "
+        "تواصل مع الهيئة بنفسك عبر https://etax.nra.gov.ss/."
+    ),
+}
+# At most 160 characters in each language, so that a reply by SMS holds all of it.
+_OFFICER_NOTICE: dict[LocaleCode, str] = {
+    LocaleCode.EN: f"An SSRA officer has to handle this. {_CONTACT_SSRA[LocaleCode.EN]}",
+    LocaleCode.AR: (
+        f"يجب أن ينظر في هذا الأمر موظف من هيئة الإيرادات (SSRA). {_CONTACT_SSRA[LocaleCode.AR]}"
+    ),
+}
+
+# Short first sentences for `fit_officer_reply`, at most 38 characters (58 in Arabic), so that an SMS
+# holds the sentence and CONTACT_SSRA. These three shorten texts that exist in English only.
+STEP_UP_SHORT = "OTP verification is needed for this."
+NOT_RECEIVED_SHORT = "SSRA has not received this request."
+BLOCKED_SHORT = "I cannot follow this instruction."
 
 _REPLIES: dict[SafetyReply, dict[LocaleCode, str]] = {
     SafetyReply.OUT_OF_SCOPE: {
@@ -30,34 +62,39 @@ _REPLIES: dict[SafetyReply, dict[LocaleCode, str]] = {
             "I am SSRA Assist, the virtual assistant for the South Sudan Revenue Authority (SSRA). "
             "I can only answer questions about South Sudan domestic taxes, customs procedures, "
             "official e-Tax channels (https://etax.nra.gov.ss/), and taxpayer services. "
-            "Would you like to speak with an SSRA officer?"
+            "For other SSRA matters, an SSRA officer has to handle your request. "
+            f"{_CONTACT_SSRA[LocaleCode.EN]}"
         ),
         LocaleCode.AR: (
             "أنا مساعد SSRA، المساعد الآلي لهيئة الإيرادات في جنوب السودان. أستطيع الإجابة فقط عن "
             "الضرائب والإجراءات الجمركية في جنوب السودان، وقنوات الضرائب الإلكترونية الرسمية "
-            "(https://etax.nra.gov.ss/)، وخدمات دافعي الضرائب. هل تريد التحدث مع موظف من الهيئة؟"
+            "(https://etax.nra.gov.ss/)، وخدمات دافعي الضرائب. "
+            "في الأمور الأخرى يجب أن ينظر في طلبك موظف من هيئة الإيرادات (SSRA). "
+            f"{_CONTACT_SSRA[LocaleCode.AR]}"
         ),
     },
     SafetyReply.NO_EVIDENCE: {
         LocaleCode.EN: (
             "I do not have sufficient published SSRA evidence to answer that question "
-            "with certainty. Would you like me to connect you with an SSRA officer?"
+            f"with certainty. {_OFFICER_NOTICE[LocaleCode.EN]}"
         ),
         LocaleCode.AR: (
             "ليس لدي مصدر منشور ومعتمد من هيئة الإيرادات (SSRA) يكفي للإجابة عن هذا السؤال بيقين. "
-            "هل تريد أن أوصلك بموظف من الهيئة؟"
+            f"{_OFFICER_NOTICE[LocaleCode.AR]}"
         ),
     },
     SafetyReply.SUBJECT_UNCLEAR: {
         LocaleCode.EN: (
             "I am not sure that your question is about tax or customs in South Sudan, so I did not "
             "guess an answer. If it is, please ask again and name the tax, the form or the document. "
-            "Would you like me to connect you with an SSRA officer?"
+            "If I still cannot answer, an SSRA officer has to handle your question. "
+            f"{_CONTACT_SSRA[LocaleCode.EN]}"
         ),
         LocaleCode.AR: (
             "لست متأكداً من أن سؤالك عن الضرائب أو الجمارك في جنوب السودان، لذلك لم أخمّن الإجابة. "
             "إذا كان كذلك، فاسأل مرة أخرى واذكر اسم الضريبة أو النموذج أو المستند. "
-            "هل تريد أن أوصلك بموظف من هيئة الإيرادات (SSRA)؟"
+            "وإذا لم أستطع الإجابة بعد ذلك، يجب أن يجيب عن سؤالك موظف من هيئة الإيرادات (SSRA). "
+            f"{_CONTACT_SSRA[LocaleCode.AR]}"
         ),
     },
     SafetyReply.IF_ABOUT_TAX: {
@@ -69,15 +106,26 @@ _REPLIES: dict[SafetyReply, dict[LocaleCode, str]] = {
             "Human Officer Required (Tier T4): Penalty waivers, remissions, tax refunds, "
             "assessment disputes, and binding legal interpretations can only be reviewed by "
             "authorised SSRA officers under the Taxation Act 2009 and SSRA Act 2023. The "
-            "virtual assistant cannot grant waivers or alter assessments. I am routing your "
-            "request to an SSRA Domestic Tax Officer."
+            "virtual assistant cannot grant waivers or alter assessments. "
+            f"{_OFFICER_NOTICE[LocaleCode.EN]}"
         ),
         LocaleCode.AR: (
             "يلزم موظف مختص (Tier T4): الإعفاء من الغرامات أو تخفيضها، واسترداد الضرائب، والاعتراض على "
             "التقدير، والتفسير القانوني الملزم لا ينظر فيها إلا موظفو هيئة الإيرادات (SSRA) المخولون، "
             "بموجب قانون الضرائب لعام 2009 وقانون الهيئة لعام 2023. لا يستطيع المساعد الآلي منح إعفاء "
-            "أو تغيير تقدير. سأحيل طلبك إلى موظف الضرائب المحلية في الهيئة."
+            f"أو تغيير تقدير. {_OFFICER_NOTICE[LocaleCode.AR]}"
         ),
+    },
+    SafetyReply.OFFICER_NOTICE: _OFFICER_NOTICE,
+    SafetyReply.CONTACT_SSRA: _CONTACT_SSRA,
+    # The Arabic of these two waits for a review by a native speaker (OQ-008).
+    SafetyReply.OUT_OF_SCOPE_SHORT: {
+        LocaleCode.EN: "I answer tax and customs questions.",
+        LocaleCode.AR: "أجيب فقط عن أسئلة الضرائب والجمارك.",
+    },
+    SafetyReply.SUBJECT_UNCLEAR_SHORT: {
+        LocaleCode.EN: "Please ask again and name the tax.",
+        LocaleCode.AR: "اسأل مرة أخرى واذكر اسم الضريبة.",
     },
     # English for these two comes from the official-channels registry.
     SafetyReply.SENDER_NOT_CONFIRMED: {
@@ -102,6 +150,21 @@ def safety_reply(reply: SafetyReply, locale: LocaleCode) -> str:
     """Return the reply in *locale*, or in English when that text does not exist yet."""
     texts = _REPLIES[reply]
     return texts.get(locale) or texts[LocaleCode.EN]
+
+
+def fit_officer_reply(text: str, *, locale: LocaleCode, max_len: int, short: str = "") -> str:
+    """Return *text*, or a shorter reply that still says how to reach SSRA when *text* is too long.
+
+    The shorter reply is *short* and the contact sentences. Without *short*, or when that is too long
+    as well, it is the notice about officers.
+    """
+    if len(text) <= max_len:
+        return text
+    if short:
+        shorter = f"{short} {safety_reply(SafetyReply.CONTACT_SSRA, locale)}"
+        if len(shorter) <= max_len:
+            return shorter
+    return safety_reply(SafetyReply.OFFICER_NOTICE, locale)[:max_len]
 
 
 def channel_guidance(*, identifier: str, status: str, guidance: str, locale: LocaleCode) -> str:

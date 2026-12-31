@@ -13,13 +13,14 @@ from __future__ import annotations
 
 import argparse
 import os
+import posixpath
 import re
 import secrets
 import subprocess
 import sys
 from collections.abc import Mapping
 from dataclasses import dataclass, field
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Any, Literal, get_args
 from urllib.parse import urlparse
 
@@ -198,6 +199,18 @@ def certificate_folders() -> list[str]:
     return re.findall(r"\$\{SSRA_PKI_DIR[^}]*\}/([\w-]+):", text)
 
 
+def audit_folders() -> set[str]:
+    """Return the folders that the production stack keeps for audit logs."""
+    text = (COMPOSE / "docker-compose.prod.yml").read_text(encoding="utf-8")
+    return set(re.findall(r"- \w+_audit_log:([^:\s]+)", text))
+
+
+def _lies_in_every(folders: set[str], file: str) -> bool:
+    """Tell whether *file* lies in each of these folders of a container, below the folder itself."""
+    path = PurePosixPath(posixpath.normpath(file))
+    return bool(folders) and all(PurePosixPath(folder) in path.parents for folder in folders)
+
+
 def names_that_need_text() -> set[str]:
     """Return the names without which Docker Compose stops, also when production reads a file instead."""
     text = (COMPOSE / "docker-compose.yml").read_text(encoding="utf-8")
@@ -294,6 +307,12 @@ def find_faults(env: Mapping[str, str], target: Target, catalogue: Catalogue) ->
         elif setting and name.endswith("_FILE") and (file_fault := _file_fault(value)):
             faults.append(f"{name}: {file_fault}")
             faulty.update(setting.names)
+        elif name == "SSRA_AUDIT_LOG_PATH" and not _lies_in_every(audit_folders(), value):
+            faults.append(
+                f"{name}: the file has to lie in the folder that the production stack keeps "
+                "(docs/runbooks/configuration.md)"
+            )
+            faulty.add(name)
     for setting in catalogue.by_name.values():
         wanted = setting.for_target(target)
         by_file = setting.file if target == "production" else None

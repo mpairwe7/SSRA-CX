@@ -8,12 +8,15 @@ Executes the 11-node deterministic shell in strict order:
 from __future__ import annotations
 
 import hashlib
+import logging
 import os
 import re
 import threading
 import time
-from collections import OrderedDict
-from collections.abc import Sequence
+from collections import Counter, OrderedDict
+from collections.abc import Generator, Sequence
+from contextlib import contextmanager
+from itertools import islice
 from pathlib import Path
 from typing import Any, NamedTuple
 
@@ -68,9 +71,12 @@ from ssra_runtime.nodes.llm_compose import compose_mode
 from ssra_runtime.nodes.planner import MAX_WORKFLOW_STACK_DEPTH
 from ssra_runtime.nodes.understand import CALCULATION_SLOT_KEYS
 from ssra_runtime.replay import ConversationReplayStore, ReconstructedTurnRecord
+from ssra_runtime.safety_replies import SafetyReply, fit_officer_reply, safety_reply
 from ssra_runtime.schemas import PendingConfirmation, RuntimeTurnResponse, ToolArtifact
 from ssra_runtime.state import ConversationGraphState
 from ssra_runtime.tools import GovernedMcpGatewayClient
+
+_audit_logger = logging.getLogger("ssra.audit")
 
 # The web BFF aborts /api/turns after 15 s (apps/web/server.js); answer inside 13 s.
 TURN_DEADLINE_SECONDS = 13.0
@@ -83,6 +89,16 @@ _CARRYOVER_SLOT_KEYS: tuple[str, ...] = (
 _SAFE_THREAD_ID_RE = re.compile(r"^[A-Za-z0-9_:-]{1,128}$")
 MAX_TRACKED_RUNTIME_THREADS: int = 2048
 MAX_FORGOTTEN_THREADS: int = 10_000
+# Stands in audit events for an id that failed its check. No valid thread id has these characters.
+_UNSAFE_THREAD_ID = "<unsafe-id>"
+
+
+class SubjectAccessError(SSRAError):
+    """The caller does not prove to be the taxpayer that the request or the conversation is about."""
+
+    def __init__(self, reason_code: str, message: str) -> None:
+        super().__init__(McpErrorCode.NOT_AUTHORIZED, message, status_code=403)
+        self.reason_code = reason_code
 
 
 class ThreadIdFilter:
@@ -233,6 +249,7 @@ class SSRAConversationRuntime:
         self._disabled_channels: set[ChannelName] = set()
         self._thread_subject_binding: dict[str, str] = {}
         self._ever_bound = ThreadIdFilter()
+        self._running_turns: Counter[str] = Counter()
         self._pending_by_thread: dict[str, tuple[PendingConfirmation, Intent | None, RiskTier]] = {}
         self._workflow_stack_by_thread: dict[str, list[dict[str, Any]]] = {}
         self._checkpoint_state_by_thread: dict[str, dict[str, Any]] = {}
@@ -245,21 +262,59 @@ class SSRAConversationRuntime:
 
         The thread id is the key to an anonymous conversation only. If one of these is tied to a
         taxpayer, nothing is deleted. The audit log stays: it holds ids and routes, not the messages.
+        It also gets an event for each deletion before it happens, and one for a refusal.
         """
-        safe_ids = [validate_safe_thread_id(thread_id) for thread_id in thread_ids]
+        safe_ids = list(dict.fromkeys(validate_safe_thread_id(tid) for tid in thread_ids))
         with self._state_lock:
-            if any(self._is_tied_to_a_taxpayer(safe_id) for safe_id in safe_ids):
+            tied_id = next((tid for tid in safe_ids if self._is_tied_to_a_taxpayer(tid)), None)
+            if tied_id is not None:
+                self._append_refusal_event(
+                    action="conversation.thread.forget_refused",
+                    safe_id=tied_id,
+                    payload={"reason_code": "THREAD_TIED_TO_SUBJECT", "count": len(safe_ids)},
+                )
                 raise SSRAError(
                     McpErrorCode.NOT_AUTHORIZED,
                     "A conversation tied to a taxpayer cannot be deleted by its thread id",
                     status_code=403,
                 )
             for safe_id in safe_ids:
-                self._drop_thread_state(safe_id)
+                self.audit_ledger.append(
+                    actor="ssra-agent-runtime",
+                    action="conversation.thread.forgotten",
+                    resource=f"thread://{safe_id}",
+                    payload={
+                        "replay_record_count": len(self.replay_store.reconstruct_thread(safe_id))
+                    },
+                )
+                # Marked first, so that nobody can replay it even if dropping its state fails.
                 self._forgotten_threads[safe_id] = None
                 self._forgotten_threads.move_to_end(safe_id)
+                self._drop_thread_state(safe_id)
             while len(self._forgotten_threads) > MAX_FORGOTTEN_THREADS:
                 self._forgotten_threads.popitem(last=False)
+
+    def _append_refusal_event(
+        self,
+        *,
+        action: str,
+        safe_id: str,
+        payload: dict[str, Any],
+        on_behalf_of: str | None = None,
+    ) -> None:
+        """Record a refusal. If that fails, log it, so that the caller still gets the refusal."""
+        try:
+            self.audit_ledger.append(
+                actor="ssra-agent-runtime",
+                on_behalf_of=on_behalf_of,
+                action=action,
+                resource=f"thread://{safe_id}",
+                payload=payload,
+            )
+        except Exception as exc:
+            _audit_logger.error(
+                "audit_event_not_recorded action=%s error=%s", action, type(exc).__name__
+            )
 
     def _is_tied_to_a_taxpayer(self, safe_id: str) -> bool:
         return safe_id in self._thread_subject_binding or bool(
@@ -282,9 +337,12 @@ class SSRAConversationRuntime:
 
     def _evict_overflow_threads(self) -> None:
         """Enforce `MAX_TRACKED_RUNTIME_THREADS` FIFO eviction across per-thread dictionaries (`ASI08`)."""
-        # Without its tie, a taxpayer's conversation would pass for an anonymous one.
-        while len(self._thread_subject_binding) > MAX_TRACKED_RUNTIME_THREADS:
-            self._drop_working_state(next(iter(self._thread_subject_binding)))
+        # Without its tie, a taxpayer's conversation would pass for an anonymous one. So the tie goes
+        # together with the working state, and stays while a turn of that conversation runs.
+        excess = max(0, len(self._thread_subject_binding) - MAX_TRACKED_RUNTIME_THREADS)
+        idle = (tid for tid in self._thread_subject_binding if tid not in self._running_turns)
+        for safe_id in list(islice(idle, excess)):
+            self._drop_working_state(safe_id)
         for s in (
             self._pending_by_thread,
             self._workflow_stack_by_thread,
@@ -410,6 +468,8 @@ class SSRAConversationRuntime:
     ) -> ConversationGraphState:
         """Execute the 11-node deterministic state machine on the calling thread without per-turn ThreadPoolExecutor churn."""
         with self._state_lock:
+            # A taxpayer may have tied the conversation since this turn began.
+            self._refuse_other_callers(safe_thread_id, initial_state.get("subject_ref"))
             prev_chk = self._checkpoint_state_by_thread.get(safe_thread_id, {})
         state: dict[str, Any] = {
             **{
@@ -439,7 +499,9 @@ class SSRAConversationRuntime:
                     state.update(execute_knowledge_qa_subgraph(state, self.gateway))  # pyright: ignore[reportArgumentType]
                 elif subgraph == "self_service":
                     state.update(execute_self_service_subgraph(state, self.gateway))  # pyright: ignore[reportArgumentType]
-                    state.update(confirm_or_execute_write_node(state, self.gateway))  # pyright: ignore[reportArgumentType]
+                    state.update(  # pyright: ignore[reportCallIssue]
+                        confirm_or_execute_write_node(state, self.gateway, self.audit_ledger)  # pyright: ignore[reportArgumentType]
+                    )
                 else:
                     state.update(execute_handoff_subgraph(state))  # pyright: ignore[reportArgumentType]
                 state.update(compose_node(state))  # pyright: ignore[reportArgumentType]
@@ -448,7 +510,7 @@ class SSRAConversationRuntime:
                     state.update(compose_node(state))  # pyright: ignore[reportArgumentType]
                     state.update(output_guard_node(state))  # pyright: ignore[reportArgumentType]
         state.update(egress_node(state, self.audit_ledger))  # pyright: ignore[reportArgumentType]
-        with self._state_lock:
+        with self._writing(safe_thread_id, initial_state.get("subject_ref")):
             cur_intent = state.get("intent")
             cur_slots = state.get("slots") or {}
             prev_slots = dict(prev_chk.get("prior_slots") or {})
@@ -494,48 +556,123 @@ class SSRAConversationRuntime:
         confirmation_token: str | None = None,
         idempotency_key: str | None = None,
     ) -> RuntimeTurnResponse:
-        """Execute one turn, and leave nothing behind when its conversation was deleted."""
-        safe_id = validate_safe_thread_id(event.subject)
+        """Execute one turn, and leave nothing behind when its conversation was deleted.
+
+        A turn that ends with an error leaves a `conversation.turn.refused` audit event.
+        """
+        safe_id = _UNSAFE_THREAD_ID
+        stage = "thread_id_check"
         try:
-            return self._run_turn(
-                event,
-                auth_level=auth_level,
-                subject_ref=subject_ref,
-                confirmation_token=confirmation_token,
-                idempotency_key=idempotency_key,
+            safe_id = validate_safe_thread_id(event.subject)
+            stage = "subject_check"
+            if subject_ref is not None:
+                subject_ref = validate_safe_subject_ref(subject_ref, auth_level=auth_level)
+            stage = "thread_access"
+            is_anonymous = self._enter_thread(
+                safe_id, auth_level=auth_level, subject_ref=subject_ref
             )
-        finally:
-            with self._state_lock:
-                if safe_id in self._forgotten_threads and not self._is_tied_to_a_taxpayer(safe_id):
-                    self._drop_thread_state(safe_id)
-
-    def _run_turn(
-        self,
-        event: ConversationEvent,
-        *,
-        auth_level: AuthLevel = AuthLevel.ANONYMOUS,
-        subject_ref: str | None = None,
-        confirmation_token: str | None = None,
-        idempotency_key: str | None = None,
-    ) -> RuntimeTurnResponse:
-        """Execute a full conversation turn with subject-binding, kill-switches, and forensic replay."""
-        safe_thread_id = validate_safe_thread_id(event.subject)
-        if subject_ref is not None:
-            subject_ref = validate_safe_subject_ref(subject_ref, auth_level=auth_level)
-
-        # ASI03 / ASI06: Prevent cross-subject thread hijacking on bound threads
-        with self._state_lock:
-            bound_subject = self._thread_subject_binding.get(safe_thread_id)
-            if (
-                bound_subject is not None
-                and subject_ref is not None
-                and subject_ref != bound_subject
-            ):
-                raise SSRAError(
-                    McpErrorCode.NOT_AUTHORIZED,
-                    f"Cross-subject thread hijacking blocked on thread '{safe_thread_id}' (ASI03)",
-                    status_code=403,
+            stage = "turn"
+            try:
+                return self._run_turn(
+                    event,
+                    safe_thread_id=safe_id,
+                    is_anonymous=is_anonymous,
+                    auth_level=auth_level,
+                    subject_ref=subject_ref,
+                    confirmation_token=confirmation_token,
+                    idempotency_key=idempotency_key,
                 )
+            finally:
+                self._leave_thread(safe_id)
+        except Exception as exc:
+            self.record_refused_turn(
+                exc,
+                thread_id=safe_id,
+                stage=stage,
+                channel=event.data.channel,
+                auth_level=auth_level,
+                # Only a subject that entered the conversation is the one it is tied to.
+                on_behalf_of=subject_ref if stage == "turn" else None,
+            )
+            raise
+
+    def record_refused_turn(
+        self,
+        exc: Exception,
+        *,
+        thread_id: str | None,
+        stage: str,
+        channel: ChannelName,
+        auth_level: AuthLevel,
+        on_behalf_of: str | None = None,
+    ) -> None:
+        """Leave a `conversation.turn.refused` audit event for a turn that ended with this error."""
+        try:
+            safe_id = validate_safe_thread_id(thread_id or "")
+        except SSRAError:
+            safe_id = _UNSAFE_THREAD_ID
+        refusal = exc if isinstance(exc, SSRAError) else None
+        payload: dict[str, Any] = {
+            "error_code": refusal.code.value if refusal else "INTERNAL_ERROR",
+            "status_code": refusal.status_code if refusal else 500,
+            "stage": stage,
+            "channel": channel.value,
+            "auth_level": auth_level.value,
+        }
+        if isinstance(exc, SubjectAccessError):
+            payload["reason_code"] = exc.reason_code
+        if refusal is None:
+            payload["exception_class"] = type(exc).__name__
+        self._append_refusal_event(
+            action="conversation.turn.refused",
+            safe_id=safe_id,
+            payload=payload,
+            on_behalf_of=on_behalf_of,
+        )
+
+    def _refuse_other_callers(self, safe_id: str, subject_ref: str | None) -> None:
+        """Raise unless the conversation is tied to nobody, or to this subject only (ASI03)."""
+        if self.get_thread_bound_subjects(safe_id) <= {subject_ref}:
+            return
+        if subject_ref is None:
+            raise SubjectAccessError(
+                "SUBJECT_MISSING",
+                "This conversation is tied to a taxpayer, and the request names no subject (ASI03)",
+            )
+        raise SubjectAccessError(
+            "SUBJECT_MISMATCH",
+            f"Cross-subject thread hijacking blocked on thread '{safe_id}' (ASI03)",
+        )
+
+    @contextmanager
+    def _writing(self, safe_id: str, subject_ref: str | None) -> Generator[None]:
+        """Hold the lock for a write to a conversation that the caller may still enter.
+
+        A taxpayer can tie the conversation while an anonymous turn runs. That turn then changes
+        nothing any more, and it ends with a refusal.
+        """
+        with self._state_lock:
+            self._refuse_other_callers(safe_id, subject_ref)
+            yield
+
+    def _record_turn(self, **record: Any) -> None:
+        with self._writing(record["thread_id"], record["subject_ref"]):
+            self.replay_store.record_turn(**record)
+
+    def _enter_thread(
+        self, safe_thread_id: str, *, auth_level: AuthLevel, subject_ref: str | None
+    ) -> bool:
+        """Let the caller into a conversation and tie it to their subject (ASI03 / ASI06).
+
+        A conversation that is tied to a taxpayer opens only for a request that names them. The
+        return value tells whether the conversation is anonymous. A caller who was let in ends the
+        turn with `_leave_thread`.
+
+        `_ever_bound` refuses nobody, because it can claim to know a new id. A conversation that only
+        it remembers lost its working state together with its tie.
+        """
+        with self._state_lock:
+            self._refuse_other_callers(safe_thread_id, subject_ref)
             is_anonymous = (
                 auth_level == AuthLevel.ANONYMOUS
                 and subject_ref is None
@@ -546,8 +683,29 @@ class SSRAConversationRuntime:
                 self._thread_subject_binding.pop(safe_thread_id, None)
                 self._thread_subject_binding[safe_thread_id] = subject_ref
                 self._ever_bound.add(safe_thread_id)
-                self._evict_overflow_threads()
+            self._running_turns[safe_thread_id] += 1
+            return is_anonymous
 
+    def _leave_thread(self, safe_id: str) -> None:
+        """End a turn. It leaves nothing behind when its conversation was deleted."""
+        with self._state_lock:
+            self._running_turns -= Counter([safe_id])
+            if safe_id in self._forgotten_threads and not self._is_tied_to_a_taxpayer(safe_id):
+                self._drop_thread_state(safe_id)
+            self._evict_overflow_threads()
+
+    def _run_turn(
+        self,
+        event: ConversationEvent,
+        *,
+        safe_thread_id: str,
+        is_anonymous: bool,
+        auth_level: AuthLevel,
+        subject_ref: str | None,
+        confirmation_token: str | None,
+        idempotency_key: str | None,
+    ) -> RuntimeTurnResponse:
+        """Execute a turn of a caller who was let in, with kill-switches and forensic replay."""
         text_parts = [p.value for p in event.data.parts if p.kind == "text"]
         user_text = " ".join(text_parts).strip()
 
@@ -590,16 +748,21 @@ class SSRAConversationRuntime:
                 effective_from="2026-03-01",
                 url="https://etax.nra.gov.ss/",
             )
-            fallback_text = (
+            fallback_text = fit_officer_reply(
                 f"SSRA Assist Safe Mode ({reason_code}): Visit the official portal at "
                 "https://etax.nra.gov.ss/ for TIN registration, return filing, and designated bank "
-                "payment instructions. We have queued a callback with an SSRA officer."
-            )[: capabilities.max_len]
+                "payment instructions. For anything else, an SSRA officer has to handle your request. "
+                f"{safety_reply(SafetyReply.CONTACT_SSRA, LocaleCode.EN)}",
+                locale=event.data.locale,
+                max_len=capabilities.max_len,
+            )
             ticket = HandoffTicket(
                 conversation_id=safe_thread_id,
                 reason="GUARD_FALLBACK",
                 queue="DOMESTIC_TAX",
-                summary=f"Safe-mode fallback ({reason_code}) routed to officer callback.",
+                summary=(
+                    f"Safe-mode fallback ({reason_code}): an SSRA officer has to handle this request."
+                ),
                 citations=[faq_cit.id],
                 priority="HIGH",
             )
@@ -644,7 +807,7 @@ class SSRAConversationRuntime:
                 safety_flags=[reason_code],
                 audit_event_hash=aud_ev.hash,
             )
-            self.replay_store.record_turn(
+            self._record_turn(
                 thread_id=resp.thread_id,
                 channel=resp.channel,
                 locale=resp.locale,
@@ -813,7 +976,7 @@ class SSRAConversationRuntime:
                         "cache_hit": True,
                     },
                 )
-                self.replay_store.record_turn(
+                self._record_turn(
                     thread_id=safe_thread_id,
                     channel=event.data.channel,
                     locale=cached_locale,
@@ -863,7 +1026,7 @@ class SSRAConversationRuntime:
                     audit_event_hash=aud_ev.hash,
                 )
                 if _is_about_tax(cached_answer, cached_artifacts):
-                    with self._state_lock:
+                    with self._writing(safe_thread_id, subject_ref):
                         checkpoint = self._checkpoint_state_by_thread.setdefault(safe_thread_id, {})
                         checkpoint["tax_subject_known"] = True
                         self._evict_overflow_threads()
@@ -918,7 +1081,7 @@ class SSRAConversationRuntime:
             self.channel_bulkhead.release(event.data.channel)
 
         out_pending = final_state.get("pending_confirmation")
-        with self._state_lock:
+        with self._writing(safe_thread_id, subject_ref):
             if out_pending is not None:
                 self._pending_by_thread[safe_thread_id] = (
                     out_pending,
@@ -967,13 +1130,14 @@ class SSRAConversationRuntime:
                 total_steps=total_s,
                 status="COMPLETED" if step_num >= total_s else "PAUSED_FOR_DELEGATION",
             )
-            stack = self._workflow_stack_by_thread.setdefault(safe_thread_id, [])
-            if stack and stack[-1].get("journey_intent") == resp.intent.intent.value:
-                stack[-1] = cursor.model_dump(mode="json")
-            else:
-                stack.append(cursor.model_dump(mode="json"))
-            if len(stack) > MAX_WORKFLOW_STACK_DEPTH:
-                del stack[:-MAX_WORKFLOW_STACK_DEPTH]
+            with self._writing(safe_thread_id, subject_ref):
+                stack = self._workflow_stack_by_thread.setdefault(safe_thread_id, [])
+                if stack and stack[-1].get("journey_intent") == resp.intent.intent.value:
+                    stack[-1] = cursor.model_dump(mode="json")
+                else:
+                    stack.append(cursor.model_dump(mode="json"))
+                if len(stack) > MAX_WORKFLOW_STACK_DEPTH:
+                    del stack[:-MAX_WORKFLOW_STACK_DEPTH]
 
         if subject_ref is not None and resp.intent is not None:
             blockers = verif_dict.get("blocker_codes") or []
@@ -1100,7 +1264,7 @@ class SSRAConversationRuntime:
                 bundle=bundle_payload,
             ):
                 self._last_cached_snapshot = active_snapshot
-        self.replay_store.record_turn(
+        self._record_turn(
             thread_id=resp.thread_id,
             channel=resp.channel,
             locale=resp.locale,
