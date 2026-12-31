@@ -201,6 +201,21 @@ def test_client_passes_the_remaining_time_with_each_request() -> None:
     client.close()
 
 
+def _understated_wav(seconds: float) -> bytes:
+    """Return a WAV whose header states one second of audio."""
+    wav = _wav(seconds)
+    one_second = 16_000
+    return b"".join(
+        (
+            wav[:4],
+            (one_second + 36).to_bytes(4, "little"),
+            wav[8:40],
+            one_second.to_bytes(4, "little"),
+            wav[44:],
+        )
+    )
+
+
 def test_units_grow_with_length() -> None:
     base = CF_NEURONS_PER_SPEECH_REQUEST
     step = CLOUD_ASR_SECONDS_PER_CHARGE
@@ -215,6 +230,9 @@ def test_units_grow_with_length() -> None:
 def test_audio_length_does_not_rest_on_the_callers_statement() -> None:
     assert estimate_audio_seconds(_wav(12.0), 0.5) == pytest.approx(12.0, abs=0.1)
     assert estimate_audio_seconds(_wav(1.0), 9.0) == 9.0
+    # The header is not speech, and what it says about the length does not count.
+    assert estimate_audio_seconds(_wav(5.0), 0.5) == 5.0
+    assert estimate_audio_seconds(_understated_wav(21.0), 0.5) == pytest.approx(21.0, abs=0.01)
     # Compressed audio and an unreadable WAV header: judged by their size.
     assert estimate_audio_seconds(b"OggS" + b"\x00" * 160_000, 0.5) == pytest.approx(20.0, abs=0.1)
     assert estimate_audio_seconds(b"RIFF\x00\x00\x00\x00WAVE" + b"\x00" * 160_000, 0.5) > 19.0
@@ -300,6 +318,40 @@ def test_other_local_failures_still_use_the_cloud(
     assert result["status"] == "ok" and result["backend"] == "cf_workers_ai"
     assert len(sent) == 1 and get_cloudflare_neurons_used_today() > 0
     client.close()
+
+
+@pytest.mark.parametrize("local_status", [None, 503, 413])
+@pytest.mark.parametrize(
+    ("audio", "stated"),
+    [(_wav(21.0), 5.0), (_understated_wav(21.0), 5.0), (_OGG, 21.0)],
+    ids=["wav", "wav with an understated header", "stated length"],
+)
+def test_a_long_recording_never_reaches_the_cloud(
+    monkeypatch: pytest.MonkeyPatch, local_status: int | None, audio: bytes, stated: float
+) -> None:
+    sent = _record_posts(monkeypatch, httpx.Response(200, json={"result": {"text": "PAYE"}}))
+
+    def handler(_: httpx.Request) -> httpx.Response:
+        return httpx.Response(local_status or 500, json={"error": "busy"})
+
+    client = LocalWhisperAsrClient("http://127.0.0.1:8003", transport=httpx.MockTransport(handler))
+    result = transcribe_with_cloudflare_fallback(
+        audio,
+        duration_seconds=stated,
+        local_transcriber=None if local_status is None else client,
+        env={**_CF_ENV, "GEMINI_API_KEY": "key-test"},
+    )
+    assert result["status"] == "degraded" and "longer or larger" in result["error"]
+    assert sent == [] and get_cloudflare_neurons_used_today() == 0
+    client.close()
+
+
+def test_a_recording_of_exactly_the_limit_may_use_the_cloud(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    sent = _record_posts(monkeypatch, httpx.Response(200, json={"result": {"text": "PAYE"}}))
+    result = transcribe_with_cloudflare_fallback(_wav(20.0), duration_seconds=20.0, env=_CF_ENV)
+    assert result["status"] == "ok" and len(sent) == 1
 
 
 def test_cloud_synthesis_is_charged_by_length_and_refused_at_the_edge(

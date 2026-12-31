@@ -198,3 +198,24 @@ for (const hops of [undefined, "", "one", "-1"]) {
     );
   });
 }
+
+test("visitors who cannot be told apart share one larger sign-in limit", () => {
+  const clock = { at: 0 };
+  const limiter = createRequestLimiter({
+    env: { SSRA_LIMIT_SIGN_IN_BURST: "2", SSRA_LIMIT_SIGN_IN_PER_MINUTE: "12" },
+    now: () => clock.at,
+    log: () => {},
+  });
+  // Another forwarded address does not help, because the sender can write that header.
+  for (let n = 1; n <= 10; n += 1) {
+    assert.equal(limiter.retryAfter(request("10.0.0.1", `203.0.113.${n}`), "signIn"), 0, `${n}`);
+  }
+  assert.equal(limiter.retryAfter(request("10.0.0.2", "203.0.113.99"), "signIn"), 1);
+  assert.equal(
+    limiter.retryAfter(request("10.0.0.1"), "signIn"),
+    0,
+    "a direct visitor has a limit of its own",
+  );
+  clock.at += 1_000;
+  assert.equal(limiter.retryAfter(request("10.0.0.2", "203.0.113.99"), "signIn"), 0);
+});

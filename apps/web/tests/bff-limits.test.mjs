@@ -294,7 +294,7 @@ test("forget and feedback share 8 open calls, apart from those of turns", async 
   assert.equal((await openTurn).status, 200);
 });
 
-test("only a sign-in request that its route refuses as foreign takes no token", async (t) => {
+test("a request that a sign-in route refuses as foreign takes no token", async (t) => {
   const { base } = await startWeb(t, {
     env: {
       SSRA_RUNTIME_MODE: "reference",
@@ -309,18 +309,20 @@ test("only a sign-in request that its route refuses as foreign takes no token", 
     ["/signup", crossSite, "CROSS_SITE_AUTH_FORBIDDEN"],
     ["/signin", { Origin: "https://other.example" }, "ORIGIN_MISMATCH_AUTH_FORBIDDEN"],
     [`${realm}/session-exchange`, crossSite, "CROSS_SITE_SESSION_EXCHANGE_FORBIDDEN"],
+    [`${realm}/auth`, crossSite, "CROSS_SITE_AUTH_FORBIDDEN"],
+    [`${realm}/registrations`, crossSite, "CROSS_SITE_AUTH_FORBIDDEN"],
+    [`${realm}/token`, crossSite, "CROSS_SITE_AUTH_FORBIDDEN"],
   ]) {
     const refused = await post(base + route, { headers });
     assert.equal(refused.status, 403, route);
     assert.deepEqual(await refused.json(), { error });
   }
-  // These routes do not refuse a cross-site request, so the header must not get round the limit.
+  // A program sends no `Sec-Fetch-Site`. It is served, and it takes a token.
   for (const route of [`${realm}/auth`, `${realm}/registrations`, `${realm}/token`]) {
-    assert.equal((await post(base + route, { headers: crossSite })).status, 400, route);
+    assert.equal((await post(base + route)).status, 400, route);
   }
   for (const route of [`${realm}/auth`, `${realm}/registrations`, `${realm}/token`, "/signin"]) {
-    const headers = route === "/signin" ? {} : crossSite;
-    assert.equal((await post(base + route, { headers })).status, 429, route);
+    assert.equal((await post(base + route)).status, 429, route);
   }
 });
 

@@ -4664,6 +4664,10 @@ CLOUD_ASR_SECONDS_PER_CHARGE = 5.0
 CLOUD_TTS_CHARS_PER_CHARGE = 100
 # Bytes counted as one second of audio whose length cannot be read here (64 kbit/s).
 _UNREAD_AUDIO_BYTES_PER_SECOND = 8000
+_WAV_HEADER_BYTES = 44
+# A longer recording is not sent to a cloud service. The local server's own limit is the setting
+# SSRA_ASR_MAX_AUDIO_SECONDS, with the same default.
+MAX_CLOUD_RECORDING_SECONDS = 20.0
 
 
 def estimate_audio_seconds(audio_bytes: bytes, stated_seconds: float) -> float:
@@ -4671,12 +4675,20 @@ def estimate_audio_seconds(audio_bytes: bytes, stated_seconds: float) -> float:
 
     A readable WAV is measured by its own sample format, any other audio by its size.
     """
-    bytes_per_second = _UNREAD_AUDIO_BYTES_PER_SECOND
+    measured = _wav_seconds(audio_bytes)
+    if measured is None:
+        measured = len(audio_bytes) / _UNREAD_AUDIO_BYTES_PER_SECOND
+    return max(stated_seconds, measured)
+
+
+def _wav_seconds(audio_bytes: bytes) -> float | None:
+    """Return how long this many bytes of WAV last. The length that the header states is not used."""
     with contextlib.suppress(wave.Error, EOFError, ValueError, struct.error):
         with wave.open(io.BytesIO(audio_bytes), "rb") as wav:
-            wav_rate = wav.getframerate() * wav.getnchannels() * wav.getsampwidth()
-        bytes_per_second = wav_rate or bytes_per_second
-    return max(stated_seconds, len(audio_bytes) / bytes_per_second)
+            rate = wav.getframerate() * wav.getnchannels() * wav.getsampwidth()
+        if rate:
+            return max(0, len(audio_bytes) - _WAV_HEADER_BYTES) / rate
+    return None
 
 
 def cloud_asr_units(audio_seconds: float) -> int:
@@ -6309,9 +6321,20 @@ def transcribe_with_cloudflare_fallback(
 ) -> dict[str, Any]:
     """Transcribe speech preferring local sovereign ASR first, falling back to Cloudflare Workers AI (`@cf/openai/whisper-large-v3-turbo` -> `@cf/openai/whisper`).
 
-    A recording that the local ASR server refuses as too long or too large is not sent to the cloud.
+    A recording that the local ASR server refuses as too long or too large is not sent to the cloud,
+    and neither is one that is longer than MAX_CLOUD_RECORDING_SECONDS by its samples or by the
+    caller's statement. The runtime cannot measure compressed audio.
     """
     import httpx
+
+    too_long: dict[str, Any] = {
+        "status": "degraded",
+        "text": "",
+        "backend": "unavailable",
+        "model": ASR_MODEL_BY_LOCALE[locale],
+        "locale": locale.value,
+        "error": "Recording is longer or larger than speech recognition accepts",
+    }
 
     validate_audio_pcm_expansion_budget(
         compressed_bytes=len(audio_bytes),
@@ -6375,16 +6398,12 @@ def transcribe_with_cloudflare_fallback(
                 }
         except LocalAsrRecordingRefusedError:
             # The recording is the reason, not the server, so no cloud engine gets it either.
-            return {
-                "status": "degraded",
-                "text": "",
-                "backend": "unavailable",
-                "model": ASR_MODEL_BY_LOCALE[locale],
-                "locale": locale.value,
-                "error": "Recording is longer or larger than the local ASR accepts",
-            }
+            return too_long
         except Exception as exc:
             last_err = type(exc).__name__
+
+    if max(duration_seconds, _wav_seconds(audio_bytes) or 0.0) > MAX_CLOUD_RECORDING_SECONDS:
+        return too_long
 
     # 2. Fall back to Cloudflare Workers AI STT (`@cf/openai/whisper-large-v3-turbo` -> `@cf/openai/whisper`)
     cf_cfg = get_cloudflare_voice_fallback_config(env)

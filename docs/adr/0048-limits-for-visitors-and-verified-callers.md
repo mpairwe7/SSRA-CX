@@ -29,13 +29,13 @@ The public demo takes chat and speech requests from people who are not signed in
 - A stream that its reader leaves before the runtime has answered keeps its place until the runtime answers or the wait ends.
 - At most 10,000 buckets are kept. The one unused for longest is dropped.
 - Over a limit the answer is `429` with `Retry-After`. The chat page shows it in `en`, `pga` and `ar`. A sign-in form gets a readable page, and a program gets JSON.
-- `SSRA_TRUSTED_PROXY_HOPS` says who the client is. While it is unset, a forwarded request meets only the total limits, because its address cannot be trusted. No address is logged.
-- Turn, stream, forget, feedback and voice posts accept only JSON (`415`), and no cross-site browser request (`403`).
+- `SSRA_TRUSTED_PROXY_HOPS` says who the client is. While it is unset, a forwarded request meets only the total limits, because its address cannot be trusted. Sign-in has no limit on open calls, so all such visitors share one sign-in bucket of five times the size. No address is logged.
+- Turn, stream, forget, feedback and voice posts accept only JSON (`415`). They and all sign-in routes refuse a cross-site browser request (`403`) before it takes a token.
 
 **Speech**
 
 - The runtime keeps 512 calls. A full store drops the oldest call in which nobody has spoken. If there is none, it drops the call that has had no turn for the longest time, when that is more than 5 minutes. Otherwise it refuses the new call. A call without a caller turn ends 2 minutes after it was opened.
-- A recording longer than 20 s is refused, and it does not go on to a cloud service.
+- A recording longer than 20 s is refused, and it does not go on to a cloud service, also when the local server is busy or down. The runtime measures a WAV by its samples. It cannot measure compressed audio, so there the length that the page states counts, and the charge follows the size.
 - The speech server has a time limit of 18 s, or the caller's remaining time when that is shorter. It checks the limit before the model starts and after each segment. A segment that has begun is finished.
 - A cloud speech request takes 5 units for each started 5 s of audio or each started 100 characters. The units are SSRA's own and state no price (`OQ-004`).
 - The public voice status carries only engine availability and the health of the local engines.

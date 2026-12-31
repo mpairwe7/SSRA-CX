@@ -3982,7 +3982,7 @@ function renderPwaShellHtml(locale, nonce) {
           const offlineReply = { role: "assistant", content: offline.content, meta: { ...offline.meta, ...exchange } };
           conv.turns.push(offlineReply);
           if (callBackdrop?.classList.contains("open")) {
-            appendCallCaption("assistant", offline.content, true);
+            appendCallCaption("assistant", offline.content, "en");
           }
           restoreDraft(trimmed);
           saveState();
@@ -4113,7 +4113,11 @@ function renderPwaShellHtml(locale, nonce) {
         if (callBackdrop?.classList.contains("open")) {
           document.getElementById("call-repeat-btn")?.classList.remove("is-hidden");
           document.getElementById("call-more-detail-btn")?.classList.remove("is-hidden");
-          appendCallCaption("assistant", reply.content, reply.meta?.kind === "failure");
+          appendCallCaption(
+            "assistant",
+            reply.content,
+            reply.meta?.kind === "failure" ? reply.meta.lang || "en" : undefined,
+          );
         }
         if (reply.meta?.kind === "failure") {
           showStatus(
@@ -5364,11 +5368,15 @@ function renderPwaShellHtml(locale, nonce) {
         });
       }
 
-      function markEnglish(el) {
-        el.lang = "en";
-        el.dir = "ltr";
+      function markLanguage(el, lang) {
+        el.lang = lang;
+        el.dir = lang === "ar" ? "rtl" : "ltr";
       }
-      function appendCallCaption(speaker, text, isEnglish) {
+      function markEnglish(el) {
+        markLanguage(el, "en");
+      }
+      // The language is given only for a text that is not in the language of the page.
+      function appendCallCaption(speaker, text, lang) {
         if (!callThreadEl || !text) return;
         const row = document.createElement("div");
         if (speaker === "caller") {
@@ -5387,7 +5395,7 @@ function renderPwaShellHtml(locale, nonce) {
           row.className = "call-turn call-turn--agent";
           const s = document.createElement("div");
           s.className = "call-say";
-          if (isEnglish) markEnglish(s);
+          if (lang) markLanguage(s, lang);
           const lines = String(text || "")
             .replace(/(?<=[:.!?؟؛;])\\s+(?=(?:\\((?:\\d{1,2}|[٠-٩]{1,2})\\)|(?:\\d{1,2}|[٠-٩]{1,2})[.)]|(?:Step|الخطوة|Khatwa|Dhöl|Dia|Daket|Di|Yoo)\\s+(?:\\d{1,2}|[٠-٩]{1,2})[:.)])\\s+\\S)/gi, "\\n")
             .split(/\\n+/)
@@ -5648,8 +5656,7 @@ function renderPwaShellHtml(locale, nonce) {
           if (lang === "en") continue;
           // The status lines are marked as English, so a translation brings its own language.
           const part = document.createElement("span");
-          part.lang = lang;
-          part.dir = lang === "ar" ? "rtl" : "ltr";
+          markLanguage(part, lang);
           part.textContent = message;
           el.replaceChildren(part);
         }
@@ -7463,10 +7470,17 @@ function refuseOverLimit(req, res, secHeaders, group) {
   return true;
 }
 
+/** Answers with 403 and returns true when a browser says that another site sent this request. */
+function refuseCrossSiteSignIn(req, res, secHeaders) {
+  if (!isCrossSiteRequest(req)) return false;
+  res.writeHead(403, { "Content-Type": "application/json", ...secHeaders });
+  res.end(JSON.stringify({ error: "CROSS_SITE_AUTH_FORBIDDEN" }));
+  return true;
+}
+
 /**
  * `refuseOverLimit` for the sign-in routes: a submitted form gets a page that a person can read.
- * A route that refuses foreign requests does so first, so another site cannot use up a visitor's
- * tokens. Every other POST to a sign-in route takes one.
+ * Each route refuses foreign requests first, so another site cannot use up a visitor's tokens.
  */
 function refuseSignInOverLimit(req, res, secHeaders, nonce) {
   const fetchMode = req.headers["sec-fetch-mode"];
@@ -8508,6 +8522,7 @@ const server = http.createServer(async (req, res) => {
       (pathname === "/realms/ssra/protocol/openid-connect/auth" ||
         pathname === "/realms/ssra/protocol/openid-connect/registrations")
     ) {
+      if (refuseCrossSiteSignIn(req, res, secHeaders)) return;
       if (refuseSignInOverLimit(req, res, secHeaders, nonce)) return;
       try {
         const rawBody = await readRequestBody(req);
@@ -8667,6 +8682,7 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (method === "POST" && pathname === "/realms/ssra/protocol/openid-connect/token") {
+      if (refuseCrossSiteSignIn(req, res, secHeaders)) return;
       if (refuseSignInOverLimit(req, res, secHeaders, nonce)) return;
       try {
         const rawBody = await readRequestBody(req);

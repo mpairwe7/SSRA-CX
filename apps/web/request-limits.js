@@ -12,6 +12,7 @@ const MAX_BUCKETS = 10_000;
 const MAX_OPEN_FORGET_CALLS = 8;
 const MAX_SETTING = 1_000_000;
 const MAX_PROXY_HOPS = 10;
+const SHARED_SIGN_IN_FACTOR = 5;
 
 function integerSetting(value, { min, max, fallback }) {
   const text = String(value ?? "").trim();
@@ -54,15 +55,28 @@ export function createRequestLimiter({
 } = {}) {
   const limit = (name, fallback) =>
     integerSetting(env[name], { min: 1, max: MAX_SETTING, fallback });
-  const bucketLimits = (name, burst, perMinute) => ({
-    burst: limit(`SSRA_LIMIT_${name}_BURST`, burst),
-    perMs: limit(`SSRA_LIMIT_${name}_PER_MINUTE`, perMinute) / 60_000,
-  });
+  const bucketLimits = (burst, perMinute) => ({ burst, perMs: perMinute / 60_000 });
   const groups = {
-    turns: bucketLimits("TURNS", 60, 120),
-    voice: bucketLimits("VOICE", 30, 60),
-    signIn: bucketLimits("SIGN_IN", 40, 60),
-    forget: bucketLimits("FORGET", 20, 30),
+    turns: bucketLimits(
+      limit("SSRA_LIMIT_TURNS_BURST", 60),
+      limit("SSRA_LIMIT_TURNS_PER_MINUTE", 120),
+    ),
+    voice: bucketLimits(
+      limit("SSRA_LIMIT_VOICE_BURST", 30),
+      limit("SSRA_LIMIT_VOICE_PER_MINUTE", 60),
+    ),
+    signIn: bucketLimits(
+      limit("SSRA_LIMIT_SIGN_IN_BURST", 40),
+      limit("SSRA_LIMIT_SIGN_IN_PER_MINUTE", 60),
+    ),
+    forget: bucketLimits(
+      limit("SSRA_LIMIT_FORGET_BURST", 20),
+      limit("SSRA_LIMIT_FORGET_PER_MINUTE", 30),
+    ),
+  };
+  const sharedSignIn = {
+    burst: groups.signIn.burst * SHARED_SIGN_IN_FACTOR,
+    perMs: groups.signIn.perMs * SHARED_SIGN_IN_FACTOR,
   };
   // Below the runtime's 40 worker threads, so its health checks and deletions still get one.
   const maxSlots = limit("SSRA_LIMIT_CONCURRENT_CALLS", 32);
@@ -103,9 +117,11 @@ export function createRequestLimiter({
     /** Uses one token. Returns 0 when the request may pass, else the seconds to wait. */
     retryAfter(req, groupName) {
       const client = clientOf(req);
-      if (client === null) return 0;
-      const { burst, perMs } = groups[groupName];
-      const key = `${groupName} ${client}`;
+      // The other groups have a total limit on open calls. Sign-in has none, so visitors who cannot
+      // be told apart share one larger bucket.
+      if (client === null && groupName !== "signIn") return 0;
+      const { burst, perMs } = client === null ? sharedSignIn : groups[groupName];
+      const key = `${groupName} ${client ?? "forwarded"}`;
       const at = now();
       const known = buckets.get(key);
       const tokens = known ? Math.min(burst, known.tokens + (at - known.at) * perMs) : burst;

@@ -125,6 +125,14 @@ for (const { locale, dir, text, spoken } of [
     await expect(page.locator("#chat-announcer")).toHaveText(spoken);
     await expect(page.locator("#chat-announcer")).toHaveAttribute("lang", locale);
     await expect(page.getByRole("textbox", { name: "Ask SSRA Assist" })).toHaveValue("synthetic-scenario:rate-limited");
+
+    // The transcript of an open call names the same language.
+    await page.locator("#open-call-btn").click();
+    await page.locator("[data-retry-turn]").last().evaluate((el: HTMLElement) => el.click());
+    const caption = page.locator("#call-thread .call-turn--agent .call-say").last();
+    await expect(caption).toHaveText(text);
+    await expect(caption).toHaveAttribute("lang", locale);
+    await expect(caption).toHaveAttribute("dir", dir);
   });
 }
 
