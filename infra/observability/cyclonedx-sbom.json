@@ -123,9 +123,9 @@
     },
     {
       "name": "@biomejs/biome",
-      "purl": "pkg:npm/@biomejs/biome@2.6.11",
+      "purl": "pkg:npm/@biomejs/biome@2.6.12",
       "type": "library",
-      "version": "2.6.11"
+      "version": "2.6.12"
     },
     {
       "name": "@go-task/cli",

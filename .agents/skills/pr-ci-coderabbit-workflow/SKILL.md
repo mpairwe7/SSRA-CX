@@ -17,7 +17,7 @@ Before every push or PR command, select the account that owns the target reposit
 gh auth switch --user <landwind22|mpairwe7> && gh api user --jq .login
 ```
 
-The steps use the remote names `landwind22` and `origin` (`mpairwe7`). Only `mpairwe7` holds the secrets that publish images and deploy the Space, so `docker-publish` skips its jobs when `main` is pushed to `landwind22`.
+The steps use the remote names `landwind22` and `origin` (`mpairwe7`). Only `landwind22` publishes images and deploys the Space (ADR-045), so `docker-publish` starts when `main` is pushed there and skips its jobs on `mpairwe7`.
 
 ## Non-Negotiable Workflow Steps
 

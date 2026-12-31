@@ -34,6 +34,11 @@ updates:
     cooldown:
       default-days: 7
     open-pull-requests-limit: 5
+    # One pull request, because the supply-chain check pins the same hashes and has to change with them.
+    groups:
+      ci-actions:
+        patterns:
+          - "*"
 
   # Digest-pinned base images (FROM ... @sha256) across every Dockerfile.
   - package-ecosystem: "docker"
@@ -51,6 +56,16 @@ updates:
     cooldown:
       default-days: 7
     open-pull-requests-limit: 5
+    # One pull request per base image, not one per folder.
+    groups:
+      base-images:
+        group-by: dependency-name
+    # A new Python minor or Node major is a project decision (ADR-044). Patches still arrive.
+    ignore:
+      - dependency-name: "python"
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
+      - dependency-name: "node"
+        update-types: ["version-update:semver-major"]
 
   # Digest-pinned service images in the Compose stacks.
   - package-ecosystem: "docker-compose"

@@ -117,11 +117,39 @@ def verify_workflow_integrity(workflows_dir: Path) -> None:
                         )
 
 
+IMAGE_PUBLISHER = "landwind22/SSRA-CX"
+
+
+def _required_terms(condition: str) -> list[str]:
+    """Return the terms of a workflow condition that must all hold.
+
+    There are none beside an outer `||`, or when the condition has a form that this does not read.
+    """
+    terms, depth = [""], 0
+    for part in re.split(r"('(?:[^']|'')*'|&&|\|\||[()])", condition):
+        depth += {"(": 1, ")": -1}.get(part, 0)
+        if depth < 0 or "${{" in part or (depth == 0 and part == "||"):
+            return []
+        if depth == 0 and part == "&&":
+            terms.append("")
+        else:
+            terms[-1] += part
+    return [" ".join(term.split()) for term in terms] if depth == 0 else []
+
+
 def verify_gguf_publication_gate(root: Path) -> None:
     """Allow the GGUF only in the signed reference Space image, never production targets/caches."""
     workflow = _load_workflow(root / ".github" / "workflows" / "docker-publish.yml")
     jobs = workflow.get("jobs")
     assert isinstance(jobs, dict), "docker-publish.yml must define a jobs mapping"
+    # Two publishers could deploy to the Space at the same time (ADR-045).
+    guard = f"github.repository == '{IMAGE_PUBLISHER}'"
+    for name, job in jobs.items():
+        # Pull requests build the images in both repositories, but publish none.
+        needed = f"(github.event_name == 'pull_request' || {guard})" if name == "image" else guard
+        assert needed in _required_terms(str(job.get("if", ""))), (
+            f"only {IMAGE_PUBLISHER} may run the {name} job"
+        )
     image_job = jobs.get("image")
     assert isinstance(image_job, dict), "docker-publish.yml must define the image job"
     strategy = image_job.get("strategy")
@@ -319,7 +347,7 @@ def verify_ci_security_policy(repo_root: Path) -> None:
         pnpm_job_steps = _workflow_steps(jobs[pnpm_job_name], ci_path, pnpm_job_name)
         pnpm_step = _find_step_with_uses(
             pnpm_job_steps,
-            "pnpm/action-setup@a7487c7e89a18df4991f7f222e4898a00d66ddda",
+            "pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115",
             pnpm_job_name,
         )
         assert pnpm_step.get("with") in (None, {}), (
@@ -331,7 +359,7 @@ def verify_ci_security_policy(repo_root: Path) -> None:
         uv_job_steps = _workflow_steps(jobs[uv_job_name], ci_path, uv_job_name)
         uv_step = _find_step_with_uses(
             uv_job_steps,
-            "astral-sh/setup-uv@6b9c6063abd6010835644d4c2e1bef4cf5cd0fca",
+            "astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951",
             uv_job_name,
         )
         uv_with = uv_step.get("with", {})
@@ -346,7 +374,7 @@ def verify_ci_security_policy(repo_root: Path) -> None:
     history_steps = _workflow_steps(history_job, ci_path, "secret-history")
     checkout = _find_step_with_uses(
         history_steps,
-        "actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+        "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
         "secret-history",
     )
     checkout_with = checkout.get("with", {})
@@ -940,6 +968,11 @@ def main() -> None:
         assert adr_file.name in adr_readme, (
             f"Unindexed ADR '{adr_file.name}' missing from docs/adr/README.md"
         )
+    for row in adr_readme.splitlines():
+        if row.startswith("| **[ADR-"):
+            assert len(row.strip().strip("|").split("|")) == 5, (
+                f"Incomplete row in docs/adr/README.md: {row[:60]}"
+            )
     try:
         primary = routing["hf_cache"]["models"]["llm_primary"]
         primary_repo = str(primary["repo_id"])
