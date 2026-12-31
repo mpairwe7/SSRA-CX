@@ -22,7 +22,7 @@
 - **Thread ids from a browser:** `/api/turns`, `/api/chat/stream` and the new route accept only `thr_web_…`. The post-deploy checks in `docker-publish.yml` use such ids now.
 - **Names (`libs/ssra_security/src/ssra_security/names.py`):** Names that a message introduces are masked in replay records, audited tool arguments, episodic memory, model prompts and decision-model questions. On an untouched set, all names were masked in 15 of 30 messages, and 3 of 30 messages without a name lost a word. Cases and call notes keep names.
 - **Threat-model delta:** One new public route that can only delete, limited to anonymous web conversations. No risk tier and no dependency changed.
-- **Verification:** The full checks run in CI: 1339 Python tests, 94 rendered-browser tests, `basedpyright`, Ruff, OPA parity, supply-chain, SAST/DAST, secret scans, Trivy, frontend and evaluation gates. Two reviews found that a deleted conversation could come back, that a remembered id could drop a later taxpayer binding, that some whitespace was slow to scan, and that place names were masked. All are fixed and covered by tests.
+- **Verification:** The full checks run in CI: 1347 Python tests, 96 rendered-browser tests, `basedpyright`, Ruff, OPA parity, supply-chain, SAST/DAST, secret scans, Trivy, frontend and evaluation gates. Two reviews found that a deleted conversation could come back, that a remembered id could drop a later taxpayer binding, that some whitespace was slow to scan, and that place names were masked. All are fixed and covered by tests.
 
 ## 0.64 Gap Closure, Phase 1 — Unclear Questions, Scam Signs, Officer Requests & Customs Card (2026-12-31)
 

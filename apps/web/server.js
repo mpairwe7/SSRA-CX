@@ -2249,7 +2249,13 @@ function renderPwaShellHtml(locale, nonce) {
           if (isDeleted(mine)) return false;
           // A conversation that was in the store and is gone was deleted, or the browser was cleared. It
           // must not come back on a shared device. With saving off, an empty store says nothing.
-          if (!theirs) return stored.saveHistory === false || !syncedIds.has(mine.id) || isAnswering(mine);
+          if (!theirs) {
+            const stays = stored.saveHistory === false || !syncedIds.has(mine.id) || isAnswering(mine);
+            // Signing out, on any page, and clearing the browser's data remove the whole store. No page
+            // has told the server then.
+            if (!stays && raw === null) forgetOnServer([mine.id]);
+            return stays;
+          }
           mine.turns = mergeTurns(theirs, mine);
           const theirLead = (theirs.updatedAtMs || 0) - (mine.updatedAtMs || 0);
           // A rename or a pin does not move updatedAtMs.

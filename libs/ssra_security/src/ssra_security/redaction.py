@@ -109,7 +109,9 @@ _IDENTITY_BEFORE_RE = re.compile(
 # states an amount.
 _IDENTITY_AFTER_RE = re.compile(
     rf"(?:[ \t]{{0,3}}{_CURRENCY})?\s{{1,3}}(?:"
-    r"(?:is|was)\s{1,3}(?:my|our|your|his|her|their|the)\s{1,3}(?:(?!(?:in|for|of|on|to|with|from)\s)\w{1,20}\s{1,3}){0,2}"
+    r"(?:is|was)\s{1,3}(?:my|our|your|his|her|their|the)\s{1,3}(?:\w{1,20}\s{1,3})?"
+    # "is the total for account number 7" states an amount. "Is the on file account number" does not.
+    r"(?:(?!(?:in|for|of|on|to|with|from)\s)\w{1,20}\s{1,3})?"
     r"(?:iban|(?:account|acct?|a/c|wallet|phone|mobile|id|identity|passport|permit|licen[cs]e|registration)"
     r"\s{1,3}(?:number|no))"
     rf"|(?:هو|هي)\s{{1,3}}(?:{_TIN_NAME}"

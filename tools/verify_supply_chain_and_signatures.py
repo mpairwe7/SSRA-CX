@@ -947,6 +947,11 @@ def main() -> None:
         assert adr_file.name in adr_readme, (
             f"Unindexed ADR '{adr_file.name}' missing from docs/adr/README.md"
         )
+    for row in adr_readme.splitlines():
+        if row.startswith("| **[ADR-"):
+            assert len(row.strip().strip("|").split("|")) == 5, (
+                f"Incomplete row in docs/adr/README.md: {row[:60]}"
+            )
     try:
         primary = routing["hf_cache"]["models"]["llm_primary"]
         primary_repo = str(primary["repo_id"])

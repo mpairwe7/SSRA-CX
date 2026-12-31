@@ -21,7 +21,15 @@ _CASES = json.loads(
 
 
 def _is_name_gone(name: str, masked: str) -> bool:
-    return not any(re.search(rf"(?<!\w){re.escape(word)}(?!\w)", masked) for word in name.split())
+    # Arabic joins "and", "for" and "with" to the name.
+    return not any(
+        re.search(rf"(?<!\w)[وفلبك]?{re.escape(word)}(?!\w)", masked) for word in name.split()
+    )
+
+
+def test_a_name_that_follows_a_joined_and_is_not_gone() -> None:
+    assert not _is_name_gone("عائشة", "نحن شركاء، [REDACTED_NAME] وعائشة")
+    assert _is_name_gone("عائشة", "نحن شركاء، [REDACTED_NAME]")
 
 
 @pytest.mark.parametrize(

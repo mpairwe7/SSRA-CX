@@ -111,6 +111,10 @@ _WEAK_CUE_RE = re.compile(
 )
 
 
+# "I am both employed and self-employed" and "it's sunday" hold no name.
+_ALSO_ORDINARY_WORDS = frozenset({"both", "charity", "gift", "sunday"})
+
+
 def _fold(word: str) -> str:
     return word.translate(_ARABIC_FOLD).lower()
 
@@ -134,6 +138,10 @@ def _name_words(text: str, start: int, *, is_introduced: bool) -> int:
         looks_like_a_name = is_known or (word[0].isupper() and not word.isupper())
         if index == 0 and not (is_introduced or looks_like_a_name):
             break
+        if index == 0 and not is_introduced and word in _ALSO_ORDINARY_WORDS:
+            following = _WORD_RE.match(text, match.end())
+            if following is None or _fold(following[1]) not in _FIRST_NAMES:
+                break
         if index > 1 and not looks_like_a_name:
             break
         end = match.end(1)
