@@ -42,6 +42,7 @@ class ConversationGraphState(TypedDict, total=False):
     english_router_envelope: EnglishRouterEnvelope | None
     prior_intent: str | None
     prior_slots: dict[str, Any]
+    tax_subject_known: bool  # An earlier turn got an answer about tax, so "how much extra?" is too.
     channel_candidates: list[str]
     intent: Intent | None
     slots: dict[str, Any]

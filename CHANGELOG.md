@@ -2,6 +2,11 @@
 
 ## 2026-12-31
 
+- A question that does not say it is about tax, such as "How do I open a bank account?", no longer gets a plain tax answer. The assistant asks what is meant, or opens with "If your question is about tax or customs in South Sudan" (ADR-042).
+- Scam warnings work in Arabic and Juba Arabic, and in many more English wordings. The warning, the referral to an officer and the "no answer" texts now exist in Arabic. A native speaker still has to review them (OQ-008).
+- "What is a penalty waiver?" gets an answer. "Lower the penalty please" goes to an officer.
+- The customs duty estimate appears as a card with its warning that the figures are samples.
+- "Section 49" in a source no longer supports "49 years" in a model reply.
 - Everyday questions find the right section more often. Tax topics are now data in `knowledge/ontology/tax-topics.jsonld` (ADR-041).
 - Questions about topics without an approved source, such as the sales tax rate, now abstain and offer an officer.
 - Added an optional check of retrieved sections by a typed decision model (Jev). It is off by default and not approved for production (OQ-004, OQ-026).

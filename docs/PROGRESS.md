@@ -5,6 +5,17 @@
 **Current Status:** Phases 0–4 contain reference implementations; Gates R0 and R1 are approved for non-production remediation. Production readiness remains blocked by provider, staff identity, analytics provenance, durable-state questions, artifact/model trust, and later phase gates. Local verification is separate from production approval.
 **Single Source of Truth:** [`docs/00-master-prompt.md`](./00-master-prompt.md)
 
+## 0.64 Gap Closure, Phase 1 — Unclear Questions, Scam Signs, Officer Requests & Customs Card (2026-12-31)
+
+- **Questions that do not say they are about tax (ADR-042; `mcp-servers/knowledge/src/ssra_mcp_knowledge/{adapters,ontology}.py`, `graphs/knowledge_qa.py`, `nodes/compose.py`):** A weak match gets no answer, and a fair match opens with "If your question is about tax or customs in South Sudan". Of 50 off-topic questions, 1 gets a plain tax answer, against 9 before.
+- **Scam signs (`nodes/scam_reports.py`):** Ten weighted signs in English, Arabic and Juba Arabic replace sentence patterns. On an untouched set, 22 of 30 synthetic scam messages get the warning, against none before, with 1 false alarm in 30.
+- **Officer requests (`nodes/officer_requests.py`):** A question about what a waiver is gets an answer. A request about the person's own case goes to an officer: 12 of 20 on the untouched set, against 2 before. No risk tier changed.
+- **Fixed safety replies in Arabic (`safety_replies.py`):** Not reviewed by a native speaker (OQ-008).
+- **Model figures (`guardrails/figures.py`):** A section number no longer supports a figure, and a year is a unit of its own.
+- **Customs estimate card (`packages/chat-ui`, `apps/web/server.js`):** `CUSTOMS_DUTY` is in the closed registry and needs its warning to be shown (OQ-002).
+- **Threat-model delta:** The scam warning never looks up an address from the message, because a scam can quote the official portal. The tool lock changed for `knowledge.search_knowledge` only. No dependency changed.
+- **Verification:** All 1205 Python tests pass, with coverage of 98.8% in the domain layer and 98.1% overall. The 91 rendered-browser tests, `basedpyright`, Ruff, import-linter, OPA parity, OpenAPI, supply-chain, SAST/DAST and frontend gates pass, the evaluation report passes every gate, and `task gen` leaves no difference. Two reviews found one slow pattern, one wrong confirmation, and requests that a greeting hid from an officer. CI found that "remit" was read as a plea for relief. All are fixed and covered by tests.
+
 ## 0.63 Quality Audit — Tax Topic Ontology, Typed Evidence Decisions, Answer-Path Correctness, Security & Supply-Chain Fixes (2026-12-31)
 
 - **Tax topic ontology in retrieval (ADR-041; `knowledge/ontology/tax-topics.jsonld`, `mcp-servers/knowledge/src/ssra_mcp_knowledge/{ontology,adapters,server}.py`, `tools/eval_retrieval.py`):** 23 topics as reviewable SKOS data replace a 340-line keyword function. On 43 held-out everyday questions the right section comes first for 30, against 19 before. Five known topics have no approved source, and questions about only those abstain with a handoff. An everyday word counts only in a question that is visibly about tax. Outside reference mode the knowledge server refuses to start when a knowledge file differs from the manifest.

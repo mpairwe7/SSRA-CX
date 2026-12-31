@@ -64,6 +64,21 @@ export const GENERATIVE_UI_STORYBOOK_FIXTURES: readonly GenerativeUIStoryFixture
     fallbackText: "ESTIMATE ONLY: PAYE on 250,000 SSP is 25,000 SSP.",
   },
   {
+    storyId: "calculator-form-customs-duty",
+    componentName: "CalculatorForm",
+    props: {
+      calculator_type: "CUSTOMS_DUTY",
+      hs_code: "8703.23",
+      cif_value_usd: "5000",
+      customs_value_ssp: "22500000",
+      duty_rate_percent: "20",
+      estimated_duty_ssp: "4500000",
+      disclaimer: "ESTIMATE ONLY. Sample tariff and exchange rate, not official rates.",
+      is_estimate: true,
+    },
+    fallbackText: "ESTIMATE ONLY (sample figures, not official rates).",
+  },
+  {
     storyId: "citation-list-statutory",
     componentName: "CitationList",
     props: {

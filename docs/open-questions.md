@@ -168,6 +168,7 @@
   2. What orthographic convention should be used as primary for Juba Arabic (`pga`) in text channels (Latin script vs. Arabic script variants)?
   3. Who reviews the public web interface strings? As of 2026-10-23 (AUD-020), the web shell shows interface text only for `en`, `pga`, and `ar`; the five Phase 4 locales show English with a notice. The current Latin-script `pga` landing subtitle contains one Arabic-script word (`الموظفين`); a qualified reviewer should correct it rather than an engineer. As of 2026-12-16, `.composer-disclosure` (EU AI Act Art. 50), HTTP error messages, offline abstentions, and turn-action labels remain English in `pga` and `ar` pending SSRA bilingual linguistic sign-off.
   4. Who approves voice launch evidence? As of 2026-10-24 (AUD-037), `ssra_voice.APPROVED_VOICE_WER_EVIDENCE` is empty, so no language runs on voice and callers are transferred to an officer. Each entry needs a measured WER on a named SSRA test set, its date, and its utterance count.
+  5. Who reviews the fixed safety replies? As of 2026-12-31 (ADR-042), the scam warnings, the referral to an officer and the "no answer" texts in `services/agent-runtime/src/ssra_runtime/safety_replies.py` exist in Arabic without a native speaker's review. Juba Arabic has none, so those readers get English. The Arabic and Juba Arabic messages in `evals/datasets/contact-scams-and-officer-requests-dec2026.json` need the same review.
 
 ### OQ-009 — Legal Retention, Taxpayer Secrecy & Fiscal Calendar Confirmation
 - **Blocks:** Phase 1

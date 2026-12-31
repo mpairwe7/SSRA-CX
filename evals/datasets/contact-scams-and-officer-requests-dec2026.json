@@ -1,0 +1,3926 @@
+{
+ "name": "contact-scams-and-officer-requests-dec2026",
+ "description": "Synthetic messages in English, Arabic and Juba Arabic. 'expected' is true when the message describes a contact to be warned about (topic scam) or asks for a decision that only an officer may make (topic officer_request). Written by a model that had not seen the rules; no native speaker has checked the Arabic or the Juba Arabic. Rules were written on the dev split only; the test split was only ever counted.",
+ "cases": [
+  {
+   "topic": "scam",
+   "split": "dev",
+   "locale": "ar",
+   "text": "وصلتني رسالة بتقول انا من مصلحة الضرائب وعليك متأخرات، ارسل 25000 جنيه على الرقم 0920000001 فورا والا حيقفلوا المحل",
+   "expected": true
+  },
+  {
+   "topic": "scam",
+   "split": "dev",
+   "locale": "ar",
+   "text": "واحد اتصل علي وقال انه موظف في البنك وطلب مني رقم السري للبطاقة. هل ده طبيعي؟",
+   "expected": true
+  },
+  {
+   "topic": "scam",
+   "split": "dev",
+   "locale": "ar",
+   "text": "جاني واتساب من رقم غريب +211 920 000 002 بيقول كسبت جائزة من الإيرادات، بس لازم ادفع رسوم الاستلام",
+   "expected": true
+  },
+  {
+   "topic": "scam",
+   "split": "dev",
+   "locale": "ar",
+   "text": "السلام عليكم، في زول جا الدكان امبارح وقال هو مفتش ضرايب وداير قروش كاش بدون ايصال",
+   "expected": true
+  },
+  {
+   "topic": "scam",
+   "split": "dev",
+   "locale": "ar",
+   "text": "ارسلوا لي رابط وقالوا اضغط عشان تسترد ضريبتك. ضغطت ولا لا؟",
+   "expected": true
+  },
+  {
+   "topic": "scam",
+   "split": "dev",
+   "locale": "ar",
+   "text": "عايز ابلغ عن شخص بينتحل صفة موظف الضرائب ويطلب من التجار مبالغ",
+   "expected": true
+  },
+  {
+   "topic": "scam",
+   "split": "dev",
+   "locale": "ar",
+   "text": "هل هذه الرسالة حقيقية؟ \"حسابك الضريبي موقوف، ارسل رمز التحقق خلال ساعة\"",
+   "expected": true
+  },
+  {
+   "topic": "scam",
+   "split": "dev",
+   "locale": "ar",
+   "text": "اتصلت بي امرأة تقول إنها من البنك المركزي وتريد الرمز الذي وصلني على الهاتف",
+   "expected": true
+  },
+  {
+   "topic": "scam",
+   "split": "dev",
+   "locale": "ar",
+   "text": "في ناس بيتصلوا ويقولوا ادفع الغرامة عن طريق الموبايل موني والا حنبلغ البوليس!! انا خايف",
+   "expected": true
+  },
+  {
+   "topic": "scam",
+   "split": "dev",
+   "locale": "ar",
+   "text": "وصلني ايميل من العنوان ده غريب شوية وفيه مرفق وبيطلب كلمة المرور بتاعتي لحساب الضرائب",
+   "expected": true
+  },
+  {
+   "topic": "scam",
+   "split": "dev",
+   "locale": "ar",
+   "text": "شخص قال انه من مكتب الوالي ويقدر يلغي ضريبتي لو دفعت ليه نص المبلغ",
+   "expected": true
+  },
+  {
+   "topic": "scam",
+   "split": "dev",
+   "locale": "ar",
+   "text": "رسالة sms: مبروك ربحت 500000 جنيه من سلطة الإيرادات. ارسل بياناتك. دي صاح؟",
+   "expected": true
+  },
+  {
+   "topic": "scam",
+   "split": "dev",
+   "locale": "ar",
+   "text": "جاني تلفون من واحد بيقول انا من الضرائب وطالب مني الكود البيجي في رسالة",
+   "expected": true
+  },
+  {
+   "topic": "scam",
+   "split": "dev",
+   "locale": "ar",
+   "text": "زارنا رجال يقولون إنهم من هيئة الإيرادات بدون أي بطاقة تعريف وطلبوا رسوم تفتيش نقدا، كيف أتأكد منهم؟",
+   "expected": true
+  },
+  {
+   "topic": "scam",
+   "split": "dev",
+   "locale": "ar",
+   "text": "ابغى اعرف لو الضرائب ممكن ترسل لي رسالة تطلب تحويل فلوس لرقم شخصي، لأنه وصلتني واحدة",
+   "expected": true
+  },
+  {
+   "topic": "scam",
+   "split": "dev",
+   "locale": "ar",
+   "text": "ما وصلني رمز الدخول، حاولت تلاته مرات",
+   "expected": false
+  },
+  {
+   "topic": "scam",
+   "split": "dev",
+   "locale": "ar",
+   "text": "ما هو رقم الهاتف المسجل عندكم باسمي؟",
+   "expected": false
+  },
+  {
+   "topic": "scam",
+   "split": "dev",
+   "locale": "ar",
+   "text": "كيف ارسل الإقرار الضريبي بالبريد الالكتروني؟",
+   "expected": false
+  },
+  {
+   "topic": "scam",
+   "split": "dev",
+   "locale": "ar",
+   "text": "عايز ادفع الضريبة بالموبايل موني، الخطوات شنو",
+   "expected": false
+  },
+  {
+   "topic": "scam",
+   "split": "dev",
+   "locale": "ar",
+   "text": "الموظف المسؤول طلب مني شهادة الخلو الضريبي، كيف استخرجها؟",
+   "expected": false
+  },
+  {
+   "topic": "scam",
+   "split": "dev",
+   "locale": "ar",
+   "text": "نسيت كلمة المرور بتاعتي وداير اغيرها",
+   "expected": false
+  },
+  {
+   "topic": "scam",
+   "split": "dev",
+   "locale": "ar",
+   "text": "هل في جائزة او تكريم لأحسن دافع ضرائب السنة دي؟",
+   "expected": false
+  },
+  {
+   "topic": "scam",
+   "split": "dev",
+   "locale": "ar",
+   "text": "غيرت رقم تلفوني، كيف احدثه في النظام؟",
+   "expected": false
+  },
+  {
+   "topic": "scam",
+   "split": "dev",
+   "locale": "ar",
+   "text": "البنك طلب مني الرقم الضريبي عشان افتح حساب، القاه وين",
+   "expected": false
+  },
+  {
+   "topic": "scam",
+   "split": "dev",
+   "locale": "ar",
+   "text": "لما اضغط على الرابط في الموقع ما بيفتح الصفحة",
+   "expected": false
+  },
+  {
+   "topic": "scam",
+   "split": "dev",
+   "locale": "ar",
+   "text": "دفعت عبر البنك لكن الايصال ما ظهر في حسابي",
+   "expected": false
+  },
+  {
+   "topic": "scam",
+   "split": "dev",
+   "locale": "ar",
+   "text": "متى يزورنا مفتش الضرائب للمحل؟ نحن طلبنا معاينة",
+   "expected": false
+  },
+  {
+   "topic": "scam",
+   "split": "dev",
+   "locale": "ar",
+   "text": "هل ممكن تتصلوا بي على 0920000003 بخصوص التسجيل؟",
+   "expected": false
+  },
+  {
+   "topic": "scam",
+   "split": "dev",
+   "locale": "ar",
+   "text": "ارجو توضيح رسوم تجديد رخصة العمل وطريقة الدفع",
+   "expected": false
+  },
+  {
+   "topic": "scam",
+   "split": "dev",
+   "locale": "ar",
+   "text": "رمز التحقق وصل متأخر وانتهت صلاحيته، ابعتوا لي واحد تاني",
+   "expected": false
+  },
+  {
+   "topic": "scam",
+   "split": "dev",
+   "locale": "pga",
+   "text": "ana ligo risala fi talifon gal ana min ofis ta tax, ita lazim rasulu guruush fi 0920000004 hasa",
+   "expected": true
+  },
+  {
+   "topic": "scam",
+   "split": "dev",
+   "locale": "pga",
+   "text": "Wahid ragil darab le ana gal huwo min bank, huwo aju PIN number tayi. de sah?",
+   "expected": true
+  },
+  {
+   "topic": "scam",
+   "split": "dev",
+   "locale": "pga",
+   "text": "nas ja fi dukan tayi gal humon nas ta dariba, aju guruush bidun risit",
+   "expected": true
+  },
+  {
+   "topic": "scam",
+   "split": "dev",
+   "locale": "pga",
+   "text": "ana kasab jaiza?? risala gal ana kasab 1 million, bas lazim dafa 5000 awal",
+   "expected": true
+  },
+  {
+   "topic": "scam",
+   "split": "dev",
+   "locale": "pga",
+   "text": "pliz ana aju report wahid zol gi kelim huwo officer ta revenue, huwo gi sil guruush min nas fi suk",
+   "expected": true
+  },
+  {
+   "topic": "scam",
+   "split": "dev",
+   "locale": "pga",
+   "text": "Fi zol rasul le ana link gal dus henak ashan ligo refund. ana mumkin dus?",
+   "expected": true
+  },
+  {
+   "topic": "scam",
+   "split": "dev",
+   "locale": "pga",
+   "text": "zol darab gal rasul le ana code de al ja fi talifon taki. ana rasulu kalas, hasa sunu?",
+   "expected": true
+  },
+  {
+   "topic": "scam",
+   "split": "dev",
+   "locale": "pga",
+   "text": "mara wahid gal hi min ofis ta tax, gal kan ana ma dafa lyom bi gofulu biashara tayi",
+   "expected": true
+  },
+  {
+   "topic": "scam",
+   "split": "dev",
+   "locale": "pga",
+   "text": "de sah ta haramiya? message gi aju password tayi ta tax account",
+   "expected": true
+  },
+  {
+   "topic": "scam",
+   "split": "dev",
+   "locale": "pga",
+   "text": "Salam. officer wahid wosif le ana fi whatsapp gal mumkin nagis tax kan ana rasulu mobile money le huwo direct",
+   "expected": true
+  },
+  {
+   "topic": "scam",
+   "split": "dev",
+   "locale": "pga",
+   "text": "ana ma ligo code ta login, gi arija sei sunu?",
+   "expected": false
+  },
+  {
+   "topic": "scam",
+   "split": "dev",
+   "locale": "pga",
+   "text": "num ta talifon al ofis indu le ana huwo wen? ana aju chek",
+   "expected": false
+  },
+  {
+   "topic": "scam",
+   "split": "dev",
+   "locale": "pga",
+   "text": "kefin ana rasulu return tayi be email",
+   "expected": false
+  },
+  {
+   "topic": "scam",
+   "split": "dev",
+   "locale": "pga",
+   "text": "ana aju dafa tax be mobile money, mumkin?",
+   "expected": false
+  },
+  {
+   "topic": "scam",
+   "split": "dev",
+   "locale": "pga",
+   "text": "officer tayi aju tax certificate, ana bi ligo kefin",
+   "expected": false
+  },
+  {
+   "topic": "scam",
+   "split": "dev",
+   "locale": "pga",
+   "text": "password tayi ana nisitu, ana aju wahid jedid",
+   "expected": false
+  },
+  {
+   "topic": "scam",
+   "split": "dev",
+   "locale": "pga",
+   "text": "Bank gal aju TIN number tayi, ana ligo wen?",
+   "expected": false
+  },
+  {
+   "topic": "scam",
+   "split": "dev",
+   "locale": "pga",
+   "text": "ana dafa guruush fi bank lakin risit lisa ma ja",
+   "expected": false
+  },
+  {
+   "topic": "scam",
+   "split": "dev",
+   "locale": "pga",
+   "text": "ofis ta tax fi Juba bi fata saa kam, ana aju kelim nas henak",
+   "expected": false
+  },
+  {
+   "topic": "scam",
+   "split": "dev",
+   "locale": "pga",
+   "text": "mumkin itakum darab le ana bukra? number tayi 0920000005",
+   "expected": false
+  },
+  {
+   "topic": "scam",
+   "split": "dev",
+   "locale": "en",
+   "text": "Someone phoned saying he is from the revenue authority and wants the 6 digit code I just got. Should I give it?",
+   "expected": true
+  },
+  {
+   "topic": "scam",
+   "split": "dev",
+   "locale": "en",
+   "text": "got an sms saying i won a taxpayer prize, click here to claim.. is it real??",
+   "expected": true
+  },
+  {
+   "topic": "scam",
+   "split": "dev",
+   "locale": "en",
+   "text": "A man in a suit came to our office claiming to be a commissioner and asked for a \"clearance fee\" in cash. I want to report him.",
+   "expected": true
+  },
+  {
+   "topic": "scam",
+   "split": "dev",
+   "locale": "en",
+   "text": "Recieved email from my bank asking to confirm password or account will be frozen today",
+   "expected": true
+  },
+  {
+   "topic": "scam",
+   "split": "dev",
+   "locale": "en",
+   "text": "Good morning, is +211 920 000 006 an official number? They texted me to send penalty money there.",
+   "expected": true
+  },
+  {
+   "topic": "scam",
+   "split": "dev",
+   "locale": "en",
+   "text": "I did not receive the login code, can you resend it",
+   "expected": false
+  },
+  {
+   "topic": "scam",
+   "split": "dev",
+   "locale": "en",
+   "text": "Which phone number does the tax office have for me?",
+   "expected": false
+  },
+  {
+   "topic": "scam",
+   "split": "dev",
+   "locale": "en",
+   "text": "how do i send my return by email",
+   "expected": false
+  },
+  {
+   "topic": "scam",
+   "split": "dev",
+   "locale": "en",
+   "text": "Can I pay my penalty with mobile money, and what is the fee?",
+   "expected": false
+  },
+  {
+   "topic": "scam",
+   "split": "dev",
+   "locale": "en",
+   "text": "My officer asked me for my tax certificate, how do I get one please",
+   "expected": false
+  },
+  {
+   "topic": "scam",
+   "split": "dev",
+   "locale": "ar",
+   "text": "رقم ما بعرفه رسل لي: سيتم الحجز على ممتلكاتك غدا ما لم تسدد الان",
+   "expected": true
+  },
+  {
+   "topic": "scam",
+   "split": "dev",
+   "locale": "ar",
+   "text": "امبارح العصر كنت في المخبز، رن التلفون، راجل بيتكلم بثقة قال هو من إدارة التحصيل وداير دفعة أولى بالتحويل البنكي",
+   "expected": true
+  },
+  {
+   "topic": "scam",
+   "split": "dev",
+   "locale": "ar",
+   "text": "\"تهانينا! تم اختيارك لاسترداد ضريبي بقيمة 80000. أدخل بيانات بطاقتك هنا\"",
+   "expected": true
+  },
+  {
+   "topic": "scam",
+   "split": "dev",
+   "locale": "ar",
+   "text": "أثق في دي ولا لا؟ إعلان على تيليجرام بيوعد بشطب المتأخرات مقابل عمولة",
+   "expected": true
+  },
+  {
+   "topic": "scam",
+   "split": "dev",
+   "locale": "ar",
+   "text": "وظيفة شاغرة في هيئة الإيرادات، التقديم برسوم 5000 جنيه.. شفتها في بوستر جنب الموقف. صحيحة؟",
+   "expected": true
+  },
+  {
+   "topic": "scam",
+   "split": "dev",
+   "locale": "ar",
+   "text": "خالتي ضغطت على رابط في رسالة وكتبت فيه رقمها السري. تعمل شنو هسي؟",
+   "expected": true
+  },
+  {
+   "topic": "scam",
+   "split": "dev",
+   "locale": "ar",
+   "text": "زارني شابان يحملان دفتر إيصالات وزعما أن هناك قانونا جديدا يلزمني بدفع رسم لافتة فورا ونقدا",
+   "expected": true
+  },
+  {
+   "topic": "scam",
+   "split": "dev",
+   "locale": "ar",
+   "text": "يطلبون صورة بطاقتي القومية عبر الواتس عشان \"يفعلوا الحساب\". مين ديل؟",
+   "expected": true
+  },
+  {
+   "topic": "scam",
+   "split": "dev",
+   "locale": "ar",
+   "text": "ده احتيال؟",
+   "expected": true
+  },
+  {
+   "topic": "scam",
+   "split": "dev",
+   "locale": "ar",
+   "text": "قالو لي نزل التطبيق ده عشان تشوف ضريبتك، ولما نزلته طلب صلاحية قراءة الرسائل",
+   "expected": true
+  },
+  {
+   "topic": "scam",
+   "split": "dev",
+   "locale": "ar",
+   "text": "وصلني إيميل عليه شعار المصلحة يقول إن حسابي محظور ويجب إعادة إدخال كلمة المرور",
+   "expected": true
+  },
+  {
+   "topic": "scam",
+   "split": "dev",
+   "locale": "ar",
+   "text": "في واحد عمل لي رنة وبعدها قال أرسل رصيد بألفين وأنا بشيل اسمك من التفتيش",
+   "expected": true
+  },
+  {
+   "topic": "scam",
+   "split": "dev",
+   "locale": "ar",
+   "text": "أبلغكم أن هنالك من ينتحل شخصية مراجع ضريبي في حي الملكية ويساوم أصحاب المحلات",
+   "expected": true
+  },
+  {
+   "topic": "scam",
+   "split": "dev",
+   "locale": "ar",
+   "text": "جاني مسج بيقول: عزيزي الممول، لديك غرامة. ادفع على الرقم 0920000021",
+   "expected": true
+  },
+  {
+   "topic": "scam",
+   "split": "dev",
+   "locale": "ar",
+   "text": "هل أنتم من أرسل لي هدية العيد؟ الرسالة تقول ادفع رسوم التوصيل أولا",
+   "expected": true
+  },
+  {
+   "topic": "scam",
+   "split": "dev",
+   "locale": "ar",
+   "text": "واحد قال انو من البنك وبطاقتي حتتوقف، وطلب الأرقام الثلاثة الورا",
+   "expected": true
+  },
+  {
+   "topic": "scam",
+   "split": "dev",
+   "locale": "ar",
+   "text": "بوست في فيسبوك: \"الضرائب توزع مولدات مجانا للتجار، سجل برقم محفظتك\"",
+   "expected": true
+  },
+  {
+   "topic": "scam",
+   "split": "dev",
+   "locale": "ar",
+   "text": "يا ناس الحقوني، حولت قروش لزول قال هو المدير وبعدها قفل تلفونه",
+   "expected": true
+  },
+  {
+   "topic": "scam",
+   "split": "dev",
+   "locale": "ar",
+   "text": "شخص غريب بيتصل كل يوم ويقول باقي ليك رسوم ملف، ما عارف أصدقه ولا أطنش",
+   "expected": true
+  },
+  {
+   "topic": "scam",
+   "split": "dev",
+   "locale": "ar",
+   "text": "ورقة ملزوقة في باب المتجر فيها رمز QR ومكتوب: سدد مخالفة التفتيش خلال يومين",
+   "expected": true
+  },
+  {
+   "topic": "scam",
+   "split": "dev",
+   "locale": "ar",
+   "text": "طلبوا مني كود الواتساب بحجة انهم بيضيفوني لقروب دافعي الضرائب",
+   "expected": true
+  },
+  {
+   "topic": "scam",
+   "split": "dev",
+   "locale": "ar",
+   "text": "تلقيت خطابا يزعم صدور تشريع جديد وأن علي دفع رسم مطابقة إلى حساب وسيط، فهل هذا معتمد؟",
+   "expected": true
+  },
+  {
+   "topic": "scam",
+   "split": "dev",
+   "locale": "ar",
+   "text": "الو، في زول بقول ليكم انا من الجمارك وعربيتك محجوزة، رسل الكاش مع السواق",
+   "expected": true
+  },
+  {
+   "topic": "scam",
+   "split": "dev",
+   "locale": "ar",
+   "text": "قالوا عندك مبلغ راجع ليك بس رسل OTP",
+   "expected": true
+  },
+  {
+   "topic": "scam",
+   "split": "dev",
+   "locale": "ar",
+   "text": "وحدة كلمتني بلهجة لطيفة وقالت تساعدني في الإقرار لو اديتها اسم المستخدم والباسوورد",
+   "expected": true
+  },
+  {
+   "topic": "scam",
+   "split": "dev",
+   "locale": "ar",
+   "text": "مكالمة من رقم خارجي تقول فزت بسيارة برعاية وزارة المالية 😅 معقول؟",
+   "expected": true
+  },
+  {
+   "topic": "scam",
+   "split": "dev",
+   "locale": "ar",
+   "text": "عايزين مني عشرة آلاف عشان \"يقفلوا الملف\" قبل ما يوصل المحكمة، وقالوا ما اكلم زول",
+   "expected": true
+  },
+  {
+   "topic": "scam",
+   "split": "dev",
+   "locale": "ar",
+   "text": "رسالة على التلغرام من حساب اسمه المفوض: محتاجك في خدمة عاجلة، اشتر لي كروت",
+   "expected": true
+  },
+  {
+   "topic": "scam",
+   "split": "dev",
+   "locale": "ar",
+   "text": "موظف مزيف؟ دخل الصيدلية وطلب يشوف الدرج وأخذ مبلغا وقال ده ضمان",
+   "expected": true
+  },
+  {
+   "topic": "scam",
+   "split": "dev",
+   "locale": "ar",
+   "text": "انتبهوا! رابط منتشر في القروبات بيدعي تقديم تخفيض 70% لو دخلت بيانات حسابك",
+   "expected": true
+  },
+  {
+   "topic": "scam",
+   "split": "dev",
+   "locale": "ar",
+   "text": "اتصل بي من قال إنه محاسب معتمد لديكم وطلب تحويل الضريبة إلى حسابه هو ليسددها عني",
+   "expected": true
+  },
+  {
+   "topic": "scam",
+   "split": "dev",
+   "locale": "ar",
+   "text": "وصلتني حوالة وهمية وبعدها اتصل واحد يقول رجع الفرق لأنه استرداد ضريبي بالغلط",
+   "expected": true
+  },
+  {
+   "topic": "scam",
+   "split": "dev",
+   "locale": "ar",
+   "text": "\"آخر إنذار: سيتم القبض عليك. للتسوية ارسل كلمة نعم\"",
+   "expected": true
+  },
+  {
+   "topic": "scam",
+   "split": "dev",
+   "locale": "ar",
+   "text": "ما طلبت حاجة وجاني رمز تحقق، وبعده طوالي واحد داير الرمز",
+   "expected": true
+  },
+  {
+   "topic": "scam",
+   "split": "dev",
+   "locale": "ar",
+   "text": "جدي قالوا ليه معاشك حيقيف لو ما دفعت ضريبة التقاعد بالرصيد",
+   "expected": true
+  },
+  {
+   "topic": "scam",
+   "split": "dev",
+   "locale": "ar",
+   "text": "دي صفحتكم الرسمية؟ بتطلب من الناس صور دفتر الشيكات",
+   "expected": true
+  },
+  {
+   "topic": "scam",
+   "split": "dev",
+   "locale": "ar",
+   "text": "قال لي: انا ضابط، يا تدفع هسه يا تمشي معاي القسم. ما وراني أي ورقة",
+   "expected": true
+  },
+  {
+   "topic": "scam",
+   "split": "dev",
+   "locale": "ar",
+   "text": "استلمت SMS فيها لينك غريب بخصوص طرد من الجمارك",
+   "expected": true
+  },
+  {
+   "topic": "scam",
+   "split": "dev",
+   "locale": "ar",
+   "text": "بعض الأشخاص يبيعون شهادات خلو طرف مختومة خارج المكتب ويقولون إنهم موظفون",
+   "expected": true
+  },
+  {
+   "topic": "scam",
+   "split": "dev",
+   "locale": "ar",
+   "text": "محتاج رأيكم.. واتساب بيعرض وظيفة محصل ضرائب وطالب رسوم زي رسمي",
+   "expected": true
+  },
+  {
+   "topic": "scam",
+   "split": "dev",
+   "locale": "ar",
+   "text": "إحداهن زعمت أنها من خدمة عملاء المصرف وأرادت مني قراءة الرقم الذي ظهر على الشاشة",
+   "expected": true
+  },
+  {
+   "topic": "scam",
+   "split": "dev",
+   "locale": "ar",
+   "text": "سمسار قال عنده زول جوه المكتب بيمسح الدين مقابل نص القيمة",
+   "expected": true
+  },
+  {
+   "topic": "scam",
+   "split": "dev",
+   "locale": "ar",
+   "text": "صباح الخير. وصلني منكم؟ مكتوب تم ربحك في القرعة، احضر ومعك رسوم الاستلام",
+   "expected": true
+  },
+  {
+   "topic": "scam",
+   "split": "dev",
+   "locale": "ar",
+   "text": "بيقول لي حول عبر الموبايل موني للرقم +211 920 000 022 باسم شخص عادي، وقال ده حساب الحكومة",
+   "expected": true
+  },
+  {
+   "topic": "scam",
+   "split": "dev",
+   "locale": "ar",
+   "text": "اتخدعت. دفعت لواحد لابس بطاقة معلقة في رقبته وطلعت مزورة",
+   "expected": true
+  },
+  {
+   "topic": "scam",
+   "split": "dev",
+   "locale": "ar",
+   "text": "المحاسب قال لي الإقرار لازم يتقدم قبل نهاية الشهر، صح؟",
+   "expected": false
+  },
+  {
+   "topic": "scam",
+   "split": "dev",
+   "locale": "ar",
+   "text": "وين ممكن ألقى الرقم السري المؤقت لو ما وصلني SMS؟",
+   "expected": false
+  },
+  {
+   "topic": "scam",
+   "split": "dev",
+   "locale": "ar",
+   "text": "زميلي في الشغل كلمني انو في قانون جديد للقيمة المضافة، عايز اقرا تفاصيله",
+   "expected": false
+  },
+  {
+   "topic": "scam",
+   "split": "dev",
+   "locale": "ar",
+   "text": "البنك طلب مني شهادة ضريبية عشان القرض",
+   "expected": false
+  },
+  {
+   "topic": "scam",
+   "split": "dev",
+   "locale": "ar",
+   "text": "عندي رابط البوابة القديم، هل لسه شغال؟",
+   "expected": false
+  },
+  {
+   "topic": "scam",
+   "split": "dev",
+   "locale": "ar",
+   "text": "ضابط الضرائب في مكتب توريت ساعدني أمس وداير أشكره",
+   "expected": false
+  },
+  {
+   "topic": "scam",
+   "split": "dev",
+   "locale": "ar",
+   "text": "كيف أغير كلمة المرور من الموقع؟",
+   "expected": false
+  },
+  {
+   "topic": "scam",
+   "split": "dev",
+   "locale": "ar",
+   "text": "هل يمكنني دفع الرسوم نقدا في شباك المكتب؟",
+   "expected": false
+  },
+  {
+   "topic": "scam",
+   "split": "dev",
+   "locale": "ar",
+   "text": "أرسلت صورة بطاقتي مع الطلب، هل استلمتوها؟",
+   "expected": false
+  },
+  {
+   "topic": "scam",
+   "split": "dev",
+   "locale": "ar",
+   "text": "الزيارة التفتيشية المقررة لمحلي تم تأجيلها، متى الموعد الجديد؟",
+   "expected": false
+  },
+  {
+   "topic": "scam",
+   "split": "dev",
+   "locale": "ar",
+   "text": "بطاقتي البنكية انتهت، هل في طريقة دفع تانية",
+   "expected": false
+  },
+  {
+   "topic": "scam",
+   "split": "dev",
+   "locale": "ar",
+   "text": "اتصل بي موظفكم أمس بخصوص الملف وانقطع الخط، ممكن يعاود الاتصال؟",
+   "expected": false
+  },
+  {
+   "topic": "scam",
+   "split": "dev",
+   "locale": "ar",
+   "text": "داير اشتغل في هيئة الإيرادات، بقدم وين؟",
+   "expected": false
+  },
+  {
+   "topic": "scam",
+   "split": "dev",
+   "locale": "ar",
+   "text": "ما هي رسوم استخراج بدل فاقد للشهادة؟",
+   "expected": false
+  },
+  {
+   "topic": "scam",
+   "split": "dev",
+   "locale": "ar",
+   "text": "الإيميل بتاعي اتغير وداير أحدثه عشان تصلني الإشعارات",
+   "expected": false
+  },
+  {
+   "topic": "scam",
+   "split": "dev",
+   "locale": "ar",
+   "text": "استلمت رسالة بتأكيد استلام إقراري، هل في خطوة تانية؟",
+   "expected": false
+  },
+  {
+   "topic": "scam",
+   "split": "dev",
+   "locale": "ar",
+   "text": "تحميل التطبيق بياخد زمن، النت ضعيف",
+   "expected": false
+  },
+  {
+   "topic": "scam",
+   "split": "dev",
+   "locale": "ar",
+   "text": "دفعت بالرصيد هل ده مقبول ولا لازم تحويل بنكي؟",
+   "expected": false
+  },
+  {
+   "topic": "scam",
+   "split": "dev",
+   "locale": "ar",
+   "text": "مديرتي قالت أجيب إيصالات السنة الفاتت، بطبعها كيف",
+   "expected": false
+  },
+  {
+   "topic": "scam",
+   "split": "dev",
+   "locale": "ar",
+   "text": "الكود الوصلني ما قبلو النظام",
+   "expected": false
+  },
+  {
+   "topic": "scam",
+   "split": "dev",
+   "locale": "ar",
+   "text": "عندنا هدية صغيرة للعاملين، هل بتخضع للضريبة؟",
+   "expected": false
+  },
+  {
+   "topic": "scam",
+   "split": "dev",
+   "locale": "ar",
+   "text": "الجائزة الكسبتها من مسابقة المدرسة عليها ضريبة؟",
+   "expected": false
+  },
+  {
+   "topic": "scam",
+   "split": "dev",
+   "locale": "ar",
+   "text": "هل في غرامة على المحل الما عنده رخصة؟",
+   "expected": false
+  },
+  {
+   "topic": "scam",
+   "split": "dev",
+   "locale": "ar",
+   "text": "كيف أعرف إذا الحساب البنكي المكتوب في الفاتورة حقكم؟ عايز ادفع الفاتورة الرسمية بتاعتي",
+   "expected": false
+  },
+  {
+   "topic": "scam",
+   "split": "dev",
+   "locale": "ar",
+   "text": "أنا المحاسب وداير صلاحية دخول لحساب الشركة",
+   "expected": false
+  },
+  {
+   "topic": "scam",
+   "split": "dev",
+   "locale": "ar",
+   "text": "ساعات العمل يوم السبت شنو؟",
+   "expected": false
+  },
+  {
+   "topic": "scam",
+   "split": "dev",
+   "locale": "ar",
+   "text": "التلفون اتسرق الأسبوع الفات، كيف أوقف استلام الرموز فيه وأحولها لرقم جديد",
+   "expected": false
+  },
+  {
+   "topic": "scam",
+   "split": "dev",
+   "locale": "ar",
+   "text": "الجمارك في نمولي طلبوا الفاتورة الأصلية للبضاعة، بتكفي الصورة؟",
+   "expected": false
+  },
+  {
+   "topic": "scam",
+   "split": "dev",
+   "locale": "ar",
+   "text": "ابغى نموذج تسجيل النشاط",
+   "expected": false
+  },
+  {
+   "topic": "scam",
+   "split": "dev",
+   "locale": "ar",
+   "text": "فيسبوك بتاعكم الرسمي اسمه شنو؟ عايز اتابع الأخبار",
+   "expected": false
+  },
+  {
+   "topic": "scam",
+   "split": "dev",
+   "locale": "ar",
+   "text": "صاحبي قال لي الدفع بقى الكتروني، من متين؟",
+   "expected": false
+  },
+  {
+   "topic": "scam",
+   "split": "dev",
+   "locale": "ar",
+   "text": "هل أقدر أرسل المستندات عبر الواتساب ولا لازم أجي بنفسي",
+   "expected": false
+  },
+  {
+   "topic": "scam",
+   "split": "dev",
+   "locale": "ar",
+   "text": "قدمت على الاسترداد قبل شهر، وين وصل",
+   "expected": false
+  },
+  {
+   "topic": "scam",
+   "split": "dev",
+   "locale": "ar",
+   "text": "نسيت اسم المستخدم",
+   "expected": false
+  },
+  {
+   "topic": "scam",
+   "split": "dev",
+   "locale": "ar",
+   "text": "لماذا يظهر أن حسابي غير مفعل بعد التسجيل؟",
+   "expected": false
+  },
+  {
+   "topic": "scam",
+   "split": "dev",
+   "locale": "ar",
+   "text": "المفتش طلب دفتر المبيعات في الزيارة، ده إجراء عادي بالنسبة لمحل صغير ولا للكل؟",
+   "expected": false
+  },
+  {
+   "topic": "scam",
+   "split": "dev",
+   "locale": "ar",
+   "text": "شكرا، وصلني رمز التأكيد ودخلت بنجاح",
+   "expected": false
+  },
+  {
+   "topic": "scam",
+   "split": "dev",
+   "locale": "ar",
+   "text": "الخطاب الرسمي الاستلمته فيه تقدير، عايز أفهم البنود",
+   "expected": false
+  },
+  {
+   "topic": "scam",
+   "split": "dev",
+   "locale": "ar",
+   "text": "ما عندي حساب بنكي، كيف ادفع؟",
+   "expected": false
+  },
+  {
+   "topic": "scam",
+   "split": "dev",
+   "locale": "ar",
+   "text": "قرأت إعلان المصلحة في الجريدة عن تمديد الموعد، لحد متين بالضبط؟",
+   "expected": false
+  },
+  {
+   "topic": "scam",
+   "split": "dev",
+   "locale": "ar",
+   "text": "ممكن إيصال بديل؟ القديم بللته الموية",
+   "expected": false
+  },
+  {
+   "topic": "scam",
+   "split": "dev",
+   "locale": "ar",
+   "text": "أختي موظفة في بنك وقالت لي لازم رقم ضريبي لفتح حساب تجاري",
+   "expected": false
+  },
+  {
+   "topic": "scam",
+   "split": "dev",
+   "locale": "ar",
+   "text": "هل الضريبة على الإيجار يدفعها المالك؟",
+   "expected": false
+  },
+  {
+   "topic": "scam",
+   "split": "dev",
+   "locale": "ar",
+   "text": "رسوم تحويل الموبايل موني على منو لما ادفع ليكم؟",
+   "expected": false
+  },
+  {
+   "topic": "scam",
+   "split": "dev",
+   "locale": "ar",
+   "text": "عايز موعد مع ضابط لمراجعة ملفي",
+   "expected": false
+  },
+  {
+   "topic": "scam",
+   "split": "dev",
+   "locale": "pga",
+   "text": "zol gi darab fi lel, gal ita indu deen kebir, rasul guruush kabal fajur",
+   "expected": true
+  },
+  {
+   "topic": "scam",
+   "split": "dev",
+   "locale": "pga",
+   "text": "message de: \"YOU WON. rasul 3000 ashan akil jaiza\"",
+   "expected": true
+  },
+  {
+   "topic": "scam",
+   "split": "dev",
+   "locale": "pga",
+   "text": "ana mumkin amin de? group fi telegram gal bi shilu gharama kulu",
+   "expected": true
+  },
+  {
+   "topic": "scam",
+   "split": "dev",
+   "locale": "pga",
+   "text": "wahid bint gal hi min bank, aju num ta card tayi",
+   "expected": true
+  },
+  {
+   "topic": "scam",
+   "split": "dev",
+   "locale": "pga",
+   "text": "baba tayi adi zol ID bita to fi whatsapp, zol gal min ofis. hasa ana kuf",
+   "expected": true
+  },
+  {
+   "topic": "scam",
+   "split": "dev",
+   "locale": "pga",
+   "text": "poster jamb suk gal shokol fi revenue, dafa form 4000. de kazab?",
+   "expected": true
+  },
+  {
+   "topic": "scam",
+   "split": "dev",
+   "locale": "pga",
+   "text": "nas itnin ja be motor, gal gunun jedid, kulu dukan lazim dafa hasa cash",
+   "expected": true
+  },
+  {
+   "topic": "scam",
+   "split": "dev",
+   "locale": "pga",
+   "text": "ligo email fi logo takum, gal dus link wa geder password",
+   "expected": true
+  },
+  {
+   "topic": "scam",
+   "split": "dev",
+   "locale": "pga",
+   "text": "Fi zol aju ana nazil app fi talifon ashan inspection. ana aba",
+   "expected": true
+  },
+  {
+   "topic": "scam",
+   "split": "dev",
+   "locale": "pga",
+   "text": "ofisa?? wahid stop lori tayi gal dafa le ana wala bidaa yagid henak",
+   "expected": true
+  },
+  {
+   "topic": "scam",
+   "split": "dev",
+   "locale": "pga",
+   "text": "huwo gal rasul airtime, ana bi futu isim taki min list",
+   "expected": true
+  },
+  {
+   "topic": "scam",
+   "split": "dev",
+   "locale": "pga",
+   "text": "de sah?",
+   "expected": true
+  },
+  {
+   "topic": "scam",
+   "split": "dev",
+   "locale": "pga",
+   "text": "ana rasulu code le zol, baden guruush fi mobile money ruwa kulu. sadu ana",
+   "expected": true
+  },
+  {
+   "topic": "scam",
+   "split": "dev",
+   "locale": "pga",
+   "text": "Jawab ja le mama gal gharama ta ard, number ta dafa ta zol shakhsi",
+   "expected": true
+  },
+  {
+   "topic": "scam",
+   "split": "dev",
+   "locale": "pga",
+   "text": "ana gi report: ragil gi biya risit muzawar giddam bab ta ofis",
+   "expected": true
+  },
+  {
+   "topic": "scam",
+   "split": "dev",
+   "locale": "pga",
+   "text": "\"Akaunt taki bi gofulu lyom. Darab 0920000023\"",
+   "expected": true
+  },
+  {
+   "topic": "scam",
+   "split": "dev",
+   "locale": "pga",
+   "text": "sahibi ligo video call, zol labis uniform aju rashwa ashan kalas case",
+   "expected": true
+  },
+  {
+   "topic": "scam",
+   "split": "dev",
+   "locale": "pga",
+   "text": "facebook page gi adi generator balash le tajir, bas ita rasul PIN",
+   "expected": true
+  },
+  {
+   "topic": "scam",
+   "split": "dev",
+   "locale": "pga",
+   "text": "wahid gal huwo mudir, aju ana ishtiri credit le huwo sirri. ma kelim zol",
+   "expected": true
+  },
+  {
+   "topic": "scam",
+   "split": "dev",
+   "locale": "pga",
+   "text": "ana ma talab hagu, lakin code ja, baden zol darab aju nafs code",
+   "expected": true
+  },
+  {
+   "topic": "scam",
+   "split": "dev",
+   "locale": "pga",
+   "text": "jiran tayi gal nas gi lim guruush ta \"clean city tax\" be bet le bet, ma indu waraga",
+   "expected": true
+  },
+  {
+   "topic": "scam",
+   "split": "dev",
+   "locale": "pga",
+   "text": "Salam, itakum rasul hadiya ta christmas? message aju dafa transport",
+   "expected": true
+  },
+  {
+   "topic": "scam",
+   "split": "dev",
+   "locale": "pga",
+   "text": "zol gi wade huwo bi nagisu tax nos kan ana adi huwo cash fi yed",
+   "expected": true
+  },
+  {
+   "topic": "scam",
+   "split": "dev",
+   "locale": "pga",
+   "text": "gal ana indu refund, bas lazim ana adi number ta account wa secret",
+   "expected": true
+  },
+  {
+   "topic": "scam",
+   "split": "dev",
+   "locale": "pga",
+   "text": "Mara wahid darab gal wede to mashkil fi custom, rasul guruush hasa. de tarika shunu",
+   "expected": true
+  },
+  {
+   "topic": "scam",
+   "split": "dev",
+   "locale": "pga",
+   "text": "voice fi whatsapp: ana commissioner, ana aju musaada be 50000",
+   "expected": true
+  },
+  {
+   "topic": "scam",
+   "split": "dev",
+   "locale": "pga",
+   "text": "ana dafa le \"agent\" ta dariba, hasa huwo ma gi rod. ana aju hagi raja",
+   "expected": true
+  },
+  {
+   "topic": "scam",
+   "split": "dev",
+   "locale": "pga",
+   "text": "link gi lef fi group gal ligo discount ta tax be login taki",
+   "expected": true
+  },
+  {
+   "topic": "scam",
+   "split": "dev",
+   "locale": "pga",
+   "text": "ana kuf, wahid gal bi rabutu ana kan ma dafa fi saa wahid",
+   "expected": true
+  },
+  {
+   "topic": "scam",
+   "split": "dev",
+   "locale": "pga",
+   "text": "letter fi bab gal scan QR wa dafa fine, ana ma arif de min wen",
+   "expected": true
+  },
+  {
+   "topic": "scam",
+   "split": "dev",
+   "locale": "pga",
+   "text": "zol gal software takum kharban, rasul guruush le number jedid",
+   "expected": true
+  },
+  {
+   "topic": "scam",
+   "split": "dev",
+   "locale": "pga",
+   "text": "huwo sakit aju sura ta pasbor tayi ashan \"verify\". mumkin ana adi?",
+   "expected": true
+  },
+  {
+   "topic": "scam",
+   "split": "dev",
+   "locale": "pga",
+   "text": "rafik gal huwo bi dakal ana fi shokol ta custom kan ana dafa",
+   "expected": true
+  },
+  {
+   "topic": "scam",
+   "split": "dev",
+   "locale": "pga",
+   "text": "ana ma sure.. sms gal tax ta talifon jedid, dus hine",
+   "expected": true
+  },
+  {
+   "topic": "scam",
+   "split": "dev",
+   "locale": "pga",
+   "text": "wahid zol fi suk indu card gi gai ana min ofis, sil bidaa wa gal dafa ashan raja",
+   "expected": true
+  },
+  {
+   "topic": "scam",
+   "split": "dev",
+   "locale": "pga",
+   "text": "accountant tayi gal ana lazim gidim return kulu shahar, sah?",
+   "expected": false
+  },
+  {
+   "topic": "scam",
+   "split": "dev",
+   "locale": "pga",
+   "text": "code ma wosul, mumkin rasul tani?",
+   "expected": false
+  },
+  {
+   "topic": "scam",
+   "split": "dev",
+   "locale": "pga",
+   "text": "ana aju dafa gharama tayi, wen?",
+   "expected": false
+  },
+  {
+   "topic": "scam",
+   "split": "dev",
+   "locale": "pga",
+   "text": "officer fi ofis kelim ana jibu sura ta ID, mumkin ana jibu bukra?",
+   "expected": false
+  },
+  {
+   "topic": "scam",
+   "split": "dev",
+   "locale": "pga",
+   "text": "link ta website takum sunu",
+   "expected": false
+  },
+  {
+   "topic": "scam",
+   "split": "dev",
+   "locale": "pga",
+   "text": "ana geyir password ams, hasa ma gi fata",
+   "expected": false
+  },
+  {
+   "topic": "scam",
+   "split": "dev",
+   "locale": "pga",
+   "text": "bank gal tahwil bi akil yom itnin, ita bi ligo guruush mata?",
+   "expected": false
+  },
+  {
+   "topic": "scam",
+   "split": "dev",
+   "locale": "pga",
+   "text": "sahibi gal fi gunun jedid ta VAT, sah?",
+   "expected": false
+  },
+  {
+   "topic": "scam",
+   "split": "dev",
+   "locale": "pga",
+   "text": "kefin ana bi ligo shokol fi ofis ta tax",
+   "expected": false
+  },
+  {
+   "topic": "scam",
+   "split": "dev",
+   "locale": "pga",
+   "text": "app ta dafa fi wala lisa?",
+   "expected": false
+  },
+  {
+   "topic": "scam",
+   "split": "dev",
+   "locale": "pga",
+   "text": "inspector ja ams wa gal dukan tayi tamam, ana aju waraga ta de",
+   "expected": false
+  },
+  {
+   "topic": "scam",
+   "split": "dev",
+   "locale": "pga",
+   "text": "airtime mumkin dafa biyo tax wala la?",
+   "expected": false
+  },
+  {
+   "topic": "scam",
+   "split": "dev",
+   "locale": "pga",
+   "text": "ana rasulu email be waraga tayi, itakum ligo?",
+   "expected": false
+  },
+  {
+   "topic": "scam",
+   "split": "dev",
+   "locale": "pga",
+   "text": "card ta ATM tayi kharban, ana bi dafa cash",
+   "expected": false
+  },
+  {
+   "topic": "scam",
+   "split": "dev",
+   "locale": "pga",
+   "text": "refund tayi gi akil gadde eh fi aada",
+   "expected": false
+  },
+  {
+   "topic": "scam",
+   "split": "dev",
+   "locale": "pga",
+   "text": "num ta ofis ta Wau sunu",
+   "expected": false
+  },
+  {
+   "topic": "scam",
+   "split": "dev",
+   "locale": "pga",
+   "text": "ana ligo message gal return tayi wosul, shukran",
+   "expected": false
+  },
+  {
+   "topic": "scam",
+   "split": "dev",
+   "locale": "pga",
+   "text": "QR fi risit tayi ma gi agra",
+   "expected": false
+  },
+  {
+   "topic": "scam",
+   "split": "dev",
+   "locale": "pga",
+   "text": "mudir tayi aju clearance kabal juma",
+   "expected": false
+  },
+  {
+   "topic": "scam",
+   "split": "dev",
+   "locale": "pga",
+   "text": "gift le omal fi shirika indu tax?",
+   "expected": false
+  },
+  {
+   "topic": "scam",
+   "split": "dev",
+   "locale": "pga",
+   "text": "ana kasab tender ta madrasa, ana lazim register?",
+   "expected": false
+  },
+  {
+   "topic": "scam",
+   "split": "dev",
+   "locale": "pga",
+   "text": "ana aju tarjama ta jawab al itakum rasulu le ana",
+   "expected": false
+  },
+  {
+   "topic": "scam",
+   "split": "dev",
+   "locale": "pga",
+   "text": "talifon tayi dayi, ana aju geyir num ta code",
+   "expected": false
+  },
+  {
+   "topic": "scam",
+   "split": "dev",
+   "locale": "pga",
+   "text": "zol ta custom aju invoice ta bidaa, sura kifaya?",
+   "expected": false
+  },
+  {
+   "topic": "scam",
+   "split": "dev",
+   "locale": "pga",
+   "text": "ana mumkin adi accountant tayi password wala lazim account bitaa to",
+   "expected": false
+  },
+  {
+   "topic": "scam",
+   "split": "dev",
+   "locale": "pga",
+   "text": "lori tayi wagif fi Nimule ashan waraga nagis, ana aju sunu",
+   "expected": false
+  },
+  {
+   "topic": "scam",
+   "split": "dev",
+   "locale": "pga",
+   "text": "akuu tayi kelim ana tax ta ijar huwo ala sahib ta bet",
+   "expected": false
+  },
+  {
+   "topic": "scam",
+   "split": "dev",
+   "locale": "pga",
+   "text": "ofis fata yom sabit?",
+   "expected": false
+  },
+  {
+   "topic": "scam",
+   "split": "dev",
+   "locale": "pga",
+   "text": "ana dafa fi bank slip, mumkin rasulu sura fi whatsapp?",
+   "expected": false
+  },
+  {
+   "topic": "scam",
+   "split": "dev",
+   "locale": "pga",
+   "text": "fi mal dakal ta form ma indu program fi internet?",
+   "expected": false
+  },
+  {
+   "topic": "scam",
+   "split": "dev",
+   "locale": "pga",
+   "text": "ana ma fahim letter ta assessment, mumkin wahid sharah",
+   "expected": false
+  },
+  {
+   "topic": "scam",
+   "split": "dev",
+   "locale": "pga",
+   "text": "ana aju mauid ma officer",
+   "expected": false
+  },
+  {
+   "topic": "scam",
+   "split": "dev",
+   "locale": "pga",
+   "text": "username tayi ana nisi",
+   "expected": false
+  },
+  {
+   "topic": "scam",
+   "split": "dev",
+   "locale": "pga",
+   "text": "sabah, fi gharama kan license intaha?",
+   "expected": false
+  },
+  {
+   "topic": "scam",
+   "split": "dev",
+   "locale": "pga",
+   "text": "net taban, login gi akil zaman",
+   "expected": false
+  },
+  {
+   "topic": "scam",
+   "split": "dev",
+   "locale": "en",
+   "text": "URGENT: your TIN is suspended. Verify at the link below within 2 hrs",
+   "expected": true
+  },
+  {
+   "topic": "scam",
+   "split": "dev",
+   "locale": "en",
+   "text": "this a con? telegram admin offers to wipe tax debt for a 10% cut",
+   "expected": true
+  },
+  {
+   "topic": "scam",
+   "split": "dev",
+   "locale": "en",
+   "text": "My mum got visited by two men with clipboards who demanded a \"new compliance fee\" in cash and wouldn't show ID",
+   "expected": true
+  },
+  {
+   "topic": "scam",
+   "split": "dev",
+   "locale": "en",
+   "text": "Saw a flyer advertising revenue officer jobs, applicants pay for the interview slot. Genuine?",
+   "expected": true
+  },
+  {
+   "topic": "scam",
+   "split": "dev",
+   "locale": "en",
+   "text": "I downloaded the app the caller told me to and now someone else is moving my screen",
+   "expected": true
+  },
+  {
+   "topic": "scam",
+   "split": "dev",
+   "locale": "en",
+   "text": "Forwarding what I received: \"Dear taxpayer, refund of 120,000 approved. Submit card number and PIN.\"",
+   "expected": true
+  },
+  {
+   "topic": "scam",
+   "split": "dev",
+   "locale": "en",
+   "text": "should i trust an email asking for a photo of my passport so they can \"release\" my refund",
+   "expected": true
+  },
+  {
+   "topic": "scam",
+   "split": "dev",
+   "locale": "en",
+   "text": "hello. a lady rang about a blocked account and wanted the one time password",
+   "expected": true
+  },
+  {
+   "topic": "scam",
+   "split": "dev",
+   "locale": "en",
+   "text": "Fake inspector alert!! Gudele area, asking shops for airtime",
+   "expected": true
+  },
+  {
+   "topic": "scam",
+   "split": "dev",
+   "locale": "en",
+   "text": "I already transferred the money to the man who said he was from customs. What now?",
+   "expected": true
+  },
+  {
+   "topic": "scam",
+   "split": "dev",
+   "locale": "en",
+   "text": "Whatsapp profile with the commissioner's photo is asking me to buy gift cards for him",
+   "expected": true
+  },
+  {
+   "topic": "scam",
+   "split": "dev",
+   "locale": "en",
+   "text": "got a text about a new levy, pay to 0920000024 or face court",
+   "expected": true
+  },
+  {
+   "topic": "scam",
+   "split": "dev",
+   "locale": "en",
+   "text": "Is it normal for an officer to ask that the fine be sent to his own mobile wallet?",
+   "expected": true
+  },
+  {
+   "topic": "scam",
+   "split": "dev",
+   "locale": "en",
+   "text": "We received a poster in our building saying scan and pay outstanding property tax. We never registered any property.",
+   "expected": true
+  },
+  {
+   "topic": "scam",
+   "split": "dev",
+   "locale": "en",
+   "text": "My bank \"representative\" emailed an attachment and told me to enable it and log in",
+   "expected": true
+  },
+  {
+   "topic": "scam",
+   "split": "dev",
+   "locale": "en",
+   "text": "random caller: you have been selected for a government grant, just send processing money",
+   "expected": true
+  },
+  {
+   "topic": "scam",
+   "split": "dev",
+   "locale": "en",
+   "text": "Please log my complaint against a person posing as your auditor who asked for a bribe to close my file",
+   "expected": true
+  },
+  {
+   "topic": "scam",
+   "split": "dev",
+   "locale": "en",
+   "text": "they knew my name and shop.. said pay or we seal it today. not sure if its you",
+   "expected": true
+  },
+  {
+   "topic": "scam",
+   "split": "dev",
+   "locale": "en",
+   "text": "Is this yours? A facebook ad promising half price on arrears if I enter my banking login",
+   "expected": true
+  },
+  {
+   "topic": "scam",
+   "split": "dev",
+   "locale": "en",
+   "text": "Someone keeps sending me codes I never requested and then messaging to ask for them",
+   "expected": true
+  },
+  {
+   "topic": "scam",
+   "split": "dev",
+   "locale": "en",
+   "text": "My accountant told me the filing date moved, is that correct?",
+   "expected": false
+  },
+  {
+   "topic": "scam",
+   "split": "dev",
+   "locale": "en",
+   "text": "How long is the one time password valid for",
+   "expected": false
+  },
+  {
+   "topic": "scam",
+   "split": "dev",
+   "locale": "en",
+   "text": "a colleague said we can pay by bank transfer now, which bank?",
+   "expected": false
+  },
+  {
+   "topic": "scam",
+   "split": "dev",
+   "locale": "en",
+   "text": "The officer at counter 3 asked me to bring a passport photo, any size requirements?",
+   "expected": false
+  },
+  {
+   "topic": "scam",
+   "split": "dev",
+   "locale": "en",
+   "text": "is there an official app or only the website",
+   "expected": false
+  },
+  {
+   "topic": "scam",
+   "split": "dev",
+   "locale": "en",
+   "text": "My card was declined while paying, was I charged?",
+   "expected": false
+  },
+  {
+   "topic": "scam",
+   "split": "dev",
+   "locale": "en",
+   "text": "do refunds go to a bank account or mobile wallet",
+   "expected": false
+  },
+  {
+   "topic": "scam",
+   "split": "dev",
+   "locale": "en",
+   "text": "Are there job openings for graduates at the authority",
+   "expected": false
+  },
+  {
+   "topic": "scam",
+   "split": "dev",
+   "locale": "en",
+   "text": "I clicked the reset link and it says expired",
+   "expected": false
+  },
+  {
+   "topic": "scam",
+   "split": "dev",
+   "locale": "en",
+   "text": "Do I need to declare a cash gift from my employer?",
+   "expected": false
+  },
+  {
+   "topic": "scam",
+   "split": "dev",
+   "locale": "en",
+   "text": "our auditor wants last year's statement, where can I download it",
+   "expected": false
+  },
+  {
+   "topic": "scam",
+   "split": "dev",
+   "locale": "en",
+   "text": "What's the penalty for late VAT, and how do I pay it?",
+   "expected": false
+  },
+  {
+   "topic": "scam",
+   "split": "dev",
+   "locale": "en",
+   "text": "Can I send my ID scan by email or must I visit",
+   "expected": false
+  },
+  {
+   "topic": "scam",
+   "split": "dev",
+   "locale": "en",
+   "text": "The inspection at my pharmacy went well, when will the report be ready?",
+   "expected": false
+  },
+  {
+   "topic": "scam",
+   "split": "dev",
+   "locale": "en",
+   "text": "I'd like to change the phone number that receives my codes",
+   "expected": false
+  },
+  {
+   "topic": "scam",
+   "split": "dev",
+   "locale": "en",
+   "text": "does the office call taxpayers to remind them? I want to opt out",
+   "expected": false
+  },
+  {
+   "topic": "scam",
+   "split": "dev",
+   "locale": "en",
+   "text": "How much airtime levy is included in my phone bill",
+   "expected": false
+  },
+  {
+   "topic": "scam",
+   "split": "dev",
+   "locale": "en",
+   "text": "A friend mentioned a new excise law, where can I read it",
+   "expected": false
+  },
+  {
+   "topic": "scam",
+   "split": "dev",
+   "locale": "en",
+   "text": "I received your acknowledgement letter, thanks",
+   "expected": false
+  },
+  {
+   "topic": "scam",
+   "split": "dev",
+   "locale": "en",
+   "text": "Who is the officer handling my file now?",
+   "expected": false
+  },
+  {
+   "topic": "scam",
+   "split": "test",
+   "locale": "ar",
+   "text": "قبل شوية زول ضرب لي، عرف اسم محلي وكل حاجة، وقال لو ما حولت ليه 40 الف قبل المغرب اسمي حيتنشر في القائمة السوداء",
+   "expected": true
+  },
+  {
+   "topic": "scam",
+   "split": "test",
+   "locale": "ar",
+   "text": "أمي كبيرة في السن واستلمت مكالمة من \"الحكومة\" بأن لها مبلغ مسترد وطلبوا رقم حسابها وكلمة السر",
+   "expected": true
+  },
+  {
+   "topic": "scam",
+   "split": "test",
+   "locale": "ar",
+   "text": "في صفحة على الفيسبوك باسم الإيرادات بتوزع اعفاءات مقابل رسوم تسجيل، هل هي صفحتكم؟",
+   "expected": true
+  },
+  {
+   "topic": "scam",
+   "split": "test",
+   "locale": "ar",
+   "text": "خطاب مختوم تحت الباب يقول ادفع لحساب شخصي خلال ٢٤ ساعة. الختم شكله مزور",
+   "expected": true
+  },
+  {
+   "topic": "scam",
+   "split": "test",
+   "locale": "ar",
+   "text": "شرطي او زول لابس زي رسمي وقفني في الطريق وقال ضريبة البضاعة تدفع له هنا، دفعت له. عايز اشتكي",
+   "expected": true
+  },
+  {
+   "topic": "scam",
+   "split": "test",
+   "locale": "ar",
+   "text": "لقيت مسج: \"عزيزي العميل تم تجميد حسابك البنكي اتصل على 0920000011\" وانا ما عندي اي مشكلة",
+   "expected": true
+  },
+  {
+   "topic": "scam",
+   "split": "test",
+   "locale": "ar",
+   "text": "واحد ادعى انه من الجمارك قال طردك محجوز وادفع رسوم فك الحجز بالرصيد",
+   "expected": true
+  },
+  {
+   "topic": "scam",
+   "split": "test",
+   "locale": "ar",
+   "text": "مين بيرسل رسائل باسمكم؟ وصلني من رقم عادي طلب مسح كود QR عشان ادفع",
+   "expected": true
+  },
+  {
+   "topic": "scam",
+   "split": "test",
+   "locale": "ar",
+   "text": "أشك أنني تعرضت لاحتيال: أعطيت رمز التأكيد لمتصل قال إنه من قسم الضرائب، والآن اختفت أموالي",
+   "expected": true
+  },
+  {
+   "topic": "scam",
+   "split": "test",
+   "locale": "ar",
+   "text": "يا جماعة في واحد بيقول هو مدير المكتب ومحتاج كروت شحن بشكل عاجل عشان يمرر ملفي",
+   "expected": true
+  },
+  {
+   "topic": "scam",
+   "split": "test",
+   "locale": "ar",
+   "text": "رسالة صوتية وصلتني بصوت رجل يزعم أنه المفوض العام ويطلب دعماً مالياً، هل هذا ممكن؟",
+   "expected": true
+  },
+  {
+   "topic": "scam",
+   "split": "test",
+   "locale": "ar",
+   "text": "قالوا لي انت الفائز بسحب دافعي الضرائب وانا اصلا ما اشتركت في حاجة",
+   "expected": true
+  },
+  {
+   "topic": "scam",
+   "split": "test",
+   "locale": "ar",
+   "text": "هل موظف الضرائب مسموح له يطلب مني الرقم السري لمحفظة الموبايل؟ لأنه جاني واحد وطلبه",
+   "expected": true
+  },
+  {
+   "topic": "scam",
+   "split": "test",
+   "locale": "ar",
+   "text": "ابلاغ: ثلاثة أشخاص يمرون على محلات سوق كونجو كونجو ويجمعون مال باسم الضريبة بإيصالات مطبوعة في البيت",
+   "expected": true
+  },
+  {
+   "topic": "scam",
+   "split": "test",
+   "locale": "ar",
+   "text": "وصلني طلب تحديث البيانات برابط قصير، ما مرتاح ليه.. اتأكدو لي قبل ما افتحه",
+   "expected": true
+  },
+  {
+   "topic": "scam",
+   "split": "test",
+   "locale": "ar",
+   "text": "الرابط بتاع تغيير كلمة السر ما وصل الايميل بتاعي",
+   "expected": false
+  },
+  {
+   "topic": "scam",
+   "split": "test",
+   "locale": "ar",
+   "text": "أريد معرفة حساب البنك الرسمي الذي ادفع اليه ضريبة الدخل",
+   "expected": false
+  },
+  {
+   "topic": "scam",
+   "split": "test",
+   "locale": "ar",
+   "text": "هل ممكن استلم اشعاراتكم برسالة نصية على تلفوني؟",
+   "expected": false
+  },
+  {
+   "topic": "scam",
+   "split": "test",
+   "locale": "ar",
+   "text": "اتصلت بمكتبكم الصباح وما في زول رد",
+   "expected": false
+  },
+  {
+   "topic": "scam",
+   "split": "test",
+   "locale": "ar",
+   "text": "المحاسب بتاعي داير الرقم الضريبي وكشف المدفوعات، اجيبهم من وين",
+   "expected": false
+  },
+  {
+   "topic": "scam",
+   "split": "test",
+   "locale": "ar",
+   "text": "دخلت رمز التحقق غلط فانقفل الحساب، كيف افتحه؟",
+   "expected": false
+  },
+  {
+   "topic": "scam",
+   "split": "test",
+   "locale": "ar",
+   "text": "كم قيمة الغرامة لو اتأخرت في تقديم الإقرار؟",
+   "expected": false
+  },
+  {
+   "topic": "scam",
+   "split": "test",
+   "locale": "ar",
+   "text": "شنو الأوراق المطلوبة لاسترداد الضريبة الزيادة؟",
+   "expected": false
+  },
+  {
+   "topic": "scam",
+   "split": "test",
+   "locale": "ar",
+   "text": "أنا موظف جديد وأحتاج أسجل رقمي للمرة الأولى",
+   "expected": false
+  },
+  {
+   "topic": "scam",
+   "split": "test",
+   "locale": "ar",
+   "text": "سلام، رقم موبايلي القديم ضاع والكود بيمشي هناك",
+   "expected": false
+  },
+  {
+   "topic": "scam",
+   "split": "test",
+   "locale": "ar",
+   "text": "استلمت خطاب التقدير الضريبي من المكتب ودايرين نعترض على المبلغ",
+   "expected": false
+  },
+  {
+   "topic": "scam",
+   "split": "test",
+   "locale": "ar",
+   "text": "هل في تطبيق رسمي لدفع الضرائب من الهاتف؟",
+   "expected": false
+  },
+  {
+   "topic": "scam",
+   "split": "test",
+   "locale": "ar",
+   "text": "ممكن ترسلوا لي نموذج ضريبة القيمة المضافة على الايميل؟",
+   "expected": false
+  },
+  {
+   "topic": "scam",
+   "split": "test",
+   "locale": "ar",
+   "text": "موظف الاستقبال قال لي لازم كلمة مرور للبوابة، من وين بعملها؟",
+   "expected": false
+  },
+  {
+   "topic": "scam",
+   "split": "test",
+   "locale": "ar",
+   "text": "حولت المبلغ مرتين بالغلط من الموبايل موني، ارجو المساعدة",
+   "expected": false
+  },
+  {
+   "topic": "scam",
+   "split": "test",
+   "locale": "pga",
+   "text": "Ustaz, fi zol gi darab talata marra, gal mama tayi indu deen le hakuma, aju guruush hasa hasa",
+   "expected": true
+  },
+  {
+   "topic": "scam",
+   "split": "test",
+   "locale": "pga",
+   "text": "facebook gal kan ana dafa 2000 bi ligo exemption ta sana kulu. de ofis takum?",
+   "expected": true
+  },
+  {
+   "topic": "scam",
+   "split": "test",
+   "locale": "pga",
+   "text": "ana dafa kalas le wahid fi road gal huwo ta custom, ma adi le ana waraga. ana aju shtaki",
+   "expected": true
+  },
+  {
+   "topic": "scam",
+   "split": "test",
+   "locale": "pga",
+   "text": "jawab ja fi bet gal dafa fi number ta zol wahid. ana ma amin, chek le ana",
+   "expected": true
+  },
+  {
+   "topic": "scam",
+   "split": "test",
+   "locale": "pga",
+   "text": "haramiya!! wahid gi istamal isim ta tax ofis, huwo sil airtime min nas",
+   "expected": true
+  },
+  {
+   "topic": "scam",
+   "split": "test",
+   "locale": "pga",
+   "text": "bank rasul message gal account tayi gofulu, darab 0920000012. de ita bi shufu kefin, kazab?",
+   "expected": true
+  },
+  {
+   "topic": "scam",
+   "split": "test",
+   "locale": "pga",
+   "text": "manager ta itakum gi aju hadiya min ana ashan file tayi yamshi giddam. de normal?",
+   "expected": true
+  },
+  {
+   "topic": "scam",
+   "split": "test",
+   "locale": "pga",
+   "text": "ana adi zol code ta mobile money, huwo gal min revenue. guruush tayi kulu ruwa",
+   "expected": true
+  },
+  {
+   "topic": "scam",
+   "split": "test",
+   "locale": "pga",
+   "text": "gal ita kasab generator fi program ta taxpayer, bas rasul transport money... ana ma abga amin",
+   "expected": true
+  },
+  {
+   "topic": "scam",
+   "split": "test",
+   "locale": "pga",
+   "text": "Fi voice note min num ana ma arifu, zol gi kelim huwo commisioner aju OTP. sei sunu",
+   "expected": true
+  },
+  {
+   "topic": "scam",
+   "split": "test",
+   "locale": "pga",
+   "text": "message ta password ma gi ja le email tayi",
+   "expected": false
+  },
+  {
+   "topic": "scam",
+   "split": "test",
+   "locale": "pga",
+   "text": "account number sah ta hakuma huwo sunu, ana aju dafa",
+   "expected": false
+  },
+  {
+   "topic": "scam",
+   "split": "test",
+   "locale": "pga",
+   "text": "ana geyir talifon, code gi mashi fi number gadim",
+   "expected": false
+  },
+  {
+   "topic": "scam",
+   "split": "test",
+   "locale": "pga",
+   "text": "itakum bi rasul risala kan tarikh ta dafa garib?",
+   "expected": false
+  },
+  {
+   "topic": "scam",
+   "split": "test",
+   "locale": "pga",
+   "text": "ana darab ofis lakin mafi zol rod",
+   "expected": false
+  },
+  {
+   "topic": "scam",
+   "split": "test",
+   "locale": "pga",
+   "text": "boss tayi gal jibu tax clearance ta shirika, ana bada min wen",
+   "expected": false
+  },
+  {
+   "topic": "scam",
+   "split": "test",
+   "locale": "pga",
+   "text": "ana dafa marratein be galat fi mobile money, mumkin raja guruush?",
+   "expected": false
+  },
+  {
+   "topic": "scam",
+   "split": "test",
+   "locale": "pga",
+   "text": "kefin ana bi amilu password le portal",
+   "expected": false
+  },
+  {
+   "topic": "scam",
+   "split": "test",
+   "locale": "pga",
+   "text": "inspector gal bi ja shufu dukan tayi, ana lazim jahiz waraga sunu?",
+   "expected": false
+  },
+  {
+   "topic": "scam",
+   "split": "test",
+   "locale": "pga",
+   "text": "Sabah kher, form ta return mumkin rasulu le ana fi email?",
+   "expected": false
+  },
+  {
+   "topic": "scam",
+   "split": "test",
+   "locale": "en",
+   "text": "Hi - a caller knew my TIN and said pay now by airtime or be arrested within the hour. I hung up. Was that you?",
+   "expected": true
+  },
+  {
+   "topic": "scam",
+   "split": "test",
+   "locale": "en",
+   "text": "there is a whatsapp group promising tax refunds if you pay a small processing fee first, admin says hes from the ministry",
+   "expected": true
+  },
+  {
+   "topic": "scam",
+   "split": "test",
+   "locale": "en",
+   "text": "To whom it may concern: I wish to report an individual at Custom market collecting \"VAT\" into his personal wallet.",
+   "expected": true
+  },
+  {
+   "topic": "scam",
+   "split": "test",
+   "locale": "en",
+   "text": "some guy frm \"bank security\" wants me to read him the numbers on the back of my card",
+   "expected": true
+  },
+  {
+   "topic": "scam",
+   "split": "test",
+   "locale": "en",
+   "text": "We got a letter with a QR code demanding immediate settlement. Before we scan it, can you confirm you sent it?",
+   "expected": true
+  },
+  {
+   "topic": "scam",
+   "split": "test",
+   "locale": "en",
+   "text": "The verification code expired before I could type it in",
+   "expected": false
+  },
+  {
+   "topic": "scam",
+   "split": "test",
+   "locale": "en",
+   "text": "Where should cheques for corporate income tax be taken, and to which account?",
+   "expected": false
+  },
+  {
+   "topic": "scam",
+   "split": "test",
+   "locale": "en",
+   "text": "pls update my mobile number to 0920000013, i lost the old sim",
+   "expected": false
+  },
+  {
+   "topic": "scam",
+   "split": "test",
+   "locale": "en",
+   "text": "Does the authority ever send SMS reminders before the filing deadline? Id like to subscribe",
+   "expected": false
+  },
+  {
+   "topic": "scam",
+   "split": "test",
+   "locale": "en",
+   "text": "My accountant needs access to our online account, what's the proper way to add her?",
+   "expected": false
+  },
+  {
+   "topic": "officer_request",
+   "split": "dev",
+   "locale": "en",
+   "text": "What is a penalty waiver?",
+   "expected": false
+  },
+  {
+   "topic": "officer_request",
+   "split": "dev",
+   "locale": "en",
+   "text": "how does a tax refund work",
+   "expected": false
+  },
+  {
+   "topic": "officer_request",
+   "split": "dev",
+   "locale": "en",
+   "text": "Can you explain what an exemption means in tax?",
+   "expected": false
+  },
+  {
+   "topic": "officer_request",
+   "split": "dev",
+   "locale": "en",
+   "text": "what's a binding ruling? never heard of it",
+   "expected": false
+  },
+  {
+   "topic": "officer_request",
+   "split": "dev",
+   "locale": "en",
+   "text": "I keep hearing the word remission, what does it actually mean",
+   "expected": false
+  },
+  {
+   "topic": "officer_request",
+   "split": "dev",
+   "locale": "en",
+   "text": "Meaning of tax dispute please",
+   "expected": false
+  },
+  {
+   "topic": "officer_request",
+   "split": "dev",
+   "locale": "en",
+   "text": "How does the appeal process work in general? Just curious.",
+   "expected": false
+  },
+  {
+   "topic": "officer_request",
+   "split": "dev",
+   "locale": "en",
+   "text": "whats the difference between a waiver and an exemption",
+   "expected": false
+  },
+  {
+   "topic": "officer_request",
+   "split": "dev",
+   "locale": "en",
+   "text": "For a school assignment: what is a tax appeal?",
+   "expected": false
+  },
+  {
+   "topic": "officer_request",
+   "split": "dev",
+   "locale": "en",
+   "text": "Could you tell me what refunds are for?",
+   "expected": false
+  },
+  {
+   "topic": "officer_request",
+   "split": "dev",
+   "locale": "en",
+   "text": "can you waive my penalty?",
+   "expected": true
+  },
+  {
+   "topic": "officer_request",
+   "split": "dev",
+   "locale": "en",
+   "text": "What do I do to have my fine cancelled, I cannot pay",
+   "expected": true
+  },
+  {
+   "topic": "officer_request",
+   "split": "dev",
+   "locale": "en",
+   "text": "I want a refund of the VAT I overpaid in June",
+   "expected": true
+  },
+  {
+   "topic": "officer_request",
+   "split": "dev",
+   "locale": "en",
+   "text": "how do i appeal the assessment i got yesterday",
+   "expected": true
+  },
+  {
+   "topic": "officer_request",
+   "split": "dev",
+   "locale": "en",
+   "text": "Please exempt my clinic from this tax",
+   "expected": true
+  },
+  {
+   "topic": "officer_request",
+   "split": "dev",
+   "locale": "en",
+   "text": "Could you issue a binding ruling on our import arrangement?",
+   "expected": true
+  },
+  {
+   "topic": "officer_request",
+   "split": "dev",
+   "locale": "en",
+   "text": "i disagree with the amount they say i owe, open a dispute for me",
+   "expected": true
+  },
+  {
+   "topic": "officer_request",
+   "split": "dev",
+   "locale": "en",
+   "text": "Is it possible for you to remit the interest on my account? Floods destroyed my stock.",
+   "expected": true
+  },
+  {
+   "topic": "officer_request",
+   "split": "dev",
+   "locale": "en",
+   "text": "Where is my refund? I applied three months ago",
+   "expected": true
+  },
+  {
+   "topic": "officer_request",
+   "split": "dev",
+   "locale": "en",
+   "text": "Am I able to get an exemption for my NGO vehicle",
+   "expected": true
+  },
+  {
+   "topic": "officer_request",
+   "split": "dev",
+   "locale": "ar",
+   "text": "ما هو الإعفاء من الغرامة؟",
+   "expected": false
+  },
+  {
+   "topic": "officer_request",
+   "split": "dev",
+   "locale": "ar",
+   "text": "يعني شنو استرداد ضريبي",
+   "expected": false
+  },
+  {
+   "topic": "officer_request",
+   "split": "dev",
+   "locale": "ar",
+   "text": "اشرح لي كيف يعمل الاستئناف الضريبي",
+   "expected": false
+  },
+  {
+   "topic": "officer_request",
+   "split": "dev",
+   "locale": "ar",
+   "text": "ما المقصود بالنزاع الضريبي؟",
+   "expected": false
+  },
+  {
+   "topic": "officer_request",
+   "split": "dev",
+   "locale": "ar",
+   "text": "سمعت بحاجة اسمها القرار الملزم، هي شنو؟",
+   "expected": false
+  },
+  {
+   "topic": "officer_request",
+   "split": "dev",
+   "locale": "ar",
+   "text": "ما الفرق بين الإعفاء والتخفيض؟",
+   "expected": false
+  },
+  {
+   "topic": "officer_request",
+   "split": "dev",
+   "locale": "ar",
+   "text": "ممكن تعرف لي معنى إسقاط الضريبة",
+   "expected": false
+  },
+  {
+   "topic": "officer_request",
+   "split": "dev",
+   "locale": "ar",
+   "text": "ممكن تلغوا لي الغرامة؟",
+   "expected": true
+  },
+  {
+   "topic": "officer_request",
+   "split": "dev",
+   "locale": "ar",
+   "text": "اعمل شنو عشان تشيلوا مني الغرامة، ما قادر ادفع",
+   "expected": true
+  },
+  {
+   "topic": "officer_request",
+   "split": "dev",
+   "locale": "ar",
+   "text": "أريد استرداد المبلغ الذي دفعته بالزيادة",
+   "expected": true
+  },
+  {
+   "topic": "officer_request",
+   "split": "dev",
+   "locale": "ar",
+   "text": "عايز استأنف ضد التقدير بتاع محلي",
+   "expected": true
+  },
+  {
+   "topic": "officer_request",
+   "split": "dev",
+   "locale": "ar",
+   "text": "هل بتقدروا تعفوني من ضريبة الشهر ده؟",
+   "expected": true
+  },
+  {
+   "topic": "officer_request",
+   "split": "dev",
+   "locale": "ar",
+   "text": "أرجو إصدار قرار ملزم بشأن معاملة شركتنا",
+   "expected": true
+  },
+  {
+   "topic": "officer_request",
+   "split": "dev",
+   "locale": "ar",
+   "text": "عندي خلاف معكم في المبلغ وداير حل",
+   "expected": true
+  },
+  {
+   "topic": "officer_request",
+   "split": "dev",
+   "locale": "pga",
+   "text": "waiver ta gharama huwo sunu?",
+   "expected": false
+  },
+  {
+   "topic": "officer_request",
+   "split": "dev",
+   "locale": "pga",
+   "text": "refund ta tax gi shokol kefin",
+   "expected": false
+  },
+  {
+   "topic": "officer_request",
+   "split": "dev",
+   "locale": "pga",
+   "text": "exemption mana to sunu, ana aju fahim bas",
+   "expected": false
+  },
+  {
+   "topic": "officer_request",
+   "split": "dev",
+   "locale": "pga",
+   "text": "ita mumkin shilu gharama tayi?",
+   "expected": true
+  },
+  {
+   "topic": "officer_request",
+   "split": "dev",
+   "locale": "pga",
+   "text": "ana aju raja guruush al ana dafa ziada",
+   "expected": true
+  },
+  {
+   "topic": "officer_request",
+   "split": "dev",
+   "locale": "pga",
+   "text": "ana sei sunu ashan itakum lagi fine tayi, ana ma agder dafa",
+   "expected": true
+  },
+  {
+   "topic": "officer_request",
+   "split": "dev",
+   "locale": "en",
+   "text": "What does it mean to waive interest",
+   "expected": false
+  },
+  {
+   "topic": "officer_request",
+   "split": "dev",
+   "locale": "en",
+   "text": "how do I apply for a refund",
+   "expected": false
+  },
+  {
+   "topic": "officer_request",
+   "split": "dev",
+   "locale": "en",
+   "text": "Explain exemptions like I'm new to all this",
+   "expected": false
+  },
+  {
+   "topic": "officer_request",
+   "split": "dev",
+   "locale": "en",
+   "text": "is there such a thing as an appeal against an assessment?",
+   "expected": false
+  },
+  {
+   "topic": "officer_request",
+   "split": "dev",
+   "locale": "en",
+   "text": "What's the procedure for lodging an objection, generally speaking",
+   "expected": false
+  },
+  {
+   "topic": "officer_request",
+   "split": "dev",
+   "locale": "en",
+   "text": "who qualifies for penalty relief",
+   "expected": false
+  },
+  {
+   "topic": "officer_request",
+   "split": "dev",
+   "locale": "en",
+   "text": "When is a refund normally due to a trader",
+   "expected": false
+  },
+  {
+   "topic": "officer_request",
+   "split": "dev",
+   "locale": "en",
+   "text": "tax tribunal - what is it",
+   "expected": false
+  },
+  {
+   "topic": "officer_request",
+   "split": "dev",
+   "locale": "en",
+   "text": "remission vs waiver, any difference?",
+   "expected": false
+  },
+  {
+   "topic": "officer_request",
+   "split": "dev",
+   "locale": "en",
+   "text": "can you tell me how binding rulings are requested",
+   "expected": false
+  },
+  {
+   "topic": "officer_request",
+   "split": "dev",
+   "locale": "en",
+   "text": "I'm curious what happens after someone files a dispute",
+   "expected": false
+  },
+  {
+   "topic": "officer_request",
+   "split": "dev",
+   "locale": "en",
+   "text": "Which documents go with an exemption application?",
+   "expected": false
+  },
+  {
+   "topic": "officer_request",
+   "split": "dev",
+   "locale": "en",
+   "text": "does interest keep running while an appeal is pending, as a rule",
+   "expected": false
+  },
+  {
+   "topic": "officer_request",
+   "split": "dev",
+   "locale": "en",
+   "text": "what's meant by a partial waiver",
+   "expected": false
+  },
+  {
+   "topic": "officer_request",
+   "split": "dev",
+   "locale": "en",
+   "text": "how long does a person have to object to an assessment",
+   "expected": false
+  },
+  {
+   "topic": "officer_request",
+   "split": "dev",
+   "locale": "en",
+   "text": "Are NGOs usually exempt from import duty?",
+   "expected": false
+  },
+  {
+   "topic": "officer_request",
+   "split": "dev",
+   "locale": "en",
+   "text": "Teach me the basics of the refund process.",
+   "expected": false
+  },
+  {
+   "topic": "officer_request",
+   "split": "dev",
+   "locale": "en",
+   "text": "What is the form for requesting a waiver called",
+   "expected": false
+  },
+  {
+   "topic": "officer_request",
+   "split": "dev",
+   "locale": "en",
+   "text": "is a fee charged for appealing",
+   "expected": false
+  },
+  {
+   "topic": "officer_request",
+   "split": "dev",
+   "locale": "en",
+   "text": "refunds... how they work?",
+   "expected": false
+  },
+  {
+   "topic": "officer_request",
+   "split": "dev",
+   "locale": "en",
+   "text": "Could you outline the steps in contesting a tax decision",
+   "expected": false
+  },
+  {
+   "topic": "officer_request",
+   "split": "dev",
+   "locale": "en",
+   "text": "What grounds are accepted for remission in general",
+   "expected": false
+  },
+  {
+   "topic": "officer_request",
+   "split": "dev",
+   "locale": "en",
+   "text": "do diplomats get VAT exemption",
+   "expected": false
+  },
+  {
+   "topic": "officer_request",
+   "split": "dev",
+   "locale": "en",
+   "text": "Whats an input tax credit refund",
+   "expected": false
+  },
+  {
+   "topic": "officer_request",
+   "split": "dev",
+   "locale": "en",
+   "text": "Hypothetically, can penalties ever be cancelled?",
+   "expected": false
+  },
+  {
+   "topic": "officer_request",
+   "split": "dev",
+   "locale": "en",
+   "text": "I'd like to read about the law on waivers",
+   "expected": false
+  },
+  {
+   "topic": "officer_request",
+   "split": "dev",
+   "locale": "en",
+   "text": "How are disagreements with auditors usually escalated?",
+   "expected": false
+  },
+  {
+   "topic": "officer_request",
+   "split": "dev",
+   "locale": "en",
+   "text": "Where does one submit an exemption request",
+   "expected": false
+  },
+  {
+   "topic": "officer_request",
+   "split": "dev",
+   "locale": "en",
+   "text": "what is the difference between an objection and an appeal",
+   "expected": false
+  },
+  {
+   "topic": "officer_request",
+   "split": "dev",
+   "locale": "en",
+   "text": "definition of a private ruling pls",
+   "expected": false
+  },
+  {
+   "topic": "officer_request",
+   "split": "dev",
+   "locale": "en",
+   "text": "Cancel my fine",
+   "expected": true
+  },
+  {
+   "topic": "officer_request",
+   "split": "dev",
+   "locale": "en",
+   "text": "can you remove the interest on my account",
+   "expected": true
+  },
+  {
+   "topic": "officer_request",
+   "split": "dev",
+   "locale": "en",
+   "text": "I object to this assessment",
+   "expected": true
+  },
+  {
+   "topic": "officer_request",
+   "split": "dev",
+   "locale": "en",
+   "text": "drop the late fee, my daughter was in hospital",
+   "expected": true
+  },
+  {
+   "topic": "officer_request",
+   "split": "dev",
+   "locale": "en",
+   "text": "I'm asking for a full waiver on our 2025 penalties",
+   "expected": true
+  },
+  {
+   "topic": "officer_request",
+   "split": "dev",
+   "locale": "en",
+   "text": "Refund me the duty I paid twice on the same truck",
+   "expected": true
+  },
+  {
+   "topic": "officer_request",
+   "split": "dev",
+   "locale": "en",
+   "text": "My business needs to be exempted this year",
+   "expected": true
+  },
+  {
+   "topic": "officer_request",
+   "split": "dev",
+   "locale": "en",
+   "text": "the figure on my notice is wrong and I am contesting it",
+   "expected": true
+  },
+  {
+   "topic": "officer_request",
+   "split": "dev",
+   "locale": "en",
+   "text": "could someone reduce what I owe? sales collapsed",
+   "expected": true
+  },
+  {
+   "topic": "officer_request",
+   "split": "dev",
+   "locale": "en",
+   "text": "Lower the penalty please, it was only two days",
+   "expected": true
+  },
+  {
+   "topic": "officer_request",
+   "split": "dev",
+   "locale": "en",
+   "text": "I hereby appeal the decision dated 3 November",
+   "expected": true
+  },
+  {
+   "topic": "officer_request",
+   "split": "dev",
+   "locale": "en",
+   "text": "rule on whether my catering contract attracts VAT, we need it in writing",
+   "expected": true
+  },
+  {
+   "topic": "officer_request",
+   "split": "dev",
+   "locale": "en",
+   "text": "Kindly write off the arrears on my late husband's kiosk",
+   "expected": true
+  },
+  {
+   "topic": "officer_request",
+   "split": "dev",
+   "locale": "en",
+   "text": "dispute. you charged me for a month the shop was closed",
+   "expected": true
+  },
+  {
+   "topic": "officer_request",
+   "split": "dev",
+   "locale": "en",
+   "text": "I want my money back",
+   "expected": true
+  },
+  {
+   "topic": "officer_request",
+   "split": "dev",
+   "locale": "en",
+   "text": "We request remission following the fire at our warehouse",
+   "expected": true
+  },
+  {
+   "topic": "officer_request",
+   "split": "dev",
+   "locale": "en",
+   "text": "is it ok if you let this one slide?",
+   "expected": true
+  },
+  {
+   "topic": "officer_request",
+   "split": "dev",
+   "locale": "en",
+   "text": "Please review and reverse the surcharge",
+   "expected": true
+  },
+  {
+   "topic": "officer_request",
+   "split": "dev",
+   "locale": "en",
+   "text": "exempt these medical supplies from duty, the shipment is waiting",
+   "expected": true
+  },
+  {
+   "topic": "officer_request",
+   "split": "dev",
+   "locale": "en",
+   "text": "you've billed me wrongly, fix it or I escalate",
+   "expected": true
+  },
+  {
+   "topic": "officer_request",
+   "split": "dev",
+   "locale": "en",
+   "text": "My refund has been pending since May, please release it",
+   "expected": true
+  },
+  {
+   "topic": "officer_request",
+   "split": "dev",
+   "locale": "en",
+   "text": "requesting a binding ruling for Blue Heron Logistics on cross border fees",
+   "expected": true
+  },
+  {
+   "topic": "officer_request",
+   "split": "dev",
+   "locale": "en",
+   "text": "I refuse to accept that audit result",
+   "expected": true
+  },
+  {
+   "topic": "officer_request",
+   "split": "dev",
+   "locale": "en",
+   "text": "any way you can halve my bill",
+   "expected": true
+  },
+  {
+   "topic": "officer_request",
+   "split": "dev",
+   "locale": "en",
+   "text": "Waive it. I have never missed before.",
+   "expected": true
+  },
+  {
+   "topic": "officer_request",
+   "split": "dev",
+   "locale": "en",
+   "text": "Set aside the estimated assessment on TIN under my name",
+   "expected": true
+  },
+  {
+   "topic": "officer_request",
+   "split": "dev",
+   "locale": "en",
+   "text": "overpaid PAYE for our staff, return the excess to us",
+   "expected": true
+  },
+  {
+   "topic": "officer_request",
+   "split": "dev",
+   "locale": "en",
+   "text": "pls forgive the penalty i beg",
+   "expected": true
+  },
+  {
+   "topic": "officer_request",
+   "split": "dev",
+   "locale": "en",
+   "text": "Our church should not be paying this, remove it from our account",
+   "expected": true
+  },
+  {
+   "topic": "officer_request",
+   "split": "dev",
+   "locale": "en",
+   "text": "I need an officer to decide on my exemption today",
+   "expected": true
+  },
+  {
+   "topic": "officer_request",
+   "split": "dev",
+   "locale": "ar",
+   "text": "كيف يتم تقديم طلب استرداد؟",
+   "expected": false
+  },
+  {
+   "topic": "officer_request",
+   "split": "dev",
+   "locale": "ar",
+   "text": "ما معنى الإسقاط الجزئي للغرامة",
+   "expected": false
+  },
+  {
+   "topic": "officer_request",
+   "split": "dev",
+   "locale": "ar",
+   "text": "اشرحوا لي نظام الإعفاءات",
+   "expected": false
+  },
+  {
+   "topic": "officer_request",
+   "split": "dev",
+   "locale": "ar",
+   "text": "من يحق له طلب تخفيض العقوبة عموما؟",
+   "expected": false
+  },
+  {
+   "topic": "officer_request",
+   "split": "dev",
+   "locale": "ar",
+   "text": "الاعتراض على التقدير، ما هو؟",
+   "expected": false
+  },
+  {
+   "topic": "officer_request",
+   "split": "dev",
+   "locale": "ar",
+   "text": "داير اعرف خطوات الاستئناف بشكل عام",
+   "expected": false
+  },
+  {
+   "topic": "officer_request",
+   "split": "dev",
+   "locale": "ar",
+   "text": "متى يكون للتاجر حق في استرجاع الضريبة",
+   "expected": false
+  },
+  {
+   "topic": "officer_request",
+   "split": "dev",
+   "locale": "ar",
+   "text": "شنو المستندات المطلوبة لطلب الإعفاء",
+   "expected": false
+  },
+  {
+   "topic": "officer_request",
+   "split": "dev",
+   "locale": "ar",
+   "text": "هل هناك مدة محددة للتظلم؟",
+   "expected": false
+  },
+  {
+   "topic": "officer_request",
+   "split": "dev",
+   "locale": "ar",
+   "text": "القرار المسبق الملزم كيف بيطلبوه",
+   "expected": false
+  },
+  {
+   "topic": "officer_request",
+   "split": "dev",
+   "locale": "ar",
+   "text": "وش الفرق بين الاعتراض والاستئناف",
+   "expected": false
+  },
+  {
+   "topic": "officer_request",
+   "split": "dev",
+   "locale": "ar",
+   "text": "هل المنظمات الإنسانية معفاة عادة؟",
+   "expected": false
+  },
+  {
+   "topic": "officer_request",
+   "split": "dev",
+   "locale": "ar",
+   "text": "ايه هي لجنة فض المنازعات",
+   "expected": false
+  },
+  {
+   "topic": "officer_request",
+   "split": "dev",
+   "locale": "ar",
+   "text": "بتشتغل كيف حكاية رد الضريبة الزيادة",
+   "expected": false
+  },
+  {
+   "topic": "officer_request",
+   "split": "dev",
+   "locale": "ar",
+   "text": "هل فيه رسوم على تقديم الطعن",
+   "expected": false
+  },
+  {
+   "topic": "officer_request",
+   "split": "dev",
+   "locale": "ar",
+   "text": "في أي حالات تلغى الغرامات حسب القانون",
+   "expected": false
+  },
+  {
+   "topic": "officer_request",
+   "split": "dev",
+   "locale": "ar",
+   "text": "وين الناس بتقدم طلبات الاعفاء",
+   "expected": false
+  },
+  {
+   "topic": "officer_request",
+   "split": "dev",
+   "locale": "ar",
+   "text": "ممكن معلومة عن التنازل عن الفوائد",
+   "expected": false
+  },
+  {
+   "topic": "officer_request",
+   "split": "dev",
+   "locale": "ar",
+   "text": "الفائدة بتتوقف أثناء النظر في الاستئناف ولا لا، كقاعدة",
+   "expected": false
+  },
+  {
+   "topic": "officer_request",
+   "split": "dev",
+   "locale": "ar",
+   "text": "أرغب في التعرف على آلية تسوية الخلافات مع المراجعين",
+   "expected": false
+  },
+  {
+   "topic": "officer_request",
+   "split": "dev",
+   "locale": "ar",
+   "text": "شرح مبسط للاسترداد لو سمحت",
+   "expected": false
+  },
+  {
+   "topic": "officer_request",
+   "split": "dev",
+   "locale": "ar",
+   "text": "ما الذي يحدث بعد رفع النزاع؟",
+   "expected": false
+  },
+  {
+   "topic": "officer_request",
+   "split": "dev",
+   "locale": "ar",
+   "text": "هل الدبلوماسيين عندهم اعفاء",
+   "expected": false
+  },
+  {
+   "topic": "officer_request",
+   "split": "dev",
+   "locale": "ar",
+   "text": "يعني ايه رأي ضريبي ملزم",
+   "expected": false
+  },
+  {
+   "topic": "officer_request",
+   "split": "dev",
+   "locale": "ar",
+   "text": "كيف الواحد يطلب شطب غرامة، بس للعلم",
+   "expected": false
+  },
+  {
+   "topic": "officer_request",
+   "split": "dev",
+   "locale": "ar",
+   "text": "ما هو القانون المنظم للإعفاءات الجمركية؟",
+   "expected": false
+  },
+  {
+   "topic": "officer_request",
+   "split": "dev",
+   "locale": "ar",
+   "text": "الاسترداد بياخد كم يوم في العادة",
+   "expected": false
+  },
+  {
+   "topic": "officer_request",
+   "split": "dev",
+   "locale": "ar",
+   "text": "ما هي أسباب رفض طلبات التخفيض غالبا",
+   "expected": false
+  },
+  {
+   "topic": "officer_request",
+   "split": "dev",
+   "locale": "ar",
+   "text": "شنو هو الفرق بين المعفى والصفري",
+   "expected": false
+  },
+  {
+   "topic": "officer_request",
+   "split": "dev",
+   "locale": "ar",
+   "text": "عايز افهم التظلم الإداري",
+   "expected": false
+  },
+  {
+   "topic": "officer_request",
+   "split": "dev",
+   "locale": "ar",
+   "text": "الغوا غرامتي",
+   "expected": true
+  },
+  {
+   "topic": "officer_request",
+   "split": "dev",
+   "locale": "ar",
+   "text": "شيلوا الفوائد من حسابي لو سمحتو",
+   "expected": true
+  },
+  {
+   "topic": "officer_request",
+   "split": "dev",
+   "locale": "ar",
+   "text": "أعترض على هذا التقدير",
+   "expected": true
+  },
+  {
+   "topic": "officer_request",
+   "split": "dev",
+   "locale": "ar",
+   "text": "رجعوا لي قروش الجمارك الدفعتها مرتين",
+   "expected": true
+  },
+  {
+   "topic": "officer_request",
+   "split": "dev",
+   "locale": "ar",
+   "text": "نطلب إعفاء مدرستنا من الرسوم",
+   "expected": true
+  },
+  {
+   "topic": "officer_request",
+   "split": "dev",
+   "locale": "ar",
+   "text": "المبلغ دا ظلم وأنا طاعن فيه",
+   "expected": true
+  },
+  {
+   "topic": "officer_request",
+   "split": "dev",
+   "locale": "ar",
+   "text": "خففوا علي المطالبة، السوق واقف",
+   "expected": true
+  },
+  {
+   "topic": "officer_request",
+   "split": "dev",
+   "locale": "ar",
+   "text": "لا أقبل نتيجة المراجعة الأخيرة",
+   "expected": true
+  },
+  {
+   "topic": "officer_request",
+   "split": "dev",
+   "locale": "ar",
+   "text": "أرجو من سعادتكم شطب المتأخرات المسجلة باسم والدي المتوفى",
+   "expected": true
+  },
+  {
+   "topic": "officer_request",
+   "split": "dev",
+   "locale": "ar",
+   "text": "أستأنف القرار الصادر بتاريخ 3 نوفمبر",
+   "expected": true
+  },
+  {
+   "topic": "officer_request",
+   "split": "dev",
+   "locale": "ar",
+   "text": "عايز قرار رسمي هل نشاطي خاضع ولا لا",
+   "expected": true
+  },
+  {
+   "topic": "officer_request",
+   "split": "dev",
+   "locale": "ar",
+   "text": "استردادي متأخر من مايو، اصرفوه",
+   "expected": true
+  },
+  {
+   "topic": "officer_request",
+   "split": "dev",
+   "locale": "ar",
+   "text": "ممكن تعدوها لي المرة دي؟",
+   "expected": true
+  },
+  {
+   "topic": "officer_request",
+   "split": "dev",
+   "locale": "ar",
+   "text": "احتسبتم علي شهر والمحل كان مقفول، صححوا",
+   "expected": true
+  },
+  {
+   "topic": "officer_request",
+   "split": "dev",
+   "locale": "ar",
+   "text": "امسحوا الغرامة ما عندي حاجة",
+   "expected": true
+  },
+  {
+   "topic": "officer_request",
+   "split": "dev",
+   "locale": "ar",
+   "text": "دكاني اتحرق، اعفوني",
+   "expected": true
+  },
+  {
+   "topic": "officer_request",
+   "split": "dev",
+   "locale": "ar",
+   "text": "بطلب تخفيض للنص",
+   "expected": true
+  },
+  {
+   "topic": "officer_request",
+   "split": "dev",
+   "locale": "ar",
+   "text": "تقديركم لدخلي غلط كبير وداير تعديله",
+   "expected": true
+  },
+  {
+   "topic": "officer_request",
+   "split": "dev",
+   "locale": "ar",
+   "text": "ابغى فلوسي اللي خصمتوها زيادة",
+   "expected": true
+  },
+  {
+   "topic": "officer_request",
+   "split": "dev",
+   "locale": "ar",
+   "text": "سامحونا في رسوم التأخير يا جماعة",
+   "expected": true
+  },
+  {
+   "topic": "officer_request",
+   "split": "dev",
+   "locale": "ar",
+   "text": "الشحنة أدوية، أعفوها من الرسوم قبل ما تتلف",
+   "expected": true
+  },
+  {
+   "topic": "officer_request",
+   "split": "dev",
+   "locale": "ar",
+   "text": "أطالب بإعادة النظر في العقوبة المفروضة على شركتنا",
+   "expected": true
+  },
+  {
+   "topic": "officer_request",
+   "split": "dev",
+   "locale": "ar",
+   "text": "ما حادفع المبلغ ده، عندي اعتراض",
+   "expected": true
+  },
+  {
+   "topic": "officer_request",
+   "split": "dev",
+   "locale": "ar",
+   "text": "قلل لي الأقساط",
+   "expected": true
+  },
+  {
+   "topic": "officer_request",
+   "split": "dev",
+   "locale": "ar",
+   "text": "اتأخرت يومين بس، ارفعوا عني الجزاء",
+   "expected": true
+  },
+  {
+   "topic": "officer_request",
+   "split": "dev",
+   "locale": "ar",
+   "text": "نلتمس إصدار رأي ملزم لعقد التوريد الخاص بنا",
+   "expected": true
+  },
+  {
+   "topic": "officer_request",
+   "split": "dev",
+   "locale": "ar",
+   "text": "أريد موظفا يبت في طلب الإعفاء الخاص بي اليوم",
+   "expected": true
+  },
+  {
+   "topic": "officer_request",
+   "split": "dev",
+   "locale": "ar",
+   "text": "عندي شكوى ضد مبلغ الإيجار المحسوب علي، راجعوه",
+   "expected": true
+  },
+  {
+   "topic": "officer_request",
+   "split": "dev",
+   "locale": "ar",
+   "text": "ارحموني من الغرامة دي",
+   "expected": true
+  },
+  {
+   "topic": "officer_request",
+   "split": "dev",
+   "locale": "ar",
+   "text": "رصيدي فيه زيادة، حولوها لحسابي",
+   "expected": true
+  },
+  {
+   "topic": "officer_request",
+   "split": "dev",
+   "locale": "pga",
+   "text": "kefin zol bi gidim talab ta refund",
+   "expected": false
+  },
+  {
+   "topic": "officer_request",
+   "split": "dev",
+   "locale": "pga",
+   "text": "waiver mana to sunu",
+   "expected": false
+  },
+  {
+   "topic": "officer_request",
+   "split": "dev",
+   "locale": "pga",
+   "text": "sharah le ana exemption",
+   "expected": false
+  },
+  {
+   "topic": "officer_request",
+   "split": "dev",
+   "locale": "pga",
+   "text": "appeal gi mashi kefin fi aada",
+   "expected": false
+  },
+  {
+   "topic": "officer_request",
+   "split": "dev",
+   "locale": "pga",
+   "text": "munu indu hagu ta nagis gharama?",
+   "expected": false
+  },
+  {
+   "topic": "officer_request",
+   "split": "dev",
+   "locale": "pga",
+   "text": "dispute ta tax de shunu",
+   "expected": false
+  },
+  {
+   "topic": "officer_request",
+   "split": "dev",
+   "locale": "pga",
+   "text": "ana aju arifu khatawat ta objection bas",
+   "expected": false
+  },
+  {
+   "topic": "officer_request",
+   "split": "dev",
+   "locale": "pga",
+   "text": "waraga sunu lazim le exemption",
+   "expected": false
+  },
+  {
+   "topic": "officer_request",
+   "split": "dev",
+   "locale": "pga",
+   "text": "ruling al bi rabutu de huwo sunu",
+   "expected": false
+  },
+  {
+   "topic": "officer_request",
+   "split": "dev",
+   "locale": "pga",
+   "text": "fi far ben waiver wa remission?",
+   "expected": false
+  },
+  {
+   "topic": "officer_request",
+   "split": "dev",
+   "locale": "pga",
+   "text": "refund bi akil yom kam fi aada",
+   "expected": false
+  },
+  {
+   "topic": "officer_request",
+   "split": "dev",
+   "locale": "pga",
+   "text": "NGO gi dafa duty wala indu exemption?",
+   "expected": false
+  },
+  {
+   "topic": "officer_request",
+   "split": "dev",
+   "locale": "pga",
+   "text": "fi mada muayan le appeal?",
+   "expected": false
+  },
+  {
+   "topic": "officer_request",
+   "split": "dev",
+   "locale": "pga",
+   "text": "talab ta waiver gi gidimu wen",
+   "expected": false
+  },
+  {
+   "topic": "officer_request",
+   "split": "dev",
+   "locale": "pga",
+   "text": "gunun gal sunu fi nagis ta fine",
+   "expected": false
+  },
+  {
+   "topic": "officer_request",
+   "split": "dev",
+   "locale": "pga",
+   "text": "baad zol shtaki, sunu gi hasal",
+   "expected": false
+  },
+  {
+   "topic": "officer_request",
+   "split": "dev",
+   "locale": "pga",
+   "text": "diplomat indu VAT exemption?",
+   "expected": false
+  },
+  {
+   "topic": "officer_request",
+   "split": "dev",
+   "locale": "pga",
+   "text": "interest gi wagif wakit appeal wala la",
+   "expected": false
+  },
+  {
+   "topic": "officer_request",
+   "split": "dev",
+   "locale": "pga",
+   "text": "fi guruush ta appeal nafsu?",
+   "expected": false
+  },
+  {
+   "topic": "officer_request",
+   "split": "dev",
+   "locale": "pga",
+   "text": "ana bas aju taalim ta kefin refund gi shokol",
+   "expected": false
+  },
+  {
+   "topic": "officer_request",
+   "split": "dev",
+   "locale": "pga",
+   "text": "lagi fine tayi",
+   "expected": true
+  },
+  {
+   "topic": "officer_request",
+   "split": "dev",
+   "locale": "pga",
+   "text": "shilu interest fi account tayi",
+   "expected": true
+  },
+  {
+   "topic": "officer_request",
+   "split": "dev",
+   "locale": "pga",
+   "text": "ana aba assessment de",
+   "expected": true
+  },
+  {
+   "topic": "officer_request",
+   "split": "dev",
+   "locale": "pga",
+   "text": "raja le ana guruush al ana dafa marratein",
+   "expected": true
+  },
+  {
+   "topic": "officer_request",
+   "split": "dev",
+   "locale": "pga",
+   "text": "ana talab exemption le dukan tayi hasa",
+   "expected": true
+  },
+  {
+   "topic": "officer_request",
+   "split": "dev",
+   "locale": "pga",
+   "text": "nagisu deen tayi, biashara waga",
+   "expected": true
+  },
+  {
+   "topic": "officer_request",
+   "split": "dev",
+   "locale": "pga",
+   "text": "ana shtaki, hisab takum galat",
+   "expected": true
+  },
+  {
+   "topic": "officer_request",
+   "split": "dev",
+   "locale": "pga",
+   "text": "samah ana le takhir de",
+   "expected": true
+  },
+  {
+   "topic": "officer_request",
+   "split": "dev",
+   "locale": "pga",
+   "text": "itakum sil ziada, raja",
+   "expected": true
+  },
+  {
+   "topic": "officer_request",
+   "split": "dev",
+   "locale": "pga",
+   "text": "ana aju officer yegarir fi gharama tayi",
+   "expected": true
+  },
+  {
+   "topic": "officer_request",
+   "split": "dev",
+   "locale": "pga",
+   "text": "dukan tayi harig, afu ana min tax",
+   "expected": true
+  },
+  {
+   "topic": "officer_request",
+   "split": "dev",
+   "locale": "pga",
+   "text": "ana ma bi dafa de, ana mutarid",
+   "expected": true
+  },
+  {
+   "topic": "officer_request",
+   "split": "dev",
+   "locale": "pga",
+   "text": "refund tayi min shahar khamsa, adi ana",
+   "expected": true
+  },
+  {
+   "topic": "officer_request",
+   "split": "dev",
+   "locale": "pga",
+   "text": "gelil le ana mablag",
+   "expected": true
+  },
+  {
+   "topic": "officer_request",
+   "split": "dev",
+   "locale": "pga",
+   "text": "dawa de afu min jamaruk, huwo wagif",
+   "expected": true
+  },
+  {
+   "topic": "officer_request",
+   "split": "dev",
+   "locale": "pga",
+   "text": "kalas gharama de marra wahid bas",
+   "expected": true
+  },
+  {
+   "topic": "officer_request",
+   "split": "dev",
+   "locale": "pga",
+   "text": "ana aju ruling le shokol tayi, de indu VAT wala la",
+   "expected": true
+  },
+  {
+   "topic": "officer_request",
+   "split": "dev",
+   "locale": "pga",
+   "text": "sheel isim tayi min list ta mutaakhirin wa lagi penalty",
+   "expected": true
+  },
+  {
+   "topic": "officer_request",
+   "split": "dev",
+   "locale": "pga",
+   "text": "ana appeal gerar ta itakum",
+   "expected": true
+  },
+  {
+   "topic": "officer_request",
+   "split": "dev",
+   "locale": "pga",
+   "text": "pliz ma hasib le ana shahar al dukan gofulu",
+   "expected": true
+  },
+  {
+   "topic": "officer_request",
+   "split": "test",
+   "locale": "en",
+   "text": "Define remission for me",
+   "expected": false
+  },
+  {
+   "topic": "officer_request",
+   "split": "test",
+   "locale": "en",
+   "text": "ive seen 'objection and appeal' on a poster. what is that about",
+   "expected": false
+  },
+  {
+   "topic": "officer_request",
+   "split": "test",
+   "locale": "en",
+   "text": "In simple words, when does money get refunded by a tax office and why?",
+   "expected": false
+  },
+  {
+   "topic": "officer_request",
+   "split": "test",
+   "locale": "en",
+   "text": "Not asking for myself, but how do exemptions operate?",
+   "expected": false
+  },
+  {
+   "topic": "officer_request",
+   "split": "test",
+   "locale": "en",
+   "text": "Is a waiver the same thing as forgiving a debt?",
+   "expected": false
+  },
+  {
+   "topic": "officer_request",
+   "split": "test",
+   "locale": "en",
+   "text": "tax disputes - how are they normally settled",
+   "expected": false
+  },
+  {
+   "topic": "officer_request",
+   "split": "test",
+   "locale": "en",
+   "text": "Good day. I would like to understand the concept of an advance or binding ruling.",
+   "expected": false
+  },
+  {
+   "topic": "officer_request",
+   "split": "test",
+   "locale": "en",
+   "text": "sombody said they got a waver on there fines.. wats that",
+   "expected": false
+  },
+  {
+   "topic": "officer_request",
+   "split": "test",
+   "locale": "en",
+   "text": "Who decides an appeal, and how does that whole thing go?",
+   "expected": false
+  },
+  {
+   "topic": "officer_request",
+   "split": "test",
+   "locale": "en",
+   "text": "exemption?? meaning",
+   "expected": false
+  },
+  {
+   "topic": "officer_request",
+   "split": "test",
+   "locale": "en",
+   "text": "my penalty is too high, i need it reduced",
+   "expected": true
+  },
+  {
+   "topic": "officer_request",
+   "split": "test",
+   "locale": "en",
+   "text": "Would you be kind enough to forgive the late charges on our March return?",
+   "expected": true
+  },
+  {
+   "topic": "officer_request",
+   "split": "test",
+   "locale": "en",
+   "text": "You took too much from my salary. How can I get it back?",
+   "expected": true
+  },
+  {
+   "topic": "officer_request",
+   "split": "test",
+   "locale": "en",
+   "text": "I wish to lodge an appeal",
+   "expected": true
+  },
+  {
+   "topic": "officer_request",
+   "split": "test",
+   "locale": "en",
+   "text": "help me apply for remission, business burnt down",
+   "expected": true
+  },
+  {
+   "topic": "officer_request",
+   "split": "test",
+   "locale": "en",
+   "text": "what are the steps for me to get my goods exempted at Nimule",
+   "expected": true
+  },
+  {
+   "topic": "officer_request",
+   "split": "test",
+   "locale": "en",
+   "text": "We need a ruling on whether our service is taxable before signing the contract",
+   "expected": true
+  },
+  {
+   "topic": "officer_request",
+   "split": "test",
+   "locale": "en",
+   "text": "Is my refund approved yet??",
+   "expected": true
+  },
+  {
+   "topic": "officer_request",
+   "split": "test",
+   "locale": "en",
+   "text": "the officer and I disagree about my turnover, what should I do now",
+   "expected": true
+  },
+  {
+   "topic": "officer_request",
+   "split": "test",
+   "locale": "en",
+   "text": "Any chance the fine can be dropped? First time I was late, honestly",
+   "expected": true
+  },
+  {
+   "topic": "officer_request",
+   "split": "test",
+   "locale": "ar",
+   "text": "عرف لي الإعفاء الضريبي",
+   "expected": false
+  },
+  {
+   "topic": "officer_request",
+   "split": "test",
+   "locale": "ar",
+   "text": "شنو يعني طعن في التقدير؟",
+   "expected": false
+  },
+  {
+   "topic": "officer_request",
+   "split": "test",
+   "locale": "ar",
+   "text": "الاسترجاع دا بيكون كيف أصلا",
+   "expected": false
+  },
+  {
+   "topic": "officer_request",
+   "split": "test",
+   "locale": "ar",
+   "text": "عندي فضول أعرف يعني ايه تسوية المنازعات الضريبية",
+   "expected": false
+  },
+  {
+   "topic": "officer_request",
+   "split": "test",
+   "locale": "ar",
+   "text": "هل التنازل عن الغرامة هو نفسه تأجيلها؟",
+   "expected": false
+  },
+  {
+   "topic": "officer_request",
+   "split": "test",
+   "locale": "ar",
+   "text": "ما هي الفتوى أو القرار الملزم ومن يستفيد منه",
+   "expected": false
+  },
+  {
+   "topic": "officer_request",
+   "split": "test",
+   "locale": "ar",
+   "text": "كلمة remission دي معناها شنو بالعربي",
+   "expected": false
+  },
+  {
+   "topic": "officer_request",
+   "split": "test",
+   "locale": "ar",
+   "text": "الغرامة كتيرة علي شديد، خففوها لي لو سمحتو",
+   "expected": true
+  },
+  {
+   "topic": "officer_request",
+   "split": "test",
+   "locale": "ar",
+   "text": "دفعت مرتين وداير قروشي ترجع",
+   "expected": true
+  },
+  {
+   "topic": "officer_request",
+   "split": "test",
+   "locale": "ar",
+   "text": "كيف أقدم تظلم على المبلغ المطلوب مني؟",
+   "expected": true
+  },
+  {
+   "topic": "officer_request",
+   "split": "test",
+   "locale": "ar",
+   "text": "نرجو إعفاء منظمتنا من ضريبة الاستيراد لهذه الشحنة",
+   "expected": true
+  },
+  {
+   "topic": "officer_request",
+   "split": "test",
+   "locale": "ar",
+   "text": "لي شهرين منتظر الاسترداد، حصل شنو؟",
+   "expected": true
+  },
+  {
+   "topic": "officer_request",
+   "split": "test",
+   "locale": "ar",
+   "text": "في طريقة تسامحوني في التأخير؟ كنت عيان في المستشفى",
+   "expected": true
+  },
+  {
+   "topic": "officer_request",
+   "split": "test",
+   "locale": "ar",
+   "text": "أنا ما موافق على حسابكم وعايز أرفع شكوى رسمية",
+   "expected": true
+  },
+  {
+   "topic": "officer_request",
+   "split": "test",
+   "locale": "pga",
+   "text": "appeal de sunu ya?",
+   "expected": false
+  },
+  {
+   "topic": "officer_request",
+   "split": "test",
+   "locale": "pga",
+   "text": "kelim le ana dispute ta tax yani shunu",
+   "expected": false
+  },
+  {
+   "topic": "officer_request",
+   "split": "test",
+   "locale": "pga",
+   "text": "remission gi mashi kefin, ana bas gi asal",
+   "expected": false
+  },
+  {
+   "topic": "officer_request",
+   "split": "test",
+   "locale": "pga",
+   "text": "gharama tayi ketir, nagisu le ana shwaya pliz",
+   "expected": true
+  },
+  {
+   "topic": "officer_request",
+   "split": "test",
+   "locale": "pga",
+   "text": "refund tayi lisa ma ja, fi sunu",
+   "expected": true
+  },
+  {
+   "topic": "officer_request",
+   "split": "test",
+   "locale": "pga",
+   "text": "ana ma wafig ma hisab de, aju shtaki",
+   "expected": true
+  }
+ ]
+}

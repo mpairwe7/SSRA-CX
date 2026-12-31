@@ -29,6 +29,7 @@ def build_knowledge_tools(adapter: KnowledgeCorpusAdapter) -> list[RegisteredToo
             language=str(args.get("language", "en")),
             top_k=int(args.get("top_k", 3)),
             as_of=as_of_date,
+            subject_is_known=bool(args.get("subject_is_known", False)),
         )
         return {
             "snapshot_version": adapter.snapshot_version,
@@ -45,6 +46,7 @@ def build_knowledge_tools(adapter: KnowledgeCorpusAdapter) -> list[RegisteredToo
             "cross_ref_anchors": list(search_res.cross_ref_anchors),
             "linked_topics": list(search_res.linked_topics),
             "unsourced_topic": search_res.unsourced_topic,
+            "subject_unclear": search_res.subject_unclear,
         }
 
     def _get_section(args: dict[str, Any], _ctx: ToolContext) -> dict[str, Any]:
@@ -92,6 +94,10 @@ def build_knowledge_tools(adapter: KnowledgeCorpusAdapter) -> list[RegisteredToo
                     },
                     "top_k": {"type": "integer", "minimum": 1, "maximum": 10},
                     "as_of": {"type": "string", "pattern": r"^\d{4}-\d{2}-\d{2}$"},
+                    "subject_is_known": {
+                        "type": "boolean",
+                        "description": "True when the conversation is already about tax.",
+                    },
                 },
             },
             output_schema={
@@ -117,6 +123,7 @@ def build_knowledge_tools(adapter: KnowledgeCorpusAdapter) -> list[RegisteredToo
                     "cross_ref_anchors": {"type": "array", "items": {"type": "string"}},
                     "linked_topics": {"type": "array", "items": {"type": "string"}},
                     "unsourced_topic": {"type": "boolean"},
+                    "subject_unclear": {"type": "boolean"},
                 },
             },
             data_classification="PUBLIC",

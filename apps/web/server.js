@@ -2755,7 +2755,27 @@ function renderPwaShellHtml(locale, nonce) {
         ).join("") + "</ol>";
       }
 
+      function renderDutyCard(p, citationCount) {
+        // The figures are samples until OQ-002 closes, so a card without that warning is not shown.
+        if (p.is_estimate !== true || !isFilledText(p.estimated_duty_ssp) || !isFilledText(p.disclaimer)) return "";
+        if (p.estimated_tax_ssp !== undefined || p.withholding_tax_ssp !== undefined || citationCount < 1) return "";
+        return cardHtml(
+          "Customs duty estimate",
+          '<p class="gen-estimate-note">' + escapeHtml(p.disclaimer) + "</p>" +
+            definitionRows([
+              ["HS code", p.hs_code],
+              ["CIF value (USD)", p.cif_value_usd],
+              ["Sample exchange rate (SSP per USD)", p.boss_official_fx_rate_ssp_per_usd],
+              ["Customs value (SSP)", p.customs_value_ssp],
+              ["Sample duty rate (%)", p.duty_rate_percent],
+              ["Estimated duty (SSP)", p.estimated_duty_ssp],
+            ]),
+          "warning",
+        );
+      }
+
       function renderCalculatorCard(p, citationCount) {
+        if (p.calculator_type === "CUSTOMS_DUTY") return renderDutyCard(p, citationCount);
         const hasPaye = p.estimated_tax_ssp !== undefined;
         const hasWht = p.withholding_tax_ssp !== undefined;
         const type = hasWht ? "WHT" : hasPaye ? "PAYE" : null;

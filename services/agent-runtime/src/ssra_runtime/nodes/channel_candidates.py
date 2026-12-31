@@ -12,7 +12,8 @@ import re
 from dataclasses import dataclass
 from typing import Literal
 
-UNVERIFIED_CONTACT = "unverified-sender-contact"
+from ssra_runtime.safety_replies import UNVERIFIED_CONTACT
+
 UNVERIFIED_ACCOUNT = "unverified-collector-account"
 MAX_CANDIDATES = 5
 

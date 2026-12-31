@@ -33,7 +33,7 @@ export const PaymentInstructionsCardPropsSchema = z.object({
 
 export const CalculatorFormPropsSchema = z
   .object({
-    calculator_type: z.enum(["PAYE", "WHT"]).optional(),
+    calculator_type: z.enum(["PAYE", "WHT", "CUSTOMS_DUTY"]).optional(),
     gross_monthly_ssp: z.string().optional(),
     estimated_tax_ssp: z.string().optional(),
     net_monthly_ssp: z.string().optional(),
@@ -44,11 +44,23 @@ export const CalculatorFormPropsSchema = z
     rate_percent: z.string().optional(),
     withholding_tax_ssp: z.string().optional(),
     net_payable_ssp: z.string().optional(),
+    hs_code: z.string().optional(),
+    cif_value_usd: z.string().optional(),
+    boss_official_fx_rate_ssp_per_usd: z.string().optional(),
+    customs_value_ssp: z.string().optional(),
+    duty_rate_percent: z.string().optional(),
+    estimated_duty_ssp: z.string().optional(),
+    disclaimer: z.string().optional(),
     is_estimate: z.literal(true),
   })
   .refine(
     (val) => {
-      if (val.estimated_tax_ssp !== undefined && val.withholding_tax_ssp !== undefined) {
+      const amounts = [val.estimated_tax_ssp, val.withholding_tax_ssp, val.estimated_duty_ssp];
+      if (amounts.filter((amount) => amount !== undefined).length > 1) {
+        return false;
+      }
+      const isDuty = val.calculator_type === "CUSTOMS_DUTY";
+      if (isDuty !== (val.estimated_duty_ssp !== undefined) || (isDuty && !val.disclaimer)) {
         return false;
       }
       if (val.calculator_type === "WHT" && val.estimated_tax_ssp !== undefined) {
@@ -59,7 +71,7 @@ export const CalculatorFormPropsSchema = z
       }
       return true;
     },
-    { message: "CalculatorForm props must not mix PAYE and WHT tax amounts" },
+    { message: "CalculatorForm props must hold one tax amount, and a duty needs its disclaimer" },
   );
 
 export const GuidedJourneyStepSchema = z.object({

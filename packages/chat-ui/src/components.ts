@@ -70,6 +70,19 @@ export function renderGenerativeUICard(
       };
     }
     case "CalculatorForm": {
+      if (p.calculator_type === "CUSTOMS_DUTY") {
+        const duty = escapeHtmlStrict(String(p.estimated_duty_ssp));
+        const hsCode = escapeHtmlStrict(String(p.hs_code ?? ""));
+        const disclaimer = escapeHtmlStrict(String(p.disclaimer));
+        return {
+          mode: "component",
+          componentName: "CalculatorForm",
+          ariaRole: "region",
+          dir,
+          numericFontVariant: "tabular-nums",
+          safeHtml: `<section role="region" aria-label="SSRA Customs Duty Estimate" dir="${dir}" data-component="CalculatorForm" data-numeric="tabular-nums"><span class="badge-estimate">ESTIMATE ONLY</span> Customs duty (HS ${hsCode}): ${duty} SSP<p>${disclaimer}</p></section>`,
+        };
+      }
       const isWht = p.calculator_type === "WHT" || p.withholding_tax_ssp !== undefined;
       const calcType = isWht ? "WHT" : "PAYE";
       const rawTax = isWht ? (p.withholding_tax_ssp ?? "0") : (p.estimated_tax_ssp ?? "0");

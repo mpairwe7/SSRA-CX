@@ -135,9 +135,9 @@
       "tool": "search_knowledge",
       "tier": "T0",
       "description_sha256": "539f197a5bbdf674e17a8407861c8805862489dcbe3504dd6e45c4503f8d7215",
-      "input_schema_sha256": "680e16c66fc455bc6668506be1450b028dc4e302d94853f07d679e6326e3bb6f",
-      "output_schema_sha256": "0fd14e1517d8a49e7b8623c37830874d2087f0082156acea80ecd08e9dfceaa6",
-      "combined_sha256": "328632edf5c94a5d3b69c01f5e28cebd32ff0d53f78d983ef98bf2c062e7ae23"
+      "input_schema_sha256": "a5089798fe90a7a70d982e9d914031327932e4a0798c8b786275461d116d20e6",
+      "output_schema_sha256": "b96f18ddafd770628ed17407e77d538b86debd9b714925dce2e939d32164a0da",
+      "combined_sha256": "d9c25482759bcc855dacf6044d359dd289ccc2a627fcc19f1095b5d2ff610ce6"
     },
     "ledger.get_balance": {
       "server": "ledger",

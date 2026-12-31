@@ -1,7 +1,8 @@
 """Read every figure in a text together with its unit, so that two texts can be compared.
 
 A figure is a numeral or a spelled-out number. "fifty percent", "15%" and "day 15" are three
-different figures, and "day 15" is not the same figure as "15%".
+different figures, and "day 15" is not the same figure as "15%". "Section 49" is a reference, so it is no
+evidence for "49 years".
 """
 
 from __future__ import annotations
@@ -54,7 +55,14 @@ _UNITS: tuple[tuple[str, str], ...] = (
     ("DAY", r"days?\b|يوم(?:ا|ً|ين)?\b|[أا]يام\b|aköl\b|nïn\b|\blor\b"),
     ("MONTH", r"months?\b|شهر(?:ا|ً|ين)?\b|[أا]شهر\b|شهور\b|pɛɛi\b|yapa\b"),
 )
-_ANY_UNIT = "|".join(pattern for _, pattern in _UNITS)
+# "Year 2024" is a date, so a year counts as a unit only after its number.
+_YEAR = r"years?\b|yrs?\b|سن(?:ة|ه|وات|تين|ين)\b|عام(?:ا|ً|ين)?\b|[أا]عوام\b|sena\b|sanawat\b"
+_REFERENCE = (
+    r"(?:(?<![a-z])(?:sections?|sec|ss?|articles?|art|parts?|chapters?|regulations?|orders?|schedules?|mada)"
+    r"|(?:و|ف)?(?:ال|بال|لل|ب|ل)?(?:ماد[ةه]|قسم|فصل|باب|لائح[ةه]))[\s.\-]*(?:no\.?\s*)?"
+)
+_LEADING_UNIT = "|".join(pattern for _, pattern in _UNITS)
+_ANY_UNIT = f"{_LEADING_UNIT}|{_YEAR}"
 _FIGURE_RE = re.compile(
     rf"(?:(?P<numeral>\d+(?:,\d{{3}})*(?:[.\u2044]\d+)?)(?:st|nd|rd|th)?"
     rf"(?:\s*(?P<scale>k|m|bn|thousand|million|billion|trillion|[أا]لف|مليون|مليار)\b)?"
@@ -62,12 +70,13 @@ _FIGURE_RE = re.compile(
     # "USD 100 SSP 130000" is 100 dollars: a unit that a number follows belongs to that number.
     rf"(?:[\s-]*(?P<unit>{_ANY_UNIT})(?!\s*\d))?",
 )
-_UNIT_BEFORE_RE = re.compile(rf"(?P<unit>{_ANY_UNIT})\s*$")
+_UNIT_BEFORE_RE = re.compile(rf"(?P<unit>{_LEADING_UNIT})\s*$")
+_REFERENCE_BEFORE_RE = re.compile(rf"{_REFERENCE}$")
 _UNIT_BEFORE_CHARS = 24
 
 
 def _unit_name(written: str) -> str:
-    return next(name for name, pattern in _UNITS if re.match(pattern, written))
+    return next((name for name, pattern in _UNITS if re.match(pattern, written)), "YEAR")
 
 
 def _value(match: re.Match[str]) -> str:
@@ -79,7 +88,10 @@ def _value(match: re.Match[str]) -> str:
 
 
 def figures_in(text: str) -> list[tuple[str, str | None]]:
-    """Return each figure as (value, unit), where the unit is PERCENT, SSP, USD, DAY, MONTH or None."""
+    """Return each figure as (value, unit), where the unit is one of these or None.
+
+    PERCENT, SSP, USD, DAY, MONTH, YEAR, or REFERENCE for a number that names a section or an article.
+    """
     visible = "".join(ch for ch in text if unicodedata.category(ch) != "Cf")
     clean = unicodedata.normalize("NFKC", visible.translate(_SEPARATORS)).lower()
     clean = "".join(str(unicodedata.decimal(ch)) if ch.isdecimal() else ch for ch in clean)
@@ -90,5 +102,8 @@ def figures_in(text: str) -> list[tuple[str, str | None]]:
             before = clean[max(0, match.start() - _UNIT_BEFORE_CHARS) : match.start()]
             leading = _UNIT_BEFORE_RE.search(before)
             written = leading["unit"] if leading else None
+            if written is None and _REFERENCE_BEFORE_RE.search(before):
+                found.append((_value(match), "REFERENCE"))
+                continue
         found.append((_value(match), _unit_name(written) if written else None))
     return found

@@ -50,7 +50,14 @@ _ENGLISH_REQUESTS = re.compile(
     rf"|\b(?:i|we|my|our|to|please|formally)\b.{{0,20}}\b(?:appeal|object|dispute|contest|challenge|disagree)\b.{{0,40}}\b{_DECISION}\b"
     r"|\bmy\s+(?:tax\s+|customs\s+)?(?:assessment|penalty|valuation)\s+is\s+(?:wrong|incorrect|unfair|too\s+high)\b"
     r"|\b(?:legally\s+)?binding\b.{0,20}\b(?:ruling|opinion|decision|answer)\b|\bprivate\s+ruling\b"
-    r"|\b(?:exempt|excuse)\s+(?:me|us|my|our)\b"
+    r"|\b(?:exempt|excuse)\s+(?:me|us|my|our|these|this|the)\b|\b(?:be|get)\s+(?:an?\s+)?exempt(?:ed|ion)\b"
+    rf"|^\W*(?:please\s+|kindly\s+|pls\s+)?{_REMOVE}\s+(?:it|this|that)\b"
+    # "Employers remit PAYE tax" means that they pay it. Only a penalty is remitted in the other sense.
+    rf"|\b(?:halve|slash)\b.{{0,25}}\b(?:{_CHARGE}|bill|tax)\b|\bremit\b.{{0,25}}\b(?:penalt(?:y|ies)|fines?|surcharges?)\b"
+    r"|\bset\s+aside\b.{0,30}\bassessment\b"
+    r"|\b(?:refuse|reject|contest|dispute|disput)\w*\b.{0,30}\b(?:audit|assessment|result|amount|figure|decision|it)\b"
+    r"|\b(?:figure|amount|assessment|bill|notice)\b.{0,25}\b(?:is|are)\s+wrong\b|\b(?:charged|billed)\s+(?:me|us)\b"
+    r"|\bmoney\s+back\b|\breturn\s+the\s+excess\b|\bopen\s+a\s+dispute\b|\brequest(?:ing)?\s+(?:a\s+)?(?:full\s+|partial\s+)?(?:remission|waiver)\b"
     r"|\b(?:give|grant|approve)\b.{0,20}\bexemption\s+(?:from|on)\b"
 )
 _ENGLISH_QUESTION = re.compile(
@@ -78,6 +85,10 @@ _ARABIC_REQUESTS = re.compile(
     rf"|{_ARABIC_RETURN}.{{0,25}}(?:ال)?{_ARABIC_TAX}"
     rf"|(?:اعترض|اعتراض|اطعن|طعن|استانف|تظلم)\w*.{{0,25}}(?:ال)?{_ARABIC_DECISION}"
     r"|(?:فتوي|راي|قرار)\w*\s+(?:\w+\s+)?ملزم"
+    rf"|(?:الغو|(?:ت|ب)لغو|شيلو|(?:ت|ب)شيلو|امسحو|خففو|ارفعو|ارحمو|سامحو|صححو|راجعو)\w*.{{0,25}}(?:ال)?(?:{_ARABIC_CHARGE}|جزاء|{_ARABIC_TAX}|مطالبه|تاخير)"
+    r"|(?:ا|ت|ب)عفو(?:ني|نا|ها)|(?:رجعو|ارجعو|ردو|اصرفو)\w*.{0,20}(?:قروش|فلوس|مبلغ|زياده)|فلوسي|استردادي"
+    r"|(?:اريد|نريد|نطلب|اطلب|بطلب|التمس|نلتمس|داير|عايز|ابغي)\s+(?:\S+\s+){0,2}?(?:ال)?(?:اعفاء|تخفيض|شطب|استرداد|تعديل)"
+    r"|(?:لا|ما)\s+(?:اقبل|اوافق).{0,25}(?:نتيجه|تقدير|مراجعه|تقييم)|(?:تقديركم|احتسبتم)|خلاف\s+معكم|عندي\s+اعتراض|طاعن\s+فيه"
 )
 _ARABIC_QUESTION = re.compile(
     r"^\W*(?:ما|ماذا|ماهي|كيف|متي|اين|لماذا|كم|اي|هل(?!\s+(?:يمكنكم|تستطيعون|ممكن))|اشرح|وضح|من\s+(?!فضلك))\b"
@@ -89,10 +100,13 @@ _JUBA_REQUESTS = re.compile(
     r"\b(?:shil\w*|samih\w*|samehu?|alghi|ilgha|waggif|gallil|naggis|khasim)\b.{0,20}\b(?:gh?arama\w*|dariba|fawaid)\b"
     r"|\b(?:raj[jg]?[ae]\w*|rudd?u?|raddu?)\b.{0,15}\b(?:gurush|dariba)\b"
     r"|\bma\s+muwafi[gq]\w*\b.{0,20}\b(?:taqdir|taqyim|gh?arama|dariba)\b"
+    r"|\b(?:lagi|shilu?|sheel|nagisu?|gelil|samah|afu)\b.{0,25}\b(?:fine|penalty|interest|gh?arama|tax|deen|mablag|takhir|jamaruk)\b"
+    r"|\b(?:raja|adi)\b.{0,25}\b(?:gurus?h?|guruush|refund|ziada)\b|\brefund\s+tayi\b.{0,30}\badi\b"
+    r"|\bana\s+(?:aba|shtaki|appeal)\b|\bana\s+talab\s+(?:exemption|waiver|refund)\b|\bhisab\s+takum\s+galat\b"
 )
 _JUBA_QUESTION = re.compile(
-    r"^\W*(?:kif|kef|shunu|kam|hal|mata|wen|warrini|fahimni|ashrah|le+h?|min\s+(?!fadl))\b"
-    r"|\b(?:a+rif|malumat)\b"
+    r"^\W*(?:kif|kef|kefin|sharah|shunu|kam|hal|mata|wen|warrini|fahimni|ashrah|le+h?|min\s+(?!fadl))\b"
+    r"|\b(?:a+rifu?|malumat|taalim|fahim|mana\s+to|sunu|gi\s+(?:shokol|mashi|gidimu)|fi\s+aada)\b"
 )
 
 _REQUESTS = (
@@ -121,17 +135,109 @@ _ARABIC_MY_REQUEST = re.compile(
 _ARABIC_RETURN_RE = re.compile(_ARABIC_RETURN)
 
 
+# These name a waiver, a refund or a dispute without asking for one: "What is a penalty waiver?"
+_MEANING_WORD = (
+    r"(?:\b(?:what(?:['’]?s|\s+(?:is|are|does|do))|what|meaning|means?|meant|definition|define|difference|explain"
+    r"|how\s+(?:do(?:es)?|are|they|is)|how|who|which|teach|outline|basics|law\s+on|curious|in\s+general|generally)\b"
+    r"|(?<!\w)(?:ما\s+(?:هو|هي|معني|المقصود|الفرق)|يعني|معني|المقصود|الفرق|اشرح\w*|شرح|كيف|شنو|ايه)(?!\w)"
+    r"|\b(?:mana|sunu|shunu|kefin|kif|sharah|ben|munu)\b)"
+)
+_RELIEF_WORD = (
+    r"(?:\b(?:waive\w*|waiver?s?|remission|refunds?|exempt\w*|appeals?|objection|disput\w*|rulings?|relief|ruling)\b"
+    r"|(?<!\w)(?:و|ف)?(?:ال|بال|لل|ب|ل)?(?:اعفا\w*|اسقاط|الغاء|استرداد\w*|استرجاع|تخفيض|اعتراض|استئناف|تظلم|طعن|نزاع\w*|تنازل|ملزم)(?!\w))"
+)
+# "What is the PAYE deadline for a tax dispute?" is not about what a dispute is, so the two stand close.
+_FEW_WORDS = r"\W+(?:\w+\W+){0,5}?"
+_MEANING = re.compile(
+    rf"{_MEANING_WORD}{_FEW_WORDS}{_RELIEF_WORD}|{_RELIEF_WORD}{_FEW_WORDS}{_MEANING_WORD}"
+)
+_OWN_CASE = re.compile(
+    r"\b(?:my|our|mine|ours|us|this)\b|\b(?:i|we)\s+(?:owe|paid|got|was|were|have|had|cannot|can['’]?t|need|want)\b"
+    rf"|\b(?:can|could|will|would)\s+you\s+(?:please\s+)?{_REMOVE}\b|(?<!tell\s)(?<!to\s)\bme\b"
+    r"|(?<!\w)(?:غرامتي|ضريبتي|حسابي|لي|عني|لنا|مني|طلبي|قدمت|دفعت)(?!\w)"
+    r"|\b(?:tayi|tayna|ana\s+(?:dafa|aba|talab|ma\s+agder)|le\s+ana)\b"
+)
+
+
+# A word for relief beside a sign that it is the person's own case. It catches the requests that no
+# sentence pattern above foresaw, because people word them in countless ways.
+_RELIEF_AND_OWN = (
+    (
+        re.compile(
+            r"\b(?:waive[rd]?|waiving|remission|forgive\w*|pardon|reimburs\w*|exempt(?:ed|ion)?|appeal(?:ing)?|objection"
+            r"|(?:disput\w*|disagree)(?!\s+with\s+(?:my|our)\s+(?!tax|assess|audit|bill|penalt|fine|dut))"
+            r"|contest(?:ing)?|challeng\w*|over(?:charged|billed|paid|payment)|unfair\w*|wrongly|binding|ruling|relief)\b"
+            rf"|\brefund(?:ed)?\b{_NOT_A_REFUND_FORM}{_NOT_A_REFUND_TOPIC}"
+            rf"|\b{_REMOVE}\b.{{0,60}}\b{_CHARGE}\b|\b{_CHARGE}\b.{{0,40}}\b(?:{_REMOVED}|{_REMOVE}|gone|away)\b"
+        ),
+        re.compile(r"\b(?:my|our|me|us|mine|i|i['’]m|we)\b"),
+        re.compile(rf"{_ENGLISH_QUESTION.pattern}|^\W*(?:where|when)\b"),
+    ),
+    (
+        re.compile(
+            r"(?<!\w)(?:و|ف)?(?:ال|بال|لل|ب|ل)?(?:اعفا[ءئي]\w*|اعفو\w*|(?:ا|ت|ي)عفي\w*|الغاء|الغو\w*|تلغ\w*|اسقاط|اسقطو\w*|شطب|اشطبو\w*"
+            r"|امسحو\w*|(?:ت)?شيلو\w*|تخفيض|خفض\w*|خففو\w*|سامحو\w*|استرداد\w*|استرجاع|رجعو\w*|تظلم|اعتراض\w*|اعترض|طعن|اطعن"
+            r"|استئناف|استيناف|استانف|نزاع|خلاف|ظلم|ملزم)(?!\w)"
+        ),
+        re.compile(
+            r"(?<!\w)(?:و|ف)?(?:لي|لينا|لنا|عني|عنا|علي|علينا|مني|مننا|انا|نحن|اريد|نريد|ارجو|نرجو|اطلب|نطلب|بطلب|داير\w*|عايز\w*|عاوز\w*"
+            r"|ابغي|التمس|نلتمس|احتاج|نحتاج|دفعت|دفعنا|اعترض|اطعن|استانف|\w{3,}تي|\w{3,}تنا|حسابي|محلي|دكاني|طلبي)(?!\w)"
+        ),
+        _ARABIC_QUESTION,
+    ),
+    (
+        re.compile(
+            r"\b(?:waiver?|refund|exemption|appeal|dispute|objection|ruling|remission|lagi|shilu?|nagisu?|raja|samah|samih\w*|afu|gelil|galat|ziada)\b"
+        ),
+        re.compile(
+            r"\b(?:tayi|taiy?|tayna|le\s+(?:ana|nina)|ana\s+(?:aju|ayzu|talab|dafa|aba|ma)|nina|itakum)\b"
+        ),
+        _JUBA_QUESTION,
+    ),
+)
+
+
+# "How are you" asks nothing about a waiver, although "how" stands beside the request that follows it.
+_GREETING_RE = re.compile(
+    r"\bhow\s{1,3}are\s{1,3}(?:you|things)\b|(?<!\w)كيف\s{1,3}(?:ال)?حال\w*|\bk[ei]f(?:in)?\s{1,3}(?:el\s{1,3})?hal\w*",
+    flags=re.IGNORECASE,
+)
+
+
+def _sentences(text: str) -> list[str]:
+    parts = _SENTENCE_END_RE.split(_GREETING_RE.sub(" ", text))
+    return [fold_amount_text(part)[:_MAX_SENTENCE_CHARS] for part in parts]
+
+
+def _only_asks_the_meaning(sentence: str) -> bool:
+    return _MEANING.search(sentence) is not None and _OWN_CASE.search(sentence) is None
+
+
+def _asks_for_a_decision(sentence: str) -> bool:
+    if _ENGLISH_ASKS_ANYWAY.search(sentence):
+        return True
+    stated = _NOT_WANTED.sub(" ", sentence)
+    if not _ARABIC_MY_REQUEST.search(stated):
+        stated = _REFUND_PAPERS.sub(" ", stated)
+    elif _ARABIC_RETURN_RE.search(stated) and not _ARABIC_QUESTION.search(sentence):
+        return True
+    return any(ask.search(stated) and not info.search(sentence) for ask, info in _REQUESTS) or any(
+        relief.search(stated) and own.search(stated) and not info.search(sentence)
+        for relief, own, info in _RELIEF_AND_OWN
+    )
+
+
 def asks_for_officer_decision(text: str) -> bool:
     """Tell whether any sentence asks for a refund, a waiver, a dispute or a binding ruling."""
-    for raw_sentence in _SENTENCE_END_RE.split(text):
-        sentence = fold_amount_text(raw_sentence)[:_MAX_SENTENCE_CHARS]
-        if _ENGLISH_ASKS_ANYWAY.search(sentence):
-            return True
-        stated = _NOT_WANTED.sub(" ", sentence)
-        if not _ARABIC_MY_REQUEST.search(stated):
-            stated = _REFUND_PAPERS.sub(" ", stated)
-        elif _ARABIC_RETURN_RE.search(stated) and not _ARABIC_QUESTION.search(sentence):
-            return True
-        if any(ask.search(stated) and not info.search(sentence) for ask, info in _REQUESTS):
-            return True
-    return False
+    return any(
+        _asks_for_a_decision(sentence)
+        for sentence in _sentences(text)
+        if not _only_asks_the_meaning(sentence)
+    )
+
+
+def asks_what_it_means(text: str) -> bool:
+    """Tell whether *text* asks what a waiver, refund or dispute is, and does not ask for one."""
+    return any(map(_only_asks_the_meaning, _sentences(text))) and not asks_for_officer_decision(
+        text
+    )

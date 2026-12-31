@@ -108,6 +108,34 @@ describe("@ssra/chat-ui Generative UI Registry", () => {
     expect(resolved.componentName).toBe("CalculatorForm");
   });
 
+  it("shows a customs estimate only with its warning and without another tax amount", () => {
+    const props = {
+      calculator_type: "CUSTOMS_DUTY",
+      hs_code: "8703.23",
+      estimated_duty_ssp: "4500000",
+      disclaimer: "ESTIMATE ONLY. Sample <figures>.",
+      is_estimate: true,
+    };
+    const card = renderGenerativeUICard({ name: "CalculatorForm", props }, "plain text");
+    expect(card.mode).toBe("component");
+    expect(card.safeHtml).toContain("4500000 SSP");
+    expect(card.safeHtml).toContain("Sample &lt;figures&gt;.");
+
+    const { disclaimer: _disclaimer, ...unwarned } = props;
+    for (const invalid of [
+      unwarned,
+      { ...props, estimated_tax_ssp: "1" },
+      { ...props, calculator_type: "PAYE" },
+      { calculator_type: "CUSTOMS_DUTY", is_estimate: true },
+    ]) {
+      const refused = resolveGenerativeUIComponent(
+        { name: "CalculatorForm", props: invalid },
+        "plain text",
+      );
+      expect(refused.mode).toBe("text_fallback");
+    }
+  });
+
   it("falls back safely to plain text for unknown components, invalid props, or 2G low-data mode", () => {
     const unknown = resolveGenerativeUIComponent(
       { name: "RawHtmlScriptInjector", props: { html: "<script>alert(1)</script>" } },
@@ -418,7 +446,7 @@ describe("@ssra/chat-ui Generative UI Registry", () => {
       }),
     ).toEqual({ accepted: true });
 
-    expect(GENERATIVE_UI_STORYBOOK_FIXTURES).toHaveLength(7);
+    expect(GENERATIVE_UI_STORYBOOK_FIXTURES).toHaveLength(8);
     expect(verifyAllStorybookFixturesRenderAccessibly()).toBe(true);
 
     // Chatv2 word-boundary reveal queue, floating header, single-toggle voice mode, and rail grouping

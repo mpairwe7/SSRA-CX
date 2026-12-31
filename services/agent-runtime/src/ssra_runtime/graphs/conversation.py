@@ -190,6 +190,16 @@ def compute_turn_faithfulness(resp: RuntimeTurnResponse) -> TurnFaithfulness:
     return TurnFaithfulness(score, score, "partially_grounded")
 
 
+def _answers_about_tax(state: dict[str, Any]) -> bool:
+    answer = state.get("answer")
+    diagnostics = state.get("retrieval_diagnostics") or {}
+    return (
+        isinstance(answer, Answer)
+        and not answer.abstained
+        and not diagnostics.get("subject_unclear", False)
+    )
+
+
 class SSRAConversationRuntime:
     """Deterministic LangGraph supervisor runtime with checkpointer and governed MCP gateway."""
 
@@ -355,6 +365,7 @@ class SSRAConversationRuntime:
                     "prior_intent",
                     "prior_slots",
                     "running_summary",
+                    "tax_subject_known",
                 )
                 if k in prev_chk
             },
@@ -406,6 +417,8 @@ class SSRAConversationRuntime:
                 },
                 "prior_intent": next_prior_intent,
                 "prior_slots": next_prior_slots,
+                "tax_subject_known": bool(prev_chk.get("tax_subject_known"))
+                or _answers_about_tax(state),
                 "running_summary": str(state.get("running_summary", ""))[:280],
             }
             self._evict_overflow_threads()

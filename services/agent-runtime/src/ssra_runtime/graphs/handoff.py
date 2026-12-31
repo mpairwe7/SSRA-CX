@@ -19,6 +19,7 @@ from ssra_core import (
     RiskTier,
 )
 
+from ssra_runtime.safety_replies import SafetyReply, safety_reply
 from ssra_runtime.state import ConversationGraphState
 
 
@@ -75,13 +76,7 @@ def execute_handoff_subgraph(state: ConversationGraphState) -> dict[str, Any]:
             priority="NORMAL",
         )
     elif tier == RiskTier.T4:
-        text = (
-            "Human Officer Required (Tier T4): Penalty waivers, remissions, tax refunds, "
-            "assessment disputes, and binding legal interpretations can only be reviewed by "
-            "authorised SSRA officers under the Taxation Act 2009 and SSRA Act 2023. The "
-            "virtual assistant cannot grant waivers or alter assessments. I am routing your "
-            "request to an SSRA Domestic Tax Officer."
-        )
+        text = safety_reply(SafetyReply.OFFICER_REQUIRED, locale)
         ticket = HandoffTicket(
             conversation_id=thread_id,
             reason="T4_POLICY",

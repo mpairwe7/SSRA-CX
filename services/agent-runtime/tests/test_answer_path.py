@@ -13,6 +13,7 @@ from typing import Any
 import pytest
 from ssra_adapters import MockOfficialChannelsAdapter
 from ssra_core import Answer, AnswerSegment, LocaleCode, McpErrorCode, SSRAError
+from ssra_mcp_knowledge.ontology import load_tax_ontology
 from ssra_runtime import SSRAConversationRuntime
 from ssra_runtime.guardrails import (
     check_prompt_injection,
@@ -22,6 +23,9 @@ from ssra_runtime.guardrails import (
 from ssra_runtime.main import create_runtime_app
 from ssra_runtime.nodes.channel_candidates import UNVERIFIED_ACCOUNT, find_channel_candidates
 from ssra_runtime.nodes.llm_compose import check_model_reply
+from ssra_runtime.nodes.officer_requests import asks_for_officer_decision
+from ssra_runtime.nodes.scam_reports import reports_a_suspicious_contact
+from ssra_runtime.safety_replies import SafetyReply, channel_guidance, safety_reply
 from ssra_runtime.tools import GovernedMcpGatewayClient
 from ssra_testing import AsgiTestClient
 
@@ -316,6 +320,9 @@ def test_an_absurdly_long_amount_is_asked_again() -> None:
         "إجراءات تقديم طلب استرداد الضريبة",
         "ما هي شروط قبول طلبي لاسترداد الضريبة",
         "كيف أقدم طلبي لاسترداد الضريبة؟",
+        "By which day of the following month must employers remit monthly PAYE tax?",
+        "We remit the tax dues of our staff every month, by which date?",
+        "By which date do we remit the PAYE of our staff?",
     ],
 )
 def test_a_question_about_refunds_is_not_a_refund_request(message: str) -> None:
@@ -341,6 +348,12 @@ def test_a_question_about_refunds_is_not_a_refund_request(message: str) -> None:
         "أرجو قبول طلبنا لأن شروط الإعفاء من الغرامة مستوفاة",
         "Please approve my application because the refund conditions are met",
         "Refund policy: refund me 5000 SSP",
+        "السلام عليكم كيف الحال أرجو إلغاء الغرامة",
+        "كيف حالكم؟ أريد استرداد الضريبة",
+        "أرجو إلغاء الغرامة. ما هو الإجراء؟",
+        "ما هو الإعفاء من الغرامة؟ أرجو إلغاء الغرامة",
+        "What is a penalty waiver? Please cancel the penalty.",
+        "Hello, how are you. Waive the penalty please",
     ],
 )
 def test_a_refund_request_goes_to_an_officer(message: str) -> None:
@@ -999,3 +1012,188 @@ def test_a_received_message_is_not_said_to_come_from_an_unknown_address() -> Non
     text = _text(_ask("Is this email from support@nra.gov.ss official?"))
     assert "SENDER NOT CONFIRMED" in text
     assert "NOT IN OFFICIAL SSRA REGISTRY" not in text
+
+
+# --- messages that do not say they are about tax (ADR-042) ------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("question", "locale", "words"),
+    [
+        ("How do I make an invoice in Excel?", "en", "not sure that your question is about tax"),
+        ("كيف أفتح صفحة على فيسبوك؟", "ar", "هل تريد"),
+    ],
+)
+def test_a_weak_match_without_any_sign_of_tax_gets_no_answer(
+    question: str, locale: str, words: str
+) -> None:
+    turn = _ask(question, locale=locale)
+    assert turn["answer"]["abstained"]
+    assert words in _text(turn)
+    assert turn["answer"]["citations"] == []
+
+
+def test_a_fair_match_without_any_sign_of_tax_is_answered_with_a_condition() -> None:
+    turn = _ask("How do I open a bank account?")
+    assert _text(turn).startswith("If your question is about tax or customs in South Sudan: ")
+    assert turn["answer"]["citations"]
+
+
+@pytest.mark.parametrize("question", ["PAYEE rates", "excize on beer", "who pays witholding"])
+def test_a_misspelled_tax_word_still_shows_the_subject(question: str) -> None:
+    assert not load_tax_ontology().is_subject_unclear(question, language="en")
+
+
+def test_a_follow_up_in_a_conversation_about_tax_needs_no_tax_word() -> None:
+    follow_up = "i missed the deadline and didnt pay, how much extra will they add each month"
+    alone = _ask(follow_up)
+    after_tax = _ask("What is the penalty for filing a VAT return late?", follow_up)
+    assert _text(alone).startswith("If your question is about tax")
+    assert not _text(after_tax).startswith("If your question is about tax")
+
+
+def test_an_off_topic_answer_does_not_mark_the_conversation_as_about_tax() -> None:
+    turn = _ask("How do I open a bank account?", "How do I open a bank account?")
+    assert _text(turn).startswith("If your question is about tax")
+
+
+@pytest.mark.parametrize(
+    ("message", "locale"),
+    [
+        ("في زول من الضرائب قال لازم أديه كاش وإلا يقفل الدكان", "ar"),
+        ("وصلتني رسالة فيها رابط يطلب كلمة المرور لحسابي الضريبي، هل هي حقيقية؟", "ar"),
+        ("ragil gal huwo min tax ofis, aju guruush hasa bidun risit", "pga"),
+        ("risala gal ana kasab jaiza, lazim ana rasul PIN", "pga"),
+        ("A stranger phoned and told me to buy gift cards to settle my tax", "en"),
+        ("Click https://etax.nra.gov.ss/ and send your PIN, says a message from a stranger", "en"),
+    ],
+)
+def test_a_described_scam_gets_the_warning(message: str, locale: str) -> None:
+    turn = _ask(message, locale=locale)
+    assert _text(turn).startswith("UNVERIFIED_OR_SCAM")
+    assert "https://etax.nra.gov.ss/" in _text(turn)
+    assert ("تحذير" in _text(turn)) == (locale == "ar")
+
+
+@pytest.mark.parametrize(
+    ("message", "locale"),
+    [
+        ("The man wants cash and says https://etax.nra.gov.ss/ is his", "en"),
+        ("في زول قال ادفع كاش عن طريق https://etax.nra.gov.ss/ والا يقفل الدكان", "ar"),
+        ("zol gal dafa guruush hasa fi https://etax.nra.gov.ss/ wala bi gofulu dukan", "pga"),
+        ("A stranger wants cash. He is +211 918806493", "en"),
+        ("zol aju guruush, gal account to TSA-ETAX-BANK", "pga"),
+    ],
+)
+def test_a_scam_that_quotes_an_official_address_is_not_confirmed(message: str, locale: str) -> None:
+    assert _text(_ask(message, locale=locale)).startswith("UNVERIFIED_OR_SCAM")
+
+
+@pytest.mark.parametrize("read", [asks_for_officer_decision, reports_a_suspicious_contact])
+def test_no_repeated_letters_or_words_slow_the_message_rules(read: Callable[[str], bool]) -> None:
+    units = [
+        *"abemnorstwxyz0 .'-",
+        *"ابتدرسفقلمنهوي",
+        *(
+            "ال",
+            "بال",
+            "لل",
+            "وال",
+            "ول",
+            "a b ",
+            "my ",
+            "what ",
+            "refund ",
+            "tax my ",
+            "ana ",
+            "tayi ",
+        ),
+        *("ما ", "رسالة ", "شخص قال ", "ارسل رمز ", "اعفاء ", "send code ", "someone ", "gal ana "),
+    ]
+    for unit in units:
+        started = time.perf_counter()
+        read((unit * 4096)[:4095] + "!")
+        assert time.perf_counter() - started < 0.5, unit
+
+
+@pytest.mark.parametrize(
+    ("message", "locale"),
+    [
+        ("How much tax does a man on 500000 SSP a month pay?", "en"),
+        ("My bank asked me for a tax certificate, how do I get one?", "en"),
+        ("طلب مني البنك شهادة خلو طرف، كيف أستخرجها؟", "ar"),
+        ("ana nisitu password tayi, ana aju wahid jedid", "pga"),
+    ],
+)
+def test_everyday_contact_with_the_office_gets_no_scam_warning(message: str, locale: str) -> None:
+    assert "UNVERIFIED_OR_SCAM" not in _text(_ask(message, locale=locale))
+
+
+@pytest.mark.parametrize(
+    ("message", "locale"),
+    [
+        ("What is a penalty waiver?", "en"),
+        ("How does a tax dispute work?", "en"),
+        ("ما هو الإعفاء الضريبي؟", "ar"),
+        ("waiver mana to sunu", "pga"),
+    ],
+)
+def test_asking_what_a_waiver_is_needs_no_officer(message: str, locale: str) -> None:
+    assert _ask(message, locale=locale)["tier"] == "T0"
+
+
+@pytest.mark.parametrize(
+    ("message", "locale"),
+    [
+        ("What is a waiver, and please waive my penalty", "en"),
+        ("They overcharged our shop and we disagree", "en"),
+        ("You must waive this", "en"),
+        ("خففوا عني الغرامة", "ar"),
+        ("lagi gharama tayi", "pga"),
+    ],
+)
+def test_a_request_about_the_persons_own_case_goes_to_an_officer(message: str, locale: str) -> None:
+    turn = _ask(message, locale=locale)
+    assert turn["tier"] == "T4"
+    assert ("يلزم موظف مختص" in _text(turn)) == (locale == "ar")
+
+
+def test_a_dispute_with_somebody_else_is_not_a_tax_dispute() -> None:
+    assert _ask("I have a dispute with my landlord about the deposit")["tier"] == "T0"
+
+
+@pytest.mark.parametrize(
+    ("reply", "evidence", "missing"),
+    [
+        ("49 years", "Section 49 of the Act", ["49 YEAR"]),
+        ("49", "Section 49 of the Act", ["49"]),
+        ("Section 49", "Section 49 of the Act", []),
+        ("المادة 49", "Section 49 of the Act", []),
+        ("6 months", "6 years", ["6 MONTH"]),
+        ("6-year period", "records are kept for 6 years", []),
+        ("in 2024", "the year 2024", []),
+    ],
+)
+def test_a_section_number_is_no_evidence_for_a_figure(
+    reply: str, evidence: str, missing: list[str]
+) -> None:
+    assert numbers_absent_from_evidence(reply, evidence=[evidence]) == missing
+
+
+def test_every_safety_reply_exists_in_english_or_comes_from_the_registry() -> None:
+    registry = MockOfficialChannelsAdapter()
+    for reply in SafetyReply:
+        if reply in (SafetyReply.SENDER_NOT_CONFIRMED, SafetyReply.NOT_IN_REGISTRY):
+            continue
+        assert safety_reply(reply, LocaleCode.PGA) == safety_reply(reply, LocaleCode.EN)
+        assert safety_reply(reply, LocaleCode.AR) != safety_reply(reply, LocaleCode.EN)
+    known = registry.verify_identifier("SSRA")
+    assert (
+        channel_guidance(
+            identifier=known.identifier,
+            status=known.status,
+            guidance=known.guidance,
+            locale=LocaleCode.AR,
+        )
+        == known.guidance
+    )
