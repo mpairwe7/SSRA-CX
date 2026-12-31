@@ -126,7 +126,7 @@ def _web_page() -> Iterator[Row]:
         raise SystemExit("The text tables were not found in apps/web/server.js")
     # Our own source, evaluated as the page would: the tables are JavaScript, not JSON.
     literal = ",".join(f"{name}:{table}" for name, table in tables)
-    printed = subprocess.run(  # noqa: S603
+    printed = subprocess.run(
         ["node", "-"],  # noqa: S607
         input=f"process.stdout.write(JSON.stringify({{{literal}}}))",
         capture_output=True,

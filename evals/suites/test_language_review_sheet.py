@@ -7,14 +7,15 @@ import subprocess
 import sys
 from pathlib import Path
 
-TOOL = Path(__file__).resolve().parents[2] / "tools" / "build_language_review_sheet.py"
-sys.path.insert(0, str(TOOL.parent))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools"))
 
 from build_language_review_sheet import (  # pyright: ignore[reportMissingImports]
     review_rows,
 )
 from ssra_core import LocaleCode
 from ssra_runtime.safety_replies import SafetyReply, safety_reply
+
+TOOL = Path(__file__).resolve().parents[2] / "tools" / "build_language_review_sheet.py"
 
 
 def test_every_safety_reply_is_listed_with_its_english_in_both_languages() -> None:
