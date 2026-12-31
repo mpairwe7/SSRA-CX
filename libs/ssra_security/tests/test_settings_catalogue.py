@@ -9,6 +9,7 @@ from pathlib import Path
 from types import ModuleType
 
 import pytest
+import yaml
 
 ROOT = Path(__file__).resolve().parents[3]
 MARKER = "do-not-show-this-value"
@@ -33,7 +34,9 @@ def _finished_production_file(tmp_path: Path, **changes: str) -> Path:
     assert tool.main(["secrets", str(folder)]) == 0
     for name in ("openbao_token", "valkey_acl", "alert_address"):
         (folder / name).write_text(MARKER, encoding="utf-8")
-    text = (ROOT / ".env.production.example").read_text(encoding="utf-8")
+    certificates = tmp_path / "pki"
+    for name in tool.certificate_folders():
+        (certificates / name).mkdir(parents=True)
     values = tool.read_env_file(ROOT / ".env.production.example")
     values = {
         name: value.replace(tool.SECRETS_FOLDER, str(folder)) for name, value in values.items()
@@ -41,11 +44,11 @@ def _finished_production_file(tmp_path: Path, **changes: str) -> Path:
     values |= {
         "SSRA_ALERTMANAGER_WEBHOOK_FILE": str(folder / "alert_address"),
         "SSRA_VALKEY_ACL_FILE": str(folder / "valkey_acl"),
+        "SSRA_PKI_DIR": str(certificates),
         "KC_BOOTSTRAP_ADMIN_USERNAME": "first-admin",
         "WAL_ARCHIVE_S3_BUCKET": "s3://backups/wal",
         **changes,
     }
-    assert "SSRA_OPENBAO_TOKEN_FILE" in text
     path = tmp_path / ".env.production"
     path.write_text("".join(f"{n}={v}\n" for n, v in values.items()), encoding="utf-8")
     return path
@@ -106,13 +109,18 @@ def test_the_finished_production_file_is_right_but_production_stays_closed(
         ("SSRA_LLM_COMPOSE_MODE", MARKER, "must be one of"),
         ("SSRA_EDGE_PORT", MARKER, "must be a whole number"),
         ("KC_HOSTNAME", MARKER, "must be a full address"),
+        ("KC_HOSTNAME", f"https://[{MARKER}", "must be a full address"),
+        ("SSRA_LLM_UPSTREAM_URL", f"https://[{MARKER}", "must be a full address"),
+        ("KC_BOOTSTRAP_ADMIN_PASSWORD", MARKER, "do not pass it on"),
+        ("SSRA_POSTGRES_PASSWORD_FILE", "/", "no such file"),
+        ("SSRA_PKI_DIR", f"/{MARKER}", "has no folder postgres"),
         ("SSRA_CONFIRM_HMAC_SECRET", MARKER, "give SSRA_CONFIRM_HMAC_SECRET_FILE instead"),
         ("SSRA_METRICS_TOKEN_FILE", f"/{MARKER}", "no such file"),
         ("STORE_RAW_PROMPTS", "true", "must stay off"),
         ("SSRA_LLM_COMPOSE_MOD", MARKER, "no such setting"),
         ("SSRA_VOICE_CARRYOVER_HMAC_KEY", MARKER, "do not pass it on"),
         ("SSRA_ALERTMANAGER_WEBHOOK_FILE", "", "is missing"),
-        ("POSTGRES_PASSWORD", "", "Compose asks for it"),
+        ("POSTGRES_PASSWORD", "", "Compose does not start without it"),
         ("SSRA_LLM_COMPOSE_MODE", "rephrase", "waits for OQ-018"),
         ("SSRA_DECISION_MODE", "shadow", "waits for OQ-026"),
     ],
@@ -177,5 +185,37 @@ def test_the_template_for_the_dashboard_passes_its_own_check(tmp_path: Path) -> 
     path = tmp_path / "space.env"
     path.write_text(tool.template("space", tool.load_catalogue()), encoding="utf-8")
     assert _check(path, "space") == 0
-    path.write_text("SSRA_RUNTIME_MODE=production\n", encoding="utf-8")
+    text = path.read_text(encoding="utf-8")
+    path.write_text(text.replace("MODE=reference", "MODE=production"), encoding="utf-8")
     assert _check(path, "space") == 1
+
+
+def test_the_production_template_names_every_file_that_compose_mounts() -> None:
+    text = (ROOT / "infra/compose/docker-compose.prod.yml").read_text(encoding="utf-8")
+    mounted = {
+        secret["file"][2:].split(":")[0] for secret in yaml.safe_load(text)["secrets"].values()
+    }
+    assert mounted <= set(tool.read_env_file(ROOT / ".env.production.example"))
+
+
+def test_the_local_template_is_not_finished_until_it_has_passwords(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    assert _check(ROOT / ".env.example", "local") == 1
+    assert "POSTGRES_PASSWORD" in capsys.readouterr().out
+
+
+def test_values_are_read_as_compose_reads_them(tmp_path: Path) -> None:
+    path = tmp_path / ".env"
+    path.write_text(
+        "LOG_LEVEL=INFO # routine\nexport SSRA_LLM_MODEL='a # b' # name\n"
+        'POSTGRES_USER="ssra"\nPOSTGRES_DB=a#b\n# POSTGRES_PORT=1\nLOG_FORMAT=\n',
+        encoding="utf-8",
+    )
+    assert tool.read_env_file(path) == {
+        "LOG_LEVEL": "INFO",
+        "SSRA_LLM_MODEL": "a # b",
+        "POSTGRES_USER": "ssra",
+        "POSTGRES_DB": "a#b",
+        "LOG_FORMAT": "",
+    }

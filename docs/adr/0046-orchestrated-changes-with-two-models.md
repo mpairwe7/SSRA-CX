@@ -2,7 +2,7 @@
 
 - **Status:** Accepted
 - **Date:** 2026-12-31
-- **Deciders:** Project owner (asked for the skill and named the three models on 2026-12-31), SSRA Assist engineering
+- **Deciders:** Project owner (asked for the skill and chose the models on 2026-12-31), SSRA Assist engineering
 - **Reversal Cost:** Low. One skill folder, one link and three agent files.
 - **Linked Open Questions:** None
 - **References:** [ADR-044](./0044-dependency-update-flow-and-branch-rules.md), [Claude Code skills](https://code.claude.com/docs/en/skills) and [subagents](https://code.claude.com/docs/en/sub-agents) (both read on 2026-12-31)
@@ -15,11 +15,12 @@ Changes to this repository often have several parts that can be built at the sam
 
 ## 2. Options Considered
 
-No other option is on record.
+- **Who plans:** The project owner first named Claude Fable 5.2 and then chose Claude Opus 5.6 on the same day. No reason is on record.
+- **Who builds:** No other option is on record.
 
 ## 3. Decision
 
-- `/orchestrate-changes <the change>` starts the skill `.agents/skills/orchestrate-changes`. It runs in an agent of its own on Claude Fable 5.2 (`claude-fable-5-2`), which plans the change, hands out the parts and checks each result.
+- `/orchestrate-changes <the change>` starts the skill `.agents/skills/orchestrate-changes`. It runs in an agent of its own on Claude Opus 5.6 (`claude-opus-5-6`), which plans the change, hands out the parts and checks each result.
 - Executors run on Claude Opus 5.6 (`claude-opus-5-6`) or Claude Sonnet 5.6 (`claude-sonnet-5-6`). Opus gets behaviour, security, privacy, tax figures, contracts and open design choices. Sonnet gets work where the brief fixes both the result and the check.
 - The models are set in `.claude/agents/`, not in the skill. A model named in a skill holds only when a person starts it with its name, and not when Claude does.
 - In each wave, every file has one owner. At most four executors run at once.

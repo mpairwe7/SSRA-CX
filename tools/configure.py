@@ -150,10 +150,34 @@ def names_read(root: Path = ROOT) -> set[str]:
     return {name for name in found if _FAMILY.match(name)}
 
 
-def names_passed_on(*files: str) -> set[str]:
-    """Return the names that these Compose files take from a .env file."""
-    text = "\n".join((COMPOSE / name).read_text(encoding="utf-8") for name in files)
-    return set(_READ_IN_SHELL.findall(text))
+def _compose_file(name: str) -> dict[str, Any]:
+    return yaml.safe_load((COMPOSE / name).read_text(encoding="utf-8"))
+
+
+def names_passed_on(stack: Literal["base", "production"]) -> set[str]:
+    """Return the names from a .env file that have an effect in this stack.
+
+    The production file replaces the variables and commands of the base file that it sets itself.
+    """
+    base = _compose_file("docker-compose.yml")
+    parts: list[object] = [base]
+    if stack == "production":
+        overlay = _compose_file("docker-compose.prod.yml")
+        for name, service in base["services"].items():
+            own = overlay["services"].get(name, {})
+            for key in own.get("environment", {}):
+                service.get("environment", {}).pop(key, None)
+            for key in ("command", "entrypoint", "healthcheck", "image"):
+                if key in own:
+                    service.pop(key, None)
+        parts.append(overlay)
+    return set(_READ_IN_SHELL.findall(yaml.safe_dump(parts, width=10**6)))
+
+
+def certificate_folders() -> list[str]:
+    """Return the folders with certificates that the production stack mounts."""
+    text = (COMPOSE / "docker-compose.prod.yml").read_text(encoding="utf-8")
+    return re.findall(r"\$\{SSRA_PKI_DIR[^}]*\}/([\w-]+):", text)
 
 
 def names_that_need_text() -> set[str]:
@@ -169,12 +193,23 @@ def open_questions() -> dict[str, str]:
 
 
 def read_env_file(path: Path) -> dict[str, str]:
-    values: dict[str, str] = {}
-    for line in path.read_text(encoding="utf-8").splitlines():
-        match = re.match(r"\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*?)\s*$", line)
-        if match:
-            values[match[1]] = match[2].strip("\"'")
-    return values
+    """Read a .env file as Compose does: a comment starts at a `#` after a space, outside quotes."""
+    line = re.compile(
+        r"""^[ \t]*(?:export[ \t]+)?(\w+)[ \t]*=[ \t]*(?:"([^"]*)"|'([^']*)'|(.*?))(?:[ \t]+\#.*)?[ \t]*$""",
+        re.M,
+    )
+    return {
+        name: double or single or plain
+        for name, double, single, plain in line.findall(path.read_text(encoding="utf-8"))
+    }
+
+
+def _is_address(value: str) -> bool:
+    try:
+        address = urlparse(value)
+    except ValueError:
+        return False
+    return bool(address.scheme and address.netloc)
 
 
 def _value_fault(setting: Setting, value: str) -> str | None:
@@ -190,7 +225,7 @@ def _value_fault(setting: Setting, value: str) -> str | None:
         return "must be a whole number"
     if setting.kind == "number" and not re.fullmatch(r"\d+(\.\d+)?", value):
         return "must be a number"
-    if setting.kind == "url" and not (urlparse(value).scheme and urlparse(value).netloc):
+    if setting.kind == "url" and not _is_address(value):
         return "must be a full address, such as http://host:1234"
     return None
 
@@ -198,7 +233,7 @@ def _value_fault(setting: Setting, value: str) -> str | None:
 def find_faults(env: Mapping[str, str], target: Target, catalogue: Catalogue) -> list[str]:
     """Return what is wrong with these settings. A line holds names and rules, never a value."""
     faults: list[str] = []
-    reached = names_passed_on("docker-compose.yml", "docker-compose.prod.yml")
+    reached = names_passed_on("production")
     faulty: set[str] = set()
     for name, value in env.items():
         setting = catalogue.by_name.get(name)
@@ -209,6 +244,7 @@ def find_faults(env: Mapping[str, str], target: Target, catalogue: Catalogue) ->
         fault = _value_fault(setting, value) if value and name == setting.name else None
         if fault:
             faults.append(f"{name}: {fault}")
+            faulty.add(name)
         if target != "production" or not value:
             continue
         if name == setting.name and setting.file in reached:
@@ -220,7 +256,7 @@ def find_faults(env: Mapping[str, str], target: Target, catalogue: Catalogue) ->
             faults.append(
                 f"{name}: the production Compose files do not pass it on, so it does nothing"
             )
-        elif name.endswith("_FILE") and not os.access(value, os.R_OK):
+        elif name.endswith("_FILE") and not (Path(value).is_file() and os.access(value, os.R_OK)):
             faults.append(f"{name}: there is no such file here, or it cannot be read")
             faulty.update(setting.names)
     for setting in catalogue.by_name.values():
@@ -235,14 +271,20 @@ def find_faults(env: Mapping[str, str], target: Target, catalogue: Catalogue) ->
             and env.get(setting.name) != wanted
         ):
             faults.append(f"{setting.name}: must be {wanted}")
-    if target == "production":
+    if target != "space":
         faults += [
-            f"{name}: write any text, because Compose asks for it"
+            f"{name}: is empty, and Compose does not start without it"
             for name in sorted(names_that_need_text())
             if not env.get(name)
         ]
+    if target == "production":
+        faults += [
+            f"SSRA_PKI_DIR: has no folder {name} with the certificates of that service"
+            for name in certificate_folders()
+            if not (Path(env.get("SSRA_PKI_DIR") or "/run/ssra-pki") / name).is_dir()
+        ]
         started = {
-            **env,
+            **{name: value for name, value in env.items() if name not in faulty},
             "SSRA_RUNTIME_MODE": "production",
             "SSRA_SOVEREIGN_MODE": "true",
             "HF_HUB_OFFLINE": "1",
@@ -294,7 +336,7 @@ def template(target: Target, catalogue: Catalogue) -> str:
 
 def reference_tables(catalogue: Catalogue) -> str:
     """Return the tables of the reference page."""
-    base = names_passed_on("docker-compose.yml", "docker-compose.prod.yml")
+    base, production = names_passed_on("base"), names_passed_on("production")
     parts: list[str] = []
     for group in catalogue.groups:
         parts += [f"### {group.title}", ""]
@@ -307,7 +349,9 @@ def reference_tables(catalogue: Catalogue) -> str:
             )
             places = ["GPU stack"]
             if base & set(s.names):
-                places.append("base and production stack")
+                places.append("base stack")
+            if production & set(s.names):
+                places.append("production stack")
             if s.space:
                 places.append("Space dashboard")
             names = " or ".join(f"`{n}`" for n in s.names)

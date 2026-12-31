@@ -35,7 +35,7 @@ groups:
       SSRA_METRICS_TOKEN: {kind: secret, production: required, file: SSRA_METRICS_TOKEN_FILE, generate: true, what: "Needed to read `/metrics`."}
       SSRA_GATEWAY_INTERNAL_TOKEN: {kind: secret, production: required, file: SSRA_GATEWAY_INTERNAL_TOKEN_FILE, generate: true, what: "The runtime shows it to the gateway."}
       SSRA_OIDC_SIGNING_PRIVATE_KEY_PEM: {kind: secret, production: required, file: SSRA_OIDC_SIGNING_PRIVATE_KEY_PEM_FILE, generate: pem, what: "Private key with which the web server signs in to the sign-in service."}
-      SSRA_OPENBAO_TRANSIT_KEY: {kind: secret, file: SSRA_OPENBAO_TRANSIT_KEY_FILE, generate: true, what: "Encrypts fields when no OpenBao server is used."}
+      SSRA_OPENBAO_TRANSIT_KEY: {kind: secret, production: required, file: SSRA_OPENBAO_TRANSIT_KEY_FILE, generate: true, what: "Encrypts fields when no OpenBao server is used."}
       OPENBAO_TOKEN: {kind: secret, file: SSRA_OPENBAO_TOKEN_FILE, production: required, what: "Token for the OpenBao server. OpenBao issues it."}
       SSRA_VALKEY_PASSWORD: {kind: secret, file: SSRA_VALKEY_PASSWORD_FILE, production: required, generate: true, what: "Password for Valkey. The same password must be in the access list."}
       SSRA_VALKEY_ACL_FILE: {production: required, what: "Access list of Valkey."}
