@@ -346,6 +346,38 @@ def test_speecht5_server_normalization_chunking_and_audio_math() -> None:
         assert wf.getnframes() == 7
 
 
+def test_a_piece_that_does_not_end_is_spoken_once_more(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The model draws random numbers. One unlucky draw must not cost the caller the whole reply."""
+    server = _server_module()
+    loud_wave = [0.25 * math.sin(2 * math.pi * i / 32.0) for i in range(640)]
+    spoken: list[str] = []
+    draws_without_end = 1
+
+    def draw(chunk: str, **_kwargs: Any) -> list[float]:
+        spoken.append(chunk)
+        if spoken.count(chunk) <= draws_without_end:
+            raise server.RunOnSpeechError
+        return loud_wave
+
+    monkeypatch.setattr(server, "_synthesize_single_chunk", draw)
+    models: dict[str, Any] = {
+        "encoder": object(),
+        "decoder": object(),
+        "vocoder": object(),
+        "vocab": {"<unk>": 3},
+        "speaker": [0.0] * 512,
+    }
+    _wav, pieces, rms = server.synthesize_speech_with_metrics("Pay on time.", **models)
+    assert (pieces, len(spoken)) == (1, 2)
+    assert rms >= server.MIN_OUTPUT_RMS
+
+    spoken.clear()
+    draws_without_end = 2
+    with pytest.raises(server.RunOnSpeechError, match="speecht5_max_steps_exceeded"):
+        server.synthesize_speech_with_metrics("Pay on time.", **models)
+    assert len(spoken) == 2
+
+
 def test_speecht5_server_http_contract_with_stubs(monkeypatch: pytest.MonkeyPatch) -> None:
     server = _server_module()
 
@@ -626,7 +658,7 @@ def test_speecht5_single_chunk_kv_cache_stop_token_and_load_models(
     assert dec_ok.seen_enc_keys[1] == ["ek_0_0"]
     assert dec_ok.seen_enc_keys[-1] == ["ek_0_0"]
 
-    with pytest.raises(RuntimeError, match="speecht5_max_steps_exceeded"):
+    with pytest.raises(server.RunOnSpeechError, match="speecht5_max_steps_exceeded"):
         server._synthesize_single_chunk(
             "Hi.",
             encoder=StubEncoder(),

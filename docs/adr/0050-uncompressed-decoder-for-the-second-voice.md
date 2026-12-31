@@ -39,16 +39,18 @@ ADR-039 compared the 4-bit decoder with an 8-bit one only.
 
 - `space-rd` packs `onnx/decoder_model_merged.onnx` of the same pinned repository and revision instead of `decoder_model_merged_q4.onnx`. The encoder stays at 8 bits, and the vocoder does not change.
 - The check after a deployment stays as strict as it was.
+- If a piece of text does not end within its step limit, the voice speaks that piece once more. If the second draw does not end either, the request fails as before.
 
 ## 4. Consequences
 
 - The image grows by about 200 MB, and the voice needs about as much more memory.
 - The speed did not differ clearly. A text of 340 characters took 34 s (the first take) and 27 s, and 28 s twice with the 4-bit decoder, with two threads on a busy computer. The check after the deployment measures the time on the demo.
-- The voice still draws random numbers, so two recordings of a sentence still differ.
+- The voice still draws random numbers, so two recordings of a sentence still differ. Some draws do not end in time: 1 of 28 pieces with the uncompressed decoder. One such piece used to cost the whole reply, and a reply has about four pieces. This stopped the check after one deployment with the 4-bit decoder.
+- A second draw takes up to 6 s more on the test computer. The time limit of 34 s for the whole text stays.
 - These are measurements with an automatic listener and English sentences on one computer. They are no word error rate for a launch (OQ-008).
 
 ## 5. Confirmation
 
-- `services/voice/tests/test_local_speecht5_tts.py`: the image, the start script and the server name the same files.
+- `services/voice/tests/test_local_speecht5_tts.py`: the image, the start script and the server name the same files, and a piece that does not end is spoken once more, but not twice.
 - `tools/verify_supply_chain_and_signatures.py`: the pinned revision and hash.
 - `tools/run_call_receptionist_hf_regression.py`: the check after each deployment, which lets the demo speak and listens to it.

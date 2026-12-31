@@ -2,7 +2,7 @@
 
 ## 2026-12-31
 
-- The second voice of the public demo is clearer. It no longer says "50th" for "15th" (ADR-050).
+- The second voice of the public demo is clearer. It no longer says "50th" for "15th" (ADR-050). A reply is also no longer lost when one piece of it does not end.
 - The public demo counts its request limits for each visitor (OQ-027).
 - The public demo shows passages from the cited sources word for word. The model is still loaded, but it no longer words the answers (ADR-047).
 - The assistant no longer offers an officer, a callback or office hours, because SSRA has no queue for them yet (OQ-010). It says that an officer has to decide, that it cannot pass the request on, and how to contact SSRA. A scam report, an appointment and a case say that SSRA has not received them, and a scam report also says that it was not saved. The new Arabic wording still needs a native speaker (OQ-008).

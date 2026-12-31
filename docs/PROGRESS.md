@@ -7,7 +7,7 @@
 
 ## 0.72 A Clearer Second Voice & Limits per Visitor on the Demo (2026-12-31)
 
-- **Voice (ADR-050; `Dockerfile`, `infra/space/start.sh`, `ai/routing/model-routing.yaml`):** The demo's second voice uses the uncompressed SpeechT5 decoder. The 4-bit one said wrong words at random, for example "50th" for "15th". In a comparison of 30 takes each, 30 were understood instead of 23.
+- **Voice (ADR-050; `Dockerfile`, `infra/space/start.sh`, `ai/routing/model-routing.yaml`):** The demo's second voice uses the uncompressed SpeechT5 decoder. The 4-bit one said wrong words at random, for example "50th" for "15th". In a comparison of 30 takes each, 30 were understood instead of 23. A piece of text that does not end within its step limit is spoken once more, because one such piece used to cost the whole reply.
 - **Dependency (verified 2026-12-31):** `onnx/decoder_model_merged.onnx` of `Xenova/speecht5_tts` at the revision that was pinned before (MIT), SHA-256 `c055656c559c5d17055a87d5c7ec544326b8852d372f171ce27c52945d836465`. The hash of the download is the one that Hugging Face publishes.
 - **Visitors (OQ-027; `Dockerfile`, `infra/config/settings.yaml`):** Both Space images set `SSRA_TRUSTED_PROXY_HOPS=1`, so the limits count each visitor. The proxy of Hugging Face adds one entry on the right, the address of the visitor. On the live demo, 60 quick requests with invented addresses met the limit of one visitor.
 - **Not done:** Whether the number of proxies stays the same is open (OQ-027). The voice was judged by a recogniser, not by people, and in English only (OQ-008).

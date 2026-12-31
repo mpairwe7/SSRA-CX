@@ -25,6 +25,7 @@ import sys
 import threading
 import time
 from datetime import UTC, datetime
+from functools import partial
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
@@ -538,6 +539,13 @@ def pcm_float32_to_wav_bytes(samples: Any, *, sample_rate: int = SAMPLE_RATE) ->
     return header + pcm_bytes
 
 
+class RunOnSpeechError(RuntimeError):
+    """The model did not end this piece of text within its step limit."""
+
+    def __init__(self) -> None:
+        super().__init__("speecht5_max_steps_exceeded")
+
+
 def _synthesize_single_chunk(
     chunk: str,
     *,
@@ -607,7 +615,7 @@ def _synthesize_single_chunk(
             break
 
     if max_steps_override is None and not stopped:
-        raise RuntimeError("speecht5_max_steps_exceeded")
+        raise RunOnSpeechError
     if time.monotonic() >= deadline:
         raise TimeoutError("speecht5_deadline_exceeded")
     mel_cat = np.concatenate(mels, axis=0).astype(np.float32)
@@ -645,16 +653,22 @@ def synthesize_speech_with_metrics(
 
     deadline = time.monotonic() + max(1.0, timeout_seconds)
     pcm_chunks: list[Any] = []
+    speak = partial(
+        _synthesize_single_chunk,
+        encoder=enc_s,
+        decoder=dec_s,
+        vocoder=voc_s,
+        vocab=voc_map,
+        speaker=spk,
+        deadline=deadline,
+    )
     for chunk in chunks:
-        raw_wav = _synthesize_single_chunk(
-            chunk,
-            encoder=enc_s,
-            decoder=dec_s,
-            vocoder=voc_s,
-            vocab=voc_map,
-            speaker=spk,
-            deadline=deadline,
-        )
+        try:
+            raw_wav = speak(chunk)
+        except RunOnSpeechError:
+            # The model draws random numbers, so the same piece usually ends on the next draw.
+            log.warning("speecht5 piece did not end, speaking it once more")
+            raw_wav = speak(chunk)
         polished, chunk_rms = _polish_and_normalize_pcm(
             raw_wav,
             sample_rate=SAMPLE_RATE,
