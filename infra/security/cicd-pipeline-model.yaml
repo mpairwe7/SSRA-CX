@@ -38,11 +38,11 @@ scanner_pins:
     action_ref: "zizmorcore/zizmor-action@cc914d7f3750a2d13d75c7f184a1060aa0e9d482"
   uv:
     version: "0.13.7"
-    action_ref: "astral-sh/setup-uv@6b9c6063abd6010835644d4c2e1bef4cf5cd0fca"
+    action_ref: "astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951"
     sha256: "c5221ff41b7892bfc223543883600125f6a47fe845093e0f5bdff4f359196d83"
   pnpm:
     version: "10.33.0"
-    action_ref: "pnpm/action-setup@a7487c7e89a18df4991f7f222e4898a00d66ddda"
+    action_ref: "pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115"
     integrity: "sha512.10568bb4a6afb58c9eb3630da90cc9516417abebd3fabbe6739f0ae795728da1491e9db5a544c76ad8eb7570f5c4bb3d6c637b2cb41bfdcdb47fa823c8649319"
 
 stages:

@@ -2,6 +2,7 @@
 
 ## 2026-12-31
 
+- Images are published, signed and deployed from `landwind22/SSRA-CX` (ADR-045). Signatures of new images carry that identity.
 - Deleting a conversation, clearing it, clearing all of them, or signing out now also deletes the server's copy. If that fails, the page says so and tries again while it is open (ADR-043).
 - Names that a message introduces, such as "my name is …", are masked in logs and in what goes to a model. About half of all names are found. What an officer receives keeps the names.
 - `/api/turns` and `/api/chat/stream` accept only thread ids that start with `thr_web_`. Leave `thread_id` out to start a new conversation.
@@ -30,6 +31,7 @@
 - The production start-up checks now run unless `SSRA_RUNTIME_MODE=reference`. Before, they ran only when `SSRA_ENV` or `APP_ENV` was `production`. [Required secrets](docs/runbooks/reference-mode-readiness.md#start-up-secrets).
 - `docker-publish` publishes, signs and deploys only from `mpairwe7/SSRA-CX`. A push to `main` in the `landwind22` copy skips it.
 - Developers need `uv` 0.13.7.
+- Dependabot opens one pull request per base image and one for all CI actions. `main` refuses force pushes and deletion (ADR-044).
 
 ## 2026-12-15
 

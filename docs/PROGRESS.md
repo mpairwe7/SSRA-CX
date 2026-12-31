@@ -5,6 +5,16 @@
 **Current Status:** Phases 0–4 contain reference implementations; Gates R0 and R1 are approved for non-production remediation. Production readiness remains blocked by provider, staff identity, analytics provenance, durable-state questions, artifact/model trust, and later phase gates. Local verification is separate from production approval.
 **Single Source of Truth:** [`docs/00-master-prompt.md`](./00-master-prompt.md)
 
+## 0.66 Gap Closure, Phase 3 — Dependency Update Flow & Branch Rules (2026-12-31)
+
+- **Dependabot (ADR-044; `.github/dependabot.yml`):** One pull request per base image and one for all CI actions. New Python minors and Node majors are left to a decision.
+- **CI actions (verified 2026-12-31):** `actions/checkout` `4.2.2 -> 7.0.1`, `actions/setup-node` `4.4.0 -> 7.2.0`, `actions/upload-artifact` `4.6.2 -> 7.0.2`, `astral-sh/setup-uv` `6.0.1 -> 10.4.2`, `pnpm/action-setup` `4.1.0 -> 6.1.1`. All ran on the deprecated Node.js 20 before.
+- **npm (verified 2026-12-31):** `@biomejs/biome` `2.6.11 -> 2.6.12` (released 2026-12-22).
+- **Publishing (ADR-045; `docker-publish.yml`):** Only `landwind22/SSRA-CX` builds, signs and deploys the images. Rollback images signed by the earlier publisher stay valid.
+- **Branch rules:** `main` of both repositories refuses force pushes and deletion. `mpairwe7/SSRA-CX` takes changes only through a pull request.
+- **Not done:** `tar` 8.2.1 reaches the 7-day age on 2027-01-01 at 00:32 UTC. The service images of the Compose stack need a test with a container engine.
+- **Threat-model delta:** `setup-node` could now cache packages by itself. That is switched off.
+
 ## 0.65 Gap Closure, Phase 2 — Deleting Conversations on the Server & Masking Names (2026-12-31)
 
 - **Deleting (ADR-043; `POST /v1/conversations/forget`, `POST /api/conversations/forget`):** Deleting a chat, clearing it, clearing all, or signing out deletes the runtime's checkpoint, state, open workflow, pending confirmation and replay records. An answer still being written, or a question that arrives late, does not bring them back. The audit log stays.

@@ -2,8 +2,8 @@
 # Supply-chain rule: every action is pinned by 40-char commit SHA; images are pushed with
 # BuildKit SLSA provenance (mode=max) and an SPDX SBOM attestation. Pull requests build only:
 # no registry login, no push, and no repository secrets are exposed to PR code.
-# Only `mpairwe7/SSRA-CX` publishes, signs and deploys. In the `landwind22` copy a push to main skips
-# every job here, because that copy has no publishing secrets and is not the signing identity.
+# Only `landwind22/SSRA-CX` publishes, signs and deploys (ADR-045). In the `mpairwe7` copy a push to
+# main skips every job here, so that two repositories never deploy to the Space at the same time.
 #
 # Required repository secrets: DOCKERHUB_USERNAME, DOCKERHUB_TOKEN (a Docker Hub access token
 # with Read & Write scope). HF_TOKEN (write access to the Space) deploys the selected signed
@@ -77,7 +77,7 @@ jobs:
   image:
     name: Build ${{ matrix.name }}${{ matrix.suffix }}
     if: >-
-      (github.event_name == 'pull_request' || github.repository == 'mpairwe7/SSRA-CX')
+      (github.event_name == 'pull_request' || github.repository == 'landwind22/SSRA-CX')
       && (github.event_name != 'workflow_dispatch' || (!inputs.revoke_gguf_artifacts && inputs.space_image != 'weightless'))
     runs-on: ubuntu-24.04
     timeout-minutes: 120
@@ -102,7 +102,7 @@ jobs:
           df -h /
 
       - name: Checkout repository
-        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
@@ -216,7 +216,7 @@ jobs:
   sign:
     name: Scan, sign and verify ${{ matrix.name }}
     needs: image
-    if: always() && !cancelled() && github.repository == 'mpairwe7/SSRA-CX' && github.event_name != 'pull_request' && !(github.event_name == 'workflow_dispatch' && (inputs.revoke_gguf_artifacts || inputs.space_image == 'weightless'))
+    if: always() && !cancelled() && github.repository == 'landwind22/SSRA-CX' && github.event_name != 'pull_request' && !(github.event_name == 'workflow_dispatch' && (inputs.revoke_gguf_artifacts || inputs.space_image == 'weightless'))
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
@@ -304,7 +304,7 @@ jobs:
 
   revoke-gguf-artifacts:
     name: Revoke public GGUF image and cache artifacts
-    if: github.repository == 'mpairwe7/SSRA-CX' && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.revoke_gguf_artifacts
+    if: github.repository == 'landwind22/SSRA-CX' && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.revoke_gguf_artifacts
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions: {}
@@ -447,7 +447,7 @@ jobs:
     name: Deploy selected reference image to the Hugging Face Space
     needs: [image, sign]
     if: >-
-      always() && !cancelled() && github.repository == 'mpairwe7/SSRA-CX'
+      always() && !cancelled() && github.repository == 'landwind22/SSRA-CX'
       && github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
       && !(github.event_name == 'workflow_dispatch' && inputs.revoke_gguf_artifacts)
       && ((github.event_name == 'workflow_dispatch' && inputs.space_image == 'weightless')
@@ -500,16 +500,21 @@ jobs:
           COSIGN_VERSION: v2.6.6
           COSIGN_SHA256: 5fa3aa8eb78b8bdb29f129ee080a7581b411fa2240e270174f8b0ce18ef78905
           CERT_IDENTITY: https://github.com/${{ github.repository }}/.github/workflows/docker-publish.yml@refs/heads/main
+          # Rollback images from before 2026-12-31 carry the identity of the earlier publisher.
+          ROLLBACK_IDENTITY_RE: '^https://github\.com/(landwind22|mpairwe7)/SSRA-CX/\.github/workflows/docker-publish\.yml@refs/heads/main$'
         run: |
           set -euo pipefail
           curl --fail --silent --show-error --location --proto '=https' --tlsv1.2 -o "${RUNNER_TEMP}/cosign" \
             "https://github.com/sigstore/cosign/releases/download/${COSIGN_VERSION}/cosign-linux-amd64"
           echo "${COSIGN_SHA256}  ${RUNNER_TEMP}/cosign" | sha256sum --check --strict -
           chmod 0755 "${RUNNER_TEMP}/cosign"
-          "${RUNNER_TEMP}/cosign" verify "${IMAGE_REF}" \
-            --certificate-identity "${CERT_IDENTITY}" \
+          signer=(--certificate-identity "${CERT_IDENTITY}")
+          if [ "${SPACE_IMAGE_REPO}" = "ssra-cx-rd-weightless" ]; then
+            signer=(--certificate-identity-regexp "${ROLLBACK_IDENTITY_RE}")
+          fi
+          "${RUNNER_TEMP}/cosign" verify "${IMAGE_REF}" "${signer[@]}" \
             --certificate-oidc-issuer https://token.actions.githubusercontent.com > /dev/null
-          echo "Signature on ${IMAGE_REF} verified for ${CERT_IDENTITY}."
+          echo "Signature on ${IMAGE_REF} verified for ${signer[1]}."
 
       - name: Point the Space at the image
         run: |
@@ -531,7 +536,7 @@ jobs:
             'short_description: R&D reference demo; not an official SSRA service' '---' '' \
             '> R&D reference demo only; do not enter real taxpayer or confidential data. Not an official SSRA service.' '' \
             "${space_description}" '' \
-            "Deployment workflow: mpairwe7/SSRA-CX@${COMMIT_SHA}; selected image: \`${IMAGE_REF}\`.")"
+            "Deployment workflow: ${GITHUB_REPOSITORY}@${COMMIT_SHA}; selected image: \`${IMAGE_REF}\`.")"
           # Remove everything else from the Space repo so the image is the only source of truth.
           stale="$(curl --fail --silent --show-error --proto '=https' --tlsv1.2 "${auth[@]}" "${api}/tree/main" \
             | jq -c '.[] | select(.path != "Dockerfile" and .path != "README.md" and .path != ".gitattributes")
@@ -666,7 +671,7 @@ jobs:
           PY
 
       - name: Checkout Call Receptionist regression suite
-        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           sparse-checkout: tools/run_call_receptionist_hf_regression.py

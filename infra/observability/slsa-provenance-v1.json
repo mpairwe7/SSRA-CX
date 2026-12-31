@@ -19,7 +19,7 @@
   "subject": [
     {
       "digest": {
-        "sha256": "4a872141a675d3939cd037d553fe8a8d9a4a9f913e858312e0345dad688a1371"
+        "sha256": "f58701e8f920c2a5954075318c826f3eba20cef91b861081f5985688661280c3"
       },
       "name": "infra/observability/cyclonedx-sbom.json"
     },

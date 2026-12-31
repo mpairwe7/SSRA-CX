@@ -123,7 +123,7 @@ def test_workflow_policy_requires_default_permissions(tmp_path: Path) -> None:
     """Every workflow must deny token scopes until a job opts in explicitly."""
     workflows_dir = _write_workflow(
         tmp_path,
-        "actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+        "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
         include_permissions=False,
     )
 
@@ -145,7 +145,7 @@ def test_workflow_policy_rejects_all_pull_request_target_trigger_forms(
     """The forbidden trigger must fail for each valid GitHub Actions YAML form."""
     workflows_dir = _write_workflow(
         tmp_path,
-        "actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+        "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
     )
     workflow_path = workflows_dir / "fixture.yml"
     workflow_path.write_text(
@@ -194,7 +194,7 @@ updates:
 def test_ci_policy_rejects_duplicate_pnpm_version_source(tmp_path: Path) -> None:
     """CI must use the integrity-pinned packageManager declaration as its only pnpm source."""
     source = (REPOSITORY_ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
-    action = "uses: pnpm/action-setup@a7487c7e89a18df4991f7f222e4898a00d66ddda # v4.1.0"
+    action = "uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1"
     assert action in source
     fixture = source.replace(
         action,
@@ -431,6 +431,29 @@ def test_gguf_gate_rejects_nonblocking_trivy_oci_scan(tmp_path: Path) -> None:
         encoding="utf-8",
     )
     with pytest.raises(AssertionError, match="blocking exit 1 gate"):
+        gate_fn(tmp_path)
+
+
+@pytest.mark.parametrize("job", ["image", "sign", "revoke-gguf-artifacts", "deploy-space"])
+def test_only_one_repository_may_publish(tmp_path: Path, job: str) -> None:
+    """A publishing job that also runs in another repository must fail verification (ADR-045)."""
+    verifier_path = REPOSITORY_ROOT / "tools" / "verify_supply_chain_and_signatures.py"
+    spec = importlib.util.spec_from_file_location("supply_chain_verifier_publisher", verifier_path)
+    assert spec is not None and spec.loader is not None
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    gate_fn = cast(Callable[[Path], None], mod.verify_gguf_publication_gate)
+
+    source = (REPOSITORY_ROOT / ".github" / "workflows" / "docker-publish.yml").read_text(
+        encoding="utf-8"
+    )
+    before, start, rest = source.partition(f"\n  {job}:\n")
+    tampered = rest.replace("'landwind22/SSRA-CX'", "'mpairwe7/SSRA-CX'", 1)
+    assert tampered != rest
+    workflows_dir = tmp_path / ".github" / "workflows"
+    workflows_dir.mkdir(parents=True)
+    (workflows_dir / "docker-publish.yml").write_text(before + start + tampered, encoding="utf-8")
+    with pytest.raises(AssertionError, match=f"may run the {job} job"):
         gate_fn(tmp_path)
 
 
