@@ -309,6 +309,9 @@ def test_an_absurdly_long_amount_is_asked_again() -> None:
         "نموذج استرداد الضريبة؟",
         "أريد نموذج استرداد الضريبة",
         "كيف أطلب استرداد الضريبة؟",
+        "نموذج استرداد الضريبة فقط، لا أريد استرداد الضريبة الآن",
+        "ما هي شروط وإجراءات استرداد الضريبة",
+        "Refund form only, I do not want a refund now",
     ],
 )
 def test_a_question_about_refunds_is_not_a_refund_request(message: str) -> None:
@@ -325,6 +328,8 @@ def test_a_question_about_refunds_is_not_a_refund_request(message: str) -> None:
         "Refund form please, I want a refund of my overpaid tax",
         "نموذج استرداد الضريبة من فضلك، أريد استرداد الضريبة المدفوعة زيادة",
         "سياسة استرداد الضريبة، ردوا لي الضريبة",
+        "يرجى استرداد الضريبة، نموذج استرداد الضريبة مرفق",
+        "أتمنى استرداد الضريبة، وهذا نموذج الاسترداد",
         "شروط الإعفاء من الغرامة، أريد إلغاء الغرامة",
         "Refund policy: refund me 5000 SSP",
     ],

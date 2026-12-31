@@ -72,12 +72,6 @@ _ARABIC_CHARGE = r"(?:غرام\w*|عقوب\w*|جزاء\w*|فوائد|ديون|د
 _ARABIC_TAX = r"(?:ضريب\w*|ضرائب|رسوم|مبلغ|مبالغ|جمارك|زياده)"
 _ARABIC_DECISION = r"(?:تقييم|تقدير|ربط|قرار|تدقيق|غرام\w*|ضريب\w*)"
 _ARABIC_PAPERS = r"(?:ال)?(?:نموذج|استماره|سياسه|شروط|اجراءات|خطوات|متطلبات|مستندات)"
-# "أريد استرداد الضريبة" and "ردوا لي الضريبة" ask for the decision itself.
-_ARABIC_DEMAND = (
-    rf"(?:\b(?:(?:اريد|نريد|اطلب|نطلب|اود|عايز|عاوز|داير)|(?:ارغب|نرغب)\s+في)"
-    rf"\s+(?:ال)?(?:{_ARABIC_RETURN}|{_ARABIC_REMOVE})"
-    r"|\b(?:ردوا|ارجعوا|اعيدوا|الغوا|اعفوني|سامحوني)\b)"
-)
 _ARABIC_REQUESTS = re.compile(
     rf"{_ARABIC_REMOVE}.{{0,25}}(?:ال)?{_ARABIC_CHARGE}"
     rf"|{_ARABIC_RETURN}.{{0,25}}(?:ال)?{_ARABIC_TAX}"
@@ -86,7 +80,6 @@ _ARABIC_REQUESTS = re.compile(
 )
 _ARABIC_QUESTION = re.compile(
     r"^\W*(?:ما|ماذا|ماهي|كيف|متي|اين|لماذا|كم|اي|هل(?!\s+(?:يمكنكم|تستطيعون|ممكن))|اشرح|وضح|من\s+(?!فضلك))\b"
-    rf"|^(?!.*{_ARABIC_DEMAND})(?:\W*{_ARABIC_PAPERS}\b|.*\b{_ARABIC_PAPERS}\s+(?:طلب\s+)?{_ARABIC_RETURN})"
     r"|معرفه|اعرف|كيفيه|معلومات|استفسار|شرح"
 )
 
@@ -107,6 +100,14 @@ _REQUESTS = (
     (_JUBA_REQUESTS, _JUBA_QUESTION),
 )
 
+# "نموذج استرداد" (refund form) and "I do not want a refund" name a refund without asking for one.
+# The rest of the sentence can still ask.
+_NOT_REQUESTS = re.compile(
+    rf"\bو?{_ARABIC_PAPERS}\s+(?:طلب\s+)?(?:ال|لل?)?(?:{_ARABIC_RETURN}|{_ARABIC_REMOVE})"
+    rf"|\bلا\s+(?:اريد|نريد|اطلب|نطلب|(?:ارغب|نرغب)\s+في)\s+(?:ال)?(?:{_ARABIC_RETURN}|{_ARABIC_REMOVE})"
+    r"|\b(?:do\s+not|don['’]?t|not)\s+(?:want(?:ing)?|need|ask(?:ing)?\s+for|request(?:ing)?)\s+(?:an?y?\s+)?refund\b"
+)
+
 
 def asks_for_officer_decision(text: str) -> bool:
     """Tell whether any sentence asks for a refund, a waiver, a dispute or a binding ruling."""
@@ -114,6 +115,7 @@ def asks_for_officer_decision(text: str) -> bool:
         sentence = fold_amount_text(raw_sentence)[:_MAX_SENTENCE_CHARS]
         if _ENGLISH_ASKS_ANYWAY.search(sentence):
             return True
-        if any(ask.search(sentence) and not info.search(sentence) for ask, info in _REQUESTS):
+        stated = _NOT_REQUESTS.sub(" ", sentence)
+        if any(ask.search(stated) and not info.search(sentence) for ask, info in _REQUESTS):
             return True
     return False

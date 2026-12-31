@@ -2159,6 +2159,9 @@ function renderPwaShellHtml(locale, nonce) {
         syncedSaveHistory = saveHistory ?? syncedSaveHistory;
         syncedVersions = new Map(conversations.map((c) => [c.id, c.updatedAtMs]));
       }
+      // Later than every version stored so far, also within one millisecond or after the clock was set
+      // back, because tabs compare versions to notice each other's answers.
+      const nextVersion = (c) => Math.max(Date.now(), (c.updatedAtMs || 0) + 1, (syncedVersions.get(c.id) || 0) + 1);
       // Bring other tabs' changes in, so that several open tabs never overwrite, erase or bring back
       // each other's conversations. The newer updatedAtMs wins. Existing objects are updated in place
       // because an answer in flight or an open dialog still holds them.
@@ -3858,7 +3861,7 @@ function renderPwaShellHtml(locale, nonce) {
           state.conversations.unshift(conv);
           state.activeId = conv.id;
         }
-        conv.updatedAtMs = Date.now();
+        conv.updatedAtMs = nextVersion(conv);
         conv.turns.push({ role: "user", content: trimmed, spoken: isSpoken });
         if (callBackdrop?.classList.contains("open")) {
           appendCallCaption("caller", trimmed);
@@ -3987,7 +3990,7 @@ function renderPwaShellHtml(locale, nonce) {
           return;
         }
         conv.turns[conv.turns.length - 1] = reply;
-        conv.updatedAtMs = Date.now();
+        conv.updatedAtMs = nextVersion(conv);
         if (fromVoiceLoop || voiceContinuousActive || callBackdrop?.classList.contains("open")) {
           lastSpokenAssistantText = cleanTextForSpeech(reply.content);
         }

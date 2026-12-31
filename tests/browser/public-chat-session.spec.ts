@@ -259,7 +259,9 @@ test("an answer to a conversation deleted in another tab does not change the pag
   await expect(repliesOf(page)).toHaveCount(0);
 });
 
-test("two tabs asking in the same conversation keep both answers", async ({ page, context }) => {
+for (const clock of ["running", "stopped"]) test(`two tabs asking in the same conversation keep both answers, clock ${clock}`, async ({ page, context }) => {
+  // With a stopped clock, every answer has the same time.
+  if (clock === "stopped") await context.clock.setFixedTime(new Date());
   await page.goto("/en");
   await ask(page, "Shared question");
   const other = await context.newPage();

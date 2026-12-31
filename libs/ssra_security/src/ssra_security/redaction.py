@@ -170,6 +170,9 @@ def mask_tin(raw_tin: str) -> str:
     return f"••••{digits[-4:]}"
 
 
+_THOUSANDS_RE = re.compile(r"\d{1,3}(?: \d{3})+")
+
+
 def _is_spaced_thousands(number: str) -> bool:
     """Tell a figure written as `1 250 000` from a TIN written as `100 234 567`."""
     head, *groups = number.split(" ")
@@ -185,9 +188,12 @@ def _is_money(text: str, start: int, end: int) -> bool:
     """Tell an amount from a TIN, account or phone number of the same length.
 
     No list of labels covers every way to introduce an account number, so a number written in one
-    piece is an amount only when it is round, or has cents, and stands beside a currency.
+    piece is an amount only when it is round, or has cents, and stands beside a currency. Digits
+    grouped in any other way than thousands, such as 123 456 0000, are never an amount.
     """
     number = text[start:end]
+    if not (number.isdigit() or _THOUSANDS_RE.fullmatch(number)):
+        return False
     before = text[max(0, start - _NEIGHBOUR_CHARS) : start]
     label = _IDENTITY_BEFORE_RE.search(before)
     after = _CURRENCY_AFTER_RE.match(text, end)
