@@ -191,7 +191,7 @@ def _is_money(text: str, start: int, end: int) -> bool:
     piece is an amount only when it is round, or has cents, and stands beside a currency. Digits
     grouped in any other way than thousands, such as 123 456 0000, are never an amount.
     """
-    number = text[start:end]
+    number = text[start:end].replace("\t", " ")
     if not (number.isdigit() or _THOUSANDS_RE.fullmatch(number)):
         return False
     before = text[max(0, start - _NEIGHBOUR_CHARS) : start]

@@ -1,7 +1,8 @@
 """Recognise a request for a decision that only an SSRA officer may make.
 
 These are refunds, waivers, disputes and binding rulings (T4). A question about how they work is
-not a request, so it stays a knowledge question.
+not a request, so it stays a knowledge question. When a sentence names a refund and no rule here
+knows it as a question, a person gets it.
 """
 
 from __future__ import annotations
@@ -100,10 +101,14 @@ _REQUESTS = (
     (_JUBA_REQUESTS, _JUBA_QUESTION),
 )
 
+# Words between "conditions" and "refund" in "شروط الحصول على استرداد" (conditions for getting a refund).
+_ARABIC_LINK = (
+    r"(?:(?:ال|لل?|ب)?(?:حصول|تقديم|تقدم|طلب|طلبات|عمليه|معامله|معاملات)|علي|الي|من|في|اجل)"
+)
 # "نموذج استرداد" (refund form) and "I do not want a refund" name a refund without asking for one.
 # The rest of the sentence can still ask.
 _NOT_REQUESTS = re.compile(
-    rf"\bو?{_ARABIC_PAPERS}\s+(?:طلب\s+)?(?:ال|لل?)?(?:{_ARABIC_RETURN}|{_ARABIC_REMOVE})"
+    rf"\bو?{_ARABIC_PAPERS}\s+(?:{_ARABIC_LINK}\s+){{0,5}}(?:ال|لل?|ب)?(?:{_ARABIC_RETURN}|{_ARABIC_REMOVE})"
     rf"|\bلا\s+(?:اريد|نريد|اطلب|نطلب|(?:ارغب|نرغب)\s+في)\s+(?:ال)?(?:{_ARABIC_RETURN}|{_ARABIC_REMOVE})"
     r"|\b(?:do\s+not|don['’]?t|not)\s+(?:want(?:ing)?|need|ask(?:ing)?\s+for|request(?:ing)?)\s+(?:an?y?\s+)?refund\b"
 )

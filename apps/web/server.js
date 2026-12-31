@@ -2106,6 +2106,7 @@ function renderPwaShellHtml(locale, nonce) {
         // so another tab never sends the question back as one of its own turns.
         const isPending = c.turns?.at(-1)?.meta?.kind === "pending";
         const turns = isPending ? c.turns.slice(0, -2) : c.turns || [];
+        let at = 0;
         return {
           id: c.id,
           title: scrubPiiForStorage(c.title),
@@ -2114,9 +2115,12 @@ function renderPwaShellHtml(locale, nonce) {
           updatedAtMs: Number.isFinite(c.updatedAtMs) ? c.updatedAtMs : null,
           turns: turns
             .filter((t) => !t.meta?.tier || t.meta.tier === "T0")
-            .map((t) => {
+            .map((t, i) => {
               // retry_text is the question as typed; it stays in this tab's memory only.
               const { retry_text: _typed, ...meta } = t.meta || {};
+              // Turns saved by an earlier version have no pair. Their place gives the same one in every tab.
+              meta.pair ??= "old-" + i;
+              meta.at = at = meta.at ?? at;
               // The payment check card repeats the number that the person asked about.
               if (meta.ui_component?.props?.identifier) {
                 const { props } = meta.ui_component;
@@ -2140,10 +2144,10 @@ function renderPwaShellHtml(locale, nonce) {
           conversations: saved.conversations.filter((c) => c?.id && !c.isAuthenticated).map(storableConversation),
         };
       }
-      // The store as this tab last read or wrote it: the base of the three-way merge below.
+      // The store as this tab last read or wrote it.
       let syncedRaw;
       let syncedSaveHistory = state.saveHistory;
-      let syncedVersions = new Map();
+      let syncedIds = new Set();
       // When each conversation was deleted. An answer that is still loading in another tab must not
       // bring its conversation back. The id opens the thread on the server, so only 48 of its 128
       // random bits are kept, for a day.
@@ -2157,14 +2161,30 @@ function renderPwaShellHtml(locale, nonce) {
       function rememberStoredChats(raw, { saveHistory, conversations }) {
         syncedRaw = raw;
         syncedSaveHistory = saveHistory ?? syncedSaveHistory;
-        syncedVersions = new Map(conversations.map((c) => [c.id, c.updatedAtMs]));
+        syncedIds = new Set(conversations.map((c) => c.id));
       }
-      // Later than every version stored so far, also within one millisecond or after the clock was set
-      // back, because tabs compare versions to notice each other's answers.
-      const nextVersion = (c) => Math.max(Date.now(), (c.updatedAtMs || 0) + 1, (syncedVersions.get(c.id) || 0) + 1);
+      // Later than every version seen so far, also within one millisecond or after the clock was set back.
+      const nextVersion = (c) => Math.max(Date.now(), (c.updatedAtMs || 0) + 1);
+      const isAnswering = (c) => c.turns.at(-1)?.meta.kind === "pending";
+      // A question and its reply share a random "pair" and the version "at" which the reply came. Tabs
+      // can answer in one conversation at the same moment, so no copy replaces another: the result has
+      // every exchange of both, in the order of the replies, then the one that this tab waits for.
+      function mergeTurns(theirs, mine) {
+        const inFlight = isAnswering(mine) ? mine.turns.slice(-2) : [];
+        const newest = new Map();
+        for (const turn of [...theirs.turns, ...mine.turns.slice(0, mine.turns.length - inFlight.length)]) {
+          const key = turn.meta.pair + turn.role;
+          // A question that was tried again keeps its pair, and the later reply counts.
+          if (!(newest.get(key)?.meta.at > turn.meta.at)) newest.set(key, turn);
+        }
+        return [...newest.values()]
+          .filter((turn) => turn.meta.pair !== inFlight[0]?.meta.pair)
+          .sort((a, b) => a.meta.at - b.meta.at)
+          .concat(inFlight);
+      }
       // Bring other tabs' changes in, so that several open tabs never overwrite, erase or bring back
-      // each other's conversations. The newer updatedAtMs wins. Existing objects are updated in place
-      // because an answer in flight or an open dialog still holds them.
+      // each other's conversations. Existing objects are updated in place because an answer in flight or
+      // an open dialog still holds them.
       function mergeStoredChats({ saving }) {
         let raw = null;
         try {
@@ -2181,36 +2201,34 @@ function renderPwaShellHtml(locale, nonce) {
           const theirs = unseen.get(mine.id);
           unseen.delete(mine.id);
           if (isDeleted(mine)) return false;
-          if ((mine.turns || []).some((t) => t.meta?.kind === "pending")) {
-            // Another tab went on with this conversation. Its turns come first, then the question
-            // and the pending answer of this tab, which are always the last two.
-            if (theirs && theirs.updatedAtMs !== syncedVersions.get(mine.id)) {
-              mine.turns = [...theirs.turns, ...mine.turns.slice(-2)];
-            }
-            return true;
-          }
-          if (!theirs) {
-            // With saving off the store is empty, which says nothing about deletions.
-            const deletedElsewhere =
-              stored.saveHistory !== false &&
-              syncedVersions.has(mine.id) &&
-              syncedVersions.get(mine.id) === (mine.updatedAtMs ?? null);
-            return !deletedElsewhere;
-          }
+          // A conversation that was in the store and is gone was deleted, or the browser was cleared. It
+          // must not come back on a shared device. With saving off, an empty store says nothing.
+          if (!theirs) return stored.saveHistory === false || !syncedIds.has(mine.id) || isAnswering(mine);
+          mine.turns = mergeTurns(theirs, mine);
           const theirLead = (theirs.updatedAtMs || 0) - (mine.updatedAtMs || 0);
-          if (theirLead > 0) {
-            Object.assign(mine, theirs);
-          } else if (theirLead === 0 && !saving) {
-            // A rename or a pin does not move updatedAtMs.
+          // A rename or a pin does not move updatedAtMs.
+          if (theirLead > 0 || (theirLead === 0 && !saving)) {
+            mine.updatedAtMs = theirs.updatedAtMs;
             mine.pinned = theirs.pinned;
             if (scrubPiiForStorage(mine.title) !== theirs.title) mine.title = theirs.title;
           }
           return true;
         });
-        const addedElsewhere = [...unseen.values()].filter((c) => !syncedVersions.has(c.id));
-        state.conversations = [...addedElsewhere, ...kept];
+        state.conversations = [...unseen.values(), ...kept];
         if (!state.conversations.some((c) => c.id === state.activeId)) state.activeId = null;
         rememberStoredChats(raw, stored);
+      }
+      // Two tabs that save at the same moment can write over each other. The tab whose exchange is
+      // missing from a stored conversation then saves again.
+      function isStoreMissingAnExchange() {
+        const stored = parseStoredChats(syncedRaw);
+        const idsOf = (c) => c.turns.map((t) => [c.id, t.meta.pair, t.role, t.meta.at].join());
+        const has = new Set(stored.conversations.flatMap(idsOf));
+        const known = new Set(stored.conversations.map((c) => c.id));
+        return state.conversations
+          .filter((c) => known.has(c.id))
+          .map(storableConversation)
+          .some((c) => idsOf(c).some((id) => !has.has(id)));
       }
       mergeStoredChats({ saving: false });
       function saveState() {
@@ -2251,6 +2269,7 @@ function renderPwaShellHtml(locale, nonce) {
         const activeChat = () => JSON.stringify(state.conversations.find((c) => c.id === state.activeId) || null);
         const before = activeChat();
         mergeStoredChats({ saving: false });
+        if (isStoreMissingAnExchange()) saveState();
         // renderApp scrolls to the latest turn, so run it only when the open conversation changed.
         if (activeChat() === before) renderRail();
         else renderApp();
@@ -3862,14 +3881,16 @@ function renderPwaShellHtml(locale, nonce) {
           state.activeId = conv.id;
         }
         conv.updatedAtMs = nextVersion(conv);
-        conv.turns.push({ role: "user", content: trimmed, spoken: isSpoken });
+        const exchange = { pair: (opts && opts.pair) || newThreadId().slice(-12), at: conv.updatedAtMs };
+        const question = { role: "user", content: trimmed, spoken: isSpoken, meta: { ...exchange } };
+        conv.turns.push(question);
         if (callBackdrop?.classList.contains("open")) {
           appendCallCaption("caller", trimmed);
         }
 
         if (navigator.onLine === false) {
           const offline = computeOfflineResilienceAnswer(trimmed);
-          const offlineReply = { role: "assistant", content: offline.content, meta: offline.meta };
+          const offlineReply = { role: "assistant", content: offline.content, meta: { ...offline.meta, ...exchange } };
           conv.turns.push(offlineReply);
           if (callBackdrop?.classList.contains("open")) {
             appendCallCaption("assistant", offline.content, true);
@@ -3885,7 +3906,7 @@ function renderPwaShellHtml(locale, nonce) {
           return;
         }
 
-        conv.turns.push({ role: "assistant", content: "Preparing an answer…", meta: { tier: "T0", kind: "pending" } });
+        conv.turns.push({ role: "assistant", content: "Preparing an answer…", meta: { tier: "T0", kind: "pending", ...exchange } });
         renderApp();
         announce("Preparing an answer.");
 
@@ -3989,8 +4010,11 @@ function renderPwaShellHtml(locale, nonce) {
           renderApp();
           return;
         }
-        conv.turns[conv.turns.length - 1] = reply;
         conv.updatedAtMs = nextVersion(conv);
+        exchange.at = conv.updatedAtMs;
+        Object.assign(question.meta, exchange);
+        Object.assign(reply.meta, exchange);
+        conv.turns[conv.turns.length - 1] = reply;
         if (fromVoiceLoop || voiceContinuousActive || callBackdrop?.classList.contains("open")) {
           lastSpokenAssistantText = cleanTextForSpeech(reply.content);
         }
@@ -4171,7 +4195,7 @@ function renderPwaShellHtml(locale, nonce) {
         if (retryBtn) {
           const conv = state.conversations.find((c) => c.id === state.activeId);
           const index = Number(retryBtn.getAttribute("data-retry-turn"));
-          const retryText = conv?.turns[index]?.meta?.retry_text;
+          const { retry_text: retryText, pair } = conv?.turns[index]?.meta || {};
           if (!conv || !retryText || conv.turns[index - 1]?.role !== "user") return;
           if (activeTurnAbortController) {
             tellStillAnswering("Try this question again when the answer arrives.");
@@ -4183,7 +4207,7 @@ function renderPwaShellHtml(locale, nonce) {
             syncComposerRows();
           }
           input?.focus();
-          sendTurn(retryText);
+          sendTurn(retryText, { pair });
           return;
         }
         const speakBtn = e.target.closest("[data-speak]");

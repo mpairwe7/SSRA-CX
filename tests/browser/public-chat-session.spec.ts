@@ -285,13 +285,64 @@ for (const clock of ["running", "stopped"]) test(`two tabs asking in the same co
     await expect(asked).toHaveCount(questions.length);
     for (const [i, question] of questions.entries()) await expect(asked.nth(i)).toContainText(question);
   }
-  const saved = await page.evaluate((key) => {
+  expect(await savedQuestions(page)).toEqual(questions);
+});
+
+const savedQuestions = (page: Page): Promise<string[]> =>
+  page.evaluate((key) => {
     const store = JSON.parse(localStorage.getItem(key) ?? "{}") as {
-      conversations: { turns: { role: string; content: string }[] }[];
+      conversations?: { turns: { role: string; content: string }[] }[];
     };
-    return store.conversations.flatMap((c) => c.turns.filter((t) => t.role === "user").map((t) => t.content));
+    return (store.conversations ?? []).flatMap((c) => c.turns.filter((t) => t.role === "user").map((t) => t.content));
   }, STORE_KEY);
-  expect(saved).toEqual(questions);
+
+test("an answer that a simultaneous save in another tab wrote over is saved again", async ({ page, context }) => {
+  await page.goto("/en");
+  await ask(page, "Shared question");
+  const other = await context.newPage();
+  await other.goto("/en");
+  await railOf(other).getByText("Shared question").click();
+  const third = await context.newPage();
+  await third.goto("/privacy");
+
+  const { raw: older } = await stored(page);
+  await ask(page, "Question that is written over");
+  await expect(repliesOf(other)).toHaveCount(2);
+  // Another tab that had read the older store saves at the same moment.
+  await third.evaluate(([key, raw]) => localStorage.setItem(key!, raw!), [STORE_KEY, older]);
+  await expect.poll(() => savedQuestions(third)).toEqual(["Shared question", "Question that is written over"]);
+  await expect(repliesOf(page)).toHaveCount(2);
+  await expect(repliesOf(other)).toHaveCount(2);
+});
+
+test("a question tried again appears once in every tab", async ({ page, context }) => {
+  await page.goto("/en");
+  await ask(page, "Shared question");
+  await page.route("**/api/turns", (route) => route.abort(), { times: 1 });
+  await ask(page, "Question that fails first");
+  const other = await context.newPage();
+  await other.goto("/en");
+  await railOf(other).getByText("Shared question").click();
+  await expect(repliesOf(other)).toHaveCount(2);
+
+  await page.locator("[data-retry-turn]").click();
+  await expect(page.locator("[data-retry-turn]")).toHaveCount(0);
+  await expect(repliesOf(page)).toHaveCount(2);
+  await expect(repliesOf(other).last()).toContainText("Synthetic browser verification response.");
+  await nextTheme(other);
+  await expect(repliesOf(other)).toHaveCount(2);
+  expect(await savedQuestions(page)).toEqual(["Shared question", "Question that fails first"]);
+});
+
+test("clearing the browser's data empties the open chat", async ({ page, context }) => {
+  await page.goto("/en");
+  await ask(page, "Question to forget");
+  const other = await context.newPage();
+  await other.goto("/privacy");
+  await other.evaluate(() => localStorage.clear());
+  await expect(repliesOf(page)).toHaveCount(0);
+  await nextTheme(page);
+  expect(await savedQuestions(page)).toEqual([]);
 });
 
 test("signing out clears the chat, the draft, the files and the answer in flight", async ({ page }) => {
