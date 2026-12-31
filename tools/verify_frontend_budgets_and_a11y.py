@@ -257,7 +257,7 @@ def main() -> None:
         [node_bin, str(ROOT / "apps" / "web" / "server.js")],
         env={
             **clean_env,
-            "PORT": "39123",
+            "PORT": "29123",
             "SSRA_KEYCLOAK_USERS_FILE": kc_users_file,
             "SSRA_RUNTIME_MODE": "reference",
         },
@@ -267,7 +267,7 @@ def main() -> None:
     try:
         for _ in range(30):
             try:
-                conn = http.client.HTTPConnection("127.0.0.1", 39123, timeout=0.2)
+                conn = http.client.HTTPConnection("127.0.0.1", 29123, timeout=0.2)
                 conn.request("GET", "/healthz")
                 if conn.getresponse().status == 200:
                     conn.close()
@@ -276,7 +276,7 @@ def main() -> None:
             except Exception:
                 time.sleep(0.1)
 
-        conn = http.client.HTTPConnection("127.0.0.1", 39123, timeout=2.0)
+        conn = http.client.HTTPConnection("127.0.0.1", 29123, timeout=2.0)
         conn.request("GET", "/en", headers={"Accept-Encoding": "br;q=0, gzip;q=1.0"})
         resp_q0 = conn.getresponse()
         assert resp_q0.getheader("Content-Encoding") == "gzip", (
@@ -285,7 +285,7 @@ def main() -> None:
         resp_q0.read()
         conn.close()
 
-        conn = http.client.HTTPConnection("127.0.0.1", 39123, timeout=2.0)
+        conn = http.client.HTTPConnection("127.0.0.1", 29123, timeout=2.0)
         conn.request("GET", "/en", headers={"Accept-Encoding": "br;q=0, gzip;q=0"})
         resp_none = conn.getresponse()
         assert resp_none.getheader("Content-Encoding") is None, (
@@ -301,7 +301,7 @@ def main() -> None:
             "HF Space iframe CSP frame-ancestors 'self' https://huggingface.co missing in apps/web/server.js"
         )
 
-        conn = http.client.HTTPConnection("127.0.0.1", 39123, timeout=2.0)
+        conn = http.client.HTTPConnection("127.0.0.1", 29123, timeout=2.0)
         conn.request("GET", "/fonts/IBMPlexSans-Regular.woff2")
         resp_font = conn.getresponse()
         font_etag = resp_font.getheader("ETag")
@@ -315,7 +315,7 @@ def main() -> None:
         resp_font.read()
         conn.close()
 
-        conn = http.client.HTTPConnection("127.0.0.1", 39123, timeout=2.0)
+        conn = http.client.HTTPConnection("127.0.0.1", 29123, timeout=2.0)
         conn.request(
             "GET",
             "/fonts/IBMPlexSans-Regular.woff2",
@@ -328,14 +328,14 @@ def main() -> None:
         resp_font_304.read()
         conn.close()
 
-        conn = http.client.HTTPConnection("127.0.0.1", 39123, timeout=2.0)
+        conn = http.client.HTTPConnection("127.0.0.1", 29123, timeout=2.0)
         conn.request("GET", "/admin", headers={"Accept-Encoding": "identity"})
         resp_ops = conn.getresponse()
         assert resp_ops.status == 404, f"Public web BFF exposed staff route: HTTP {resp_ops.status}"
         resp_ops.read()
         conn.close()
 
-        conn = http.client.HTTPConnection("127.0.0.1", 39123, timeout=2.0)
+        conn = http.client.HTTPConnection("127.0.0.1", 29123, timeout=2.0)
         conn.request("GET", "/v1/turns", headers={"Accept-Encoding": "identity"})
         resp_direct_runtime = conn.getresponse()
         assert resp_direct_runtime.status == 403, (
@@ -349,7 +349,7 @@ def main() -> None:
         import hashlib
         import urllib.parse
 
-        conn = http.client.HTTPConnection("127.0.0.1", 39123, timeout=2.0)
+        conn = http.client.HTTPConnection("127.0.0.1", 29123, timeout=2.0)
         conn.request("GET", "/realms/ssra/.well-known/openid-configuration")
         resp_disc = conn.getresponse()
         disc_json = json.loads(resp_disc.read().decode("utf-8"))
@@ -369,7 +369,7 @@ def main() -> None:
             {
                 "mode": "register",
                 "client_id": "ssra-staff-console",
-                "redirect_uri": "http://127.0.0.1:39123/signin/callback",
+                "redirect_uri": "http://127.0.0.1:29123/signin/callback",
                 "code_challenge": pkce_challenge,
                 "code_challenge_method": "S256",
                 "state": oauth_state,
@@ -379,7 +379,7 @@ def main() -> None:
                 "password": "TaxpayerPassword123",
             }
         )
-        conn = http.client.HTTPConnection("127.0.0.1", 39123, timeout=2.0)
+        conn = http.client.HTTPConnection("127.0.0.1", 29123, timeout=2.0)
         conn.request(
             "POST",
             "/realms/ssra/protocol/openid-connect/auth",
@@ -402,12 +402,12 @@ def main() -> None:
             {
                 "grant_type": "authorization_code",
                 "client_id": "ssra-staff-console",
-                "redirect_uri": "http://127.0.0.1:39123/signin/callback",
+                "redirect_uri": "http://127.0.0.1:29123/signin/callback",
                 "code": auth_code,
                 "code_verifier": pkce_verifier,
             }
         )
-        conn = http.client.HTTPConnection("127.0.0.1", 39123, timeout=2.0)
+        conn = http.client.HTTPConnection("127.0.0.1", 29123, timeout=2.0)
         conn.request(
             "POST",
             "/realms/ssra/protocol/openid-connect/token",
@@ -423,7 +423,7 @@ def main() -> None:
         assert tok_json.get("account", {}).get("email") == "juba.traders@etax.nra.gov.ss"
 
         # Replay of consumed single-use authorization code must fail closed (CVE-2026-1035)
-        conn = http.client.HTTPConnection("127.0.0.1", 39123, timeout=2.0)
+        conn = http.client.HTTPConnection("127.0.0.1", 29123, timeout=2.0)
         conn.request(
             "POST",
             "/realms/ssra/protocol/openid-connect/token",
@@ -442,7 +442,7 @@ def main() -> None:
             {
                 "mode": "signin",
                 "client_id": "ssra-staff-console",
-                "redirect_uri": "http://127.0.0.1:39123/signin/callback",
+                "redirect_uri": "http://127.0.0.1:29123/signin/callback",
                 "code_challenge": pkce_challenge,
                 "code_challenge_method": "S256",
                 "state": oauth_state,
@@ -451,7 +451,7 @@ def main() -> None:
                 "password": "TaxpayerPassword123",
             }
         )
-        conn = http.client.HTTPConnection("127.0.0.1", 39123, timeout=2.0)
+        conn = http.client.HTTPConnection("127.0.0.1", 29123, timeout=2.0)
         conn.request(
             "POST",
             "/realms/ssra/protocol/openid-connect/auth",
@@ -467,7 +467,7 @@ def main() -> None:
         )
 
         # Zero client-side credential hashes in /signin HTML (AUD-C02) & zero passkey bypass on /auth (AUD-C01)
-        conn = http.client.HTTPConnection("127.0.0.1", 39123, timeout=2.0)
+        conn = http.client.HTTPConnection("127.0.0.1", 29123, timeout=2.0)
         conn.request("GET", "/signin", headers={"Accept-Encoding": "identity"})
         resp_signin_html = conn.getresponse()
         signin_html = resp_signin_html.read().decode("utf-8")
@@ -484,13 +484,13 @@ def main() -> None:
                 "mode": "passkey",
                 "passkey_role": "ssra_admin",
                 "client_id": "ssra-staff-console",
-                "redirect_uri": "http://127.0.0.1:39123/signin/callback",
+                "redirect_uri": "http://127.0.0.1:29123/signin/callback",
                 "code_challenge": pkce_challenge,
                 "code_challenge_method": "S256",
                 "state": oauth_state,
             }
         )
-        conn = http.client.HTTPConnection("127.0.0.1", 39123, timeout=2.0)
+        conn = http.client.HTTPConnection("127.0.0.1", 29123, timeout=2.0)
         conn.request(
             "POST",
             "/realms/ssra/protocol/openid-connect/auth",
@@ -505,7 +505,7 @@ def main() -> None:
         )
 
         # AUD-C03: /certs must publish a live Ed25519 JWK (not RFC 8037 test vector) matching minted JWT header kid/alg
-        conn = http.client.HTTPConnection("127.0.0.1", 39123, timeout=2.0)
+        conn = http.client.HTTPConnection("127.0.0.1", 29123, timeout=2.0)
         conn.request("GET", "/realms/ssra/protocol/openid-connect/certs")
         resp_certs = conn.getresponse()
         certs_json = json.loads(resp_certs.read().decode("utf-8"))
@@ -525,7 +525,7 @@ def main() -> None:
         )
 
         # Duplicate registration for the same email must return 409 Conflict
-        conn = http.client.HTTPConnection("127.0.0.1", 39123, timeout=2.0)
+        conn = http.client.HTTPConnection("127.0.0.1", 29123, timeout=2.0)
         conn.request(
             "POST",
             "/realms/ssra/protocol/openid-connect/auth",
@@ -544,7 +544,7 @@ def main() -> None:
             {
                 "response_type": "code",
                 "client_id": "ssra-staff-console",
-                "redirect_uri": "http://127.0.0.1:39123/signin/callback",
+                "redirect_uri": "http://127.0.0.1:29123/signin/callback",
                 "scope": "openid profile email",
                 "code_challenge": pkce_challenge,
                 "code_challenge_method": "S256",
@@ -552,7 +552,7 @@ def main() -> None:
                 "nonce": "n" * 32,
             }
         )
-        conn = http.client.HTTPConnection("127.0.0.1", 39123, timeout=2.0)
+        conn = http.client.HTTPConnection("127.0.0.1", 29123, timeout=2.0)
         conn.request("GET", f"/realms/ssra/protocol/openid-connect/auth?{auth_qs}")
         resp_auth_get = conn.getresponse()
         resp_auth_get.read()
@@ -561,7 +561,7 @@ def main() -> None:
             f"Expected 200 on GET /auth with URL-encoded redirect_uri, got {resp_auth_get.status}"
         )
 
-        conn = http.client.HTTPConnection("127.0.0.1", 39123, timeout=2.0)
+        conn = http.client.HTTPConnection("127.0.0.1", 29123, timeout=2.0)
         conn.request("GET", login_loc)
         resp_cb_get = conn.getresponse()
         resp_cb_get.read()
@@ -572,7 +572,7 @@ def main() -> None:
 
         # Path-segment traversal & NUL bytes (including query NUL) remain blocked with 400
         for bad_target in ("/%2e%2e/etc/passwd", "/admin%2fflags", "/en%00", "/en?q=%00"):
-            conn = http.client.HTTPConnection("127.0.0.1", 39123, timeout=2.0)
+            conn = http.client.HTTPConnection("127.0.0.1", 29123, timeout=2.0)
             conn.request("GET", bad_target)
             resp_bad = conn.getresponse()
             resp_bad.read()
@@ -592,7 +592,7 @@ def main() -> None:
                 "state": oauth_state,
             }
         )
-        conn = http.client.HTTPConnection("127.0.0.1", 39123, timeout=2.0)
+        conn = http.client.HTTPConnection("127.0.0.1", 29123, timeout=2.0)
         conn.request("GET", f"/realms/ssra/protocol/openid-connect/auth?{bad_redir_qs}")
         resp_bad_redir = conn.getresponse()
         resp_bad_redir.read()
@@ -610,11 +610,11 @@ def main() -> None:
                 "code_verifier": pkce_verifier,
                 "state": oauth_state,
                 "client_id": "ssra-staff-console",
-                "redirect_uri": "http://127.0.0.1:39123/signin/callback",
+                "redirect_uri": "http://127.0.0.1:29123/signin/callback",
                 "return_to": "/admin/flags",
             }
         )
-        conn = http.client.HTTPConnection("127.0.0.1", 39123, timeout=2.0)
+        conn = http.client.HTTPConnection("127.0.0.1", 29123, timeout=2.0)
         conn.request(
             "POST",
             "/realms/ssra/protocol/openid-connect/session-exchange",
@@ -653,7 +653,7 @@ def main() -> None:
         sess_token = sess_cookie_pair.split("=", 1)[1]
 
         # Server-side dashboard isolation: taxpayer session cookie requesting /admin redirects to /en
-        conn = http.client.HTTPConnection("127.0.0.1", 39123, timeout=2.0)
+        conn = http.client.HTTPConnection("127.0.0.1", 29123, timeout=2.0)
         conn.request(
             "GET",
             "/admin",
@@ -668,7 +668,7 @@ def main() -> None:
         )
 
         # OWASP ASVS 5.0 V10.6.2: cross-site GET /logout without id_token_hint is blocked (403)
-        conn = http.client.HTTPConnection("127.0.0.1", 39123, timeout=2.0)
+        conn = http.client.HTTPConnection("127.0.0.1", 29123, timeout=2.0)
         conn.request(
             "GET",
             "/realms/ssra/protocol/openid-connect/logout",
@@ -682,7 +682,7 @@ def main() -> None:
         )
 
         # Verify session token is still valid (200) after denied cross-site GET /logout and before POST /logout
-        conn = http.client.HTTPConnection("127.0.0.1", 39123, timeout=2.0)
+        conn = http.client.HTTPConnection("127.0.0.1", 29123, timeout=2.0)
         conn.request(
             "POST",
             "/realms/ssra/protocol/openid-connect/logout",
@@ -700,7 +700,7 @@ def main() -> None:
             f"Expected 303 -> /signin?signed_out=1 on POST /logout, got {resp_lo_redir.status} {lo_redir_loc}"
         )
 
-        conn = http.client.HTTPConnection("127.0.0.1", 39123, timeout=2.0)
+        conn = http.client.HTTPConnection("127.0.0.1", 29123, timeout=2.0)
         conn.request(
             "GET",
             "/realms/ssra/protocol/openid-connect/userinfo",
@@ -714,7 +714,7 @@ def main() -> None:
         )
 
         # OWASP ASVS 5.0 V7.4.1: same-origin HTTPS POST /logout expires __Host- cookie and revokes token
-        conn = http.client.HTTPConnection("127.0.0.1", 39123, timeout=2.0)
+        conn = http.client.HTTPConnection("127.0.0.1", 29123, timeout=2.0)
         conn.request(
             "POST",
             "/realms/ssra/protocol/openid-connect/logout",
@@ -745,7 +745,7 @@ def main() -> None:
             f"Expected 200 + Clear-Site-Data + __Host- expiry on HTTPS POST /logout, got {resp_lo.status}"
         )
 
-        conn = http.client.HTTPConnection("127.0.0.1", 39123, timeout=2.0)
+        conn = http.client.HTTPConnection("127.0.0.1", 29123, timeout=2.0)
         conn.request(
             "POST",
             "/realms/ssra/protocol/openid-connect/logout",
@@ -763,7 +763,7 @@ def main() -> None:
             f"Expected 303 -> /signin?signed_out=1 on POST /logout, got {resp_lo_redir.status} {lo_redir_loc}"
         )
 
-        conn = http.client.HTTPConnection("127.0.0.1", 39123, timeout=2.0)
+        conn = http.client.HTTPConnection("127.0.0.1", 29123, timeout=2.0)
         conn.request(
             "GET",
             "/realms/ssra/protocol/openid-connect/userinfo",
@@ -781,17 +781,18 @@ def main() -> None:
         if os.path.exists(kc_users_file):
             os.unlink(kc_users_file)
 
+    # Both ports lie below 32768. Linux gives higher ones to outgoing connections, and a server that
+    # finds its port taken never becomes ready.
     console_proc = subprocess.Popen(  # noqa: S603
         [node_bin, str(ROOT / "apps" / "console" / "server.js")],
-        env={**os.environ, "PORT": "39124", "SSRA_RUNTIME_MODE": "reference"},
+        env={**os.environ, "PORT": "29124", "SSRA_RUNTIME_MODE": "reference"},
         stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
     )
     try:
         console_ready = False
         for _ in range(100):
             try:
-                conn = http.client.HTTPConnection("127.0.0.1", 39124, timeout=0.5)
+                conn = http.client.HTTPConnection("127.0.0.1", 29124, timeout=0.5)
                 conn.request("GET", "/healthz")
                 if conn.getresponse().status == 200:
                     conn.close()
@@ -800,9 +801,9 @@ def main() -> None:
                 conn.close()
             except Exception:
                 time.sleep(0.1)
-        assert console_ready, "apps/console/server.js did not become ready on :39124 within 10s"
+        assert console_ready, "apps/console/server.js did not become ready on :29124 within 10s"
 
-        conn = http.client.HTTPConnection("127.0.0.1", 39124, timeout=2.0)
+        conn = http.client.HTTPConnection("127.0.0.1", 29124, timeout=2.0)
         conn.request("GET", "/admin", headers={"Accept-Encoding": "identity"})
         preview = conn.getresponse()
         html_ops = preview.read().decode("utf-8")
@@ -835,7 +836,7 @@ def main() -> None:
             ("/signin/callback", "callback-status-banner"),
             ("/analytics", "OpenSLO v1"),
         ):
-            conn = http.client.HTTPConnection("127.0.0.1", 39124, timeout=2.0)
+            conn = http.client.HTTPConnection("127.0.0.1", 29124, timeout=2.0)
             conn.request("GET", auth_route, headers={"Accept-Encoding": "identity"})
             auth_resp = conn.getresponse()
             auth_html = auth_resp.read().decode("utf-8")
@@ -844,7 +845,7 @@ def main() -> None:
             )
             conn.close()
 
-        conn = http.client.HTTPConnection("127.0.0.1", 39124, timeout=2.0)
+        conn = http.client.HTTPConnection("127.0.0.1", 29124, timeout=2.0)
         conn.request("GET", "/fonts/IBMPlexMono-Regular.woff2")
         resp_ops_font = conn.getresponse()
         assert (
@@ -855,7 +856,7 @@ def main() -> None:
         resp_ops_font.read()
         conn.close()
 
-        conn = http.client.HTTPConnection("127.0.0.1", 39124, timeout=2.0)
+        conn = http.client.HTTPConnection("127.0.0.1", 29124, timeout=2.0)
         conn.request("GET", "/fonts/IBMPlexMono-Light.woff2")
         resp_removed_font = conn.getresponse()
         assert resp_removed_font.status == 404, (
@@ -881,7 +882,7 @@ def main() -> None:
             ("POST", "/api/kill-switches"),
             ("GET", "/v1/runtime/stack-status"),
         ]:
-            conn = http.client.HTTPConnection("127.0.0.1", 39124, timeout=2.0)
+            conn = http.client.HTTPConnection("127.0.0.1", 29124, timeout=2.0)
             conn.request(method, route, headers={"X-SSRA-Staff-Id": "ssra_admin"})
             denied = conn.getresponse()
             assert denied.status == 403, (

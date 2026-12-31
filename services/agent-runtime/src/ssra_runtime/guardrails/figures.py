@@ -66,8 +66,10 @@ _REFERENCES = (
     r"(?:sections|articles|parts|chapters|regulations|orders|schedules|مادتان|مادتين|مواد)[\s.\-]*"
 )
 _LIST_LINK_RE = re.compile(
-    r"\s*(?:,|&|-|\band\b|\bor\b|\bto\b|(?:[أا]?و|[إا]لى)(?=\s|\d))?\s*(?:(?:and|or)\b\s*)?"
+    r"\s*+(?:(?:,|&|-|\band\b|\bor\b|\bto\b|(?:[أا]?و|[إا]لى)(?=\s|\d))\s*+(?:(?:and|or)\b\s*+)?)"
 )
+# "Sections 49 and 50, 2009 Act" ends its list before the year.
+_YEAR_NUMBER_RE = re.compile(r"(?:19|20)\d\d")
 _LEADING_UNIT = "|".join(pattern for _, pattern in _UNITS)
 _FIGURE_RE = re.compile(
     rf"(?:(?P<numeral>\d+(?:,\d{{3}})*(?:[.\u2044]\d+)?)(?:st|nd|rd|th)?"
@@ -111,8 +113,10 @@ def figures_in(text: str) -> list[tuple[str, str | None]]:
             before = clean[max(0, match.start() - _UNIT_BEFORE_CHARS) : match.start()]
             leading = _UNIT_BEFORE_RE.search(before)
             written = leading["unit"] if leading else None
-            listed = list_end is not None and _LIST_LINK_RE.fullmatch(
-                clean, list_end, match.start()
+            listed = (
+                list_end is not None
+                and _LIST_LINK_RE.fullmatch(clean, list_end, match.start())
+                and not _YEAR_NUMBER_RE.fullmatch(match["numeral"] or "")
             )
             if written is None and (listed or _REFERENCE_BEFORE_RE.search(before)):
                 found.append((_value(match), "REFERENCE"))

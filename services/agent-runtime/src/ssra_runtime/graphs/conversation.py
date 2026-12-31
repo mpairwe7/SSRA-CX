@@ -196,13 +196,13 @@ _TAX_SERVERS = frozenset({"customs", "knowledge", "ledger", "tax-facts", "taxpay
 
 def _is_about_tax(answer: object, artifacts: Sequence[ToolArtifact]) -> bool:
     """Tell whether an answer shows that the conversation is about tax. A check of a sender does not."""
+    # The tax facts beside a conditional answer come from the section it guessed.
+    is_conditional = any(art.structured_content.get("subject_unclear") for art in artifacts)
     return (
         isinstance(answer, Answer)
         and not answer.abstained
-        and any(
-            art.server in _TAX_SERVERS and not art.structured_content.get("subject_unclear", False)
-            for art in artifacts
-        )
+        and not is_conditional
+        and any(art.server in _TAX_SERVERS for art in artifacts)
     )
 
 

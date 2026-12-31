@@ -50,7 +50,9 @@ WEB_ADDRESS_RE = re.compile(
 _USES_OR_DOUBTS_AN_ADDRESS_RE = re.compile(
     r"\breal\b(?![\s-]+(?:estate|property|time))|\b(?:genuine|legit\w*|fake|safe|trust\w*)\b"
     r"|(?<!\w)(?:و|ف)?(?:ال)?(?:حقيقي\w*|صحيح\w*|امن\w*|موثوق\w*|مزيف\w*|اثق)(?!\w)|\bde\s+sah?\b|\bamin\b"
-    r"|^(?!.*\bhow\b).*\b(?:log|sign)\s?in\s+(?:(?:to|on|at|via|through|with)\s+)?@"
+    # "How do I file after I log in to @?" asks about filing.
+    r"|(?:^(?!.*\bhow\b).*|\bhow\s+(?:(?:do|can|should|would|to)\s+)?(?:(?:i|we)\s+)?)"
+    r"\b(?:log|sign)\s?in\s+(?:(?:to|on|at|via|through|with)\s+)?@"
 )
 # Only the whole word is official, apart from punctuation around it: "EVIL-TSA-ETAX-BANK" and
 # "TSA-ETAX-BANK:2" are other names.

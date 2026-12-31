@@ -21,6 +21,7 @@ from ssra_runtime.guardrails import (
     numbers_absent_from_evidence,
     validate_numeric_provenance,
 )
+from ssra_runtime.guardrails.figures import figures_in
 from ssra_runtime.main import create_runtime_app
 from ssra_runtime.nodes.channel_candidates import UNVERIFIED_ACCOUNT, find_channel_candidates
 from ssra_runtime.nodes.llm_compose import check_model_reply
@@ -1069,6 +1070,13 @@ def test_an_answer_from_the_cache_marks_the_conversation_as_about_tax() -> None:
     assert _text(from_cache) == _text(computed)
 
 
+def test_a_conditional_answer_does_not_mark_the_conversation_as_about_tax() -> None:
+    client = AsgiTestClient(create_runtime_app(SSRAConversationRuntime()))
+    question = "i missed the deadline and didnt pay, how much extra will they add each month"
+    first = _ask(question, client=client)
+    assert _text(_ask(question, question, client=client)) == _text(first)
+
+
 def test_two_answers_at_once_do_not_lose_that_the_conversation_is_about_tax(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -1111,6 +1119,13 @@ def test_an_off_topic_answer_does_not_mark_the_conversation_as_about_tax() -> No
         ("I need the OTP now, https://etax.nra.gov.ss/", "en"),
         ("I want my password reset, send the PIN", "en"),
         ("We need to log in to your account", "en"),
+        ("Police will come if we do not receive your payment today", "en"),
+        ("The police will arrest you if you do not pay the tax now", "en"),
+        ("A man phoned about tax. Can the police arrest me if I do not pay him cash?", "en"),
+        ("What is the penalty for tax fraud? A caller wants my PIN", "en"),
+        ("What are the fines? A fake officer demanded cash", "en"),
+        ("What is the law if a fake officer demands cash?", "en"),
+        ("الشرطة سوف تقبض عليك إذا لم تدفع الضريبة الآن", "ar"),
         ("I need to log in to http://nra-refund.example/", "en"),
         ("They asked me to send my bank code", "en"),
         ("A caller wants the customs code and my password", "en"),
@@ -1135,6 +1150,8 @@ def test_a_described_scam_gets_the_warning(message: str, locale: str) -> None:
         ("Is nra-refund.com genuine?", "en", False),
         ("Can I trust www.ssra-tax.info", "en", False),
         ("I want to log in to http://nra-refund.com/", "en", False),
+        ("How do I log in to http://nra-refund.com/?", "en", False),
+        ("How to sign in on nra-refund.com", "en", False),
         ("Is https://etax.nra.gov.ss@nra-refund.com/ real?", "en", False),
         ("هل http://nra-refund.com/ حقيقي؟", "ar", False),
         ("http://nra-refund.com/ de sah?", "pga", False),
@@ -1153,8 +1170,11 @@ def test_a_web_address_is_checked_before_somebody_uses_it(
 def test_words_in_a_web_address_are_no_request() -> None:
     assert not asks_for_officer_decision("I opened http://nra-refund.com/waive-penalty")
     assert asks_for_officer_decision("Refund my money, I paid on http://nra-refund.com/")
-    turn = _ask("I cannot log in. How do I file VAT returns?", locale="en")
-    assert not _text(turn).startswith("UNVERIFIED_OR_SCAM")
+    for question in (
+        "I cannot log in. How do I file VAT returns?",
+        "How do I file a VAT return after I log in to https://etax.nra.gov.ss/?",
+    ):
+        assert _ask(question)["answer"]["citations"], question
 
 
 @pytest.mark.parametrize(
@@ -1214,6 +1234,12 @@ def test_no_repeated_letters_or_words_slow_the_message_rules(read: Callable[[str
         ("Can someone else pay my tax for me?", "en"),
         ("We need to log in to our eTax account", "en"),
         ("What is the tariff code? I need it for rice", "en"),
+        ("What is the penalty for tax fraud?", "en"),
+        ("Can the police arrest me if I do not pay tax?", "en"),
+        ("What happens if a trader never pays the fine, can the court seal the shop?", "en"),
+        ("ما هي عقوبة تقديم فاتورة مزورة؟", "ar"),
+        ("هل يمكن للشرطة القبض علي إذا لم أدفع الضريبة؟", "ar"),
+        ("bolis bi gofulu dukan taki kan ana ma dafa dariba?", "pga"),
         ("هل يمكن لشخص آخر دفع الضريبة عني؟", "ar"),
         ("كيف أدخل رمز النظام المنسق في البيان؟", "ar"),
     ],
@@ -1300,6 +1326,18 @@ def test_a_figure_after_a_list_of_sections_is_still_a_figure() -> None:
     evidence = ["Sections 49 and 50 of the Act"]
     assert numbers_absent_from_evidence("Sections 49 and 50 days", evidence=evidence) == ["50 DAY"]
     assert numbers_absent_from_evidence("within 50", evidence=evidence) == ["50"]
+
+
+def test_the_year_of_an_act_after_a_list_of_sections_is_a_year() -> None:
+    evidence = ["Sections 49 and 50, 2009 Act"]
+    assert numbers_absent_from_evidence("The Act is from 2009.", evidence=evidence) == []
+    assert numbers_absent_from_evidence("Section 50", evidence=evidence) == []
+
+
+def test_a_long_run_of_spaces_in_a_list_is_read_fast() -> None:
+    started = time.perf_counter()
+    figures_in("Sections 49" + (" " * 4000 + "x 50") * 10)
+    assert time.perf_counter() - started < 0.5
 
 
 def test_every_safety_reply_exists_in_english_or_comes_from_the_registry() -> None:
