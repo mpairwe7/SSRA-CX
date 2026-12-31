@@ -46,7 +46,6 @@ def _finished_production_file(tmp_path: Path, **changes: str) -> Path:
         "SSRA_VALKEY_ACL_FILE": str(folder / "valkey_acl"),
         "SSRA_PKI_DIR": str(certificates),
         "KC_BOOTSTRAP_ADMIN_USERNAME": "first-admin",
-        "WAL_ARCHIVE_S3_BUCKET": "s3://backups/wal",
         **changes,
     }
     path = tmp_path / ".env.production"
@@ -120,6 +119,9 @@ def test_the_finished_production_file_is_right_but_production_stays_closed(
         ("SSRA_LLM_COMPOSE_MOD", MARKER, "no such setting"),
         ("SSRA_VOICE_CARRYOVER_HMAC_KEY", MARKER, "do not pass it on"),
         ("SSRA_ALERTMANAGER_WEBHOOK_FILE", "", "is missing"),
+        ("METRICS_TOKEN", MARKER, "do not pass it on"),
+        ("SSRA_ASR_PORT", "9000", "do not pass it on"),
+        ("SSRA_ENABLE_UPSTREAM_T3_TCC", "true", "must be one of: 0, 1"),
         ("POSTGRES_PASSWORD", "", "Compose does not start without it"),
         ("SSRA_LLM_COMPOSE_MODE", "rephrase", "waits for OQ-018"),
         ("SSRA_DECISION_MODE", "shadow", "waits for OQ-026"),
@@ -219,3 +221,85 @@ def test_values_are_read_as_compose_reads_them(tmp_path: Path) -> None:
         "POSTGRES_DB": "a#b",
         "LOG_FORMAT": "",
     }
+
+
+def test_a_key_that_was_pasted_without_quotes_is_not_shown(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    path = tmp_path / ".env"
+    path.write_text(
+        "LOG_LEVEL=INFO\nSSRA_LLM_MODEL=-----BEGIN KEY-----\nTopSecretPart\nEndOfTheKey==\n",
+        encoding="utf-8",
+    )
+    assert _check(path, "local") == 1
+    shown = capsys.readouterr().out
+    assert "line 3" in shown
+    assert "line 4" in shown
+    assert "TopSecretPart" not in shown
+    assert "EndOfTheKey" not in shown
+
+
+def test_an_empty_password_file_is_a_fault(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    empty = tmp_path / "empty"
+    empty.write_text("\n", encoding="utf-8")
+    path = _finished_production_file(tmp_path, SSRA_POSTGRES_PASSWORD_FILE=str(empty))
+    assert _check(path, "production") == 1
+    assert "SSRA_POSTGRES_PASSWORD_FILE: the file is empty" in capsys.readouterr().out
+
+
+def test_a_relative_path_starts_where_compose_starts(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = _finished_production_file(tmp_path)
+    text = path.read_text(encoding="utf-8").replace(f"{tmp_path}/", "./")
+    path.write_text(text, encoding="utf-8")
+    monkeypatch.chdir(tmp_path)
+    assert _check(path, "production") == 1
+
+    compose = tool.COMPOSE
+    for name in ("docker-compose.yml", "docker-compose.prod.yml"):
+        (tmp_path / name).write_text((compose / name).read_text(encoding="utf-8"), encoding="utf-8")
+    monkeypatch.setattr(tool, "COMPOSE", tmp_path)
+    monkeypatch.chdir("/")
+    assert _check(path, "production") == 0
+
+
+def test_a_failed_write_leaves_nothing_behind(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    folder = tmp_path / "secrets"
+
+    def full_disk(*_: object) -> None:
+        raise OSError("no space left")
+
+    with monkeypatch.context() as broken:
+        broken.setattr(tool.os, "fchmod", full_disk)
+        with pytest.raises(OSError, match="no space left"):
+            tool.main(["secrets", str(folder)])
+    assert list(folder.iterdir()) == []
+    assert tool.main(["secrets", str(folder)]) == 0
+
+
+def test_the_reference_page_names_the_gpu_stack_only_where_a_setting_arrives() -> None:
+    places = {
+        line.split("`")[1]: line.rsplit("|", 2)[1]
+        for line in (ROOT / "docs/runbooks/configuration.md").read_text("utf-8").splitlines()
+        if line.startswith("| `")
+    }
+    assert "GPU stack" in places["SSRA_LLM_COMPOSE_MODE"]
+    assert "GPU stack" in places["SSRA_LLM_TIMEOUT_SECONDS"]
+    assert "GPU stack" not in places["SSRA_PKI_DIR"]
+    assert "GPU stack" not in places["SSRA_ORPHEUS_2VCPU_MAX_CHARS"]
+    assert all(place.strip() for place in places.values())
+
+
+def test_the_documented_production_start_includes_the_alerts() -> None:
+    page = (ROOT / "docs/runbooks/configuration.md").read_text(encoding="utf-8")
+    command = next(line for line in page.splitlines() if "docker-compose.prod.yml" in line)
+    services = yaml.safe_load((ROOT / "infra/compose/docker-compose.yml").read_text("utf-8"))[
+        "services"
+    ]
+    for name in ("prometheus", "alertmanager"):
+        assert any(f"--profile {profile} " in command for profile in services[name]["profiles"])

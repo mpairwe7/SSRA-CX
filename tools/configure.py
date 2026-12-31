@@ -36,6 +36,7 @@ COMPOSE = ROOT / "infra" / "compose"
 SECRETS_FOLDER = "/run/ssra-secrets"
 # Compose stops when these names are empty. The production stack then takes the password from the file.
 TEXT_FOR_COMPOSE = "the-password-is-in-the-file"
+CODE_FOLDERS = ("services/", "libs/", "apps/", "mcp-servers/", "packages/", "infra/")
 TABLES_START = "<!-- settings: written by tools/configure.py -->"
 
 Target = Literal["local", "production", "space"]
@@ -45,6 +46,11 @@ _READ_IN_CODE = re.compile(
     r"""([A-Z][A-Z0-9]*_[A-Z0-9_]+)\b"""
 )
 _READ_IN_SHELL = re.compile(r"\$\{([A-Z][A-Z0-9]*_[A-Z0-9_]+)")
+_ENV_LINE = re.compile(
+    r"""^[ \t]*(?:export[ \t]+)?([A-Z][A-Z0-9]*_[A-Z0-9_]+)[ \t]*="""
+    r"""[ \t]*(?:"([^"]*)"|'([^']*)'|(.*?))(?:[ \t]+\#.*)?[ \t]*$""",
+    re.M,
+)
 _FAMILY = re.compile(
     r"^(SSRA|LLM|VLLM|OTEL|OPENBAO|KC|KEYCLOAK|INTERNAL|PUBLIC|NEXT|POSTGRES|SUNFLOWER|REASONER|ORPHEUS"
     r"|SPEECHT5|WHISPER|HF|TRANSFORMERS|CLOUDFLARE|CF|STT|TTS|FLAG|GEMINI|LOG|STORE|WAL|APP|METRICS|SOVEREIGN)_"
@@ -123,20 +129,18 @@ def load_catalogue(path: Path = CATALOGUE) -> Catalogue:
     )
 
 
-def names_read(root: Path = ROOT) -> set[str]:
-    """Return every setting that the services, start scripts and Compose files read."""
+def names_read(folders: tuple[str, ...] = CODE_FOLDERS) -> set[str]:
+    """Return every setting that the code, start scripts and Compose files in these folders read."""
     listed = subprocess.run(
         ["git", "ls-files"],  # noqa: S607
-        cwd=root,
+        cwd=ROOT,
         capture_output=True,
         encoding="utf-8",
         check=True,
     ).stdout.splitlines()
     found: set[str] = set()
     for name in listed:
-        if not name.startswith(
-            ("services/", "libs/", "apps/", "mcp-servers/", "packages/", "infra/")
-        ):
+        if not name.startswith(folders):
             continue
         if "/tests/" in name or name.endswith((".test.ts", ".test.js")):
             continue
@@ -146,7 +150,7 @@ def names_read(root: Path = ROOT) -> set[str]:
             pattern = _READ_IN_SHELL
         else:
             continue
-        found.update(pattern.findall((root / name).read_text(encoding="utf-8")))
+        found.update(pattern.findall((ROOT / name).read_text(encoding="utf-8")))
     return {name for name in found if _FAMILY.match(name)}
 
 
@@ -154,11 +158,25 @@ def _compose_file(name: str) -> dict[str, Any]:
     return yaml.safe_load((COMPOSE / name).read_text(encoding="utf-8"))
 
 
-def names_passed_on(stack: Literal["base", "production"]) -> set[str]:
+def names_passed_on(stack: Literal["base", "production", "gpu"]) -> set[str]:
     """Return the names from a .env file that have an effect in this stack.
 
     The production file replaces the variables and commands of the base file that it sets itself.
+    In the GPU stack, some services get the whole .env file. What they read is in their Dockerfile.
     """
+    if stack == "gpu":
+        services = _compose_file("docker-compose.gpu.yml")["services"].values()
+        code: set[str] = set()
+        for service in services:
+            if service.get("env_file") and service.get("build"):
+                dockerfile = (ROOT / service["build"]["dockerfile"]).read_text(encoding="utf-8")
+                copied = re.findall(r"^COPY (?:--\S+ )*(\S+) ", dockerfile, re.M)
+                code.update(
+                    f"{folder}/" for folder in copied if f"{folder}/".startswith(CODE_FOLDERS)
+                )
+        return names_read(tuple(code)) | set(
+            _READ_IN_SHELL.findall(yaml.safe_dump(list(services), width=10**6))
+        )
     base = _compose_file("docker-compose.yml")
     parts: list[object] = [base]
     if stack == "production":
@@ -194,14 +212,32 @@ def open_questions() -> dict[str, str]:
 
 def read_env_file(path: Path) -> dict[str, str]:
     """Read a .env file as Compose does: a comment starts at a `#` after a space, outside quotes."""
-    line = re.compile(
-        r"""^[ \t]*(?:export[ \t]+)?(\w+)[ \t]*=[ \t]*(?:"([^"]*)"|'([^']*)'|(.*?))(?:[ \t]+\#.*)?[ \t]*$""",
-        re.M,
-    )
     return {
-        name: double or single or plain
-        for name, double, single, plain in line.findall(path.read_text(encoding="utf-8"))
+        match[1]: match[2] or match[3] or match[4] or ""
+        for match in _ENV_LINE.finditer(path.read_text(encoding="utf-8"))
     }
+
+
+def odd_lines(path: Path) -> list[int]:
+    """Return the numbers of the lines that hold no setting, such as the rest of a pasted key."""
+    text = path.read_text(encoding="utf-8")
+    known: set[int] = set()
+    for match in _ENV_LINE.finditer(text):
+        first = text.count("\n", 0, match.start()) + 1
+        known.update(range(first, first + match[0].count("\n") + 1))
+    return [
+        number
+        for number, line in enumerate(text.split("\n"), start=1)
+        if number not in known and line.strip() and not line.lstrip().startswith("#")
+    ]
+
+
+def _file_fault(value: str) -> str | None:
+    """Return what is wrong with a file. Compose starts a relative path at its own folder."""
+    path = COMPOSE / value
+    if not path.is_file() or not os.access(path, os.R_OK):
+        return "there is no such file here, or it cannot be read"
+    return None if path.read_bytes().strip() else "the file is empty"
 
 
 def _is_address(value: str) -> bool:
@@ -237,17 +273,16 @@ def find_faults(env: Mapping[str, str], target: Target, catalogue: Catalogue) ->
     faulty: set[str] = set()
     for name, value in env.items():
         setting = catalogue.by_name.get(name)
-        if setting is None:
-            if name not in catalogue.set_by_the_images:
-                faults.append(f"{name}: no such setting. Is it misspelled?")
+        if setting is None and name not in catalogue.set_by_the_images:
+            faults.append(f"{name}: no such setting. Is it misspelled?")
             continue
-        fault = _value_fault(setting, value) if value and name == setting.name else None
+        fault = _value_fault(setting, value) if setting and value and name == setting.name else None
         if fault:
             faults.append(f"{name}: {fault}")
             faulty.add(name)
         if target != "production" or not value:
             continue
-        if name == setting.name and setting.file in reached:
+        if setting and name == setting.name and setting.file in reached:
             if value != TEXT_FOR_COMPOSE:
                 faults.append(
                     f"{name}: give {setting.file} instead, so that the secret is not in this file"
@@ -256,8 +291,8 @@ def find_faults(env: Mapping[str, str], target: Target, catalogue: Catalogue) ->
             faults.append(
                 f"{name}: the production Compose files do not pass it on, so it does nothing"
             )
-        elif name.endswith("_FILE") and not (Path(value).is_file() and os.access(value, os.R_OK)):
-            faults.append(f"{name}: there is no such file here, or it cannot be read")
+        elif setting and name.endswith("_FILE") and (file_fault := _file_fault(value)):
+            faults.append(f"{name}: {file_fault}")
             faulty.update(setting.names)
     for setting in catalogue.by_name.values():
         wanted = setting.for_target(target)
@@ -281,10 +316,14 @@ def find_faults(env: Mapping[str, str], target: Target, catalogue: Catalogue) ->
         faults += [
             f"SSRA_PKI_DIR: has no folder {name} with the certificates of that service"
             for name in certificate_folders()
-            if not (Path(env.get("SSRA_PKI_DIR") or "/run/ssra-pki") / name).is_dir()
+            if not (COMPOSE / (env.get("SSRA_PKI_DIR") or "/run/ssra-pki") / name).is_dir()
         ]
         started = {
-            **{name: value for name, value in env.items() if name not in faulty},
+            **{
+                name: str(COMPOSE / value) if value and name.endswith("_FILE") else value
+                for name, value in env.items()
+                if name not in faulty
+            },
             "SSRA_RUNTIME_MODE": "production",
             "SSRA_SOVEREIGN_MODE": "true",
             "HF_HUB_OFFLINE": "1",
@@ -336,7 +375,11 @@ def template(target: Target, catalogue: Catalogue) -> str:
 
 def reference_tables(catalogue: Catalogue) -> str:
     """Return the tables of the reference page."""
-    base, production = names_passed_on("base"), names_passed_on("production")
+    stacks = {
+        "GPU stack": names_passed_on("gpu"),
+        "base stack": names_passed_on("base"),
+        "production stack": names_passed_on("production"),
+    }
     parts: list[str] = []
     for group in catalogue.groups:
         parts += [f"### {group.title}", ""]
@@ -347,11 +390,7 @@ def reference_tables(catalogue: Catalogue) -> str:
             values = ", ".join(f"`{v}`" for v in s.values) or {"text": "", "url": "address"}.get(
                 s.kind, s.kind
             )
-            places = ["GPU stack"]
-            if base & set(s.names):
-                places.append("base stack")
-            if production & set(s.names):
-                places.append("production stack")
+            places = [stack for stack, names in stacks.items() if names & set(s.names)]
             if s.space:
                 places.append("Space dashboard")
             names = " or ".join(f"`{n}`" for n in s.names)
@@ -373,10 +412,17 @@ def _new_secret(setting: Setting) -> str:
 
 
 def _write_new(path: Path, text: str, mode: int) -> None:
-    """Create a file with these permissions. An existing file is never replaced."""
-    with os.fdopen(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w") as handle:
-        handle.write(text)
-        os.fchmod(handle.fileno(), mode)
+    """Create a complete file or none. An existing file is never replaced."""
+    unfinished = path.with_name(f".{path.name}.{secrets.token_hex(4)}")
+    try:
+        with os.fdopen(
+            os.open(unfinished, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w"
+        ) as handle:
+            handle.write(text)
+            os.fchmod(handle.fileno(), mode)
+        os.link(unfinished, path)
+    finally:
+        unfinished.unlink(missing_ok=True)
 
 
 def write_secrets(folder: Path, catalogue: Catalogue) -> tuple[list[str], list[str]]:
@@ -426,7 +472,11 @@ def generated_files(catalogue: Catalogue) -> dict[Path, str]:
 
 def _check(path: Path, target: Target, catalogue: Catalogue) -> int:
     env = read_env_file(path)
-    faults = find_faults(env, target, catalogue)
+    faults = [
+        f"line {number}: holds no setting. Give a value of several lines in quotes or as a file"
+        for number in odd_lines(path)
+    ]
+    faults += find_faults(env, target, catalogue)
     for fault in faults:
         print(f"WRONG    {fault}")
     if target == "production":

@@ -33,6 +33,7 @@ groups:
       SSRA_TOKEN_EXCHANGE_SECRET: {kind: secret, production: required, file: SSRA_TOKEN_EXCHANGE_SECRET_FILE, generate: true, what: "Signs the short tokens for tools."}
       SSRA_CHANNEL_WEBHOOK_SECRET: {kind: secret, production: required, file: SSRA_CHANNEL_WEBHOOK_SECRET_FILE, generate: true, what: "Checks that a message really comes from the channel provider."}
       SSRA_METRICS_TOKEN: {kind: secret, production: required, file: SSRA_METRICS_TOKEN_FILE, generate: true, what: "Needed to read `/metrics`."}
+      METRICS_TOKEN: {kind: secret, what: "Older name of `SSRA_METRICS_TOKEN`."}
       SSRA_GATEWAY_INTERNAL_TOKEN: {kind: secret, production: required, file: SSRA_GATEWAY_INTERNAL_TOKEN_FILE, generate: true, what: "The runtime shows it to the gateway."}
       SSRA_OIDC_SIGNING_PRIVATE_KEY_PEM: {kind: secret, production: required, file: SSRA_OIDC_SIGNING_PRIVATE_KEY_PEM_FILE, generate: pem, what: "Private key with which the web server signs in to the sign-in service."}
       SSRA_OPENBAO_TRANSIT_KEY: {kind: secret, production: required, file: SSRA_OPENBAO_TRANSIT_KEY_FILE, generate: true, what: "Encrypts fields when no OpenBao server is used."}
@@ -75,8 +76,8 @@ groups:
 
   - title: Tools that act for a taxpayer
     settings:
-      SSRA_ENABLE_UPSTREAM_T3_TCC: {kind: switch, decision: OQ-001, what: "`1` opens requests for a tax clearance certificate."}
-      SSRA_ENABLE_UPSTREAM_T3_PAYMENT_REF: {kind: switch, decision: OQ-006, what: "`1` opens the making of payment references."}
+      SSRA_ENABLE_UPSTREAM_T3_TCC: {kind: choice, values: ["0", "1"], decision: OQ-001, what: "`1` opens requests for a tax clearance certificate."}
+      SSRA_ENABLE_UPSTREAM_T3_PAYMENT_REF: {kind: choice, values: ["0", "1"], decision: OQ-006, what: "`1` opens the making of payment references."}
       SSRA_MCP_TRANSPORT: {kind: choice, values: [http], what: "`http` sends tool calls through the gateway."}
       SSRA_AGENTGATEWAY_URL: {kind: url, what: "Address of the gateway for tool calls."}
 
@@ -95,7 +96,7 @@ groups:
       SSRA_ASR_ENABLED: {kind: switch, space: optional, what: "`0` leaves the local speech recognition out of the Space."}
       SSRA_LOCAL_TTS_ENABLED: {kind: switch, space: optional, what: "`0` leaves the local speech output out of the Space."}
       SSRA_SUNFLOWER_ENABLED: {kind: switch, space: optional, what: "`0` leaves the text model out of the Space."}
-      SSRA_ORPHEUS_2VCPU_MAX_CHARS: {kind: integer, space: optional, what: "Longest text that the speech model reads on a small machine."}
+      SSRA_ORPHEUS_2VCPU_MAX_CHARS: {space: optional, what: "Longest text that the speech model reads on a small machine: a number, or `auto`."}
 
   - title: Speech in the cloud, only when the local speech fails
     note: "Recordings and texts leave the country. The production stack does not pass these names on, so this stays off there (OQ-004)."
@@ -143,7 +144,7 @@ groups:
       SSRA_REDIS_URL: {local: "redis://ssra-valkey:6379/0", what: "Address of Valkey in the GPU stack."}
       SSRA_VALKEY_URL: {what: "Address of Valkey. Confirmations and tokens can be used once only across several processes when it is set. The production stack sets it."}
       SSRA_AUDIT_LOG_PATH: {what: "File of the audit log. Without it the log is lost at a restart."}
-      WAL_ARCHIVE_S3_BUCKET: {production: required, decision: OQ-003, what: "Where the backups of the database go."}
+      WAL_ARCHIVE_S3_BUCKET: {decision: OQ-003, what: "Has no effect yet. It is meant for copies of the database log outside this computer. Today the log stays on two volumes of the same computer."}
 
   - title: Ports on this computer
     settings:
@@ -206,7 +207,6 @@ groups:
 set_by_the_images:
   - APP_VERSION
   - METRICS_MAX_SERIES_PER_METRIC
-  - METRICS_TOKEN
   - OPENBAO_TOKEN_FILE
   - ORPHEUS_API_KEY_FILE
   - ORPHEUS_BATCH_SIZE

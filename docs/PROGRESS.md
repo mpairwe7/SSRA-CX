@@ -11,7 +11,7 @@
 - **Check (`tools/configure.py check`, `task settings:check`):** Names wrong, missing, misspelled and ineffective settings, settings that wait for SSRA, and the questions that keep production closed. It never prints a value.
 - **Secrets (`tools/configure.py secrets`):** Makes the random secrets of the production stack that are missing.
 - **Production stack:** Always runs in the sovereign mode with model downloads off. `LOG_FORMAT` and `LOG_LEVEL` now reach the services of the base and production stack.
-- **Not done:** The stacks were not started with a container engine. The page "Flags" of the staff console still shows samples (OQ-014).
+- **Not done:** The stacks were not started with a container engine. The database log is not copied to another computer yet (OQ-003). The page "Flags" of the staff console still shows samples (OQ-014).
 - **Threat-model delta:** A `.env` file can no longer switch the sovereign mode off in production. Cloud speech is off in the local template.
 
 ## 0.68 Orchestrated Changes (2026-12-31)
