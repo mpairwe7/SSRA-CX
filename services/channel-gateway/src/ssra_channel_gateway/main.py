@@ -11,12 +11,13 @@ from collections.abc import Awaitable, Callable
 from fastapi import FastAPI, Header, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import ConfigDict, Field, ValidationError
 from ssra_core import (
     ChannelName,
     ConversationEvent,
     LocaleCode,
     McpErrorCode,
+    RequestModel,
     SSRAError,
     compute_sms_segments,
     ensure_w3c_traceparent,
@@ -41,6 +42,51 @@ MAX_SEEN_MESSAGE_IDS = 4096
 MAX_TRACKED_SENDERS = 4096
 MAX_WEBHOOK_TIMESTAMP_SKEW_SECONDS = 300
 _UNSAFE_THREAD_CHAR_RE = re.compile(r"[^A-Za-z0-9_:-]+")
+_OPT_OUT_COMMANDS = frozenset({"STOP", "STOP ALL", "STOPALL", "UNSUBSCRIBE"})
+
+
+def _is_opt_out(text: str) -> bool:
+    """Match a message that is only an opt-out command, whatever its case and punctuation."""
+    return " ".join(re.findall(r"\w+", text.upper())) in _OPT_OUT_COMMANDS
+
+
+class _SenderRateLimiter:
+    """Allow `limit` messages per sender in any `window_seconds`, for a bounded number of senders."""
+
+    def __init__(self, limit: int, window_seconds: float) -> None:
+        self._limit = limit
+        self._window_seconds = window_seconds
+        # Ordered by each sender's latest accepted message, oldest first.
+        self._accepted: dict[str, list[float]] = {}
+
+    def allow(self, sender_ref: str) -> bool:
+        now = time.monotonic()
+        cutoff = now - self._window_seconds
+        while self._accepted:
+            oldest_sender = next(iter(self._accepted))
+            if self._accepted[oldest_sender][-1] > cutoff:
+                break
+            del self._accepted[oldest_sender]
+        recent = [at for at in self._accepted.get(sender_ref, []) if at > cutoff]
+        if len(recent) >= self._limit:
+            return False
+        if sender_ref not in self._accepted and len(self._accepted) >= MAX_TRACKED_SENDERS:
+            # Forget a sender who is not blocked. When all are, refuse this one: a flood of new
+            # senders must not reset a block.
+            unblocked = next(
+                (
+                    ref
+                    for ref, times in self._accepted.items()
+                    if len(times) < self._limit or times[0] <= cutoff
+                ),
+                None,
+            )
+            if unblocked is None:
+                return False
+            del self._accepted[unblocked]
+        self._accepted.pop(sender_ref, None)
+        self._accepted[sender_ref] = [*recent, now]
+        return True
 
 
 def verify_webhook_hmac(
@@ -70,7 +116,7 @@ def verify_webhook_hmac(
         signed_bytes = f"{raw_ts}.".encode("ascii") + payload
     expected = hmac.new(secret.encode("utf-8"), signed_bytes, hashlib.sha256).hexdigest()
     provided = signature_header.removeprefix("sha256=").strip()
-    return hmac.compare_digest(expected, provided)
+    return hmac.compare_digest(expected.encode("ascii"), provided.encode("utf-8"))
 
 
 async def _read_bounded_channel_body(request: Request, max_bytes: int) -> bytes | None:
@@ -92,7 +138,7 @@ async def _read_bounded_channel_body(request: Request, max_bytes: int) -> bytes 
     return raw
 
 
-class InboundChannelWebhook(BaseModel):
+class InboundChannelWebhook(RequestModel):
     model_config = ConfigDict(extra="forbid")
 
     message_id: str = Field(min_length=1, max_length=128)
@@ -102,12 +148,12 @@ class InboundChannelWebhook(BaseModel):
     locale: LocaleCode = LocaleCode.EN
 
 
-class UssdSessionRequest(BaseModel):
+class UssdSessionRequest(RequestModel):
     model_config = ConfigDict(extra="forbid")
 
     session_id: str = Field(min_length=1, max_length=128)
     ussd_input: str = Field(default="", max_length=256)
-    elapsed_seconds: int = 0
+    elapsed_seconds: int = Field(default=0, ge=0)
     locale: str = "en"
 
 
@@ -115,6 +161,7 @@ def create_channel_gateway_app(
     webhook_secret: str | None = None,
     *,
     max_requests_per_sender: int = 25,
+    rate_limit_window_seconds: float = 60.0,
     require_signature: bool = False,
     require_timestamp: bool = False,
 ) -> FastAPI:
@@ -134,7 +181,7 @@ def create_channel_gateway_app(
     enforce_sig_by_default = require_signature
     app = FastAPI(title="SSRA Assist Channel Gateway", version="0.1.0")
     seen_message_ids: dict[str, None] = {}
-    sender_counts: dict[str, int] = {}
+    sender_limiter = _SenderRateLimiter(max_requests_per_sender, rate_limit_window_seconds)
     opted_out_senders: dict[str, None] = {}
 
     @app.middleware("http")
@@ -264,35 +311,36 @@ def create_channel_gateway_app(
                 status_code=401,
             )
 
-        body = InboundChannelWebhook.model_validate_json(raw_bytes)
+        try:
+            body = InboundChannelWebhook.model_validate_json(raw_bytes)
+        except ValidationError as exc:
+            raise RequestValidationError(exc.errors()) from exc
         if body.message_id in seen_message_ids:
             return {"status": "deduplicated_drop", "message_id": body.message_id}
 
-        upper_txt = body.text.strip().upper()
-        if (
-            upper_txt in ("STOP", "UNSUBSCRIBE")
-            and body.sender_ref not in opted_out_senders
-            and len(opted_out_senders) >= MAX_TRACKED_SENDERS
-        ):
+        consent_action: str | None = None
+        if _is_opt_out(body.text):
+            if (
+                body.sender_ref not in opted_out_senders
+                and len(opted_out_senders) >= MAX_TRACKED_SENDERS
+            ):
+                raise SSRAError(
+                    McpErrorCode.RATE_LIMITED,
+                    "Opt-out registry capacity reached; please retry STOP shortly",
+                    status_code=503,
+                )
+            opted_out_senders[body.sender_ref] = None
+            consent_action = "OPTED_OUT"
+        elif not sender_limiter.allow(body.sender_ref):
             raise SSRAError(
                 McpErrorCode.RATE_LIMITED,
-                "Opt-out registry capacity reached; please retry STOP shortly",
-                status_code=503,
-            )
-
-        current_count = sender_counts.get(body.sender_ref, 0)
-        if current_count >= max_requests_per_sender:
-            raise SSRAError(
-                McpErrorCode.RATE_LIMITED,
-                f"Per-sender rate limit ({max_requests_per_sender}) exceeded for '{body.sender_ref}'",
+                f"Per-sender limit of {max_requests_per_sender} messages per "
+                f"{rate_limit_window_seconds:g} seconds exceeded; retry later",
                 status_code=429,
             )
-        if len(sender_counts) >= MAX_TRACKED_SENDERS and body.sender_ref not in sender_counts:
-            sender_counts.pop(
-                next((k for k, v in sender_counts.items() if v < max_requests_per_sender), ""),
-                None,
-            )
-        sender_counts[body.sender_ref] = current_count + 1
+        elif body.text.strip().upper() == "START":
+            opted_out_senders.pop(body.sender_ref, None)
+            consent_action = "OPTED_IN"
         if len(seen_message_ids) >= MAX_SEEN_MESSAGE_IDS:
             oldest_mid = next(iter(seen_message_ids))
             seen_message_ids.pop(oldest_mid, None)
@@ -312,13 +360,6 @@ def create_channel_gateway_app(
             max_len=max_len,
             rich_ui=body.channel == ChannelName.WEB,
         )
-        consent_action: str | None = None
-        if upper_txt in ("STOP", "UNSUBSCRIBE"):
-            opted_out_senders[body.sender_ref] = None
-            consent_action = "OPTED_OUT"
-        elif upper_txt == "START":
-            opted_out_senders.pop(body.sender_ref, None)
-            consent_action = "OPTED_IN"
 
         return {
             "status": "normalised",

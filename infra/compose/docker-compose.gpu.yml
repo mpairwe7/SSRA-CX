@@ -536,6 +536,7 @@ services:
       - /tmp:rw,noexec,nosuid,size=32m
     environment:
       NODE_ENV: production
+      SSRA_RUNTIME_MODE: reference
       INTERNAL_API_URL: ${INTERNAL_API_URL:-http://ssra-api:8000}
       INTERNAL_RUNTIME_URL: ${INTERNAL_RUNTIME_URL:-http://ssra-agent-runtime:8001}
     volumes:
@@ -569,6 +570,7 @@ services:
       - /tmp:rw,noexec,nosuid,size=32m
     environment:
       NODE_ENV: production
+      SSRA_RUNTIME_MODE: reference
       INTERNAL_API_URL: ${INTERNAL_API_URL:-http://ssra-api:8000}
       INTERNAL_RUNTIME_URL: ${INTERNAL_RUNTIME_URL:-http://ssra-agent-runtime:8001}
     volumes:

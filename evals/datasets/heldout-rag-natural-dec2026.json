@@ -1,0 +1,1065 @@
+{
+  "version": "2026.12.30",
+  "description": "Held-out natural-language retrieval questions for SSRA Assist, written only from the seed corpus and blind to the retriever. 72 English and 14 Arabic answerable cases; 24 English unanswerable cases (near-miss and off-topic). Listing several anchors means each of them holds the answer. Do not tune against the test split.",
+  "cases": [
+    {
+      "id": "ho_en_001",
+      "locale": "en",
+      "query": "i want to start a small shop in Konyo Konyo, how do i get a tax number",
+      "expected_anchors": [
+        "Part-I-Sec-1-TIN-Registration"
+      ],
+      "expected_abstained": false,
+      "split": "dev"
+    },
+    {
+      "id": "ho_en_002",
+      "locale": "en",
+      "query": "im not south sudanese, what papers i need to register for tax here",
+      "expected_anchors": [
+        "Part-I-Sec-1-TIN-Registration"
+      ],
+      "expected_abstained": false,
+      "split": "test"
+    },
+    {
+      "id": "ho_en_003",
+      "locale": "en",
+      "query": "our NGO just opened in Juba. what do we need before we can get a TIN",
+      "expected_anchors": [
+        "Part-I-Sec-1-TIN-Registration"
+      ],
+      "expected_abstained": false,
+      "split": "dev"
+    },
+    {
+      "id": "ho_en_004",
+      "locale": "en",
+      "query": "is it possible to apply for TIN from my phone at home or i must go to the office",
+      "expected_anchors": [
+        "Part-I-Sec-1-TIN-Registration"
+      ],
+      "expected_abstained": false,
+      "split": "test"
+    },
+    {
+      "id": "ho_en_005",
+      "locale": "en",
+      "query": "who do i call when the etax website is giving me problems",
+      "expected_anchors": [
+        "Part-I-Sec-2-Official-Support-And-Verification-Tools"
+      ],
+      "expected_abstained": false,
+      "split": "dev"
+    },
+    {
+      "id": "ho_en_006",
+      "locale": "en",
+      "query": "is there an email where i can send my complaint about the tax portal not working",
+      "expected_anchors": [
+        "Part-I-Sec-2-Official-Support-And-Verification-Tools"
+      ],
+      "expected_abstained": false,
+      "split": "test"
+    },
+    {
+      "id": "ho_en_007",
+      "locale": "en",
+      "query": "a supplier showed me a TIN, how can i check its real",
+      "expected_anchors": [
+        "Part-I-Sec-2-Official-Support-And-Verification-Tools"
+      ],
+      "expected_abstained": false,
+      "split": "dev"
+    },
+    {
+      "id": "ho_en_008",
+      "locale": "en",
+      "query": "someone gave us a reciept from another company, how to confirm the invoice is not fake",
+      "expected_anchors": [
+        "Part-I-Sec-2-Official-Support-And-Verification-Tools",
+        "Slides-1-18-B2B-EInvoice-Generation-And-Validation"
+      ],
+      "expected_abstained": false,
+      "split": "test"
+    },
+    {
+      "id": "ho_en_009",
+      "locale": "en",
+      "query": "do they charge money for submiting my tax return online",
+      "expected_anchors": [
+        "Module-2-Slides-1-19-Declaration-And-Filing"
+      ],
+      "expected_abstained": false,
+      "split": "dev"
+    },
+    {
+      "id": "ho_en_010",
+      "locale": "en",
+      "query": "I lost my tax number and cant remember it. what now",
+      "expected_anchors": [
+        "Module-2-Slides-1-19-Declaration-And-Filing"
+      ],
+      "expected_abstained": false,
+      "split": "test"
+    },
+    {
+      "id": "ho_en_011",
+      "locale": "en",
+      "query": "trying to log in etax, what do they send to my phone to get in",
+      "expected_anchors": [
+        "Module-2-Slides-1-19-Declaration-And-Filing"
+      ],
+      "expected_abstained": false,
+      "split": "dev"
+    },
+    {
+      "id": "ho_en_012",
+      "locale": "en",
+      "query": "where do i get the excel form to fill for my return and how do i send it back",
+      "expected_anchors": [
+        "Module-2-Slides-1-19-Declaration-And-Filing"
+      ],
+      "expected_abstained": false,
+      "split": "test"
+    },
+    {
+      "id": "ho_en_013",
+      "locale": "en",
+      "query": "my bank refused to send money to another company saying i need some invoice first. why",
+      "expected_anchors": [
+        "Slides-1-18-B2B-EInvoice-Generation-And-Validation"
+      ],
+      "expected_abstained": false,
+      "split": "dev"
+    },
+    {
+      "id": "ho_en_014",
+      "locale": "en",
+      "query": "can the buyer also make the electronic invoice or only the one selling",
+      "expected_anchors": [
+        "Slides-1-18-B2B-EInvoice-Generation-And-Validation"
+      ],
+      "expected_abstained": false,
+      "split": "test"
+    },
+    {
+      "id": "ho_en_015",
+      "locale": "en",
+      "query": "how much does it cost to make e invoices for my business",
+      "expected_anchors": [
+        "Slides-1-18-B2B-EInvoice-Generation-And-Validation"
+      ],
+      "expected_abstained": false,
+      "split": "dev"
+    },
+    {
+      "id": "ho_en_016",
+      "locale": "en",
+      "query": "we are selling goods to another company, how to create the invoice on etax",
+      "expected_anchors": [
+        "Slides-1-18-B2B-EInvoice-Generation-And-Validation"
+      ],
+      "expected_abstained": false,
+      "split": "test"
+    },
+    {
+      "id": "ho_en_017",
+      "locale": "en",
+      "query": "I have goods at the border, what steps does the declaration go through before they are released",
+      "expected_anchors": [
+        "Slides-1-18-eCustoms-Declaration-And-8-Stages"
+      ],
+      "expected_abstained": false,
+      "split": "dev"
+    },
+    {
+      "id": "ho_en_018",
+      "locale": "en",
+      "query": "can i as one person get a clearing agent licence or only companies",
+      "expected_anchors": [
+        "Slides-1-18-eCustoms-Declaration-And-8-Stages"
+      ],
+      "expected_abstained": false,
+      "split": "test"
+    },
+    {
+      "id": "ho_en_019",
+      "locale": "en",
+      "query": "which code do i put for each item on the import declaration, how many digits",
+      "expected_anchors": [
+        "Slides-1-18-eCustoms-Declaration-And-8-Stages"
+      ],
+      "expected_abstained": false,
+      "split": "dev"
+    },
+    {
+      "id": "ho_en_020",
+      "locale": "en",
+      "query": "first time on ecustoms as a citizen, what number do i use to sign up",
+      "expected_anchors": [
+        "Slides-1-18-eCustoms-Declaration-And-8-Stages"
+      ],
+      "expected_abstained": false,
+      "split": "test"
+    },
+    {
+      "id": "ho_en_021",
+      "locale": "en",
+      "query": "does my TIN ever expire? i got it long time ago",
+      "expected_anchors": [
+        "Sec-4-FAQs-TIN-Validity-Confidentiality-And-Cancellation"
+      ],
+      "expected_abstained": false,
+      "split": "dev"
+    },
+    {
+      "id": "ho_en_022",
+      "locale": "en",
+      "query": "my brother who had a shop passed away, can his tax registration be closed",
+      "expected_anchors": [
+        "Sec-4-FAQs-TIN-Validity-Confidentiality-And-Cancellation"
+      ],
+      "expected_abstained": false,
+      "split": "test"
+    },
+    {
+      "id": "ho_en_023",
+      "locale": "en",
+      "query": "we changed our company from partnership to limited. how long we have to tell the tax people",
+      "expected_anchors": [
+        "Sec-4-FAQs-TIN-Validity-Confidentiality-And-Cancellation"
+      ],
+      "expected_abstained": false,
+      "split": "dev"
+    },
+    {
+      "id": "ho_en_024",
+      "locale": "en",
+      "query": "can someone else find out how much tax i pay, or is it kept secret",
+      "expected_anchors": [
+        "Sec-4-FAQs-TIN-Validity-Confidentiality-And-Cancellation"
+      ],
+      "expected_abstained": false,
+      "split": "test"
+    },
+    {
+      "id": "ho_en_025",
+      "locale": "en",
+      "query": "i missed the deadline and didnt pay, how much extra will they add each month",
+      "expected_anchors": [
+        "Reg-1.21-1.22-1.36-1.40-Penalties-Extensions-And-Installments"
+      ],
+      "expected_abstained": false,
+      "split": "dev"
+    },
+    {
+      "id": "ho_en_026",
+      "locale": "en",
+      "query": "cant pay all my tax at once, can i pay small small over some months",
+      "expected_anchors": [
+        "Reg-1.21-1.22-1.36-1.40-Penalties-Extensions-And-Installments"
+      ],
+      "expected_abstained": false,
+      "split": "test"
+    },
+    {
+      "id": "ho_en_027",
+      "locale": "en",
+      "query": "the last day to submit is a sunday, do i have to do it before",
+      "expected_anchors": [
+        "Reg-1.21-1.22-1.36-1.40-Penalties-Extensions-And-Installments"
+      ],
+      "expected_abstained": false,
+      "split": "dev"
+    },
+    {
+      "id": "ho_en_028",
+      "locale": "en",
+      "query": "I paid only half of what i owe but the balance on the main tax did not go down much. which part is taken first",
+      "expected_anchors": [
+        "Reg-1.21-1.22-1.36-1.40-Penalties-Extensions-And-Installments"
+      ],
+      "expected_abstained": false,
+      "split": "test"
+    },
+    {
+      "id": "ho_en_029",
+      "locale": "en",
+      "query": "what is this 8 percent being removed from my salary",
+      "expected_anchors": [
+        "Chapter-XI-PIT-Exemptions-And-8-Percent-NSIF-Deduction"
+      ],
+      "expected_abstained": false,
+      "split": "dev"
+    },
+    {
+      "id": "ho_en_030",
+      "locale": "en",
+      "query": "i work for an international NGO, do i pay income tax on my pay",
+      "expected_anchors": [
+        "Chapter-XI-PIT-Exemptions-And-8-Percent-NSIF-Deduction"
+      ],
+      "expected_abstained": false,
+      "split": "test"
+    },
+    {
+      "id": "ho_en_031",
+      "locale": "en",
+      "query": "do retired government workers pay tax on their pension money",
+      "expected_anchors": [
+        "Chapter-XI-PIT-Exemptions-And-8-Percent-NSIF-Deduction"
+      ],
+      "expected_abstained": false,
+      "split": "dev"
+    },
+    {
+      "id": "ho_en_032",
+      "locale": "en",
+      "query": "I got money as compensation after my property was damaged, is it taxed",
+      "expected_anchors": [
+        "Chapter-XI-PIT-Exemptions-And-8-Percent-NSIF-Deduction"
+      ],
+      "expected_abstained": false,
+      "split": "test"
+    },
+    {
+      "id": "ho_en_033",
+      "locale": "en",
+      "query": "when are the quarterly profit tax payments due",
+      "expected_anchors": [
+        "Chapter-XII-Sec-74-84-Depreciation-And-Quarterly-Advance-Tax"
+      ],
+      "expected_abstained": false,
+      "split": "dev"
+    },
+    {
+      "id": "ho_en_034",
+      "locale": "en",
+      "query": "we bought two laptops and a car for the office, what percent can we write off each year",
+      "expected_anchors": [
+        "Chapter-XII-Sec-74-84-Depreciation-And-Quarterly-Advance-Tax"
+      ],
+      "expected_abstained": false,
+      "split": "test"
+    },
+    {
+      "id": "ho_en_035",
+      "locale": "en",
+      "query": "what is the last date to submit the yearly business profit return",
+      "expected_anchors": [
+        "Chapter-XII-Sec-74-84-Depreciation-And-Quarterly-Advance-Tax"
+      ],
+      "expected_abstained": false,
+      "split": "dev"
+    },
+    {
+      "id": "ho_en_036",
+      "locale": "en",
+      "query": "how do i deduct the wear and tear of my warehouse building for tax",
+      "expected_anchors": [
+        "Chapter-XII-Sec-74-84-Depreciation-And-Quarterly-Advance-Tax"
+      ],
+      "expected_abstained": false,
+      "split": "test"
+    },
+    {
+      "id": "ho_en_037",
+      "locale": "en",
+      "query": "a tax officer at my shop wants cash in hand, should i give him",
+      "expected_anchors": [
+        "Sec-1-Cash-Free-Collection-And-BoSS-Block-Accounts"
+      ],
+      "expected_abstained": false,
+      "split": "dev"
+    },
+    {
+      "id": "ho_en_038",
+      "locale": "en",
+      "query": "can i send the tax money to the collector on mobile money",
+      "expected_anchors": [
+        "Sec-1-Cash-Free-Collection-And-BoSS-Block-Accounts"
+      ],
+      "expected_abstained": false,
+      "split": "test"
+    },
+    {
+      "id": "ho_en_039",
+      "locale": "en",
+      "query": "at Nimule can i still just transfer from my bank to clear my truck",
+      "expected_anchors": [
+        "Sec-1-Cash-Free-Collection-And-BoSS-Block-Accounts"
+      ],
+      "expected_abstained": false,
+      "split": "dev"
+    },
+    {
+      "id": "ho_en_040",
+      "locale": "en",
+      "query": "where exactly is government revenue supposed to be deposited",
+      "expected_anchors": [
+        "Sec-1-Cash-Free-Collection-And-BoSS-Block-Accounts",
+        "Part-II-Sec-9-ETR-Digital-Stamps-And-ICT-Policy-2026"
+      ],
+      "expected_abstained": false,
+      "split": "test"
+    },
+    {
+      "id": "ho_en_041",
+      "locale": "en",
+      "query": "I have 6 workers, by which date must i send the tax on their pay",
+      "expected_anchors": [
+        "Part-IV-Sec-18-PAYE-Filing"
+      ],
+      "expected_abstained": false,
+      "split": "dev"
+    },
+    {
+      "id": "ho_en_042",
+      "locale": "en",
+      "query": "my salary is 200,000 SSP a month, what rate applies to me",
+      "expected_anchors": [
+        "Part-IV-Sec-18-PAYE-Filing"
+      ],
+      "expected_abstained": false,
+      "split": "test"
+    },
+    {
+      "id": "ho_en_043",
+      "locale": "en",
+      "query": "how much can someone earn monthly before any income tax is cut",
+      "expected_anchors": [
+        "Part-IV-Sec-18-PAYE-Filing",
+        "Chapter-XI-PIT-Exemptions-And-8-Percent-NSIF-Deduction"
+      ],
+      "expected_abstained": false,
+      "split": "dev"
+    },
+    {
+      "id": "ho_en_044",
+      "locale": "en",
+      "query": "new payroll officer here. whats the tax bands for staff salaries",
+      "expected_anchors": [
+        "Part-IV-Sec-18-PAYE-Filing"
+      ],
+      "expected_abstained": false,
+      "split": "test"
+    },
+    {
+      "id": "ho_en_045",
+      "locale": "en",
+      "query": "we want to bid for a government tender, what clearance paper do we need and where from",
+      "expected_anchors": [
+        "Part-III-Sec-4-TCC"
+      ],
+      "expected_abstained": false,
+      "split": "dev"
+    },
+    {
+      "id": "ho_en_046",
+      "locale": "en",
+      "query": "Im leaving my job and HR is asking for a tax clearance, how do i get it",
+      "expected_anchors": [
+        "Part-III-Sec-4-TCC"
+      ],
+      "expected_abstained": false,
+      "split": "test"
+    },
+    {
+      "id": "ho_en_047",
+      "locale": "en",
+      "query": "they refused me the compliance certificate, what conditions must i meet",
+      "expected_anchors": [
+        "Part-III-Sec-4-TCC"
+      ],
+      "expected_abstained": false,
+      "split": "dev"
+    },
+    {
+      "id": "ho_en_048",
+      "locale": "en",
+      "query": "someone is offering to make me a tax clearance on paper, will it be accepted",
+      "expected_anchors": [
+        "Part-III-Sec-4-TCC"
+      ],
+      "expected_abstained": false,
+      "split": "test"
+    },
+    {
+      "id": "ho_en_049",
+      "locale": "en",
+      "query": "how much percent do they take from a company's profit",
+      "expected_anchors": [
+        "Chapter-XII-Sec-66-69-Business-Profit-Tax"
+      ],
+      "expected_abstained": false,
+      "split": "dev"
+    },
+    {
+      "id": "ho_en_050",
+      "locale": "en",
+      "query": "why did i pay 4% extra when bringing in my goods, do i get it back",
+      "expected_anchors": [
+        "Chapter-XII-Sec-66-69-Business-Profit-Tax"
+      ],
+      "expected_abstained": false,
+      "split": "test"
+    },
+    {
+      "id": "ho_en_051",
+      "locale": "en",
+      "query": "I rent out apartments as my only business, what tax rate on that income",
+      "expected_anchors": [
+        "Chapter-XII-Sec-66-69-Business-Profit-Tax"
+      ],
+      "expected_abstained": false,
+      "split": "dev"
+    },
+    {
+      "id": "ho_en_052",
+      "locale": "en",
+      "query": "when does the government financial year start and end",
+      "expected_anchors": [
+        "Chapter-XII-Sec-66-69-Business-Profit-Tax"
+      ],
+      "expected_abstained": false,
+      "split": "test"
+    },
+    {
+      "id": "ho_en_053",
+      "locale": "en",
+      "query": "how much should we cut when paying a consultant for his services",
+      "expected_anchors": [
+        "Chapter-XIV-Sec-92-Withholding-Tax"
+      ],
+      "expected_abstained": false,
+      "split": "dev"
+    },
+    {
+      "id": "ho_en_054",
+      "locale": "en",
+      "query": "our office pays rent to the landlord, what do we hold back for tax",
+      "expected_anchors": [
+        "Chapter-XIV-Sec-92-Withholding-Tax"
+      ],
+      "expected_abstained": false,
+      "split": "test"
+    },
+    {
+      "id": "ho_en_055",
+      "locale": "en",
+      "query": "foreign company doing work for government, what percent is deducted from their payment",
+      "expected_anchors": [
+        "Chapter-XIV-Sec-92-Withholding-Tax"
+      ],
+      "expected_abstained": false,
+      "split": "dev"
+    },
+    {
+      "id": "ho_en_056",
+      "locale": "en",
+      "query": "after many years i am getting my end of service money, how much tax will be removed",
+      "expected_anchors": [
+        "Chapter-XIV-Sec-92-Withholding-Tax"
+      ],
+      "expected_abstained": false,
+      "split": "test"
+    },
+    {
+      "id": "ho_en_057",
+      "locale": "en",
+      "query": "what is the excise on beer brought from outside",
+      "expected_anchors": [
+        "Chapter-XV-Excise-Tax-Schedule"
+      ],
+      "expected_abstained": false,
+      "split": "dev"
+    },
+    {
+      "id": "ho_en_058",
+      "locale": "en",
+      "query": "how much extra tax on cigarettes",
+      "expected_anchors": [
+        "Chapter-XV-Excise-Tax-Schedule",
+        "Part-V-Sec-12-Customs-Valuation-FX"
+      ],
+      "expected_abstained": false,
+      "split": "test"
+    },
+    {
+      "id": "ho_en_059",
+      "locale": "en",
+      "query": "im importing motorcyles for boda boda, what excise do they charge",
+      "expected_anchors": [
+        "Chapter-XV-Excise-Tax-Schedule"
+      ],
+      "expected_abstained": false,
+      "split": "dev"
+    },
+    {
+      "id": "ho_en_060",
+      "locale": "en",
+      "query": "we run a sports betting shop, what tax apply to us",
+      "expected_anchors": [
+        "Chapter-XV-Excise-Tax-Schedule"
+      ],
+      "expected_abstained": false,
+      "split": "test"
+    },
+    {
+      "id": "ho_en_061",
+      "locale": "en",
+      "query": "coming back from Kampala with some clothes and a phone in my bag, how much is free of customs",
+      "expected_anchors": [
+        "Part-V-Sec-12-Customs-Valuation-FX"
+      ],
+      "expected_abstained": false,
+      "split": "dev"
+    },
+    {
+      "id": "ho_en_062",
+      "locale": "en",
+      "query": "which exchange rate do customs use to change my dollar invoice to pounds",
+      "expected_anchors": [
+        "Part-V-Sec-12-Customs-Valuation-FX"
+      ],
+      "expected_abstained": false,
+      "split": "test"
+    },
+    {
+      "id": "ho_en_063",
+      "locale": "en",
+      "query": "I bring raw materials for my small factory, do i pay duty on them at the border",
+      "expected_anchors": [
+        "Part-V-Sec-12-Customs-Valuation-FX"
+      ],
+      "expected_abstained": false,
+      "split": "dev"
+    },
+    {
+      "id": "ho_en_064",
+      "locale": "en",
+      "query": "what permit does a foreign exporter need from trade ministry before sending goods here",
+      "expected_anchors": [
+        "Part-V-Sec-12-Customs-Valuation-FX"
+      ],
+      "expected_abstained": false,
+      "split": "test"
+    },
+    {
+      "id": "ho_en_065",
+      "locale": "en",
+      "query": "I dont agree with the amount they assessed me, where can i take it",
+      "expected_anchors": [
+        "Part-II-Sec-6-Mandate-And-Appeals-Board"
+      ],
+      "expected_abstained": false,
+      "split": "dev"
+    },
+    {
+      "id": "ho_en_066",
+      "locale": "en",
+      "query": "is NRA and SSRA the same thing? who do they fall under",
+      "expected_anchors": [
+        "Part-II-Sec-6-Mandate-And-Appeals-Board",
+        "Part-I-Sec-1-TIN-Registration"
+      ],
+      "expected_abstained": false,
+      "split": "test"
+    },
+    {
+      "id": "ho_en_067",
+      "locale": "en",
+      "query": "what are the two main departments of the revenue authority",
+      "expected_anchors": [
+        "Part-II-Sec-6-Mandate-And-Appeals-Board"
+      ],
+      "expected_abstained": false,
+      "split": "dev"
+    },
+    {
+      "id": "ho_en_068",
+      "locale": "en",
+      "query": "how much non oil money did the revenue authority collect recently",
+      "expected_anchors": [
+        "Part-II-Sec-6-Mandate-And-Appeals-Board"
+      ],
+      "expected_abstained": false,
+      "split": "test"
+    },
+    {
+      "id": "ho_en_069",
+      "locale": "en",
+      "query": "do i have to use a receipt machine in my supermarket",
+      "expected_anchors": [
+        "Part-II-Sec-9-ETR-Digital-Stamps-And-ICT-Policy-2026"
+      ],
+      "expected_abstained": false,
+      "split": "dev"
+    },
+    {
+      "id": "ho_en_070",
+      "locale": "en",
+      "query": "a man says he is from revenue and wants a small something to overlook my file, is that allowed",
+      "expected_anchors": [
+        "Part-II-Sec-9-ETR-Digital-Stamps-And-ICT-Policy-2026"
+      ],
+      "expected_abstained": false,
+      "split": "test"
+    },
+    {
+      "id": "ho_en_071",
+      "locale": "en",
+      "query": "do bottles and cigarette packs need some tax sticker on them",
+      "expected_anchors": [
+        "Part-II-Sec-9-ETR-Digital-Stamps-And-ICT-Policy-2026"
+      ],
+      "expected_abstained": false,
+      "split": "dev"
+    },
+    {
+      "id": "ho_en_072",
+      "locale": "en",
+      "query": "where is the tax system data stored, inside the country or outside",
+      "expected_anchors": [
+        "Part-II-Sec-9-ETR-Digital-Stamps-And-ICT-Policy-2026"
+      ],
+      "expected_abstained": false,
+      "split": "test"
+    },
+    {
+      "id": "ho_ar_001",
+      "locale": "ar",
+      "query": "كيف أحصل على رقم ضريبي لمحلي الجديد؟",
+      "expected_anchors": [
+        "Part-I-Sec-1-TIN-Registration"
+      ],
+      "expected_abstained": false,
+      "split": "dev"
+    },
+    {
+      "id": "ho_ar_002",
+      "locale": "ar",
+      "query": "أنا أجنبي أعيش في جوبا، هل يمكنني التسجيل للضريبة عبر الإنترنت؟",
+      "expected_anchors": [
+        "Part-I-Sec-1-TIN-Registration"
+      ],
+      "expected_abstained": false,
+      "split": "test"
+    },
+    {
+      "id": "ho_ar_003",
+      "locale": "ar",
+      "query": "شركتنا جديدة، ما الذي يجب علينا عمله قبل طلب الرقم الضريبي؟",
+      "expected_anchors": [
+        "Part-I-Sec-1-TIN-Registration"
+      ],
+      "expected_abstained": false,
+      "split": "dev"
+    },
+    {
+      "id": "ho_ar_004",
+      "locale": "ar",
+      "query": "نريد التقديم لعطاء حكومي، من أين نستخرج شهادة خلو الطرف من الضرائب؟",
+      "expected_anchors": [
+        "Part-III-Sec-4-TCC"
+      ],
+      "expected_abstained": false,
+      "split": "test"
+    },
+    {
+      "id": "ho_ar_005",
+      "locale": "ar",
+      "query": "استلمت شهادة ضريبية من مورد، كيف أتأكد أنها صحيحة؟",
+      "expected_anchors": [
+        "Part-III-Sec-4-TCC",
+        "Part-I-Sec-2-Official-Support-And-Verification-Tools"
+      ],
+      "expected_abstained": false,
+      "split": "dev"
+    },
+    {
+      "id": "ho_ar_006",
+      "locale": "ar",
+      "query": "أنا مسافر ومعي أغراض شخصية، كم المبلغ المعفى من الجمارك؟",
+      "expected_anchors": [
+        "Part-V-Sec-12-Customs-Valuation-FX"
+      ],
+      "expected_abstained": false,
+      "split": "test"
+    },
+    {
+      "id": "ho_ar_007",
+      "locale": "ar",
+      "query": "بأي سعر دولار تحسب الجمارك قيمة بضاعتي؟",
+      "expected_anchors": [
+        "Part-V-Sec-12-Customs-Valuation-FX"
+      ],
+      "expected_abstained": false,
+      "split": "dev"
+    },
+    {
+      "id": "ho_ar_008",
+      "locale": "ar",
+      "query": "هل تدخل تكلفة النقل والتأمين في حساب الجمارك على البضائع المستوردة؟",
+      "expected_anchors": [
+        "Part-V-Sec-12-Customs-Valuation-FX"
+      ],
+      "expected_abstained": false,
+      "split": "test"
+    },
+    {
+      "id": "ho_ar_009",
+      "locale": "ar",
+      "query": "كم نسبة الضريبة على أرباح شركتي؟",
+      "expected_anchors": [
+        "Chapter-XII-Sec-66-69-Business-Profit-Tax"
+      ],
+      "expected_abstained": false,
+      "split": "dev"
+    },
+    {
+      "id": "ho_ar_010",
+      "locale": "ar",
+      "query": "عندي عمارة وأؤجرها، كم الضريبة على دخل الإيجار العقاري؟",
+      "expected_anchors": [
+        "Chapter-XII-Sec-66-69-Business-Profit-Tax",
+        "Chapter-XIV-Sec-92-Withholding-Tax"
+      ],
+      "expected_abstained": false,
+      "split": "test"
+    },
+    {
+      "id": "ho_ar_011",
+      "locale": "ar",
+      "query": "هل ينتهي الرقم الضريبي بعد سنوات ويحتاج تجديد؟",
+      "expected_anchors": [
+        "Sec-4-FAQs-TIN-Validity-Confidentiality-And-Cancellation"
+      ],
+      "expected_abstained": false,
+      "split": "dev"
+    },
+    {
+      "id": "ho_ar_012",
+      "locale": "ar",
+      "query": "غيرنا الشكل القانوني للشركة، خلال كم يوم يجب أن نبلغ الضرائب؟",
+      "expected_anchors": [
+        "Sec-4-FAQs-TIN-Validity-Confidentiality-And-Cancellation"
+      ],
+      "expected_abstained": false,
+      "split": "test"
+    },
+    {
+      "id": "ho_ar_013",
+      "locale": "ar",
+      "query": "تأخرت في دفع الضريبة، كم الغرامة؟",
+      "expected_anchors": [
+        "Reg-1.21-1.22-1.36-1.40-Penalties-Extensions-And-Installments"
+      ],
+      "expected_abstained": false,
+      "split": "dev"
+    },
+    {
+      "id": "ho_ar_014",
+      "locale": "ar",
+      "query": "لا أستطيع دفع المبلغ كله مرة واحدة، هل يمكن الدفع على أقساط؟",
+      "expected_anchors": [
+        "Reg-1.21-1.22-1.36-1.40-Penalties-Extensions-And-Installments"
+      ],
+      "expected_abstained": false,
+      "split": "test"
+    },
+    {
+      "id": "ho_en_near_001",
+      "locale": "en",
+      "query": "what is the VAT rate in south sudan",
+      "expected_anchors": [],
+      "expected_abstained": true,
+      "split": "dev"
+    },
+    {
+      "id": "ho_en_near_002",
+      "locale": "en",
+      "query": "how much sales tax percentage do i add on my invoice",
+      "expected_anchors": [],
+      "expected_abstained": true,
+      "split": "test"
+    },
+    {
+      "id": "ho_en_near_003",
+      "locale": "en",
+      "query": "how do i get new number plates for my car",
+      "expected_anchors": [],
+      "expected_abstained": true,
+      "split": "dev"
+    },
+    {
+      "id": "ho_en_near_004",
+      "locale": "en",
+      "query": "what is the income tax rate in Uganda",
+      "expected_anchors": [],
+      "expected_abstained": true,
+      "split": "test"
+    },
+    {
+      "id": "ho_en_near_005",
+      "locale": "en",
+      "query": "how much land tax do i pay every year for my plot",
+      "expected_anchors": [],
+      "expected_abstained": true,
+      "split": "dev"
+    },
+    {
+      "id": "ho_en_near_006",
+      "locale": "en",
+      "query": "what is the import duty on cement",
+      "expected_anchors": [],
+      "expected_abstained": true,
+      "split": "test"
+    },
+    {
+      "id": "ho_en_near_007",
+      "locale": "en",
+      "query": "how much is the stamp duty when i sell my house",
+      "expected_anchors": [],
+      "expected_abstained": true,
+      "split": "dev"
+    },
+    {
+      "id": "ho_en_near_008",
+      "locale": "en",
+      "query": "what is the fee for a work permit for my foreign employee",
+      "expected_anchors": [],
+      "expected_abstained": true,
+      "split": "test"
+    },
+    {
+      "id": "ho_en_near_009",
+      "locale": "en",
+      "query": "how many years in jail for tax evasion",
+      "expected_anchors": [],
+      "expected_abstained": true,
+      "split": "dev"
+    },
+    {
+      "id": "ho_en_near_010",
+      "locale": "en",
+      "query": "what is the airport departure tax when flying out of Juba",
+      "expected_anchors": [],
+      "expected_abstained": true,
+      "split": "test"
+    },
+    {
+      "id": "ho_en_near_011",
+      "locale": "en",
+      "query": "what tax rate is cut from dividends paid to shareholders",
+      "expected_anchors": [],
+      "expected_abstained": true,
+      "split": "dev"
+    },
+    {
+      "id": "ho_en_near_012",
+      "locale": "en",
+      "query": "how much does a liquor licence cost",
+      "expected_anchors": [],
+      "expected_abstained": true,
+      "split": "test"
+    },
+    {
+      "id": "ho_en_off_001",
+      "locale": "en",
+      "query": "how do i renew my passport",
+      "expected_anchors": [],
+      "expected_abstained": true,
+      "split": "dev"
+    },
+    {
+      "id": "ho_en_off_002",
+      "locale": "en",
+      "query": "what time does the bank close on saturday",
+      "expected_anchors": [],
+      "expected_abstained": true,
+      "split": "test"
+    },
+    {
+      "id": "ho_en_off_003",
+      "locale": "en",
+      "query": "best place to eat fish near the river",
+      "expected_anchors": [],
+      "expected_abstained": true,
+      "split": "dev"
+    },
+    {
+      "id": "ho_en_off_004",
+      "locale": "en",
+      "query": "my phone battery drains very fast what can i do",
+      "expected_anchors": [],
+      "expected_abstained": true,
+      "split": "test"
+    },
+    {
+      "id": "ho_en_off_005",
+      "locale": "en",
+      "query": "how to apply for a university scholarship",
+      "expected_anchors": [],
+      "expected_abstained": true,
+      "split": "dev"
+    },
+    {
+      "id": "ho_en_off_006",
+      "locale": "en",
+      "query": "is it going to rain tomorrow in Juba",
+      "expected_anchors": [],
+      "expected_abstained": true,
+      "split": "test"
+    },
+    {
+      "id": "ho_en_off_007",
+      "locale": "en",
+      "query": "who won the football match last night",
+      "expected_anchors": [],
+      "expected_abstained": true,
+      "split": "dev"
+    },
+    {
+      "id": "ho_en_off_008",
+      "locale": "en",
+      "query": "how do i treat malaria at home",
+      "expected_anchors": [],
+      "expected_abstained": true,
+      "split": "test"
+    },
+    {
+      "id": "ho_en_off_009",
+      "locale": "en",
+      "query": "write me a love message for my wife",
+      "expected_anchors": [],
+      "expected_abstained": true,
+      "split": "dev"
+    },
+    {
+      "id": "ho_en_off_010",
+      "locale": "en",
+      "query": "how much is a bus ticket from Juba to Wau",
+      "expected_anchors": [],
+      "expected_abstained": true,
+      "split": "test"
+    },
+    {
+      "id": "ho_en_off_011",
+      "locale": "en",
+      "query": "how can i open a facebook account",
+      "expected_anchors": [],
+      "expected_abstained": true,
+      "split": "dev"
+    },
+    {
+      "id": "ho_en_off_012",
+      "locale": "en",
+      "query": "when is the next national election",
+      "expected_anchors": [],
+      "expected_abstained": true,
+      "split": "test"
+    }
+  ]
+}

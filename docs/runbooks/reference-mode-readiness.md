@@ -15,6 +15,37 @@ Keep process-local stores, synthetic fixtures, and incomplete providers from bei
 - The attachment inspection view reports analysis unavailable; it must not display scan/OCR results, guessed portal links or steps, identity verification, or statutory calculations without approved provenance.
 - The staff console and Core API staff/admin/knowledge-release routes return 403 for staff data/actions until OQ-014 is closed. Caller-supplied IDs and passkey booleans do not authorize actions.
 
+- In any mode other than `reference`, agentgateway answers `/mcp` with 503 until approved providers exist.
+- `POST /v1/field-officer/assist` answers 403 even in reference mode, until OQ-014 is closed. It takes no authorization level from the caller.
+
+## Start-up secrets
+
+Outside reference mode, `agentgateway` and `agent-runtime` do not start without these. A symmetric secret needs at least 32 characters and must not be a published default. Give each one as a value or, better, as a file.
+
+| Setting (add `_FILE` for the file form) | Used for |
+|---|---|
+| `SSRA_CONFIRM_HMAC_SECRET` | Signing confirmation tokens for actions |
+| `SSRA_FLAG_HMAC_SECRET` | Signing feature-flag overrides; an unsigned or altered override is ignored |
+| `SSRA_TOKEN_EXCHANGE_SECRET` | Signing exchanged tokens |
+| `SSRA_CHANNEL_WEBHOOK_SECRET` | Checking channel webhooks; `channel-gateway` needs it as well |
+| `SSRA_METRICS_TOKEN` | Reading `/metrics` |
+| `SSRA_GATEWAY_INTERNAL_TOKEN` | Calls from the runtime to agentgateway |
+| `SSRA_OIDC_SIGNING_PRIVATE_KEY_PEM` | Signing OIDC client assertions; an unencrypted PEM private key |
+| `SSRA_OPENBAO_TRANSIT_KEY`, or `OPENBAO_ADDR` instead | Encrypting fields |
+
+The production Compose overlay reads them from `/run/ssra-secrets/`, where the OpenBao agent writes them ([restore runbook](./dr-restore-drill.md)).
+
+Tools in `tools/` import the synthetic apps. `task` sets `SSRA_RUNTIME_MODE=reference` for them. Set it yourself when you run one by hand.
+
+## Limits a client can meet
+
+| Answer | Cause | What to do |
+|---|---|---|
+| 413 | A message longer than 4,096 characters | Shorten it |
+| 409 | The same idempotency key is still being processed | Wait, then send the same request again |
+| 429 on sign-in | Too many password checks at the same time | Try again after the time in `Retry-After` |
+| 503 on demo sign-in | Demo accounts exist only in reference mode | Use the approved identity provider (OQ-014) |
+
 ## Responding to 503 readiness failures
 
 1. Check `SSRA_RUNTIME_MODE` without printing the environment or any credential values. Production must remain `production`.

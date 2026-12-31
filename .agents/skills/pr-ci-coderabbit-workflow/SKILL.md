@@ -7,62 +7,58 @@ description: Mandatory Git branching, Pull Request, CI resolution, and CodeRabbi
 
 Never push commits directly to `main`. Every code, configuration, knowledge-base, or documentation change must land via a reviewed Pull Request with 100% green CI and resolved CodeRabbit/review comments.
 
+## Two repositories
+
+The project lives in `landwind22/SSRA-CX` and `mpairwe7/SSRA-CX`. CI and CodeRabbit review run on `landwind22`. The merge then reaches `main` on both accounts.
+
+Before every push or PR command, select the account that owns the target repository:
+
+```bash
+gh auth switch --user <landwind22|mpairwe7> && gh api user --jq .login
+```
+
+The steps use the remote names `landwind22` and `origin` (`mpairwe7`). Only `mpairwe7` holds the secrets that publish images and deploy the Space, so `docker-publish` skips its jobs when `main` is pushed to `landwind22`.
+
 ## Non-Negotiable Workflow Steps
 
-1. **Authenticate as `mpairwe7` (`gh-mpairwe7` skill):**
+1. **Branch from the latest `main`:**
    ```bash
-   ~/bin/gh auth switch --user mpairwe7
-   ~/bin/gh api user --jq .login   # must output: mpairwe7
-   ```
-   Always invoke `~/bin/gh` (never bare `gh`).
-
-2. **Branch from latest `main`:**
-   ```bash
-   git checkout main && git pull --ff-only origin main
-   git checkout -b <feat|fix|chore>/<descriptive-slug>
+   git fetch origin && git checkout -b <feat|fix|chore>/<descriptive-slug> origin/main
    ```
 
-3. **Run local quality gates before pushing:**
+2. **Run local quality gates before pushing:**
    ```bash
    task gen && task lint && task test && task eval
    ```
 
-4. **Commit & push the feature branch (no auto-closing issue keywords per `no-issue-autoclose`):**
-   - Use Conventional Commits with bare issue references `(#N)` only — never `fixes #N`, `closes #N`, or `resolves #N`.
-   - Re-authenticate immediately before `git push`:
+3. **Commit and push the branch to `landwind22`.** Use Conventional Commits with bare issue references `(#N)` only, never `fixes #N`, `closes #N`, or `resolves #N` (`no-issue-autoclose`). Write no `Co-Authored-By` line.
    ```bash
-   ~/bin/gh auth switch --user mpairwe7
-   ~/bin/gh api user --jq .login
-   git push -u origin <branch-name>
+   git push -u landwind22 <branch-name>
+   gh pr create -R landwind22/SSRA-CX --base main --head <branch-name> --title "<type>(<scope>): <summary> (#N)" --body "<summary and test plan>"
    ```
 
-5. **Open a Pull Request against `main`:**
+4. **Watch CI and fix every failure at its root cause:**
    ```bash
-   ~/bin/gh auth switch --user mpairwe7
-   ~/bin/gh api user --jq .login
-   ~/bin/gh pr create --base main --head <branch-name> --title "<type>(<scope>): <summary> (#N)" --body "<detailed summary & test plan>"
+   gh pr checks <PR> -R landwind22/SSRA-CX --watch
+   gh run view <RUN_ID> -R landwind22/SSRA-CX --log-failed
    ```
 
-6. **Watch CI & Resolve Any Failures Immediately:**
+5. **Resolve every CodeRabbit (`coderabbitai[bot]`) and reviewer comment.** Fix each actionable finding on the branch, or reply with the reason why it does not apply, then wait for CI and CodeRabbit again.
    ```bash
-   ~/bin/gh pr checks <PR_NUMBER> --watch
+   gh api repos/landwind22/SSRA-CX/pulls/<PR>/comments
+   gh api repos/landwind22/SSRA-CX/pulls/<PR>/reviews
+   gh api repos/landwind22/SSRA-CX/issues/<PR>/comments
    ```
-   - If any check fails, inspect logs with `~/bin/gh run view <RUN_ID> --log-failed`, fix the root cause on the feature branch, re-authenticate as `mpairwe7`, push the fix commit, and re-run `~/bin/gh pr checks <PR_NUMBER> --watch` until every check is green.
 
-7. **Inspect & Resolve All CodeRabbit (`coderabbitai[bot]`) and Reviewer Comments:**
+6. **Merge on `mpairwe7` only when CI on `landwind22` is 100% green.** Push the same commit, check that its SHA is the one that passed, and check that no review comment is open in either repository.
    ```bash
-   ~/bin/gh auth switch --user mpairwe7
-   ~/bin/gh api user --jq .login
-   ~/bin/gh api repos/mpairwe7/SSRA-CX/pulls/<PR_NUMBER>/comments
-   ~/bin/gh api repos/mpairwe7/SSRA-CX/pulls/<PR_NUMBER>/reviews
-   ~/bin/gh api repos/mpairwe7/SSRA-CX/issues/<PR_NUMBER>/comments
+   git push origin <branch-name>
+   gh pr create -R mpairwe7/SSRA-CX --base main --head <branch-name> --title "<same title>" --body "<same body, with a link to the CI run>"
+   gh pr merge <PR> -R mpairwe7/SSRA-CX --squash --delete-branch
    ```
-   - Address every actionable CodeRabbit or human review comment in a follow-up commit on the feature branch, re-authenticate (`~/bin/gh auth switch --user mpairwe7 && ~/bin/gh api user --jq .login`) immediately before pushing or replying to review threads, and wait for CI + CodeRabbit re-verification.
 
-8. **Merge Only When CI is 100% Green & Sync `main`:**
+7. **Bring `landwind22` to the same commit:**
    ```bash
-   ~/bin/gh auth switch --user mpairwe7
-   ~/bin/gh api user --jq .login
-   ~/bin/gh pr merge <PR_NUMBER> --squash --delete-branch
-   git checkout main && git pull --ff-only origin main
+   git fetch origin && git push landwind22 origin/main:main
    ```
+   Then close the `landwind22` PR with a link to the merged commit, and delete its branch.

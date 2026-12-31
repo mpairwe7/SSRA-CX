@@ -42,6 +42,7 @@ export default defineConfig({
         INTERNAL_API_URL: `http://127.0.0.1:${browserTestPorts.api}`,
         INTERNAL_RUNTIME_URL: runtimeBaseUrl,
         PORT: String(browserTestPorts.publicWeb),
+        SSRA_RUNTIME_MODE: "reference",
       },
       reuseExistingServer: false,
     },
@@ -51,6 +52,7 @@ export default defineConfig({
       env: {
         HOSTNAME: "127.0.0.1",
         PORT: String(browserTestPorts.console),
+        SSRA_RUNTIME_MODE: "reference",
       },
       reuseExistingServer: false,
     },

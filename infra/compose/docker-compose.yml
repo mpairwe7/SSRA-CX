@@ -176,9 +176,15 @@ services:
     tmpfs:
       - /tmp:rw,noexec,nosuid,size=32m
     environment:
+      SSRA_RUNTIME_MODE: reference
+      SSRA_GATEWAY_INTERNAL_TOKEN: ${SSRA_GATEWAY_INTERNAL_TOKEN:-}
       SSRA_GATEWAY_ROUTES_FILE: /etc/agentgateway/routes.yaml
       SSRA_LLM_UPSTREAM_URL: ${SSRA_LLM_UPSTREAM_URL:-http://sunflower-llm:8001/v1}
       SSRA_LLM_MODEL: ${SSRA_LLM_MODEL:-ssra-sovereign/sunflower-qwen3.5-9b}
+      # Typed evidence decisions (ADR-041); empty keeps the route off.
+      SSRA_DECISION_UPSTREAM_URL: ${SSRA_DECISION_UPSTREAM_URL:-}
+      SSRA_DECISION_ALLOW_HOSTED: ${SSRA_DECISION_ALLOW_HOSTED:-}
+      SSRA_DECISION_MODEL: ${SSRA_DECISION_MODEL:-}
       SSRA_METRICS_TOKEN: ${SSRA_METRICS_TOKEN:-}
     expose:
       - "8090"
@@ -206,7 +212,12 @@ services:
       # ADR-0032: agentgateway LLM route (e.g. http://agentgateway:8090/v1). Empty keeps answers
       # retrieval-only; the GPU stack (docker-compose.gpu.yml) sets it by default.
       SSRA_LLM_GATEWAY_URL: ${SSRA_LLM_GATEWAY_URL:-}
+      SSRA_GATEWAY_INTERNAL_TOKEN: ${SSRA_GATEWAY_INTERNAL_TOKEN:-}
       SSRA_LLM_COMPOSE_MODE: ${SSRA_LLM_COMPOSE_MODE:-off}
+      SSRA_DECISION_MODE: ${SSRA_DECISION_MODE:-off}
+      SSRA_DECISION_GATEWAY_URL: ${SSRA_DECISION_GATEWAY_URL:-}
+      SSRA_DECISION_LOCALES: ${SSRA_DECISION_LOCALES:-en}
+      SSRA_DECISION_TIMEOUT_SECONDS: ${SSRA_DECISION_TIMEOUT_SECONDS:-}
       SSRA_METRICS_TOKEN: ${SSRA_METRICS_TOKEN:-}
       OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
       OTEL_INSTRUMENTATION_GENAI_CAPTURE_CONTENT: ${OTEL_INSTRUMENTATION_GENAI_CAPTURE_CONTENT:-NO_CONTENT}
@@ -270,6 +281,7 @@ services:
       - /tmp:rw,noexec,nosuid,size=32m
     environment:
       NODE_ENV: production
+      SSRA_RUNTIME_MODE: reference
       INTERNAL_API_URL: http://api:8000
       INTERNAL_RUNTIME_URL: http://agent-runtime:8001
     ports:
@@ -298,6 +310,7 @@ services:
       - /tmp:rw,noexec,nosuid,size=32m
     environment:
       NODE_ENV: production
+      SSRA_RUNTIME_MODE: reference
       INTERNAL_API_URL: http://api:8000
     ports:
       - "127.0.0.1:3034:3001"

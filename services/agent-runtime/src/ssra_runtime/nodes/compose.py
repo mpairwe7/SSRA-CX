@@ -33,6 +33,62 @@ def fit_and_structure_answer_text(text: str, max_len: int) -> str:
     return fit_text(text, fits=lambda candidate: len(candidate) <= max_len).text
 
 
+_ASK_CUSTOMS_OFFICER = "Ask an SSRA customs officer for the official figures before you pay."
+
+# What to say when a calculator has no usable figure, by calculator and by what is missing.
+_AMOUNT_REQUESTS: dict[tuple[str, str], str] = {
+    ("PAYE", "AMOUNT"): (
+        "Please tell me the gross monthly salary in South Sudanese pounds (SSP), as one figure in "
+        "digits. I need it to estimate PAYE."
+    ),
+    ("PAYE", "SSP"): (
+        "I can only estimate PAYE on a salary in South Sudanese pounds (SSP). "
+        "Please tell me the gross monthly salary in SSP, in digits."
+    ),
+    ("PAYE", "MONTHLY"): (
+        "PAYE is estimated on monthly pay. "
+        "Please tell me the gross salary for a single month in SSP, in digits."
+    ),
+    ("WHT", "AMOUNT"): (
+        "Please tell me the gross payment in South Sudanese pounds (SSP), as one figure in digits. "
+        "I need it to estimate withholding tax."
+    ),
+    ("WHT", "SSP"): (
+        "I can only estimate withholding tax on a payment in South Sudanese pounds (SSP). "
+        "Please tell me the gross payment in SSP, in digits."
+    ),
+    ("CUSTOMS_DUTY", "AMOUNT"): (
+        "Please tell me the CIF value in US dollars (USD), as one figure in digits. "
+        "I need it to estimate customs duty."
+    ),
+    ("CUSTOMS_DUTY", "USD"): (
+        "I can only estimate customs duty on a CIF value in US dollars (USD). "
+        "Please tell me the CIF value in USD, in digits."
+    ),
+}
+
+
+def _ask_for_amount(slots: dict[str, Any], capabilities: ChannelCapabilities) -> Answer:
+    calculator = str(slots["amount_needed_for"])
+    return Answer(
+        segments=[
+            AnswerSegment(
+                text=fit_and_structure_answer_text(
+                    _AMOUNT_REQUESTS[calculator, str(slots["amount_needed"])],
+                    capabilities.max_len,
+                ),
+                citation_ids=[],
+            )
+        ],
+        citations=[],
+        numbers=[],
+        # The calculator card shows a result. No registered card asks for an amount.
+        ui_component=None,
+        is_estimate=False,
+        abstained=True,
+    )
+
+
 def compose_node(state: ConversationGraphState) -> dict[str, Any]:
     """Assemble a grounded Answer with citations, numeric claims, and Generative UI cards."""
     # If an earlier deterministic node, policy gate, or confirmation sheet already produced the Answer, keep it
@@ -124,6 +180,10 @@ def compose_node(state: ConversationGraphState) -> dict[str, Any]:
             )
         }
 
+    slots = state.get("slots", {})
+    if slots.get("amount_needed") and state.get("selected_subgraph") == "knowledge_qa":
+        return {"answer": _ask_for_amount(slots, capabilities)}
+
     # 1b. Stage 9 Quiet-Fault Gate for calculator/customs estimates (arXiv:2610.10062 & ADR-028)
     verif_top = state.get("outcome_verification") or {}
     top_blockers = [str(b) for b in verif_top.get("blocker_codes", [])]
@@ -210,8 +270,9 @@ def compose_node(state: ConversationGraphState) -> dict[str, Any]:
                 ]
             )
             return (
-                f" For HS {dsc['hs_code']} with CIF {c_usd} USD (BoSS rate {c_fx} SSP/USD = {c_ssp} SSP), "
-                f"customs duty at {c_rate}% is {c_duty} SSP."
+                f" Sample customs figures, not official rates: for HS {dsc['hs_code']} with CIF "
+                f"{c_usd} USD ({c_fx} SSP/USD = {c_ssp} SSP), customs duty at {c_rate}% is {c_duty} SSP. "
+                f"{_ASK_CUSTOMS_OFFICER}"
             )
         tariff_comp = next((a for a in artifacts if a.tool == "lookup_tariff"), None)
         if tariff_comp is not None:
@@ -249,8 +310,9 @@ def compose_node(state: ConversationGraphState) -> dict[str, Any]:
                 ]
             )
             return (
-                f" For HS {tsc['hs_code']} ({tsc['description']}), customs duty rate is {t_duty}% "
-                f"and excise rate is {t_exc}% (BoSS rate {t_fx} SSP/USD)."
+                f" Sample customs figures, not official rates: for HS {tsc['hs_code']} "
+                f"({tsc['description']}), customs duty rate is {t_duty}% and excise rate is {t_exc}% "
+                f"({t_fx} SSP/USD). {_ASK_CUSTOMS_OFFICER}"
             )
         return ""
 
@@ -442,9 +504,9 @@ def compose_node(state: ConversationGraphState) -> dict[str, Any]:
             ),
         ]
         text = (
-            f"ESTIMATE ONLY: For HS {sc['hs_code']} with CIF value {cif_usd} USD "
-            f"(converted at official Bank of South Sudan rate {fx_rate} SSP/USD = {cif_ssp} SSP), "
-            f"the customs duty at {duty_rate}% is {duty_ssp} SSP. "
+            f"ESTIMATE ONLY (sample figures, not official rates): For HS {sc['hs_code']} with CIF "
+            f"value {cif_usd} USD (converted at {fx_rate} SSP/USD = {cif_ssp} SSP), "
+            f"the customs duty at {duty_rate}% is {duty_ssp} SSP. {_ASK_CUSTOMS_OFFICER} "
             f"Remit exclusively through https://etax.nra.gov.ss/ into designated commercial banks."
         )
         return {
@@ -504,8 +566,9 @@ def compose_node(state: ConversationGraphState) -> dict[str, Any]:
             ),
         ]
         text = (
-            f"HS {sc['hs_code']} ({sc['description']}): Published customs duty rate is {duty_rate}% "
-            f"and excise tax rate is {excise_rate}% (official BoSS exchange rate: {fx_rate} SSP/USD). "
+            f"Sample figures, not official rates: for HS {sc['hs_code']} ({sc['description']}), the "
+            f"customs duty rate is {duty_rate}% and the excise tax rate is {excise_rate}% "
+            f"({fx_rate} SSP/USD). {_ASK_CUSTOMS_OFFICER} "
             f"Declarations are filed via https://customs.eservices.gov.ss/ and paid via https://etax.nra.gov.ss/."
         )
         return {

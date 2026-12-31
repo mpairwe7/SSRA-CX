@@ -32,6 +32,7 @@ class ConversationGraphState(TypedDict, total=False):
     capabilities: ChannelCapabilities
     auth_level: AuthLevel
     subject_ref: str | None
+    is_anonymous: bool
     raw_user_text: str
     redacted_user_text: str
     confirmation_token_in: str | None
@@ -41,6 +42,7 @@ class ConversationGraphState(TypedDict, total=False):
     english_router_envelope: EnglishRouterEnvelope | None
     prior_intent: str | None
     prior_slots: dict[str, Any]
+    channel_candidates: list[str]
     intent: Intent | None
     slots: dict[str, Any]
     tier: RiskTier

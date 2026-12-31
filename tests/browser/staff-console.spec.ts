@@ -243,3 +243,50 @@ test("enterprise dashboard supports notification triage, unsaved-draft logout gu
   await expect(secondTab.locator("#signin-status-banner")).toContainText("another browser tab");
   await secondTab.close();
 });
+
+test("the sign-in callback never repeats text from its link", async ({ page }) => {
+  const lure = "Call +211900000000 to unlock your account";
+  for (const [code, expected] of [
+    ["access_denied", "Sign-in was cancelled or refused."],
+    [lure, "Sign-in did not complete."],
+  ] as const) {
+    const query = new URLSearchParams({ error: code, error_description: lure });
+    await page.goto(`/signin/callback?${query}`);
+    await expect(page.getByRole("alert")).toContainText(expected);
+    await expect(page.locator("body")).not.toContainText("unlock your account");
+  }
+});
+
+test("an administrator on a phone can see and tap every kill switch", async ({ page }) => {
+  await page.setViewportSize({ height: 640, width: 360 });
+  await page.goto(`${consoleBaseUrl}/signin`);
+  await page.getByTestId("signin-email-input").fill("admin@nra.gov.ss");
+  await page.getByTestId("signin-password-input").fill(["Admin", "123"].join(""));
+  await page.getByTestId("console-signin-submit-btn").click();
+  await expect(page).toHaveURL(/\/admin$/);
+  await page.goto(`${consoleBaseUrl}/admin/flags`);
+  const toggles = page.locator("[data-toggle-flag]");
+  await expect(toggles).not.toHaveCount(0);
+  await expect(
+    page.getByRole("button", { name: "kill_switch.disable_tier2_writes: OFF (Disabled)" }),
+  ).toBeVisible();
+  for (const toggle of await toggles.all()) {
+    await toggle.focus();
+    await toggle.evaluate((el) => el.scrollIntoView({ block: "nearest", inline: "nearest" }));
+    const covered = await toggle.evaluate((el) => {
+      const box = el.getBoundingClientRect();
+      return [0.1, 0.5, 0.9].some((part) => {
+        const top = document.elementFromPoint(box.left + box.width * part, box.top + box.height / 2);
+        // Null means that this part of the switch is off the screen.
+        return top === null || (top !== el && !el.contains(top));
+      });
+    });
+    expect(covered).toBe(false);
+    const box = await toggle.boundingBox();
+    expect((box?.x ?? 0) + (box?.width ?? 0)).toBeLessThanOrEqual(page.viewportSize()?.width ?? 0);
+    // The row still says which switch this is.
+    const flagName = await toggle.locator("xpath=ancestor::tr/td[1]").boundingBox();
+    expect(flagName?.x).toBeGreaterThanOrEqual(0);
+    expect((flagName?.x ?? 0) + (flagName?.width ?? 0)).toBeLessThanOrEqual((await toggle.boundingBox())?.x ?? 0);
+  }
+});

@@ -1117,3 +1117,32 @@ def test_mcp_october_2026_qa_audit_hardening_all_phases() -> None:
         assert off_res["resultType"] == "complete"
         assert off_res["isError"] is False
         assert len(off_res["content"]) == 1
+
+
+@pytest.mark.parametrize("as_of", ["not-a-date", "2026-02-30", "30/06/2026"])
+def test_a_malformed_date_is_the_callers_error(as_of: str) -> None:
+    """A server error would count against the tax-facts circuit breaker and block everybody."""
+    with pytest.raises(SSRAError) as exc:
+        create_tax_facts_mcp_server().handle_call_tool(
+            tool_name="get_tax_fact",
+            arguments={"key": "paye", "as_of": as_of},
+            bearer_token=None,
+        )
+    assert exc.value.code == McpErrorCode.VALIDATION_FAILED
+    assert exc.value.status_code == 400
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        {"method": "tools/list", "unexpected": True},
+        {"params": {}},
+        {"method": "tools/call", "params": []},
+        {"method": "tools/call", "params": {"name": "get_tax_fact", "arguments": ["paye"]}},
+    ],
+)
+def test_a_malformed_request_body_is_answered_with_400(body: dict[str, object]) -> None:
+    client = AsgiTestClient(create_tax_facts_mcp_server().create_fastapi_app())
+    res = client.post("/mcp", json=body)
+    assert res.status_code == 400
+    assert res.json()["error"]["code"] == "VALIDATION_FAILED"

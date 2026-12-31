@@ -30,7 +30,7 @@ _case_store: dict[str, CaseEntity] = {
 def open_case_use_case(
     *, case_type: str, priority: str = "NORMAL", subject_ref: str | None = None
 ) -> CaseEntity:
-    """Create a new taxpayer support case, persist it in the case repository, and stage a CloudEvent."""
+    """Create a new taxpayer support case, stage its CloudEvent, then keep it in the case repository."""
     entity = CaseEntity(
         id=new_id("case"),
         subject_ref=subject_ref,
@@ -39,11 +39,11 @@ def open_case_use_case(
         priority=priority,
         created_at=utc_now(),
     )
-    _case_store[entity.id] = entity
     get_outbox_store().stage_domain_event(
         context_name="cases",
         event_type="ssra.case.opened.v1",
         subject=entity.id,
         data={"case_type": case_type, "priority": priority},
     )
+    _case_store[entity.id] = entity
     return entity

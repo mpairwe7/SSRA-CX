@@ -1,6 +1,6 @@
 # SSRA Assist — Open Questions Register (`docs/open-questions.md`)
 
-**Last Updated:** 2026-12-19
+**Last Updated:** 2026-12-31
 **Governance Rule:** Never invent South Sudan tax law, rates, deadlines, penalties, fees, exchange rates, endpoints, or data formats. Whenever an upstream capability, legal rule, or operational parameter is unconfirmed by SSRA, log it here as `OQ-###`, define a clean port interface, build a synthetic mock adapter, and enforce the safest runtime fallback (abstain and offer human handoff).
 
 ---
@@ -34,6 +34,7 @@
 | **OQ-023** | **Border E-Permit & MoFP Exemption / Letter of No Objection Inter-Agency APIs:** live endpoints, mutual auth, certificate schemas, and real-time sync between `eservices.gov.ss` (MoFP) and SSRA Customs for Nimule/border E-Permits and 3-month Letters of No Objection (ADR-037) | Phase 2 / Border Go-Live | SSRA Customs, MoFP & ICT | 🔴 Open | Define `EBorderAndExemptionPort` in `libs/ssra_adapters/fde_ports.py` with `UpstreamCircuitBreaker` and synthetic reference fixtures (`MockEBorderAndExemptionAdapter`); return HTTP `503` in production mode and guide taxpayers via USSD option `6` and `https://eservices.gov.ss/`. |
 | **OQ-024** | **BoSS / Commercial Bank TSA Block-Account Receipt Reconciliation API:** live bank settlement webhook/API schema, receipt identifier format, and automated escalation routing for prohibited manual-cash receipts under Presidential Order No. 35/2025 (ADR-037) | Phase 2 / Finance Go-Live | SSRA Finance, BoSS & SecOps | 🔴 Open | Define `BankPaymentReconciliationPort` in `libs/ssra_adapters/fde_ports.py` with synthetic reference fixtures (`MockBankPaymentReconciliationAdapter`) rejecting manual cash receipts; return HTTP `503` in production mode and route roadblock/cash demands via USSD option `7` and `report_scam`. |
 | **OQ-025** | **Tax Administration 3.0 B2B e-Invoice CTC & Electronic Tax-Audit Module APIs:** live structured invoice clearance schema, Peppol/regional interoperability profile, and authenticated e-Audit case API (ADR-037) | Phase 3 / Tax Admin 3.0 | SSRA Domestic Tax, Audit & ICT | 🔴 Open | Define `TaxAdmin30InteroperabilityPort` in `libs/ssra_adapters/fde_ports.py` providing deterministic `Decimal` syntax/arithmetic/exemption pre-validation locally; keep `get_eaudit_case_status` fail-closed (`503`) in production mode until live e-Audit APIs are approved. |
+| **OQ-026** | **Decision model for retrieved evidence:** may anonymous questions go to TypeSafe AI's hosted Jev API, or must a self-hosted server with the same interface be used (ADR-041)? | Turning on `SSRA_DECISION_MODE` in production | SSRA Management, Legal, SecOps & AI Governance | 🔴 Open | Off by default. The gateway refuses the hosted API outside reference mode. Retrieval works without it. |
 
 ---
 
@@ -175,6 +176,7 @@
   1. Confirm the statutory retention periods for conversation logs, voice recordings, case attachments, and `AuditEvent` WORM archives. Until then, `ssra_voice.VoiceRetentionPolicy` has no periods (keep nothing after the call) and refuses to store raw audio (AUD-039).
   2. Confirm the exact statutory wording required for AI transparency disclosure and voice recording consent, including the purpose of recording. Until then, calls open with interim English wording (AUD-042): "You are speaking with SSRA Assist, an automated AI assistant. It can make mistakes. To ask for an SSRA officer at any time, press 0." followed, when recording is offered, by "SSRA would like to record this call. Press 1 to allow recording, or press 2 to continue without recording." The public web composer shows interim English wording (AUD-021): "SSRA Assist is an automated AI assistant and can make mistakes. Check answers against the cited sources. Don’t enter your TIN, phone number, or passwords in this public chat."
   3. Confirm the fiscal year dates (1 July to 30 June) and statutory filing/payment deadlines per tax type for the initial `TaxFact` seed registry.
+  4. Confirm these points in the published corpus, found in the 2026-12-31 review. The assistant repeats the approved text until SSRA answers: (a) the fiscal year is given as 1 July to 30 June, but quarterly advance BPT dates and the 1 April annual return follow the calendar year; (b) the customs section names tariff "Chapters" 99 to 102, and the Harmonized System has no chapter above 99.
 
 ### OQ-010 — Contact-Centre Operations, Queues, Hours & SLAs
 - **Blocks:** Phase 1
@@ -217,3 +219,11 @@
 - **Specific Questions for SSRA Domestic Tax, Audit & ICT:**
   1. Confirm the canonical B2B e-Invoice XML/JSON schema (e.g., UBL/Peppol PINT alignment vs. e-Tax proprietary schema) and whether continuous transaction control (CTC) clearance occurs pre-issuance or asynchronously.
   2. Confirm the `subject_ref`-bound API contract and legal notice disclosure rules for SSRA's electronic tax-audit module.
+
+### OQ-026 — Decision Model for Retrieved Evidence
+- **Blocks:** `SSRA_DECISION_MODE` other than `off` in production (ADR-041).
+- **Context:** Jev answers typed yes/no questions about each retrieved section. The vendor's documents say it does not train on requests and offers zero retention to enterprise customers. They state no retention period, no language list, and no region other than the United States that a customer can choose (checked 2026-12-31).
+- **Specific Questions for SSRA Management, Legal, SecOps & AI Governance:**
+  1. Is a hosted processor outside South Sudan acceptable for anonymous tax questions, and under which contract (OQ-004)? Questions with long numbers are held back, but names are not detected.
+  2. If not, which self-hosted model with this interface may be used, with which licence and trust evidence (OQ-012, OQ-018)?
+  3. Who labels the shadow-mode sample that decides whether to enforce the check?

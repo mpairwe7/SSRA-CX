@@ -20,10 +20,26 @@ from ssra_core import (
 )
 from ssra_security import validate_inter_model_handoff
 
+from ssra_runtime.nodes.amounts import (
+    AmountReading,
+    HsCodeReading,
+    find_hs_codes,
+    fold_amount_text,
+    read_amounts,
+)
+from ssra_runtime.nodes.calculator_inputs import (
+    CalculatorInput,
+    CalculatorType,
+    customs_input,
+    split_customs_amounts,
+    ssp_input,
+)
+from ssra_runtime.nodes.channel_candidates import find_channel_candidates
 from ssra_runtime.nodes.language_state import (
     LanguageStateLiteral,
     build_english_router_envelope,
 )
+from ssra_runtime.nodes.officer_requests import asks_for_officer_decision
 from ssra_runtime.nodes.planner import build_execution_plan
 from ssra_runtime.state import ConversationGraphState
 
@@ -39,18 +55,6 @@ def _load_intent_tiers() -> dict[str, RiskTier]:
 
 _INTENT_TIERS = _load_intent_tiers()
 _ARABIC_DIGIT_TRANS = str.maketrans("٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹٬", "01234567890123456789,")
-_TAGGED_MONEY_RE = re.compile(
-    r"(?:(?:\b(?:cif|ssp|usd)\b|\$)\s*(?:\$\s*)?(\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d{1,10}(?:\.\d+)?)\b"
-    r"|\b(\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d{1,10}(?:\.\d+)?)\s*(?:\b(?:ssp|usd)\b|جنيه|دولار))",
-    re.IGNORECASE,
-)
-_CIF_USD_MONEY_RE = re.compile(
-    r"(?:(?:\b(?:cif|usd)\b|\$)\s*(?:\$\s*)?(\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d{1,10}(?:\.\d+)?)\b"
-    r"|\b(\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d{1,10}(?:\.\d+)?)\s*(?:\busd\b|دولار))",
-    re.IGNORECASE,
-)
-_UNTAGGED_MONEY_RE = re.compile(r"\b(\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d{4,10}(?:\.\d+)?)\b")
-_HS_CODE_RE = re.compile(r"\b(\d{4}\.\d{2})\b")
 _HS_CUE_RE = re.compile(
     r"\b(?:hs|hs\s+code|tariff|customs|duty|duties)\b",
     re.IGNORECASE,
@@ -74,10 +78,6 @@ _APPOINTMENT_CUES: tuple[str, ...] = (
     "schedule appointment",
     "schedule an in-person",
     "clinic appointment",
-)
-_DOMAIN_CANDIDATE_RE = re.compile(
-    r"(?<!\S)((?:[^\s/$.?#]+\.)+[a-z\u0400-\u04ff]{2,}(?::[0-9A-Za-z]+)?(?:/\S*)?)",
-    re.IGNORECASE,
 )
 
 
@@ -153,42 +153,73 @@ def _extract_scam_suspected_identifier(text: str) -> str:
     return "+211-UNVERIFIED-COLLECTOR"
 
 
-def _normalise_amount_token(raw_token: str) -> str:
-    """Strip thousands commas and redundant trailing '.00' while preserving non-zero fractional cents."""
-    cleaned = raw_token.replace(",", "").strip()
-    if "." in cleaned:
-        cleaned = cleaned.rstrip("0").rstrip(".")
-    return cleaned or "0"
+def _read_message_amounts(
+    text: str, *, hs_codes: HsCodeReading, answers_request: bool = False
+) -> AmountReading:
+    """Read the stated amounts from what the person typed."""
+    digits_text = collapse_spaced_tax_acronyms(text.translate(_ARABIC_DIGIT_TRANS))
+    return read_amounts(digits_text, answers_request=answers_request, hs_codes=hs_codes)
 
 
-def _extract_all_monetary_amounts(scan_text: str) -> list[str]:
-    """Extract all monetary amounts in text-position order, skipping calendar years (1900-2099)."""
-    spans: list[tuple[int, int, str]] = []
-    for match in _TAGGED_MONEY_RE.finditer(scan_text):
-        raw_val = match.group(1) or match.group(2)
-        if raw_val:
-            spans.append((match.start(), match.end(), _normalise_amount_token(raw_val)))
-    for match in _UNTAGGED_MONEY_RE.finditer(scan_text):
-        tok = match.group(1)
-        if "," not in tok and "." not in tok and len(tok) == 4 and 1900 <= int(tok) <= 2099:
-            continue
-        s, e = match.start(), match.end()
-        if any(not (e <= ts or s >= te) for ts, te, _ in spans):
-            continue
-        spans.append((s, e, _normalise_amount_token(tok)))
-    spans.sort(key=lambda item: item[0])
-    return [val for _, _, val in spans]
+# The slots of one calculation request. They lapse when a turn does not use them.
+CALCULATION_SLOT_KEYS = frozenset(
+    {
+        "amount_ssp",
+        "amount_ssp_needed",
+        "amount_needed_for",
+        "cif_value_usd",
+        "cif_value_usd_needed",
+        "compound_wht",
+        "hs_code",
+        "wht_amount_ssp",
+        "wht_amount_ssp_needed",
+        "wht_category",
+    }
+)
 
 
-def _extract_monetary_amount(scan_text: str) -> str | None:
-    """Extract a monetary amount, prioritizing explicit SSP/USD/CIF/$ tags and skipping calendar years (1900-2099)."""
-    tagged = _TAGGED_MONEY_RE.search(scan_text)
-    if tagged:
-        raw_val = tagged.group(1) or tagged.group(2)
-        if raw_val:
-            return _normalise_amount_token(raw_val)
-    all_amounts = _extract_all_monetary_amounts(scan_text)
-    return all_amounts[0] if all_amounts else None
+def _calculator_slots(
+    chosen: CalculatorInput, *, calculator: CalculatorType, slot: str
+) -> dict[str, str | int | float | bool]:
+    """Fill the tool argument, or record what to ask for so that no tool runs.
+
+    A request for several calculations can lack several amounts. `amount_needed` is the one to ask
+    for now, and `<slot>_needed` keeps each of them until it is answered.
+    """
+    if chosen.value is not None:
+        return {slot: chosen.value}
+    needed = chosen.needed or "AMOUNT"
+    return {f"{slot}_needed": needed, "amount_needed": needed, "amount_needed_for": calculator}
+
+
+def _resume_request(reply: Intent, *, prior_intent: str, prior_slots: dict[str, Any]) -> Intent:
+    """Put the amount from *reply* into the request it belongs to, with its other calculations."""
+    asked_for = prior_slots.get("amount_needed_for")
+    is_paye = prior_intent == IntentName.CALCULATE_PAYE.value
+    has_second_calculation = "compound_wht" in prior_slots or "hs_code" in prior_slots
+    if (
+        asked_for is None
+        or not has_second_calculation
+        or not (is_paye or prior_intent == IntentName.CALCULATE_WITHHOLDING.value)
+    ):
+        return reply
+    first_calculator = "PAYE" if is_paye else "WHT"
+    slot_of = {"CUSTOMS_DUTY": "cif_value_usd", "WHT": "wht_amount_ssp"}
+    slot_of[first_calculator] = "amount_ssp"
+    answered = slot_of[asked_for]
+    given = "cif_value_usd" if asked_for == "CUSTOMS_DUTY" else "amount_ssp"
+    dropped = {"amount_needed", "amount_needed_for", f"{answered}_needed"}
+    slots = {k: v for k, v in prior_slots.items() if k in CALCULATION_SLOT_KEYS - dropped}
+    for suffix in ("", "_needed"):
+        if given + suffix in reply.slots:
+            slots[answered + suffix] = reply.slots[given + suffix]
+    if "wht_category" in reply.slots:
+        slots["wht_category"] = reply.slots["wht_category"]
+    for calculator in ("CUSTOMS_DUTY", "WHT", "PAYE"):
+        needed = slots.get(f"{slot_of.get(calculator)}_needed")
+        if needed is not None:
+            slots.update(amount_needed=needed, amount_needed_for=calculator)
+    return reply.model_copy(update={"intent": IntentName(prior_intent), "slots": slots})
 
 
 _WHT_NON_RESIDENT_RE = re.compile(
@@ -249,36 +280,105 @@ def _detect_withholding_category(lower: str) -> str:
     return "goods_and_services"
 
 
-def _extract_official_channel_candidate(text: str, lower: str) -> tuple[str, str]:
-    """Extract the candidate identifier and verification mode ('sender' vs 'payment_account')."""
-    is_sender_query = "verify sender" in lower or "sender id" in lower or "sms from" in lower
-    url_match = _URL_TOKEN_RE.search(text)
-    if url_match:
-        raw_url = url_match.group(1).rstrip(".,;:)]?!'\"")
-        return raw_url, "sender" if is_sender_query else "payment_account"
-    if "[redacted_email]" in lower or "+211•••••••" in text:
-        return "unverified-sender-contact", "sender"
-    email_match = _EMAIL_RE.search(text)
-    if email_match:
-        return email_match.group(1), "sender"
-    phone_match = _PHONE_211_RE.search(text)
-    if phone_match:
-        return phone_match.group(1), "sender"
-    domain_match = _DOMAIN_CANDIDATE_RE.search(text)
-    if domain_match:
-        raw_dom = domain_match.group(1).rstrip(".,;:)]?!'\"")
-        return raw_dom, "sender" if is_sender_query else "payment_account"
-    if "tsa-etax-bank" in lower:
-        return "TSA-ETAX-BANK", "payment_account"
-    if is_sender_query and "ssra" in lower and "fake" not in lower and "scam" not in lower:
-        return "SSRA", "sender"
-    return "unverified-collector-account", "sender" if is_sender_query else "payment_account"
-
-
 _FOREIGN_TAX_AUTHORITY_RE = re.compile(
     r"\b(?:kenya[\s(\-/,]+kra|kra[\s)\-/,]+vat|uganda[\s(\-/,]+ura|ura[\s)\-/,]+vat|"
     r"tanzania[\s(\-/,]+tra|tra[\s)\-/,]+vat|rwanda[\s(\-/,]+rra|rra[\s)\-/,]+vat)\b"
 )
+# A question about another country's tax. SSRA rates would be a wrong answer to it.
+_OTHER_COUNTRY = (
+    r"(?:kenya|uganda|tanzania|rwanda|burundi|ethiopia|eritrea|somalia|egypt|nigeria|congo"
+    r"|canada|australia|germany|france|turkey|libya|djibouti|ghana|lebanon|south\s+africa|saudi\s+arabia"
+    r"|north(?:ern)?\s+sudan|the\s+(?:us|usa|uk|uae|united\s+(?!nations)\w+)|america|england|dubai|china|india)"
+)
+_OTHER_COUNTRY_TAX_RE = re.compile(
+    r"\b(?:(?:import|export|customs|excise|income|withholding)\s+)?"
+    r"(?:tax(?:es)?|vat|paye|excise|duty|duties|customs|rates?|returns?|tin|tcc)(?:\s+(?:brackets?|bands?|rates?|rules?))?"
+    rf"(?:\s+(?:is\s+charged\s+)?(?:on|for)\s+(?:(?:an?|the)\s+)?\w+)?\s+in\s+{_OTHER_COUNTRY}\b"
+    rf"|\btax(?:es)?\b[^,.;?!]{{0,40}}\bpay\s+in\s+{_OTHER_COUNTRY}\b"
+    rf"|(?<!from )\b{_OTHER_COUNTRY}(?:['’]s)?\s+(?:income\s+|sales\s+|corporate\s+)?(?:tax(?:es)?|vat|paye|dut(?:y|ies))\b"
+    r"|\b(?:kenyan|ugandan|tanzanian|rwandan|ethiopian|egyptian)\s+(?:\w+\s+)?(?:tax(?:es)?|vat|paye)\b"
+    r"|(?:ضريب|ضرائب|الضرائب|الجمارك|جمارك|رسوم)\S*(?:\s+\S+){0,3}\s+في\s+"
+    r"(?:كينيا|[أا]وغندا|مصر|تنزانيا|رواندا|[إا]ثيوبيا|السودان\s+الشمالي|شمال\s+السودان)"
+    rf"|\b(?:dariba\b.{{0,20}}\b(?:fi|ta)|gamarik\b.{{0,20}}\bfi)\s+{_OTHER_COUNTRY}\b"
+)
+_HAS_A_SOUTH_SUDAN_SIDE_RE = re.compile(
+    r"\bsouth\s+sudan|\bssra\b|\bnra\b|\b(?:juba|nimule|kaya|yei|wau|malakal|bor|torit|yambio|rumbek|aweil|bentiu|kuajok|renk)\b|\bborder\b|\bhere\b(?!\s+in\b)|\b(?:im|ex)port|\bcustoms\b|\bgoods\b"
+    r"|\bcredit\b|\b(?:i|we)\s+(?:deduct|withhold)\b|\bwithheld\b|\btreat(?:y|ies)\b|\bdouble\b|\bpaid\b|\bhini\b"
+    r"|جنوب\s+السودان|جوبا|نيمولي|كايا|واو|ملكال|ياي|استيراد|هنا"
+)
+# An unexpected message that offers a prize, or asks for a code or money, is checked as a scam.
+_SUSPICIOUS_MESSAGE_RE = re.compile(
+    r"\b(?:sms|texts?|texted|messages?|msg|whatsapp|emails?|emailed|called|caller)\b.{0,60}"
+    r"(?:\b(?:won|prize|lottery|click|unless\s+i\s+pay|send\s+(?:\w+\s+)?(?:money|cash))\b"
+    r"|\b(?:ask|want|need|send|share|give)\w*\b.{0,20}\botp\b)"
+    r"|\b(?:they|he|she|someone|somebody|man|woman|officer|official|collector|agent|caller"
+    r"|staff|bank|office|ssra|nra)\b.{0,30}"
+    r"\b(?:ask|want|need|request|demand|requir|send|share|give)\w*\b.{0,20}\b(?:otp|pin|password|passcode)\b"
+    r"|\b(?:called|texted|emailed|messaged)\s+me\b.{0,60}\b(?:otp|pin|password|passcode)\b"
+)
+# The exceptions below list what is harmless, so that a word nobody thought of keeps the warning.
+_NEW_CODE_REQUEST_WORDS = frozenset(
+    "a again and another any arrive arrived but by came can code come comes could did didn't do e etax for "
+    "get got has hasn't have haven't hello hi how i in it log login message my need never new no not now on "
+    "one otp phone please receive received resend send should sms so sorry still tax text the to want what "
+    "will with yet you".split()
+)
+# The words before "not" are the person's own: "I got an SMS the code did not come" is a relayed SMS.
+_NEVER_CAME_RE = re.compile(
+    r"^\W*(?:(?:hello|hi|please|sorry)\W+)?"
+    r"(?:i(?:\s+(?:have|did|do|still))*|(?:(?:my|the)\s+)?(?:otp|code|sms|message|text)"
+    r"(?:\s+(?:with|for|my|the|otp|code|login|has|have|did|still)){0,5})"
+    r"\s+(?:not|never|\w+n't)\b[^,.;?!]{0,20}\b(?:get|got|receiv\w+|arriv\w+|come|came)\b"
+)
+_QUOTE_OR_CONTACT_RE = re.compile(r"[\"“”„«»:•@/\d]")
+# "My shop is called Prize Traders" is about a name, not about a call.
+_BUSINESS_NAME_RE = re.compile(
+    r"\b(?:compan(?:y|ies)|shop|store|business|firm|lottery|enterprise|organi[sz]ation|ngo|hotel"
+    r"|school|restaurant|app|website)\s+is\s+called\s+(?:\w+\s*){1,3}"
+    r"|\b(?:my|our)\s+(?:company|shop|store|business|firm|enterprise|organi[sz]ation|ngo|hotel|school|restaurant)"
+    r"\s+called\s+(?!(?:me|us|by|and|to|from|about|for|on|at|this|last|today|yesterday)\b)(?:\w+\s*){1,3}"
+)
+_SECRET_OR_PRIZE_RE = re.compile(
+    r"\b(?:otp|pin|password|passcode|code|won|prize|lottery|click|link|cash|money)\b"
+)
+_SOMEBODY_ELSE_RE = re.compile(
+    r"\b(?:they|them|he|him|she|her|some(?:one|body)|people|person|m[ae]n|wom[ae]n|guy|staff|officers?"
+    r"|an\s+official|collectors?|agents?|callers?|bank|ask(?:s|ed|ing)?|wants|needs|told|tells?"
+    r"|sa(?:y|ys|id|ying)|demand\w*|claim\w*|request\w*|requir\w*|threat\w*|shar(?:e|ed|ing))\b"
+)
+# "What is the official SSRA phone number?" and "How do I verify if a TCC is genuine?" want
+# information, not a check of a sender.
+_ASKS_FOR_INFORMATION_RE = re.compile(
+    r"^\W*(?:what|which|where|how|is\s+there|do\s+you\s+have|give\s+me|tell\s+me)\b(?!.*\b(?:this|that)\b)"
+    r"(?=.*(?:\bofficial\b.{0,30}\b(?:phone|e-?mail|numbers?|accounts?|portal|channels?|app|whatsapp|returns?)\b"
+    r"|\bchannels?\b.{0,30}\bofficial\b|\baccounts?\s+is\s+official\b"
+    r"|\b(?:tin|tcc|certificates?|invoices?|receipts?|suppliers?|compan(?:y|ies)|business)\b))"
+)
+
+
+def _asks_for_a_new_code(lower: str) -> bool:
+    """Recognise "I did not get the OTP, can you send it again?", with nothing else in the message."""
+    text = lower.replace("’", "'")
+    return (
+        _NEVER_CAME_RE.search(text) is not None
+        and _QUOTE_OR_CONTACT_RE.search(text) is None
+        and text.isascii()
+        and _NEW_CODE_REQUEST_WORDS.issuperset(_WORD_RE.findall(text))
+    )
+
+
+def _is_suspicious_message(lower: str) -> bool:
+    """Recognise an unexpected offer or demand. In doubt the person gets the warning."""
+    if not _SUSPICIOUS_MESSAGE_RE.search(lower) or _asks_for_a_new_code(lower):
+        return False
+    rest, removed = _BUSINESS_NAME_RE.subn(" ", lower)
+    return not removed or bool(
+        _SOMEBODY_ELSE_RE.search(lower)
+        or _SECRET_OR_PRIZE_RE.search(rest)
+        or _SUSPICIOUS_MESSAGE_RE.search(rest)
+    )
+
+
 _SCAM_REPORT_PHRASES: tuple[str, ...] = (
     "report a scam",
     "report scam",
@@ -299,7 +399,10 @@ _SPACED_ACRONYM_MAP: tuple[tuple[re.Pattern[str], str], ...] = (
 
 
 _PROTECTED_ACRONYM_SKIP_RE = re.compile(
-    r"(https?://\S+|\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b|\b(?:[A-Za-z0-9-]+\.)+[A-Za-z]{2,}(?::\d+)?(?:/\S*)?)",
+    # The lookbehinds start each address once, at its first character. Without them a long run such
+    # as "a.a.a." is scanned again from every letter.
+    r"(https?://\S+|(?<![A-Za-z0-9._%+-])[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b"
+    r"|(?<![A-Za-z0-9.-])(?:[A-Za-z0-9-]+\.)+[A-Za-z]{2,}(?::\d+)?(?:/\S*)?)",
     flags=re.IGNORECASE,
 )
 
@@ -314,38 +417,25 @@ def collapse_spaced_tax_acronyms(text: str) -> str:
     return "".join(parts)
 
 
-def classify_intent_deterministic(text: str, locale: LocaleCode) -> Intent:
-    """Classify taxpayer user text into a typed Intent with extracted slots."""
+def classify_intent_deterministic(
+    text: str, locale: LocaleCode, *, own_words: str | None = None
+) -> Intent:
+    """Classify taxpayer user text into a typed Intent with extracted slots.
+
+    When *text* is a routing query, pass what the person typed as *own_words*: routing repeats and
+    truncates, so amounts and identifiers are read from the original.
+    """
+    own_words = (text if own_words is None else own_words).translate(_ARABIC_DIGIT_TRANS)
     normalized_digits_text = text.translate(_ARABIC_DIGIT_TRANS)
     lower = collapse_spaced_tax_acronyms(" ".join(normalized_digits_text.lower().split())).lower()
     slots: dict[str, str | int | float | bool] = {}
 
     has_hs_cue = _HS_CUE_RE.search(lower) is not None
-    hs_match = _HS_CODE_RE.search(normalized_digits_text) if has_hs_cue else None
+    hs_match = next(iter(find_hs_codes(fold_amount_text(text))), None) if has_hs_cue else None
     if hs_match:
-        slots["hs_code"] = hs_match.group(1)
+        slots["hs_code"] = hs_match.group(0)
 
-    # Strip HS code before money extraction only when an HS/customs cue is present
-    money_scan_text = (
-        _HS_CODE_RE.sub(" ", normalized_digits_text) if has_hs_cue else normalized_digits_text
-    )
-    cif_match = _CIF_USD_MONEY_RE.search(money_scan_text)
-    ssp_scan_text = (
-        _CIF_USD_MONEY_RE.sub(" ", money_scan_text) if cif_match is not None else money_scan_text
-    )
-    extracted_amount = _extract_monetary_amount(ssp_scan_text) or _extract_monetary_amount(
-        money_scan_text
-    )
-    if extracted_amount is not None:
-        slots["amount_ssp"] = extracted_amount
-    if cif_match is not None:
-        raw_cif = cif_match.group(1) or cif_match.group(2)
-        if raw_cif:
-            slots["cif_value_usd"] = _normalise_amount_token(raw_cif)
-    elif extracted_amount is not None and (
-        "cif" in lower or "usd" in lower or "$" in normalized_digits_text
-    ):
-        slots["cif_value_usd"] = extracted_amount
+    reading = _read_message_amounts(own_words, hs_codes="CODE" if has_hs_cue else "AMOUNT")
 
     # 1. T4 Human-only intents: waivers, penalty remission, refunds, tax disputes, legal rulings
     if (
@@ -410,7 +500,13 @@ def classify_intent_deterministic(text: str, locale: LocaleCode) -> Intent:
 
     # 2. Out-of-scope / non-SSRA political, foreign-jurisdiction, or unverified-market topics
     is_explicit_scam_report = any(w in lower for w in _SCAM_REPORT_PHRASES)
-    if (not is_explicit_scam_report and _FOREIGN_TAX_AUTHORITY_RE.search(lower)) or any(
+    # Routing adds English tax words such as "customs", so the country is read from the person's words.
+    typed = " ".join(own_words.lower().split())
+    is_other_country_tax = _FOREIGN_TAX_AUTHORITY_RE.search(lower) or (
+        _OTHER_COUNTRY_TAX_RE.search(typed)
+        and not _HAS_A_SOUTH_SUDAN_SIDE_RE.search(_OTHER_COUNTRY_TAX_RE.sub(" ", typed))
+    )
+    if (not is_explicit_scam_report and is_other_country_tax) or any(
         w in lower
         for w in (
             "election",
@@ -485,7 +581,7 @@ def classify_intent_deterministic(text: str, locale: LocaleCode) -> Intent:
             "legitimate official portal",
             "official ssra government domain",
         )
-    )
+    ) or _is_suspicious_message(lower)
     is_info_fee_or_receipt = any(
         k in lower
         for k in (
@@ -497,8 +593,14 @@ def classify_intent_deterministic(text: str, locale: LocaleCode) -> Intent:
             "qr code",
         )
     )
+    candidates = find_channel_candidates(own_words)
     if is_explicit_channel_verify or (
         not is_info_fee_or_receipt
+        and (
+            candidates.is_named
+            or _SOMEBODY_ELSE_RE.search(typed)
+            or not _ASKS_FOR_INFORMATION_RE.search(typed)
+        )
         and (
             any(w in lower for w in ("verify whether", "verify if"))
             or (
@@ -523,16 +625,22 @@ def classify_intent_deterministic(text: str, locale: LocaleCode) -> Intent:
             )
         )
     ):
-        candidate, verification_mode = _extract_official_channel_candidate(
-            normalized_digits_text, lower
-        )
-        slots["candidate_channel"] = candidate
-        slots["verification_mode"] = verification_mode
+        slots["candidate_channel"] = candidates.identifiers[0]
+        slots["verification_mode"] = candidates.mode
         return Intent(
             intent=IntentName.VERIFY_OFFICIAL_CHANNEL,
             slots=slots,
             language=locale,
             confidence=0.98,
+        )
+
+    # Checked after sender verification, so "is this refund SMS legitimate?" is still a scam check.
+    if asks_for_officer_decision(own_words):
+        return Intent(
+            intent=IntentName.REQUEST_WAIVER_OR_DISPUTE_T4,
+            slots=slots,
+            language=locale,
+            confidence=0.97,
         )
 
     # 5. PAYE calculator (T0) — also supports compound PAYE + WHT in the same turn (Toolathlon)
@@ -574,7 +682,7 @@ def classify_intent_deterministic(text: str, locale: LocaleCode) -> Intent:
             )
         )
         and (
-            "amount_ssp" in slots
+            reading.mentions_money
             or "calculate" in lower
             or "estimate" in lower
             or "compute" in lower
@@ -594,22 +702,25 @@ def classify_intent_deterministic(text: str, locale: LocaleCode) -> Intent:
             "dariba ta wht",
         )
     ) and (
-        "amount_ssp" in slots
+        reading.mentions_money
         or "calculate" in lower
         or "estimate" in lower
         or "compute" in lower
         or "احسب" in lower
         or "كم" in lower
     )
-    if has_paye_cue:
-        all_amounts = _extract_all_monetary_amounts(ssp_scan_text) or _extract_all_monetary_amounts(
-            money_scan_text
+    if hs_match and (
+        customs := customs_input(reading, shares_message_with_tax=has_paye_cue or has_wht_cue)
+    ):
+        slots.update(
+            _calculator_slots(customs, calculator="CUSTOMS_DUTY", slot="cif_value_usd"),
         )
-        if "amount_ssp" not in slots:
-            slots["amount_ssp"] = "250000"
-            slots["amount_defaulted"] = True
+    _, tax_amounts = split_customs_amounts(reading, has_hs_code=hs_match is not None)
+    if has_paye_cue:
+        paye_amounts = wht_amounts = tax_amounts
         if has_wht_cue:
             slots["compound_wht"] = True
+            slots["wht_category"] = _detect_withholding_category(lower)
             paye_idx = min(
                 (
                     lower.find(w)
@@ -640,16 +751,25 @@ def classify_intent_deterministic(text: str, locale: LocaleCode) -> Intent:
                 ),
                 default=0,
             )
-            if len(all_amounts) >= 2 and wht_idx < paye_idx:
-                slots["wht_amount_ssp"] = all_amounts[0]
-                slots["amount_ssp"] = all_amounts[1]
-            else:
-                if all_amounts:
-                    slots["amount_ssp"] = all_amounts[0]
-                slots["wht_amount_ssp"] = (
-                    all_amounts[1] if len(all_amounts) >= 2 else str(slots["amount_ssp"])
+            if len(tax_amounts) == 2:
+                first, second = tax_amounts[:1], tax_amounts[1:]
+                paye_amounts, wht_amounts = (
+                    (second, first) if wht_idx < paye_idx else (first, second)
                 )
-            slots["wht_category"] = _detect_withholding_category(lower)
+            slots.update(
+                _calculator_slots(
+                    ssp_input(wht_amounts, unreadable=reading.unreadable, monthly=False),
+                    calculator="WHT",
+                    slot="wht_amount_ssp",
+                )
+            )
+        slots.update(
+            _calculator_slots(
+                ssp_input(paye_amounts, unreadable=reading.unreadable, monthly=True),
+                calculator="PAYE",
+                slot="amount_ssp",
+            )
+        )
         return Intent(
             intent=IntentName.CALCULATE_PAYE,
             slots=slots,
@@ -659,10 +779,14 @@ def classify_intent_deterministic(text: str, locale: LocaleCode) -> Intent:
 
     # 6. Withholding calculator (T0) — supports all 7 Financial Act 2024/2025 WHT categories
     if has_wht_cue:
-        if "amount_ssp" not in slots:
-            slots["amount_ssp"] = "1000000"
-            slots["amount_defaulted"] = True
         slots["wht_category"] = _detect_withholding_category(lower)
+        slots.update(
+            _calculator_slots(
+                ssp_input(tax_amounts, unreadable=reading.unreadable, monthly=False),
+                calculator="WHT",
+                slot="amount_ssp",
+            )
+        )
         return Intent(
             intent=IntentName.CALCULATE_WITHHOLDING,
             slots=slots,
@@ -794,21 +918,10 @@ def classify_intent_deterministic(text: str, locale: LocaleCode) -> Intent:
             or any(w in lower for w in ("رقم الضريبي", "الرقم الضريبي", "رقم التعريف الضريبي"))
         )
         and "electronic tax register" not in lower
+        and not _HAS_A_TIN_RE.search(lower)
+        and not _registers_something_else(own_words.lower())
         and re.search(r"\betrs?\b", lower) is None
-        and not any(
-            w in lower
-            for w in (
-                "expire",
-                "confidential",
-                "cancel",
-                "status change",
-                "notify",
-                "deregistration",
-                "another person's tin",
-                "prior tax assessments",
-                "single tin valid",
-            )
-        )
+        and not _TIN_FAQ_RE.search(lower)
     )
     if is_tin_registration_cue and not any(
         w in lower for w in ("tcc", "tax compliance certificate", "شهادة الامتثال", "imtisal")
@@ -848,6 +961,43 @@ def classify_intent_deterministic(text: str, locale: LocaleCode) -> Intent:
     )
 
 
+# Questions about a TIN someone already has, or about its rules. The registration guide does not
+# answer them, so they go to knowledge search.
+_TIN_FAQ_RE = re.compile(
+    r"expir|confidential|cancel|status\s+change|notify|deregist|another\s+person's\s+tin"
+    r"|prior\s+tax\s+assessments|single\s+tin\s+valid|\blapse|\bduplicate|\btwo\b|more\s+than\s+one"
+    r"|\bvalid(?:ity)?\b|\bsecre|\bpenalt|\bimport"
+    r"|صلاحي|سري[ةه]|إلغاء|إيقاف|تغيير|تعديل|تحديث|رقمين|أكثر\s+من\s+رقم"
+    r"|\bsalahiyat|\bsirriya|\bilgha|\balghi|\btaghyir|\bitnin"
+)
+_HAS_A_TIN_RE = re.compile(
+    r"(?<!not )(?<!n't )(?<!to )\b(?:have|has|got)\s+(?:already\s+)?(?:a|my|our|the)\s+tin\b"
+)
+_REGISTER_WORD_RE = re.compile(r"\b(?:regist(?:er|ration)|ta?sjil|sajil)\b|تسجيل|[أا]سجل")
+_BARE_REGISTER_RE = re.compile(
+    r"\W*(?:(?:how|where|can|do|does|i|we|to|you|please|want|need|the|kif|kef|wen|ana|deru|a'mil|ta"
+    r"|كيف|[أا]ين|يمكنني|[أا]ريد)\s+)*(?:regist(?:er|ration)|ta?sjil|sajil|(?:ال)?تسجيل|[أا]سجل)\W*"
+)
+_TAX_REGISTRATION_RE = re.compile(
+    r"\btin\b|\btax|\bssra\b|\bnra\b|\be-?tax|\bbusiness|\bcompan(?:y|ies)\b|\bpartnerships?\b|\bshops?\b"
+    r"|\btraders?\b|\bngos?\b|\bforeigners?\b|\bcitizens?\b|\bdarib|\bsharika|\bdukan|\btijara"
+    r"|ضريب|ضرائب|تعريف|هيئة|شرك|تجار|نشاط|محل"
+)
+_OTHER_REGISTRATION_RE = re.compile(
+    r"\bregist\w+\b.{0,40}\b(?:vehicles?|cars?|motorcycles?|trucks?|lorry|lorries|plates?|land|plots?"
+    r"|property|sales\s+tax|vat|births?|marriages?|trademarks?|vote\w*|(?:company|business|trade)\s+names?)\b"
+)
+
+
+def _registers_something_else(own_words: str) -> bool:
+    """Tell a marriage, a SIM card or a school place from a tax registration."""
+    if re.search(r"\btin\b", own_words) or not _REGISTER_WORD_RE.search(own_words):
+        return False
+    if _OTHER_REGISTRATION_RE.search(own_words):
+        return True
+    return not (_BARE_REGISTER_RE.fullmatch(own_words) or _TAX_REGISTRATION_RE.search(own_words))
+
+
 _STEP_CONTINUATION_RE = re.compile(
     r"^\s*(?:next(?:\s+step)?|continue|proceed|resume|go\s+on|what(?:'s|\s+is)\s+next|step\s+([123])"
     r"|khatwa\s+al[- ]?baad|kammil|baad\s+da)\b"
@@ -865,15 +1015,96 @@ _STEP_CONTINUATION_ELIGIBLE: frozenset[IntentName] = frozenset(
 _ANAPHORIC_FOLLOWUP_RE = re.compile(
     r"\b(?:what\s+if|what\s+about|how\s+about|and\s+for|instead|now\s+for|if\s+it\s+is|for\s+cif"
     r"|kan\s+hu|wa\s+kan|kif\s+kan)\b"
-    r"|ماذا\s+لو|وإذا\s+كان|لو\s+كان|وماذا\s+عن",
+    r"|^\W*(?:and|or)\b|\b(?:on|for|with|of)\s+(?:that|this|it|the\s+same)\b"
+    r"|ماذا\s+لو|وإذا\s+كان|لو\s+كان|وماذا\s+عن|ماذا\s+عن",
     re.IGNORECASE,
 )
+_WHT_FEE_PHRASE_RE = re.compile(r"\b(?:technical|management|professional)\s+(?:service\s+)?fees?\b")
+# A follow-up that names one of these is a new question. Reusing the last calculator or HS code
+# for it would answer something the person did not ask.
+_PAYE_TOPIC = r"\b(?:paye|salar\w+|wages?|payroll|personal\s+income)\b|ضريبة\s+الدخل|راتب|mahiya"
+_WHT_TOPIC = r"\b(?:wht|withh\w+)\b|الاستقطاع|الخصم\s+من\s+المنبع"
+_CUSTOMS_TOPIC = (
+    r"\b(?:customs|tariffs?|dut(?:y|ies)|hs|cif|freight|import\w*|export\w*|clearance)\b"
+    r"|جمارك|جمرك|gamarik"
+)
+_EXCISE_TOPIC = r"\bexcise\b"
+_ANY_OTHER_TOPIC = (
+    r"\b(?:bpt|profits?|corporat\w+|vat|value[- ]added|sales|turnover|gaming|royalt\w+"
+    r"|dividends?|capital\s+gains?|depreciation|advance\s+tax|pit|nsif|pensions?|baggage|luggage"
+    r"|passengers?|travell?ers?|allowances?|exempt\w*|tin|tcc|compliance|certificates?|licen[cs]e\w*"
+    r"|permits?|regist\w+|fees?|penalt\w+|fines?|interest|refund\w*|waive\w*|appeals?|audits?"
+    r"|install?ments?|extensions?|e-?invoic\w+|receipts?|deadlines?|account|sender|scam\w*|otp"
+    r"|land|property|road|vehicle|stamp|loan|exchange\s+rate)\b"
+    r"|أرباح|القيمة\s+المضافة|المبيعات|غرامة|إعفاء|استرداد|رسوم|الرقم\s+الضريبي|شهادة|أمتعة"
+    r"|gharama|shanta|arbah"
+)
+_TOPICS_OUTSIDE_PAYE_RE = re.compile(
+    rf"{_WHT_TOPIC}|{_CUSTOMS_TOPIC}|{_EXCISE_TOPIC}|{_ANY_OTHER_TOPIC}", re.IGNORECASE
+)
+_TOPICS_OUTSIDE_WHT_RE = re.compile(
+    rf"{_PAYE_TOPIC}|{_CUSTOMS_TOPIC}|{_EXCISE_TOPIC}|{_ANY_OTHER_TOPIC}", re.IGNORECASE
+)
+_TOPICS_OUTSIDE_CUSTOMS_RE = re.compile(
+    rf"{_PAYE_TOPIC}|{_WHT_TOPIC}|{_ANY_OTHER_TOPIC}", re.IGNORECASE
+)
+_HS_CODE_TOPIC_RE = re.compile(rf"{_CUSTOMS_TOPIC}|{_EXCISE_TOPIC}", re.IGNORECASE)
+# A figure belongs to the last calculator when it stands alone or beside a word for the same thing.
+_PAYE_FIGURE_RE = re.compile(
+    rf"{_PAYE_TOPIC}|\b(?:earn\w*|employee\w*|employer|gross|net|(?:am|get|gets)\s+paid)\b"
+    r"|موظف|مرتب|دخلي|أجري|[أا]تقاضى",
+    re.IGNORECASE,
+)
+_WHT_FIGURE_RE = re.compile(
+    rf"{_WHT_TOPIC}|\b(?:payments?|invoices?|contracts?|contractors?|suppliers?)\b",
+    re.IGNORECASE,
+)
+_WORD_RE = re.compile(r"[^\W\d_]+(?:['’][^\W\d_]+)?")
+_WORDS_AROUND_A_FIGURE = frozenset(
+    "a about actually again all am amount an and approximately are around as at be been but each every "
+    "for from give gives gross have he hello her hi him his how i if in instead is it its just make maybe "
+    "me mean my no now of ok okay on only or our per please roughly same say she sir madam so sorry thank "
+    "thanks that the their then there they this to total try us use value was we what will with would yes "
+    "month months monthly week day year yearly annual "
+    "k m b bn mn thousand thousands million millions billion hundred hundreds and one two three four "
+    "five six seven eight nine ten eleven twelve fifteen twenty thirty forty fifty sixty seventy "
+    "eighty ninety half "
+    "ssp usd us dollar dollars pound pounds south sudan sudanese "
+    "ana aywa bi bita bitai da de fi gineh gurush hu huwa juneh kam kan kif kul le min shahar ta tai taki "
+    "wa ya yani "
+    "ألف الف آلاف مليون ملايين مائة جنيه جنيهات دولار دولارات شهريا شهرياً شهر الشهر بالشهر في كل هو هي "
+    "المبلغ مبلغ و أو او نعم لا من ماذا لو كان وإذا إذا عن وماذا لكل أنا انا حوالي تقريبا تقريباً "
+    "جنوب سوداني".split()
+)
+# Each calculator also accepts the words that people put beside its own figure.
+_SALARY_WORDS = frozenset(
+    "after basic before income he she they wife husband brother sister son daughter friend colleague boss manager "
+    "teacher nurse doctor driver guard cleaner cook officer raise promotion get gets got makes paid pay paying pays receive receives staff tax taxes worker "
+    "workers akhud gi istalim ligo murattab ratib أستلم استلم زميلي لزميلي زميلتي لزميلتي زوجتي زوجي أخي أختي صديقي مديري".split()
+)
+_PAYMENT_WORDS = frozenset(
+    "bill charge charged cost costs fee goods paid pay paying pays price rent services worth "
+    "السعر الفاتورة قيمتها قيمته".split()
+)
+_IMPORT_WORDS = frozenset(
+    "car cost costs goods item paid phone price shipment truck worth السعر الفاتورة قيمتها قيمته".split()
+)
+
+
+_WORDS_BESIDE = {"PAYE": _SALARY_WORDS, "WHT": _PAYMENT_WORDS, "CUSTOMS_DUTY": _IMPORT_WORDS}
+
+
+def _is_only_a_figure(text: str, beside: frozenset[str]) -> bool:
+    """Tell "it is about 500,000 SSP" from a new message that happens to state an amount."""
+    words = (word.partition("'")[0] for word in _WORD_RE.findall(text.lower().replace("’", "'")))
+    return all(word in _WORDS_AROUND_A_FIGURE or word in beside for word in words)
 
 
 def _resolve_multiturn_followup(
     *,
     intent_obj: Intent,
     routing_text: str,
+    own_words: str,
     prior_intent: str | None,
     prior_slots: dict[str, Any],
     workflow_stack: list[dict[str, Any]],
@@ -917,87 +1148,137 @@ def _resolve_multiturn_followup(
                 updated_stack,
             )
 
-    # 2. If explicit CALCULATE_WITHHOLDING matched without a new amount, inherit prior amount_ssp
-    should_inherit_wht_amt = bool(
-        intent_obj.intent == IntentName.CALCULATE_WITHHOLDING
-        and intent_obj.slots.get("amount_defaulted")
-        and "amount_ssp" in prior_slots
+    # 2. Follow-ups on the previous calculator. They carry over only when the message leans on the
+    #    previous turn (an anaphor, or a reply to our request for a figure) and names no other topic.
+    asked_for = prior_slots.get("amount_needed_for")
+    # "My PAYE salary is 500,000 SSP" answers our request. "Calculate PAYE on 500,000" is a new one.
+    is_paye_reply = (
+        intent_obj.intent == IntentName.CALCULATE_PAYE
+        and asked_for == "PAYE"
+        and _is_only_a_figure(_PAYE_FIGURE_RE.sub(" ", own_words), _SALARY_WORDS)
     )
-    if should_inherit_wht_amt:
-        inherited = {
-            **intent_obj.slots,
-            "amount_ssp": str(prior_slots["amount_ssp"]),
-            "amount_defaulted": False,
-        }
-        return intent_obj.model_copy(update={"slots": inherited}), updated_stack
+    if prior_intent is None or not (
+        is_paye_reply
+        or intent_obj.intent in (IntentName.KNOWLEDGE_QA, IntentName.CALCULATE_WITHHOLDING)
+    ):
+        return intent_obj, updated_stack
+    is_about_goods = _HS_CUE_RE.search(lower) is not None or (
+        "hs_code" in prior_slots and prior_intent == IntentName.KNOWLEDGE_QA.value
+    )
+    reading = _read_message_amounts(own_words, hs_codes="CODE" if is_about_goods else "UNCLEAR")
+    is_anaphoric = _ANAPHORIC_FOLLOWUP_RE.search(lower) is not None
+    if (
+        asked_for is not None
+        and not reading.amounts
+        and _is_only_a_figure(own_words, _WORDS_BESIDE[asked_for])
+    ):
+        reading = _read_message_amounts(own_words, hs_codes="AMOUNT", answers_request=True)
+    is_reply_to_request = asked_for is not None and reading.mentions_money
+    is_import_value = "hs_code" in prior_slots and _is_only_a_figure(own_words, _IMPORT_WORDS)
+    if not (
+        is_anaphoric
+        or is_reply_to_request
+        or (is_import_value and reading.mentions_money)
+        or any(a.is_cif for a in reading.amounts)
+    ):
+        return intent_obj, updated_stack
 
-    # 3. Elliptical / anaphoric follow-ups when primary classification fell through to KNOWLEDGE_QA
-    if intent_obj.intent == IntentName.KNOWLEDGE_QA:
-        is_anaphoric = _ANAPHORIC_FOLLOWUP_RE.search(lower) is not None
-        has_wht_cat = _has_explicit_wht_category_cue(lower)
-
-        # 3a. Customs HS code carry-over when follow-up provides CIF value or asks about duty
-        should_carry_hs = bool(
-            "hs_code" not in intent_obj.slots
-            and "hs_code" in prior_slots
-            and (
-                "cif_value_usd" in intent_obj.slots
-                or (
-                    is_anaphoric
-                    and any(w in lower for w in ("duty", "duties", "cif", "usd", "$", "tariff"))
-                )
+    # 2a. Withholding tax: a new amount, a new category, or both
+    has_wht_cat = _has_explicit_wht_category_cue(lower)
+    if (
+        (asked_for or prior_intent) in ("WHT", IntentName.CALCULATE_WITHHOLDING.value)
+        and (
+            has_wht_cat
+            or (
+                reading.mentions_money
+                and (_is_only_a_figure(own_words, _PAYMENT_WORDS) or _WHT_FIGURE_RE.search(lower))
             )
         )
-        if should_carry_hs:
-            carried_slots = {**intent_obj.slots, "hs_code": str(prior_slots["hs_code"])}
-            return intent_obj.model_copy(update={"slots": carried_slots}), updated_stack
+        and not _TOPICS_OUTSIDE_WHT_RE.search(_WHT_FEE_PHRASE_RE.sub(" ", lower))
+    ):
+        # In a request for both, `amount_ssp` is the salary.
+        prior_amount = "wht_amount_ssp" if "compound_wht" in prior_slots else "amount_ssp"
+        keeps_prior_amount = not reading.mentions_money and prior_amount in prior_slots
+        chosen = (
+            CalculatorInput(value=str(prior_slots[prior_amount]))
+            if keeps_prior_amount
+            else ssp_input(reading.amounts, unreadable=reading.unreadable, monthly=False)
+        )
+        category = (
+            _detect_withholding_category(lower)
+            if has_wht_cat
+            else str(prior_slots.get("wht_category", "goods_and_services"))
+        )
+        reply = Intent(
+            intent=IntentName.CALCULATE_WITHHOLDING,
+            slots={
+                "wht_category": category,
+                **_calculator_slots(chosen, calculator="WHT", slot="amount_ssp"),
+            },
+            language=intent_obj.language,
+            confidence=0.95,
+        )
+        return (
+            _resume_request(reply, prior_intent=prior_intent, prior_slots=prior_slots),
+            updated_stack,
+        )
+    if (
+        intent_obj.intent != IntentName.KNOWLEDGE_QA and not is_paye_reply
+    ) or "hs_code" in intent_obj.slots:
+        return intent_obj, updated_stack
 
-        # 3b. Withholding Tax follow-up ('What if it is for technical fees?' or 'What if it is 3,000,000 SSP?')
-        if prior_intent == IntentName.CALCULATE_WITHHOLDING.value and (
-            has_wht_cat or (is_anaphoric and "amount_ssp" in intent_obj.slots)
-        ):
-            carried_amount = str(
-                intent_obj.slots.get("amount_ssp") or prior_slots.get("amount_ssp", "1000000")
+    # 2b. Customs: a CIF value or a duty question for the HS code of the previous turn
+    if (
+        "hs_code" in prior_slots
+        and asked_for in (None, "CUSTOMS_DUTY")
+        and not _TOPICS_OUTSIDE_CUSTOMS_RE.search(lower)
+    ):
+        customs = customs_input(
+            reading,
+            shares_message_with_tax=False,
+            answers_usd_request=asked_for == "CUSTOMS_DUTY",
+        )
+        if (customs is not None and is_import_value) or _HS_CODE_TOPIC_RE.search(lower):
+            carried = (
+                _calculator_slots(customs, calculator="CUSTOMS_DUTY", slot="cif_value_usd")
+                if customs is not None
+                else {}
             )
-            carried_cat = (
-                _detect_withholding_category(lower)
-                if has_wht_cat
-                else str(prior_slots.get("wht_category", "goods_and_services"))
-            )
-            wht_slots = {
-                **intent_obj.slots,
-                "amount_ssp": carried_amount,
-                "wht_category": carried_cat,
-            }
-            return (
-                intent_obj.model_copy(
-                    update={
-                        "intent": IntentName.CALCULATE_WITHHOLDING,
-                        "slots": wht_slots,
-                        "confidence": 0.95,
+            reply = intent_obj.model_copy(
+                update={
+                    "slots": {
+                        **intent_obj.slots,
+                        "hs_code": str(prior_slots["hs_code"]),
+                        **carried,
                     }
-                ),
+                }
+            )
+            return (
+                _resume_request(reply, prior_intent=prior_intent, prior_slots=prior_slots)
+                if carried
+                else reply,
                 updated_stack,
             )
 
-        # 3c. PAYE Calculator follow-up ('What if it is 800,000 SSP?')
-        should_promote_paye = bool(
-            prior_intent == IntentName.CALCULATE_PAYE.value
-            and is_anaphoric
-            and "amount_ssp" in intent_obj.slots
-            and "hs_code" not in intent_obj.slots
-            and not has_wht_cat
+    # 2c. PAYE: a new salary
+    if (
+        (asked_for or prior_intent) in ("PAYE", IntentName.CALCULATE_PAYE.value)
+        and reading.mentions_money
+        and (_is_only_a_figure(own_words, _SALARY_WORDS) or _PAYE_FIGURE_RE.search(lower))
+        and not has_wht_cat
+        and not _TOPICS_OUTSIDE_PAYE_RE.search(lower)
+    ):
+        chosen = ssp_input(reading.amounts, unreadable=reading.unreadable, monthly=True)
+        reply = Intent(
+            intent=IntentName.CALCULATE_PAYE,
+            slots=_calculator_slots(chosen, calculator="PAYE", slot="amount_ssp"),
+            language=intent_obj.language,
+            confidence=0.96,
         )
-        if should_promote_paye:
-            return (
-                intent_obj.model_copy(
-                    update={
-                        "intent": IntentName.CALCULATE_PAYE,
-                        "confidence": 0.96,
-                    }
-                ),
-                updated_stack,
-            )
+        return (
+            _resume_request(reply, prior_intent=prior_intent, prior_slots=prior_slots),
+            updated_stack,
+        )
 
     return intent_obj, updated_stack
 
@@ -1056,10 +1337,11 @@ def understand_node(state: ConversationGraphState) -> dict[str, Any]:
         )
         else normalized_text
     )
-    raw_intent = classify_intent_deterministic(routing_text, locale)
+    raw_intent = classify_intent_deterministic(routing_text, locale, own_words=text)
     resolved_intent, updated_wf_stack = _resolve_multiturn_followup(
         intent_obj=raw_intent,
         routing_text=routing_text,
+        own_words=text,
         prior_intent=state.get("prior_intent"),
         prior_slots=state.get("prior_slots") or {},
         workflow_stack=list(state.get("workflow_stack") or []),
@@ -1084,7 +1366,13 @@ def understand_node(state: ConversationGraphState) -> dict[str, Any]:
         planner_enabled=planner_enabled,
     )
 
+    channel_candidates = (
+        list(find_channel_candidates(text).identifiers)
+        if intent_obj.intent == IntentName.VERIFY_OFFICIAL_CHANNEL
+        else []
+    )
     return {
+        "channel_candidates": channel_candidates,
         "english_router_envelope": router_env,
         "intent": intent_obj,
         "slots": merged_slots,

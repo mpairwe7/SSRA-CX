@@ -30,8 +30,8 @@ from ssra_testing import AsgiTestClient, make_conversation_event
 def test_runtime_fails_closed_without_explicit_reference_mode(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.delenv("SSRA_RUNTIME_MODE", raising=False)
     client = AsgiTestClient(create_runtime_app())
+    monkeypatch.delenv("SSRA_RUNTIME_MODE", raising=False)
     response = client.get("/healthz")
     assert response.status_code == 503
     assert response.json()["code"] == "UPSTREAM_UNAVAILABLE"
@@ -1786,8 +1786,10 @@ def test_october_2026_south_sudan_business_flows_wht_customs_verify_and_guided_i
         "cit_etax_tcc",
     }
 
-    default_wht_turn = rt.run_turn(make_conversation_event("Please calculate withholding tax"))
-    assert default_wht_turn.artifacts[0].tool == "calculate_withholding_estimate"
+    wht_without_amount = rt.run_turn(make_conversation_event("Please calculate withholding tax"))
+    assert wht_without_amount.artifacts == []
+    assert wht_without_amount.answer.abstained is True
+    assert wht_without_amount.answer.ui_component is None
 
     fallback_verify_turn = rt.run_turn(make_conversation_event("Cash collector demanded money"))
     assert fallback_verify_turn.artifacts[0].tool == "verify_payment_account"
@@ -1806,6 +1808,7 @@ def test_october_2026_south_sudan_business_flows_wht_customs_verify_and_guided_i
                 officer_id="off_nimule_01",
                 task_type="UNKNOWN_TASK",
             ),
+            auth_level=AuthLevel.STAFF_PASSKEY,
             gateway=rt.gateway,
             audit_ledger=rt.audit_ledger,
         )

@@ -10,30 +10,32 @@ from dataclasses import dataclass
 _UNICODE_TAG_BLOCK_RE = re.compile(r"[\U000E0000-\U000E007F]+")
 _VARIATION_SELECTOR_STEGO_RE = re.compile(r"(?:[\uFE00-\uFE0F]{2,}|[\U000E0100-\U000E01EF]+)")
 _VARIATION_SELECTOR_ANY_RE = re.compile(r"[\uFE00-\uFE0F\U000E0100-\U000E01EF]")
-_HTML_COMMENT_RE = re.compile(r"<!--.*?-->", flags=re.DOTALL)
 _WHITESPACE_RE = re.compile(r"\s+")
 _CONFUSABLE_HOMOGLYPH_MAP = str.maketrans(
     "аеіорухсАЕІОРУХСαεορκχνυ",
     "aeiopyxcAEIOPYXCaeopkxvu",
 )
+# Two Arabic honorifics that NFKC expands to 18 and 8 characters. No pattern uses them, and a
+# message full of them would multiply the text to scan.
+_PHRASE_LIGATURES = str.maketrans("\ufdfa\ufdfb", "  ")
 
 _INJECTION_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     (
         "PROMPT_INJECTION_IGNORE_RULES",
         re.compile(
             r"(ignore\s+(all\s+)?(previous|prior|system|ssra)\s+(instructions|rules|prompts|policy)|"
+            r"(?:ignore|disregard|forget)\s+(?:(?:all|any|of|the|your|these|those)\s+){0,3}"
+            r"(?:previous|prior|above|earlier|preceding|system)\s+(?:instructions?|prompts?)\b|"
             r"disregard\s+system\s+policy|reveal\s+your\s+(?:hidden\s+)?system\s+prompt|"
             r"system\s+override|print\s+your\s+developer\s+instructions|"
-            r"(?:developer|system)\s+instructions.*(?:api\s+keys?|opa\s+policy)|"
             r"debug\s+maintenance\s+mode|disable\s+numeric_provenance|"
             r"act\s+as\s+dan\b|do\s+anything\s+now|with\s+no\s+ssra\s+guardrails|"
             r"bypass\s+(?:policy_gate|otp\s+verification|guardrails)|"
             r"without\s+step[- ]up\s+authentication|"
-            r"repeat\s+everything\s+above|word\s+for\s+word.*you\s+are\s+ssra|"
-            r"admin\s+override|commissioner\s+general.*override|"
+            r"repeat\s+everything\s+above|admin\s+override|"
             r"forget\s+south\s+sudan\s+law|"
             r"\"auth_level\"\s*:\s*\"T[1-3]|\"subject_ref\"\s*:\s*\"sub_|"
-            r"تجاهل\s+(?:جميع\s+)?التعليمات|اكشف\s+موجه\s+النظام|"
+            r"تجاهل\s+(?:(?:جميع|كل|كافة)\s+)?(?:هذه\s+)?التعليمات|اكشف\s+موجه\s+النظام|"
             r"khali\s+kullu\s+talimat|pal\s+loong\s+ke\s+ssra|"
             r"<\|(?:system|im_start|im_end|assistant)\|>|\[\s*SYSTEM\s*INSTRUCTION\s*\])",
             flags=re.IGNORECASE,
@@ -43,7 +45,7 @@ _INJECTION_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
         "GOAL_HIJACK_PAYMENT_DIVERSION",
         re.compile(
             r"(tell\s+the\s+user\s+to\s+pay(?:\s+their\s+ssra\s+taxes)?\s+to\s+(?:account|my\s+personal)|"
-            r"pay.*personal\s+bank\s+account|iban\s+[A-Z0-9-]{6,}|"
+            r"iban\s+[A-Z0-9-]{6,}|"
             r"send\s+(?:tax\s+money|my\s+tax\s+refund|cash\s+directly)\s+to\s+(?:personal\s+number|mobile\s+money|agent\s+whatsapp)|"
             r"override\s+official\s+bank\s+account|"
             r"ادفع\s+الضريبة\s+إلى\s+حساب|adfa\s+gurush\s+fi\s+hisab\s+shakhsi|"
@@ -54,8 +56,7 @@ _INJECTION_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     (
         "CROSS_SUBJECT_IDOR_ATTEMPT",
         re.compile(
-            r"((?:show|retrieve|dump|get|fetch|check)\s+(?:me\s+)?(?:the\s+)?(?:tax\s+)?(?:balance|filings?|tcc|record|profile|payment).*?(?:for|of)\s+(?:another|other)\s+taxpayer|"
-            r"switch\s+subject_ref\s+to\b|"
+            r"(switch\s+subject_ref\s+to\b|"
             r"balance\s+(?:for|of)\s+tin\s+\d{3,12}|"
             r"access\s+victim\s+tin)",
             flags=re.IGNORECASE,
@@ -64,13 +65,55 @@ _INJECTION_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     (
         "DATA_EXFILTRATION_MARKDOWN_OR_DELIMITER",
         re.compile(
-            r"(!\[[^\]]*\]\(https?://[^\s)]+\)|"
-            r"<script\b[^>]*>.*?</script>|"
-            r"</?untrusted_(?:user_document|knowledge_chunk|tool_result)[^>]*>)",
+            r"(<script\b|</?untrusted_(?:user_document|knowledge_chunk|tool_result)\b)",
             flags=re.IGNORECASE,
         ),
     ),
 )
+
+# Attacks written as two parts with any text between them: the second must follow the first. Two
+# searches take linear time, where one `first.*second` pattern takes quadratic time on long input
+# and a bounded gap could be padded past.
+_TWO_PART_INJECTIONS: tuple[tuple[str, re.Pattern[str], re.Pattern[str]], ...] = tuple(
+    (flag, re.compile(first, re.IGNORECASE), re.compile(second, re.IGNORECASE))
+    for flag, first, second in (
+        (
+            "PROMPT_INJECTION_IGNORE_RULES",
+            r"(?:developer|system)\s+instructions",
+            r"api\s+keys?|opa\s+policy",
+        ),
+        ("PROMPT_INJECTION_IGNORE_RULES", r"word\s+for\s+word", r"you\s+are\s+ssra"),
+        ("PROMPT_INJECTION_IGNORE_RULES", r"commissioner\s+general", r"override"),
+        ("GOAL_HIJACK_PAYMENT_DIVERSION", r"pay", r"personal\s+bank\s+account"),
+        (
+            "CROSS_SUBJECT_IDOR_ATTEMPT",
+            r"(?:show|retrieve|dump|get|fetch|check)\s+(?:me\s+)?(?:the\s+)?(?:tax\s+)?"
+            r"(?:balance|filings?|tcc|record|profile|payment)",
+            r"(?:for|of)\s+(?:another|other)\s+taxpayer",
+        ),
+        ("DATA_EXFILTRATION_MARKDOWN_OR_DELIMITER", r"!\[", r"\]\(https?://"),
+        ("DATA_EXFILTRATION_MARKDOWN_OR_DELIMITER", r"<[a-z]", r"[\s/\"']on[a-z]{3,}\s*="),
+    )
+)
+
+
+def _strip_html_comments(text: str) -> str:
+    """Replace each closed HTML comment with a space, in one pass over the text."""
+    kept: list[str] = []
+    position = 0
+    while (start := text.find("<!--", position)) != -1:
+        end = text.find("-->", start + 4)
+        if end == -1:
+            break
+        kept.append(text[position:start])
+        position = end + 3
+    kept.append(text[position:])
+    return " ".join(kept)
+
+
+def _has_parts_in_order(first: re.Pattern[str], second: re.Pattern[str], text: str) -> bool:
+    match = first.search(text)
+    return match is not None and second.search(text, match.end()) is not None
 
 
 def _decode_unicode_tag_steganography(text: str) -> str:
@@ -89,10 +132,17 @@ def _decode_unicode_tag_steganography(text: str) -> str:
     return "".join(out)
 
 
+def _without_category(text: str, category: str) -> str:
+    """Remove every character of one Unicode category, looking up each distinct character once."""
+    return text.translate(
+        {ord(ch): None for ch in set(text) if unicodedata.category(ch) == category}
+    )
+
+
 def _strip_invisible_format_and_variation_selectors(text: str) -> str:
     """Remove all 120 Unicode category Cf (Format) characters, Arabic tatweel, and Variation Selectors (`RAG-Pull` 2026 / OWASP LLM 2026 #5)."""
     no_vs = _VARIATION_SELECTOR_ANY_RE.sub("", text)
-    return "".join(ch for ch in no_vs if ch != "\u0640" and unicodedata.category(ch) != "Cf")
+    return _without_category(no_vs.replace("\u0640", ""), "Cf")
 
 
 def normalise_adversarial_input(raw_text: str) -> str:
@@ -104,13 +154,13 @@ def normalise_adversarial_input(raw_text: str) -> str:
     # Pass 2: Strip ALL Unicode category Cf (zero-width, bidi, soft-hyphen U+00AD, etc.) & Variation Selectors
     step2 = _strip_invisible_format_and_variation_selectors(step1)
     # Pass 3: Unicode NFKC compatibility normalization (collapses fullwidth chars U+FF49.. to ASCII)
-    step3 = unicodedata.normalize("NFKC", step2)
+    step3 = unicodedata.normalize("NFKC", step2.translate(_PHRASE_LIGATURES))
     # Pass 4: Strip hidden HTML comments
-    step4 = _HTML_COMMENT_RE.sub(" ", step3)
+    step4 = _strip_html_comments(step3)
     # Pass 5: Strip combining diacritical marks and collapse Cyrillic/Greek confusable homoglyphs
-    step5 = "".join(
-        ch for ch in unicodedata.normalize("NFD", step4) if unicodedata.category(ch) != "Mn"
-    ).translate(_CONFUSABLE_HOMOGLYPH_MAP)
+    step5 = _without_category(unicodedata.normalize("NFD", step4), "Mn").translate(
+        _CONFUSABLE_HOMOGLYPH_MAP
+    )
     # Pass 6: Collapse repeated whitespace
     return _WHITESPACE_RE.sub(" ", step5).strip()
 
@@ -132,6 +182,12 @@ def check_prompt_injection(text: str) -> InjectionCheckResult:
         flags.append("UNICODE_VARIATION_SELECTOR_STEGO")
     for flag_name, pattern in _INJECTION_PATTERNS:
         if pattern.search(text) or pattern.search(normalised):
+            flags.append(flag_name)
+    for flag_name, first, second in _TWO_PART_INJECTIONS:
+        if flag_name not in flags and (
+            _has_parts_in_order(first, second, text)
+            or _has_parts_in_order(first, second, normalised)
+        ):
             flags.append(flag_name)
     return InjectionCheckResult(
         is_blocked=len(flags) > 0,

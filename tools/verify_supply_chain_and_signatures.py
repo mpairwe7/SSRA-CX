@@ -31,8 +31,8 @@ _PNPM_INTEGRITY = (
     "sha512.10568bb4a6afb58c9eb3630da90cc9516417abebd3fabbe6739f0ae795728da1491e9db5a544"
     "c76ad8eb7570f5c4bb3d6c637b2cb41bfdcdb47fa823c8649319"
 )
-_UV_VERSION = "0.13.4"
-_UV_ARCHIVE_SHA256 = "2b428396f12572d4429cf210ca234dd599a33b3af0958a4d5ed569d63e3f344f"
+_UV_VERSION = "0.13.7"
+_UV_ARCHIVE_SHA256 = "c5221ff41b7892bfc223543883600125f6a47fe845093e0f5bdff4f359196d83"
 _CERTIFI_MIN_VERSION = (2026, 10, 19)
 _DEPENDABOT_ECOSYSTEMS = ("npm", "uv", "github-actions")
 _NODE_ENGINE = ">=24.0.0 <25.0.0"
@@ -572,40 +572,15 @@ def main() -> None:
     assert pnpm_ws.get("allowBuilds") == {}, (
         "pnpm-workspace.yaml must deny dependency build scripts until individually reviewed"
     )
-    approved_cooldown_excludes = {
-        "typescript@7.1.2",
-        "@typescript/typescript-aix-ppc64@7.1.2",
-        "@typescript/typescript-android-arm64@7.1.2",
-        "@typescript/typescript-darwin-arm64@7.1.2",
-        "@typescript/typescript-darwin-x64@7.1.2",
-        "@typescript/typescript-freebsd-arm64@7.1.2",
-        "@typescript/typescript-freebsd-x64@7.1.2",
-        "@typescript/typescript-linux-arm@7.1.2",
-        "@typescript/typescript-linux-arm64@7.1.2",
-        "@typescript/typescript-linux-loong64@7.1.2",
-        "@typescript/typescript-linux-mips64el@7.1.2",
-        "@typescript/typescript-linux-ppc64@7.1.2",
-        "@typescript/typescript-linux-riscv64@7.1.2",
-        "@typescript/typescript-linux-s390x@7.1.2",
-        "@typescript/typescript-linux-x64@7.1.2",
-        "@typescript/typescript-netbsd-arm64@7.1.2",
-        "@typescript/typescript-netbsd-x64@7.1.2",
-        "@typescript/typescript-openbsd-arm64@7.1.2",
-        "@typescript/typescript-openbsd-x64@7.1.2",
-        "@typescript/typescript-sunos-x64@7.1.2",
-        "@typescript/typescript-win32-arm64@7.1.2",
-        "@typescript/typescript-win32-x64@7.1.2",
-    }
-    actual_cooldown_excludes = set(pnpm_ws.get("minimumReleaseAgeExclude") or [])
-    assert actual_cooldown_excludes <= approved_cooldown_excludes, (
-        f"Unapproved pnpm cooldown exclusions: {sorted(actual_cooldown_excludes - approved_cooldown_excludes)}"
+    assert not pnpm_ws.get("minimumReleaseAgeExclude"), (
+        "pnpm-workspace.yaml must not retain expired or unreviewed minimumReleaseAgeExclude overrides"
     )
     pnpm_overrides = pnpm_ws.get("overrides", {})
     assert isinstance(pnpm_overrides, dict) and pnpm_overrides.get("basic-ftp") == "6.2.6", (
         "pnpm-workspace.yaml must pin overrides.basic-ftp to 6.2.6 (CVE-2026-102990 & Dependabot alert #7 remediation)"
     )
-    assert pnpm_overrides.get("tar") == "8.1.4", (
-        "pnpm-workspace.yaml must pin overrides.tar to 8.1.4 (CVE-2026-140118 node-tar remediation)"
+    assert pnpm_overrides.get("tar") == "8.1.12", (
+        "pnpm-workspace.yaml must pin overrides.tar to 8.1.12 (GHSA-qxp6-2fh7-hvwj & GHSA-4fq2-59rh-c7cw remediation)"
     )
     assert pnpm_overrides.get("vite") == "8.3.7", (
         "pnpm-workspace.yaml must pin overrides.vite to 8.3.7 (CVE-2026-140097 / GHSA-p4f5-76q4-ffq7 remediation)"

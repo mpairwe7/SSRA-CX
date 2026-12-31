@@ -6,6 +6,7 @@ from typing import Literal
 
 from fastapi import APIRouter
 from pydantic import BaseModel, ConfigDict
+from ssra_core import RequestModel
 
 from ssra_api.consent.application import (
     delete_subject_preferences_use_case,
@@ -16,7 +17,7 @@ from ssra_api.consent.application import (
 router = APIRouter(prefix="/v1/consent", tags=["consent"])
 
 
-class UpdateConsentRequest(BaseModel):
+class UpdateConsentRequest(RequestModel):
     model_config = ConfigDict(extra="forbid")
 
     subject_ref: str
@@ -34,7 +35,7 @@ class ConsentResponse(BaseModel):
     active: bool
 
 
-class UpsertPreferencesRequest(BaseModel):
+class UpsertPreferencesRequest(RequestModel):
     """Strictly typed preferences only — no free-text financial facts permitted (Section 6.5)."""
 
     model_config = ConfigDict(extra="forbid")

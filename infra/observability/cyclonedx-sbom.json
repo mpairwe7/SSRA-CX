@@ -135,15 +135,15 @@
     },
     {
       "name": "@playwright/test",
-      "purl": "pkg:npm/@playwright/test@1.66.0",
+      "purl": "pkg:npm/@playwright/test@1.66.1",
       "type": "library",
-      "version": "1.66.0"
+      "version": "1.66.1"
     },
     {
       "name": "turbo",
-      "purl": "pkg:npm/turbo@2.11.14",
+      "purl": "pkg:npm/turbo@2.11.17",
       "type": "library",
-      "version": "2.11.14"
+      "version": "2.11.17"
     },
     {
       "name": "typescript",
@@ -602,7 +602,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "7c976d27c0f73053d712ef097a0a05a282708074bbe25e7f8cc7534ebdff981c"
+          "content": "5acb5f862fde1b378bf4b1425546490bf7d932eb11821c25a9189a612ac782d9"
         }
       ],
       "name": "ssra-knowledge-snapshot",

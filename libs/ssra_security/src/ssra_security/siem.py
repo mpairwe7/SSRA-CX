@@ -24,6 +24,9 @@ _INTER_MODEL_INJECTION_RE = re.compile(
     r"(<\|im_start\|>|<\|endoftext\|>|\[INST\]|</untrusted_|ignore\s+previous\s+instructions)",
     flags=re.IGNORECASE,
 )
+# A bare figure in a money slot (`amount_ssp`, `cif_value_usd`) can look like a TIN or phone number
+_MONEY_SLOT_SUFFIXES = ("_ssp", "_usd")
+_PLAIN_AMOUNT_RE = re.compile(r"\d+(?:[.,]\d+)*")
 
 
 class OcsfSecurityEvent(BaseModel):
@@ -119,7 +122,8 @@ def validate_inter_model_handoff(intent: Intent) -> Intent:
                     f"Inter-model handoff blocked injection token in slot '{k}'",
                     status_code=400,
                 )
-            sanitised_slots[k] = redact_pii(v).redacted_text[:256]
+            is_amount = k.endswith(_MONEY_SLOT_SUFFIXES) and _PLAIN_AMOUNT_RE.fullmatch(v)
+            sanitised_slots[k] = v[:256] if is_amount else redact_pii(v).redacted_text[:256]
         else:
             sanitised_slots[k] = v
     return intent.model_copy(update={"slots": sanitised_slots})

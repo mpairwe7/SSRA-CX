@@ -20,6 +20,16 @@ _OPEN_REDIRECT_PARAM_RE = re.compile(
     r"(?:^|[&#?;])(?:redirect|redirect_uri|redirect_url|return|return_to|returnurl|next|url|goto|continue|dest|destination|target|callback)=",
     flags=re.IGNORECASE,
 )
+# The authority is published as both SSRA and NRA, so either name is the same sender ID.
+_AUTHORITY_NAMES = frozenset(
+    {
+        "ssra",
+        "nra",
+        "south sudan revenue authority",
+        "national revenue authority",
+        "south sudan national revenue authority",
+    }
+)
 
 
 class TaxpayerProfileMasked(BaseModel):
@@ -286,7 +296,22 @@ class MockOfficialChannelsAdapter:
                 status="OFFICIAL_VERIFIED",
                 guidance=(
                     "OFFICIAL SENDER ID (Pending final MNO confirmation OQ-007): Official SSRA "
-                    "messages never ask for your password, OTP, or cash/personal mobile-money transfers."
+                    "messages never ask for your password, OTP, or cash/personal mobile-money transfers. "
+                    "A sender name can be forged, so a matching name does not prove that a message is genuine."
+                ),
+                verified_at=self._verified_time,
+            ),
+            # What the runtime looks up for a message or call that a person received.
+            "unverified-sender-contact": OfficialChannelEntry(
+                channel_type="SMS_SENDER_ID",
+                identifier="unverified-sender-contact",
+                status="UNVERIFIED_OR_SCAM",
+                guidance=(
+                    "WARNING — SENDER NOT CONFIRMED: SSRA cannot confirm who sent this message or made "
+                    "this call. A name, number or address can be forged. Do not pay money or share your "
+                    "TIN/OTP. Under the March 2026 directive, SSRA prohibits manual cash collection and "
+                    "personal account transfers. Always use https://etax.nra.gov.ss/ and report "
+                    "suspected scams."
                 ),
                 verified_at=self._verified_time,
             ),
@@ -327,7 +352,14 @@ class MockOfficialChannelsAdapter:
             return scam_entry
 
         cleaned = lower_raw.removeprefix("mailto:").strip()
-        if cleaned in ("support@nra.gov.ss", "ssra", "tsa-etax-bank"):
+        if " ".join(cleaned.split()) in _AUTHORITY_NAMES:
+            cleaned = "ssra"
+        if cleaned in (
+            "support@nra.gov.ss",
+            "ssra",
+            "tsa-etax-bank",
+            "unverified-sender-contact",
+        ):
             return self._official_identifiers[cleaned]
 
         compact_phone = cleaned.replace(" ", "").replace("-", "")
@@ -397,12 +429,13 @@ class BoSSOfficialFxRate(BaseModel):
 
 
 class MockBoSSAdapter:
-    """Deterministic Bank of South Sudan (BoSS) official exchange rate adapter (`OQ-006`)."""
+    """Reference adapter that returns a sample exchange rate until the BoSS feed exists (`OQ-006`)."""
 
     def get_official_usd_to_ssp_rate(self, *, as_of_date: str = "2026-10-16") -> BoSSOfficialFxRate:
         return BoSSOfficialFxRate(
             official_rate_ssp_per_usd="4500",
             effective_date=as_of_date,
+            source_authority="Sample figure for the reference demo, not a Bank of South Sudan rate",
         )
 
 
@@ -416,6 +449,7 @@ class CustomsTariffItem(BaseModel):
     legal_ref: str
     boss_official_fx_rate_ssp_per_usd: str
     as_of: datetime
+    is_reference_fixture: bool = False
 
 
 class ECustomsPort(Protocol):
@@ -424,7 +458,7 @@ class ECustomsPort(Protocol):
 
 
 class MockECustomsAdapter:
-    """Synthetic e-Customs adapter (`OQ-002`) using official BoSS exchange rate feed."""
+    """Synthetic e-Customs adapter (`OQ-002`). Its rates and exchange rate are sample figures."""
 
     def __init__(self) -> None:
         fixed_time = datetime(2026, 10, 16, 8, 0, tzinfo=UTC)
@@ -529,7 +563,7 @@ class MockECustomsAdapter:
                 port_of_entry="Nimule Border Station",
                 status="AWAITING_ETAX_BANK_PAYMENT",
                 assessed_duty_ssp="3250000",
-                boss_official_fx_rate_used="Official BoSS Rate (As-of 2026-10-16)",
+                boss_official_fx_rate_used="Sample rate, not an official BoSS rate (2026-10-16)",
                 as_of=fixed_time,
             )
         }
@@ -542,7 +576,7 @@ class MockECustomsAdapter:
                 f"HS code '{hs_code}' not found in synthetic tariff schedule (OQ-002)",
                 status_code=404,
             )
-        return item
+        return item.model_copy(update={"is_reference_fixture": True})
 
     def get_declaration_status(self, *, subject_ref: str) -> CustomsDeclarationSummary:
         dec = self._declarations.get(subject_ref)

@@ -5,6 +5,8 @@ from __future__ import annotations
 import hashlib
 import hmac
 import json
+import time
+from typing import Any
 
 import pytest
 from ssra_channel_gateway import (
@@ -410,8 +412,6 @@ def test_channel_gateway_fails_closed_without_reference_mode_and_bounds_opt_out(
 def test_p0_webhook_production_secret_and_timestamp_replay_guard(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    import time
-
     from ssra_channel_gateway.main import verify_webhook_hmac
 
     monkeypatch.setenv("SSRA_ENV", "production")
@@ -472,3 +472,147 @@ def test_p0_webhook_production_secret_and_timestamp_replay_guard(
         ).status_code
         == 200
     )
+
+
+def _inbound(client: AsgiTestClient, message_id: str, text: str, sender: str) -> Any:
+    return client.post(
+        "/v1/webhooks/inbound",
+        json={
+            "message_id": message_id,
+            "channel": "sms",
+            "sender_ref": sender,
+            "text": text,
+            "locale": "en",
+        },
+    )
+
+
+def test_opt_out_is_recorded_even_when_the_sender_is_over_the_rate_limit() -> None:
+    client = AsgiTestClient(create_channel_gateway_app(max_requests_per_sender=2))
+    sender = "+211912000001"
+    assert [_inbound(client, f"m{i}", "hello", sender).status_code for i in range(3)] == [
+        200,
+        200,
+        429,
+    ]
+
+    stop = _inbound(client, "stop_1", "STOP", sender)
+    assert stop.status_code == 200
+    assert stop.json()["consent_action"] == "OPTED_OUT"
+    assert stop.json()["sender_opted_out"] is True
+
+    limited = _inbound(client, "m4", "hello", sender)
+    assert limited.status_code == 429
+    assert sender not in limited.text
+
+
+def test_a_flood_of_new_senders_does_not_reset_a_blocked_one(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr("ssra_channel_gateway.main.MAX_TRACKED_SENDERS", 3)
+    client = AsgiTestClient(create_channel_gateway_app(max_requests_per_sender=2))
+    for i, expected in enumerate((200, 200, 429)):
+        assert _inbound(client, f"b{i}", "hello", "blocked").status_code == expected
+    for i in range(6):
+        assert _inbound(client, f"n{i}", "hello", f"new_{i}").status_code == 200
+    assert _inbound(client, "b9", "hello", "blocked").status_code == 429
+
+
+def test_when_every_tracked_sender_is_blocked_a_new_one_waits(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr("ssra_channel_gateway.main.MAX_TRACKED_SENDERS", 2)
+    client = AsgiTestClient(
+        create_channel_gateway_app(max_requests_per_sender=1, rate_limit_window_seconds=1.0)
+    )
+    assert _inbound(client, "a1", "hello", "first").status_code == 200
+    assert _inbound(client, "b1", "hello", "second").status_code == 200
+    assert _inbound(client, "c1", "hello", "third").status_code == 429
+    assert _inbound(client, "a2", "hello", "first").status_code == 429
+    assert _inbound(client, "c2", "STOP", "third").json()["consent_action"] == "OPTED_OUT"
+    time.sleep(1.05)
+    assert _inbound(client, "d1", "hello", "fourth").status_code == 200
+
+
+def test_half_a_surrogate_pair_is_a_client_error() -> None:
+    client = AsgiTestClient(create_channel_gateway_app())
+    body = {"message_id": "s1", "channel": "sms", "sender_ref": "\ud83d", "text": "hello"}
+    response = client.post(
+        "/v1/webhooks/inbound",
+        content=json.dumps(body),
+        headers={"Content-Type": "application/json"},
+    )
+    assert response.status_code == 422
+
+
+def test_per_sender_limit_is_a_moving_window_and_not_a_lifetime_quota() -> None:
+    client = AsgiTestClient(
+        create_channel_gateway_app(max_requests_per_sender=1, rate_limit_window_seconds=1.0)
+    )
+    assert _inbound(client, "w1", "hello", "sender_window").status_code == 200
+    assert _inbound(client, "w2", "hello", "sender_window").status_code == 429
+    assert _inbound(client, "w3", "hello", "someone_else").status_code == 200
+    time.sleep(1.05)
+    # The provider redelivers the refused message, and it is now accepted.
+    assert _inbound(client, "w2", "hello", "sender_window").status_code == 200
+
+
+@pytest.mark.parametrize(
+    ("text", "action"),
+    [
+        ("STOP", "OPTED_OUT"),
+        ("stop.", "OPTED_OUT"),
+        (" Stop! ", "OPTED_OUT"),
+        ("STOP ALL", "OPTED_OUT"),
+        ("stop-all", "OPTED_OUT"),
+        ("STOPALL", "OPTED_OUT"),
+        ("Unsubscribe.", "OPTED_OUT"),
+        ("Where do I stop for customs?", None),
+        ("STOP the penalty on my account", None),
+        ("", None),
+    ],
+)
+def test_opt_out_wording_variants(text: str, action: str | None) -> None:
+    client = AsgiTestClient(create_channel_gateway_app())
+    res = _inbound(client, "variant", text, "sender_variant")
+    assert res.status_code == 200
+    assert res.json()["consent_action"] == action
+    assert res.json()["sender_opted_out"] is (action == "OPTED_OUT")
+
+
+def _webhook_body(**overrides: Any) -> bytes:
+    body = {"message_id": "bad", "channel": "sms", "sender_ref": "s", "text": "hi", "locale": "en"}
+    return json.dumps(body | overrides).encode("utf-8")
+
+
+@pytest.mark.parametrize(
+    "content",
+    [
+        _webhook_body(text="x" * 4097),
+        _webhook_body(locale="fr"),
+        _webhook_body(channel="fax"),
+        _webhook_body(text="\ud800"),
+        b"not json",
+        b"\xff\xfe",
+        b"[]",
+        b"",
+    ],
+)
+def test_malformed_webhook_body_is_a_422_problem(content: bytes) -> None:
+    client = AsgiTestClient(create_channel_gateway_app())
+    res = client.post("/v1/webhooks/inbound", content=content)
+    assert res.status_code == 422
+    assert res.headers["content-type"].startswith("application/problem+json")
+    assert res.json()["code"] == "VALIDATION_FAILED"
+
+
+def test_non_ascii_signature_and_negative_ussd_time_are_client_errors() -> None:
+    client = AsgiTestClient(create_channel_gateway_app())
+    forged = client.post(
+        "/v1/webhooks/inbound",
+        content=_webhook_body(),
+        headers={b"X-Hub-Signature-256": "sha256=\u00e9".encode("latin-1")},
+    )
+    assert forged.status_code == 401
+    ussd = client.post("/v1/ussd/session", json={"session_id": "s", "elapsed_seconds": -1})
+    assert ussd.status_code == 422

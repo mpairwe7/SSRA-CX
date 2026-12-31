@@ -9,6 +9,7 @@ Enforces:
 - Governed LLM route (`/v1/chat/completions`, ADR-0032): policy-gate tier header required (`T4`
   refused), minimal sanitized body, forced model, `max_tokens` cap, sovereign-only upstream
   (`SSRA_LLM_UPSTREAM_URL`), and upstream error text never echoed back
+- Typed evidence decisions (`/v1/evidence-decisions`, ADR-041): see `ssra_runtime.decision_route`
 """
 
 from __future__ import annotations
@@ -58,11 +59,14 @@ from ssra_security import (
     SecurityReplayStore,
     SubjectTokenClaims,
     ValkeySecurityReplayStore,
+    assert_sovereign_and_production_readiness,
     compute_least_privilege_mcp_scope,
     is_allowed_sovereign_host,
+    metrics_scrape_token,
     read_secret_file,
 )
 
+from ssra_runtime.decision_route import register_evidence_decision_route
 from ssra_runtime.tools import GovernedMcpGatewayClient
 
 _SAFE_SUBJECT_REF_RE = re.compile(r"^[A-Za-z0-9_:-]{3,64}$")
@@ -107,6 +111,17 @@ def _parse_mcp_authorization(authorization: str) -> tuple[str, str]:
     return scheme, token
 
 
+def _json_object(parent: dict[str, Any], field: str) -> dict[str, Any]:
+    value = parent.get(field, {})
+    if not isinstance(value, dict):
+        raise SSRAError(
+            McpErrorCode.VALIDATION_FAILED,
+            f"MCP '{field}' must be a JSON object (JSON-RPC Invalid params -32602)",
+            status_code=400,
+        )
+    return dict(value)
+
+
 def _is_internal_gateway_authorized(authorization: str | None) -> bool:
     expected = _read_env_or_file("SSRA_GATEWAY_INTERNAL_TOKEN", "SSRA_GATEWAY_INTERNAL_TOKEN_FILE")
     if not expected:
@@ -144,9 +159,11 @@ def create_agentgateway_app(
     *,
     daily_usd_cap: float = 150.0,
     llm_transport: httpx.AsyncBaseTransport | None = None,
+    decision_transport: httpx.AsyncBaseTransport | None = None,
     replay_store: SecurityReplayStore | None = None,
 ) -> FastAPI:
     """Create the governed AI Gateway FastAPI application enforcing MCP 2026-07-28 and spend caps."""
+    assert_sovereign_and_production_readiness()
     install_logging("ssra-agentgateway")
     app = FastAPI(title="SSRA Assist AI Gateway (agentgateway)", version="1.0.0")
     effective_replay_store = (
@@ -167,6 +184,23 @@ def create_agentgateway_app(
             state["daily_spend_usd"] = 0.0
             record_gateway_spend(daily_spend_usd=0.0, daily_usd_cap=daily_usd_cap)
 
+    def _spend_cap_reached() -> bool:
+        _rollover_spend_if_new_juba_day()
+        return bool(state["daily_spend_usd"] >= daily_usd_cap)
+
+    def _add_spend(cost_usd: float) -> None:
+        _rollover_spend_if_new_juba_day()
+        state["daily_spend_usd"] = round(state["daily_spend_usd"] + cost_usd, 6)
+        record_gateway_spend(daily_spend_usd=state["daily_spend_usd"], daily_usd_cap=daily_usd_cap)
+
+    register_evidence_decision_route(
+        app,
+        is_authorized=_is_internal_gateway_authorized,
+        spend_cap_reached=_spend_cap_reached,
+        add_spend=_add_spend,
+        transport=decision_transport,
+    )
+
     @app.middleware("http")
     async def gateway_trace_middleware(request: Request, call_next: Any) -> Response:
         """Bind W3C traceparent and request_id for correlated gateway logs and downstream calls."""
@@ -183,9 +217,7 @@ def create_agentgateway_app(
         authorization: str | None = Header(default=None, alias="Authorization"),
     ) -> Response:
         """Return Prometheus metrics for agentgateway gated by Bearer `METRICS_TOKEN`."""
-        expected_token = (
-            os.getenv("SSRA_METRICS_TOKEN", "").strip() or os.getenv("METRICS_TOKEN", "").strip()
-        )
+        expected_token = metrics_scrape_token()
         raw_auth = (authorization or "").strip()
         provided_token = raw_auth[7:].strip() if raw_auth.lower().startswith("bearer ") else ""
         if (
@@ -303,6 +335,21 @@ def create_agentgateway_app(
         traceparent: str | None = Header(default=None, alias="traceparent"),
     ) -> Response:
         """Route stateless MCP 2026-07-28 requests with zero-trust Bearer token verification."""
+        if not is_reference_mode():
+            # The bundled MCP servers answer from synthetic fixtures (AGENTS invariant 11).
+            unavailable = SSRAError(
+                McpErrorCode.UPSTREAM_UNAVAILABLE,
+                "MCP tools are unavailable until approved SSRA connectors are configured; "
+                "set SSRA_RUNTIME_MODE=reference only for local fixtures.",
+                status_code=503,
+            )
+            return JSONResponse(
+                status_code=503,
+                content=unavailable.to_problem_details(
+                    instance="/mcp", trace_id=traceparent
+                ).model_dump(mode="json"),
+                media_type="application/problem+json",
+            )
         try:
             validate_mcp_transport_headers(
                 request.headers.get("host"),
@@ -493,7 +540,7 @@ def create_agentgateway_app(
                     status_code=400,
                 )
 
-            params = dict(body.get("params", {}))
+            params = _json_object(body, "params")
             if mcp_method.startswith("tasks/"):
                 task_res = srv.handle_task_method(
                     mcp_method,
@@ -514,7 +561,7 @@ def create_agentgateway_app(
                 )
 
             tool_name = str(params.get("name", ""))
-            arguments = dict(params.get("arguments", {}))
+            arguments = _json_object(params, "arguments")
             tool_def = srv.tools.get(tool_name)
             if (
                 tool_def is not None
@@ -680,12 +727,7 @@ def create_agentgateway_app(
             out_rate = _env_float("SSRA_LLM_OUTPUT_COST_PER_1K_USD", 0.0)
             est_cost = (in_tok / 1000.0) * in_rate + (out_tok / 1000.0) * out_rate
             if est_cost > 0.0 and math.isfinite(est_cost):
-                _rollover_spend_if_new_juba_day()
-                state["daily_spend_usd"] = round(state["daily_spend_usd"] + est_cost, 6)
-                record_gateway_spend(
-                    daily_spend_usd=state["daily_spend_usd"],
-                    daily_usd_cap=daily_usd_cap,
-                )
+                _add_spend(est_cost)
         _logger.info("llm_route_ok tier=%s latency_ms=%d", tier.value, latency_ms)
         return JSONResponse(status_code=200, content=payload)
 

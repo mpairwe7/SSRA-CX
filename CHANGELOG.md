@@ -1,5 +1,27 @@
 # Changelog
 
+## 2026-12-31
+
+- Everyday questions find the right section more often. Tax topics are now data in `knowledge/ontology/tax-topics.jsonld` (ADR-041).
+- Questions about topics without an approved source, such as the sales tax rate, now abstain and offer an officer.
+- Added an optional check of retrieved sections by a typed decision model (Jev). It is off by default and not approved for production (OQ-004, OQ-026).
+- Calculators ask for a missing amount. They no longer assume one, and they no longer take a figure from an unrelated message.
+- A message or call that claims to come from SSRA is never confirmed as official, because a sender name can be forged. "Verify sender SSRA" still confirms the name. The warning now says that the sender cannot be confirmed, not that the address is unknown.
+- "What is the official SSRA phone number?" gets the contact details, not a scam warning.
+- After an estimate or a request for an amount, a usual reply such as "it's 800,000 SSP" or "they pay me 800,000 SSP" gives the estimate.
+- A bare reply such as "500" answers a request for an amount. A request for PAYE together with withholding tax or customs duty asks for each missing amount in turn and then does every calculation. A salary with cents, such as `1000.25 SSP`, is no longer taken for a tariff code. The same figure given for a month and for a year is asked again.
+- `.5 million SSP` is read as 500,000 SSP. An amount of more than 15 digits is asked again.
+- Only the exact name `TSA-ETAX-BANK` is confirmed as the official account. A longer name that contains it is not.
+- Refund, waiver and dispute requests go to a person. "Refund policy?" and "Refund form?" are answered as questions. Questions about another country's tax are refused as out of scope.
+- A conversation deleted in one browser tab stays deleted when an answer arrives in another tab, and that answer is not read aloud and does not change the page language. When two tabs ask in the same conversation, both answers are kept. Signing out also clears a question typed in the call dialog.
+- A round amount of 9 to 12 digits beside a currency, such as `100000000 SSP`, is no longer masked as a TIN. Any other number of that length stays masked, and so is one that a TIN or identity label names. After a word such as account, permit or passport, a figure in groups stays readable only when it is round, such as `1 250 000 SSP`. Write a large amount that is not round with commas: `123,456,789 SSP`.
+- Text that is not valid Unicode is refused with a 4xx answer.
+- Messages longer than 4,096 characters are refused with 413.
+- `POST /v1/field-officer/assist` answers 403 until staff sign-in is approved (OQ-014), and `auth_level` was removed from its request.
+- The production start-up checks now run unless `SSRA_RUNTIME_MODE=reference`. Before, they ran only when `SSRA_ENV` or `APP_ENV` was `production`. [Required secrets](docs/runbooks/reference-mode-readiness.md#start-up-secrets).
+- `docker-publish` publishes, signs and deploys only from `mpairwe7/SSRA-CX`. A push to `main` in the `landwind22` copy skips it.
+- Developers need `uv` 0.13.7.
+
 ## 2026-12-15
 
 - Closed OQ-020 based on the project owner's Colab conversion attestation and the upstream Apache-2.0 model card. Added an explicitly labeled R&D Space image that serves the GGUF as the default TTT model in reference mode; OQ-018 continues to block production use.

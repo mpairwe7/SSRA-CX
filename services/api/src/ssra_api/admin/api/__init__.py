@@ -6,7 +6,7 @@ from typing import NoReturn
 
 from fastapi import APIRouter
 from pydantic import BaseModel, ConfigDict, Field
-from ssra_core import McpErrorCode, SSRAError
+from ssra_core import McpErrorCode, RequestModel, SSRAError
 
 router = APIRouter(prefix="/v1/admin", tags=["admin"])
 
@@ -37,7 +37,7 @@ class KillSwitchResponse(BaseModel):
     disabled_channels: list[str]
 
 
-class UpdateKillSwitchRequest(BaseModel):
+class UpdateKillSwitchRequest(RequestModel):
     model_config = ConfigDict(extra="forbid")
 
     degradation_level: int = Field(ge=1, le=5, default=1)
@@ -53,7 +53,7 @@ class AuditVerifyResponse(BaseModel):
     head_hash: str
 
 
-class JitElevationRequest(BaseModel):
+class JitElevationRequest(RequestModel):
     model_config = ConfigDict(extra="forbid")
 
     requester_staff_id: str = Field(min_length=3)
@@ -96,7 +96,7 @@ class FeatureFlagRuleResponse(BaseModel):
     allowed_locales: list[str]
 
 
-class UpdateFeatureFlagRequest(BaseModel):
+class UpdateFeatureFlagRequest(RequestModel):
     model_config = ConfigDict(extra="forbid")
 
     flag_name: str = Field(min_length=3)

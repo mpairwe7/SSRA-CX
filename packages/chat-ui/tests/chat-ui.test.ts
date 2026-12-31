@@ -144,6 +144,20 @@ describe("@ssra/chat-ui Generative UI Registry", () => {
     expect(lowData.mode).toBe("text_fallback");
   });
 
+  it("checks a very long offline message for an email address without freezing", () => {
+    const base = { locale: "en", tier: "T0", queuedAtIso: "2026-10-16T08:00:00Z" } as const;
+    const outbox = new OfflineOutboxQueue(2);
+    const startedAt = performance.now();
+    expect(outbox.enqueue({ ...base, id: "q_long", message: "a".repeat(50_000) }).queued).toBe(
+      true,
+    );
+    expect(performance.now() - startedAt).toBeLessThan(1_000);
+    expect(
+      outbox.enqueue({ ...base, id: "q_mail", message: `${"a".repeat(80)}@example.invalid` })
+        .queued,
+    ).toBe(false);
+  });
+
   it("parses resumable AG-UI SSE streams and enforces T0-only offline outbox policy", () => {
     const sampleSse = [
       'id: evt_1\nevent: agui\ndata: {"type":"RUN_STARTED","threadId":"thr_1"}',

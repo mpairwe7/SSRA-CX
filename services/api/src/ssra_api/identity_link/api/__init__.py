@@ -6,12 +6,12 @@ from typing import Any
 
 from fastapi import APIRouter
 from pydantic import BaseModel, ConfigDict
-from ssra_core import McpErrorCode, SSRAError
+from ssra_core import McpErrorCode, RequestModel, SSRAError
 
 router = APIRouter(prefix="/v1/identity-link", tags=["identity_link"])
 
 
-class VerifyOtpRequest(BaseModel):
+class VerifyOtpRequest(RequestModel):
     model_config = ConfigDict(extra="forbid")
 
     tin: str
@@ -29,7 +29,7 @@ class VerifyOtpResponse(BaseModel):
     sim_swap_checked: bool
 
 
-class DocumentPrecheckRequest(BaseModel):
+class DocumentPrecheckRequest(RequestModel):
     model_config = ConfigDict(extra="forbid")
 
     mime_type: str
@@ -47,7 +47,7 @@ class DocumentPrecheckResponse(BaseModel):
     status: str
 
 
-class AnalyzeDocumentRequest(BaseModel):
+class AnalyzeDocumentRequest(RequestModel):
     model_config = ConfigDict(extra="forbid")
 
     filename: str

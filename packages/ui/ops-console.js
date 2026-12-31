@@ -13,6 +13,7 @@
  */
 
 import { ICONS } from "./icons.js";
+import { isReferenceMode } from "./server-auth.js";
 import {
   renderThemeBootstrapScript,
   SSRA_PALETTE,
@@ -541,6 +542,21 @@ function renderSignInCallbackCard(publicAssistantUrl = "http://127.0.0.1:3000/en
         </div>`;
 }
 
+function renderAuthUnavailableCard(title, publicAssistantUrl) {
+  return `<div class="signin-wrap">
+          <div class="signin-card">
+            ${renderAuthBrand()}
+            <header class="signin-head">
+              <h1 id="preview-title">${escapeHtml(title)}</h1>
+              <p class="signin-sub">Accounts are not connected on this service yet. You can still ask tax questions in SSRA Assist without an account.</p>
+            </header>
+            <div class="auth-actions">
+              <a class="signin-primary" href="${escapeHtml(publicAssistantUrl)}" data-nav="${escapeHtml(publicAssistantUrl)}">Back to SSRA Assist</a>
+            </div>
+          </div>
+        </div>`;
+}
+
 function renderRouteBody(
   currentPath,
   currentTitle,
@@ -549,6 +565,12 @@ function renderRouteBody(
   authError = "",
   nextPath = "",
 ) {
+  if (isAuthRoute(currentPath) && !isReferenceMode()) {
+    return renderAuthUnavailableCard(
+      currentPath === "/signup" ? "Registration is not available" : "Sign-in is not available",
+      publicAssistantUrl,
+    );
+  }
   if (currentPath === "/signin") return renderSignInCard(publicAssistantUrl, authError, nextPath);
   if (currentPath === "/signup") return renderSignUpCard(publicAssistantUrl, authError);
   if (currentPath === "/signin/callback") return renderSignInCallbackCard(publicAssistantUrl);
@@ -1256,6 +1278,12 @@ export function renderOpsDashboardHtml(rawPathname, nonce, publicWebOrigin, opti
     }
     .ops-table th:first-child, .ops-table td:first-child { position: sticky; inset-inline-start: 0; z-index: 1; background: var(--ops-panel); border-inline-end: 1px solid var(--ops-hairline); }
     .ops-table th:first-child { background: var(--ops-inset); z-index: 3; }
+    @media (max-width: 640px) {
+      .ops-table th, .ops-table td { padding-inline: 10px; }
+      /* Narrow the pinned column on a phone: the row keeps its name and its buttons stay uncovered. */
+      .ops-table th:first-child, .ops-table td:first-child { min-width: 7rem; max-width: 7rem; white-space: normal; overflow-wrap: anywhere; }
+      .ops-panel-body, .ops-table-scroll { scroll-padding-inline-start: 7.5rem; }
+    }
     .ops-table tbody tr:hover td:first-child { background: linear-gradient(var(--ops-row-hover), var(--ops-row-hover)), var(--ops-panel); }
     .ops-table .is-num { text-align: end; font-variant-numeric: tabular-nums lining-nums; white-space: nowrap; }
     .ops-panel-body > .ops-table:only-child th:first-child,
@@ -1765,7 +1793,7 @@ export function renderOpsDashboardHtml(rawPathname, nonce, publicWebOrigin, opti
     }
     @media (prefers-reduced-motion: reduce) {
       .staff-rail, .staff-shell-content, .staff-rail-label, .staff-rail-group-label, .staff-brand-text { transition: none !important; }
-      *, *::before, *::after { scroll-behavior: auto !important; animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; }
+      *, *::before, *::after { scroll-behavior: auto !important; animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0s !important; }
     }
   `)}</style>
 </head>
@@ -3201,7 +3229,7 @@ export function renderOpsDashboardHtml(rawPathname, nonce, publicWebOrigin, opti
                     "<td>" +
                     (state.role !== "ssra_admin"
                       ? '<span class="ops-chip">' + (v ? "ON (Read-Only)" : "OFF (Read-Only)") + "</span>"
-                      : '<button type="button" class="ops-btn' + (v ? " gold" : "") + '" aria-pressed="' + v + '" data-toggle-flag="' + escapeHtml(k) + '">' + (v ? "ON (Enabled)" : "OFF (Disabled)") + "</button>"
+                      : '<button type="button" class="ops-btn' + (v ? " gold" : "") + '" aria-label="' + escapeHtml(k) + (v ? ": ON (Enabled)" : ": OFF (Disabled)") + '" aria-pressed="' + v + '" data-toggle-flag="' + escapeHtml(k) + '">' + (v ? "ON (Enabled)" : "OFF (Disabled)") + "</button>"
                     ) +
                     "</td></tr>"
                   ).join("") +
@@ -3428,13 +3456,13 @@ export function renderOpsDashboardHtml(rawPathname, nonce, publicWebOrigin, opti
       }
 
       function buildSignInHtml() {
-        return ${JSON.stringify(renderSignInCard(publicAssistantUrl))};
+        return ${JSON.stringify(renderRouteBody("/signin", "", "", publicAssistantUrl))};
       }
       function buildSignUpHtml() {
-        return ${JSON.stringify(renderSignUpCard(publicAssistantUrl))};
+        return ${JSON.stringify(renderRouteBody("/signup", "", "", publicAssistantUrl))};
       }
       function buildCallbackHtml() {
-        return ${JSON.stringify(renderSignInCallbackCard(publicAssistantUrl))};
+        return ${JSON.stringify(renderRouteBody("/signin/callback", "", "", publicAssistantUrl))};
       }
       function buildPreviewHtml(title, group) {
         return ${JSON.stringify(renderPreviewCard("__TITLE__", "__GROUP__"))}
@@ -3453,6 +3481,20 @@ export function renderOpsDashboardHtml(rawPathname, nonce, publicWebOrigin, opti
       }
 
       let lastCallbackOutcome = null;
+
+      // Anyone can put any text in the callback URL, so its parameters only select fixed wording.
+      const REAUTH_TEXT = "Single sign-on needs you to sign in again. Start again from the sign-in page.";
+      const PROVIDER_DOWN_TEXT = "Single sign-on is not available right now. Try again in a few minutes.";
+      const OAUTH_ERROR_TEXT = new Map([
+        ["access_denied", "Sign-in was cancelled or refused. Start again if you still want to sign in."],
+        ["login_required", REAUTH_TEXT],
+        ["interaction_required", REAUTH_TEXT],
+        ["account_selection_required", REAUTH_TEXT],
+        ["consent_required", REAUTH_TEXT],
+        ["invalid_grant", "This sign-in expired or was already used. Start again from the sign-in page."],
+        ["server_error", PROVIDER_DOWN_TEXT],
+        ["temporarily_unavailable", PROVIDER_DOWN_TEXT],
+      ]);
 
       // Only same-origin workspace paths are honoured as a post-sign-in destination.
       function readSafeNextPath() {
@@ -3686,7 +3728,7 @@ export function renderOpsDashboardHtml(rawPathname, nonce, publicWebOrigin, opti
             if (err) {
               lastCallbackOutcome = {
                 ok: false,
-                text: err + ": " + (params.get("error_description") || "the identity provider refused the request"),
+                text: OAUTH_ERROR_TEXT.get(err) || "Sign-in did not complete. Start again from the sign-in page.",
               };
             } else if (!code) {
               lastCallbackOutcome = {

@@ -43,6 +43,16 @@ test("the composer discloses AI use and accuracy limits", async ({ page }) => {
   await expect(page.locator("#active-conv-title")).toBeHidden();
 });
 
+test("English labels on an Arabic answer are marked as English", async ({ page }) => {
+  await page.goto("/ar");
+  const composer = page.locator("#ssra-chat-input");
+  await composer.fill("Synthetic public guidance question");
+  await composer.press("Enter");
+  const reply = page.locator("article.message-row-assistant:not([aria-busy])").last();
+  await expect(reply.locator(".turn-meta-bar")).toHaveAttribute("lang", "en", { timeout: 20_000 });
+  await expect(reply.locator(".turn-actions")).toHaveAttribute("lang", "en");
+});
+
 test("people on shared devices can stop saving conversations", async ({ page }) => {
   await page.goto("/en");
   await page.getByRole("button", { name: "Settings & Privacy" }).click();

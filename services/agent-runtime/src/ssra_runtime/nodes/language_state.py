@@ -62,14 +62,14 @@ _STATUTORY_TOKEN_RE = re.compile(
 # South Sudan vernacular (`pga`, `ar`, `din`, `nus`, `bfa`, `zne`, `shk`) -> canonical English routing concept map
 _VERNACULAR_TO_CANONICAL_EN: tuple[tuple[tuple[str, ...], str, str], ...] = (
     # Juba Arabic (`pga`)
-    (("dariba ta mahiya", "gurush ta mahiya"), "pga", "calculate paye salary tax"),
+    (("dariba ta mahiya", "gurush ta mahiya"), "pga", "paye salary tax"),
     (("shahada ta imtisal", "imtisal"), "pga", "tax compliance certificate tcc"),
     (
         ("tasjil", "ragam daribi", "namba ta dariba"),
         "pga",
         "register tin taxpayer identification number",
     ),
-    (("gamarik", "bidaa"), "pga", "customs duties tariff declaration"),
+    (("gamarik", "bidaa"), "pga", "customs duties tariff"),
     (
         (
             "hisab bita'i",
@@ -83,25 +83,25 @@ _VERNACULAR_TO_CANONICAL_EN: tuple[tuple[tuple[str, ...], str, str], ...] = (
         "check my tax balance",
     ),
     # Arabic (`ar`)
-    (("ضريبة الدخل", "ضريبة المرتبات"), "ar", "calculate paye salary tax"),
+    (("ضريبة الدخل", "ضريبة المرتبات"), "ar", "paye salary tax"),
     (("شهادة الامتثال",), "ar", "tax compliance certificate tcc"),
     (
         ("الرقم الضريبي", "الرقم التعريفي الضريبي", "تسجيل"),
         "ar",
         "register tin taxpayer identification number",
     ),
-    (("الجمارك", "التعريفة"), "ar", "customs duties tariff declaration"),
+    (("الجمارك", "التعريفة"), "ar", "customs duties tariff"),
     # Dinka (`din`)
     (("namba de ajul wëu",), "din", "register tin taxpayer identification number"),
     (("waraga de cuɔk de wëu",), "din", "tax compliance certificate tcc"),
-    (("ajul de ariöp de luɔi",), "din", "calculate paye salary tax"),
+    (("ajul de ariöp de luɔi",), "din", "paye salary tax"),
     (("ajul de rïöök de ɣɔɔc",), "din", "business profit tax bpt"),
     (("ajul määc në cök",), "din", "withholding tax wht"),
     (("ajul", "wëu", "bɛ̈ŋic"), "din", "south sudan tax procedures and official e-tax bank payment"),
     # Nuer (`nus`)
     (("namba juäärä yiööth",), "nus", "register tin taxpayer identification number"),
     (("waraga cuɔk yiööth",), "nus", "tax compliance certificate tcc"),
-    (("yiööth luɔi",), "nus", "calculate paye salary tax"),
+    (("yiööth luɔi",), "nus", "paye salary tax"),
     (
         ("yiööth", "juäärä", "cuɔl"),
         "nus",

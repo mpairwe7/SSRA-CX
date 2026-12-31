@@ -5,7 +5,7 @@ Enforces:
    - Zero commercial cloud LLM API keys (`OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GEMINI_API_KEY`, etc.) in environment (logs variable names only, never secret values).
    - `HF_HUB_OFFLINE=1` active for local HuggingFace weight loading.
    - All configured inference/vector endpoints (`SSRA_VLLM_SUNFLOWER_URL`, `SSRA_VLLM_REASONER_URL`, `SSRA_ORPHEUS_TTS_URL`, `SSRA_QDRANT_URL`) resolve strictly to localhost, loopback, RFC 1918 private IPs, or single-label Docker Compose service names.
-2. Production Safety Gate (`SSRA_ENV=production` / `APP_ENV=production`):
+2. Production Safety Gate (any `SSRA_RUNTIME_MODE` but `reference`, or a non-development `SSRA_ENV` / `APP_ENV`):
    - Rejects default development HMAC secrets (`ssra-dev-hmac-key`, `dev-insecure-change-me`).
    - Rejects `LLM_TRUST_REMOTE_CODE=true` and `STORE_RAW_PROMPTS=true`.
    - Rejects world-writable (`S_IWOTH`) audit/flag storage directories.
@@ -21,7 +21,10 @@ import stat
 from collections.abc import Mapping
 from urllib.parse import urlparse
 
+from cryptography.exceptions import UnsupportedAlgorithm
+from cryptography.hazmat.primitives.serialization import load_pem_private_key
 from ssra_core import McpErrorCode, SSRAError
+from ssra_core.deployment import RuntimeMode
 
 COMMERCIAL_CLOUD_KEY_ENV_VARS: tuple[str, ...] = (
     "OPENAI_API_KEY",
@@ -38,6 +41,7 @@ COMMERCIAL_CLOUD_KEY_ENV_VARS: tuple[str, ...] = (
     "AWS_SECRET_ACCESS_KEY",
     "GOOGLE_APPLICATION_CREDENTIALS",
     "CF_AIG_TOKEN",
+    "TYPESAFE_API_KEY",
     "CLOUDFLARE_API_TOKEN",
 )
 
@@ -53,6 +57,8 @@ SOVEREIGN_ENDPOINT_ENV_VARS: tuple[str, ...] = (
     "REASONER_BASE_URL",
     "SSRA_LLM_GATEWAY_URL",
     "SSRA_LLM_UPSTREAM_URL",
+    "SSRA_DECISION_GATEWAY_URL",
+    "SSRA_DECISION_UPSTREAM_URL",
     "KEYCLOAK_URL",
     "OTEL_EXPORTER_OTLP_ENDPOINT",
 )
@@ -86,6 +92,20 @@ DEV_RUNTIME_ENVS: frozenset[str] = frozenset({"local", "dev", "development", "te
 MIN_PRODUCTION_SECRET_CHARS = 32
 
 
+def is_non_development(env: Mapping[str, str] | None = None) -> bool:
+    """Return True unless the deployment says it is a development or reference one.
+
+    `SSRA_RUNTIME_MODE` alone is enough: a missing or unknown mode is production, so a deployment
+    that forgets a variable gets the strict checks and never the public development keys.
+    """
+    active_env = env if env is not None else os.environ
+    declared_env = (active_env.get("SSRA_ENV") or active_env.get("APP_ENV") or "").strip().lower()
+    if declared_env and declared_env not in DEV_RUNTIME_ENVS:
+        return True
+    runtime_mode = (active_env.get("SSRA_RUNTIME_MODE") or "").strip().lower()
+    return runtime_mode != RuntimeMode.REFERENCE.value
+
+
 def read_secret_file(path_value: str) -> str:
     cleaned = path_value.strip()
     if not cleaned:
@@ -95,6 +115,23 @@ def read_secret_file(path_value: str) -> str:
             return fh.read().strip()
     except (OSError, UnicodeDecodeError) as exc:
         raise RuntimeError(f"Configured secret file '{cleaned}' could not be read: {exc}") from exc
+
+
+def _is_private_key_pem(pem: str) -> bool:
+    try:
+        load_pem_private_key(pem.encode(), password=None)
+    except (ValueError, TypeError, UnsupportedAlgorithm):
+        return False
+    return True
+
+
+def metrics_scrape_token() -> str:
+    """Return the token that `/metrics` demands, or an empty string when none is configured."""
+    return (
+        (os.environ.get("SSRA_METRICS_TOKEN") or "").strip()
+        or read_secret_file(os.environ.get("SSRA_METRICS_TOKEN_FILE") or "")
+        or (os.environ.get("METRICS_TOKEN") or "").strip()
+    )
 
 
 def resolve_runtime_secret(
@@ -112,10 +149,7 @@ def resolve_runtime_secret(
         file_path = (active_env.get(file_env_var) or "").strip()
         if file_path:
             raw = read_secret_file(file_path)
-    runtime_env = (
-        (active_env.get("SSRA_ENV") or active_env.get("APP_ENV") or "development").strip().lower()
-    )
-    is_non_dev = runtime_env not in DEV_RUNTIME_ENVS
+    is_non_dev = is_non_development(active_env)
     if is_non_dev or force_required:
         if (
             not raw
@@ -205,9 +239,7 @@ def evaluate_sovereign_and_production_readiness(
     sovereign_mode = _truthy(active_env.get("SSRA_SOVEREIGN_MODE")) or _truthy(
         active_env.get("SOVEREIGN_MODE")
     )
-    is_prod = (
-        active_env.get("SSRA_ENV") or active_env.get("APP_ENV") or "development"
-    ).strip().lower() == "production"
+    is_prod = is_non_development(active_env)
     if sovereign_mode:
         for key_var in COMMERCIAL_CLOUD_KEY_ENV_VARS:
             if (active_env.get(key_var) or "").strip():
@@ -239,6 +271,7 @@ def evaluate_sovereign_and_production_readiness(
             "SSRA_TOKEN_EXCHANGE_SECRET",
             "SSRA_CHANNEL_WEBHOOK_SECRET",
             "SSRA_METRICS_TOKEN",
+            "SSRA_GATEWAY_INTERNAL_TOKEN",
         ):
             val = _read_env_or_file(active_env, sec_var)
             if (
@@ -259,9 +292,11 @@ def evaluate_sovereign_and_production_readiness(
             errors.append(
                 f"PRODUCTION_SAFETY: set OPENBAO_ADDR or a strong (>= {MIN_PRODUCTION_SECRET_CHARS} char) SSRA_OPENBAO_TRANSIT_KEY (or _FILE) in production."
             )
-        if not _read_env_or_file(active_env, "SSRA_OIDC_SIGNING_PRIVATE_KEY_PEM"):
+        if not _is_private_key_pem(
+            _read_env_or_file(active_env, "SSRA_OIDC_SIGNING_PRIVATE_KEY_PEM")
+        ):
             errors.append(
-                "PRODUCTION_SAFETY: SSRA_OIDC_SIGNING_PRIVATE_KEY_PEM must be configured in production."
+                "PRODUCTION_SAFETY: SSRA_OIDC_SIGNING_PRIVATE_KEY_PEM (or _FILE) must hold an unencrypted PEM private key in production."
             )
         if _truthy(active_env.get("LLM_TRUST_REMOTE_CODE")):
             errors.append(

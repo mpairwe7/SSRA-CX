@@ -1,0 +1,141 @@
+"""The shipped Compose files must give each Python service what its start-up check demands."""
+
+from __future__ import annotations
+
+import re
+from pathlib import Path
+from typing import Any
+
+import pytest
+import yaml
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+from cryptography.hazmat.primitives.serialization import Encoding, NoEncryption, PrivateFormat
+from ssra_security import evaluate_sovereign_and_production_readiness, resolve_runtime_secret
+
+_COMPOSE_DIR = Path(__file__).resolve().parents[3] / "infra" / "compose"
+_OPENBAO_AGENT = _COMPOSE_DIR.parent / "openbao" / "openbao-agent.hcl"
+_VARIABLE_RE = re.compile(r"\$\{\w+(?::-(?P<default>[^}]*))?\}")
+
+
+_PRIVATE_KEY_PEM = (
+    Ed25519PrivateKey.generate()
+    .private_bytes(Encoding.PEM, PrivateFormat.PKCS8, NoEncryption())
+    .decode()
+)
+
+
+def _service_env(service: str, *files: str) -> tuple[dict[str, str], set[str]]:
+    """Merge a service's `environment` and `secrets` as Compose does, with no host variable set."""
+    env: dict[str, str] = {}
+    secrets: set[str] = set()
+    declared: set[str] = set()
+    for name in files:
+        doc: dict[str, Any] = yaml.safe_load((_COMPOSE_DIR / name).read_text(encoding="utf-8"))
+        cfg = doc["services"].get(service, {})
+        for key, value in cfg.get("environment", {}).items():
+            env[key] = _VARIABLE_RE.sub(lambda m: m.group("default") or "", str(value))
+        secrets |= set(cfg.get("secrets", []))
+        declared |= set(doc.get("secrets", {}))
+    assert secrets <= declared, f"{service} mounts undeclared secrets: {secrets - declared}"
+    return env, secrets
+
+
+def _with_mounted_secrets(env: dict[str, str], secrets: set[str], root: Path) -> dict[str, str]:
+    mounted = dict(env)
+    for key, value in env.items():
+        name = value.removeprefix("/run/secrets/")
+        if value != name:
+            assert name in secrets, f"{key} points at {value}, which is not mounted"
+            secret = _PRIVATE_KEY_PEM if name.endswith("_pem") else f"{name}-{'s' * 32}\n"
+            (root / name).write_text(secret, encoding="utf-8")
+            mounted[key] = str(root / name)
+    return mounted
+
+
+@pytest.mark.parametrize("service", ["agentgateway", "agent-runtime"])
+def test_production_overlay_supplies_every_secret_the_readiness_check_demands(
+    service: str, tmp_path: Path
+) -> None:
+    env, secrets = _service_env(service, "docker-compose.yml", "docker-compose.prod.yml")
+    env = _with_mounted_secrets(env, secrets, tmp_path)
+    assert env["SSRA_RUNTIME_MODE"] == "production"
+    assert evaluate_sovereign_and_production_readiness(env) == []
+
+
+@pytest.mark.parametrize(
+    ("setting", "bad_value"),
+    [
+        ("SSRA_GATEWAY_INTERNAL_TOKEN", "x"),
+        ("SSRA_FLAG_HMAC_SECRET", "x"),
+        ("SSRA_OIDC_SIGNING_PRIVATE_KEY_PEM", "not a key " + "s" * 32),
+    ],
+)
+def test_production_does_not_start_with_an_unusable_secret(
+    setting: str, bad_value: str, tmp_path: Path
+) -> None:
+    env, secrets = _service_env("agentgateway", "docker-compose.yml", "docker-compose.prod.yml")
+    env = _with_mounted_secrets(env, secrets, tmp_path)
+    Path(env[f"{setting}_FILE"]).write_text(bad_value, encoding="utf-8")
+    errors = evaluate_sovereign_and_production_readiness(env)
+    assert len(errors) == 1
+    assert setting in errors[0]
+
+
+def _secret(env: dict[str, str], name: str) -> str:
+    return resolve_runtime_secret(env_var=name, file_env_var=f"{name}_FILE", env=env)
+
+
+def test_production_overlay_shares_one_token_between_the_gateway_and_its_caller(
+    tmp_path: Path,
+) -> None:
+    files = ("docker-compose.yml", "docker-compose.prod.yml")
+    tokens = {
+        _secret(
+            _with_mounted_secrets(*_service_env(service, *files), tmp_path),
+            "SSRA_GATEWAY_INTERNAL_TOKEN",
+        )
+        for service in ("agentgateway", "agent-runtime")
+    }
+    assert len(tokens) == 1
+
+
+def test_production_overlay_supplies_the_channel_webhook_secret(tmp_path: Path) -> None:
+    env, secrets = _service_env("channel-gateway", "docker-compose.yml", "docker-compose.prod.yml")
+    assert _secret(_with_mounted_secrets(env, secrets, tmp_path), "SSRA_CHANNEL_WEBHOOK_SECRET")
+
+
+def test_the_openbao_agent_renders_every_secret_file_the_production_overlay_mounts() -> None:
+    doc = yaml.safe_load((_COMPOSE_DIR / "docker-compose.prod.yml").read_text(encoding="utf-8"))
+    mounted = {
+        _VARIABLE_RE.sub(lambda m: m.group("default") or "", secret["file"])
+        for secret in doc["secrets"].values()
+    }
+    agent = _OPENBAO_AGENT.read_text(encoding="utf-8")
+    rendered = set(re.findall(r'(?:destination|path)\s*=\s*"(/run/ssra-secrets/[^"]+)"', agent))
+    assert mounted == rendered
+
+
+def test_production_overlay_leaves_no_service_in_reference_mode() -> None:
+    base = yaml.safe_load((_COMPOSE_DIR / "docker-compose.yml").read_text(encoding="utf-8"))
+    in_reference_mode = {
+        name
+        for name, cfg in base["services"].items()
+        if cfg.get("environment", {}).get("SSRA_RUNTIME_MODE") == "reference"
+    }
+    assert {"api", "agent-runtime", "frontend", "console"} <= in_reference_mode
+    for service in in_reference_mode:
+        env, _ = _service_env(service, "docker-compose.yml", "docker-compose.prod.yml")
+        assert env["SSRA_RUNTIME_MODE"] == "production", service
+
+
+@pytest.mark.parametrize("service", ["api", "agentgateway", "agent-runtime", "channel-gateway"])
+def test_base_stack_declares_reference_mode(service: str) -> None:
+    env, _ = _service_env(service, "docker-compose.yml")
+    assert evaluate_sovereign_and_production_readiness(env) == []
+
+
+def test_base_stack_passes_the_operators_gateway_token_to_both_ends() -> None:
+    doc = yaml.safe_load((_COMPOSE_DIR / "docker-compose.yml").read_text(encoding="utf-8"))
+    for service in ("agentgateway", "agent-runtime"):
+        value = doc["services"][service]["environment"]["SSRA_GATEWAY_INTERNAL_TOKEN"]
+        assert value == "${SSRA_GATEWAY_INTERNAL_TOKEN:-}"

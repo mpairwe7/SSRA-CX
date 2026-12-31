@@ -63,6 +63,39 @@ def test_ed25519_vc_issue_qr_roundtrip_and_offline_verification() -> None:
     assert res.valid_until_juba is not None and "+02:00" in res.valid_until_juba
 
 
+def test_only_the_canonical_text_of_a_signed_credential_is_accepted() -> None:
+    """Padding or junk added to the signature or the QR body must not still read as VALID."""
+    kp = generate_ed25519_issuer_keypair(
+        issuer="did:web:reference.ssra.local",
+        key_id="did:web:reference.ssra.local#key-2026-1",
+    )
+    registry = IssuerTrustRegistry.from_public_keys(
+        {(kp.issuer, kp.key_id): kp.public_key_bytes},
+        is_reference_trust_root=True,
+    )
+    now = _now()
+    env = issue_verifiable_credential(
+        credential_id="urn:ssra:vc:tcc-canonical",
+        credential_type=VcCredentialType.TCC,
+        issuer=kp.issuer,
+        key_id=kp.key_id,
+        private_key_bytes=kp.private_key_bytes,
+        valid_from=now - timedelta(days=1),
+        valid_until=now + timedelta(days=30),
+        credential_subject={"tcc_status": "VALID"},
+    )
+    for proof in (f"{env.proof_value}==", f"{env.proof_value}!", f"*{env.proof_value}"):
+        altered = env.model_copy(update={"proof_value": proof})
+        res = verify_verifiable_credential(altered, trust_registry=registry, now=now)
+        assert res.status == VcVerificationStatus.INVALID_SIGNATURE, proof
+
+    qr = encode_vc_qr_payload(env)
+    assert verify_vc_qr_payload(qr, trust_registry=registry, now=now).valid is True
+    for altered_qr in (f"{qr}!", f"{qr}====", f"{qr[:20]}*{qr[20:]}", f"{qr[:20]}****{qr[20:]}"):
+        res = verify_vc_qr_payload(altered_qr, trust_registry=registry, now=now)
+        assert res.status == VcVerificationStatus.INVALID_FORMAT, altered_qr
+
+
 def test_fail_closed_when_trust_root_unconfigured_or_issuer_untrusted() -> None:
     kp = generate_ed25519_issuer_keypair(
         issuer="did:web:reference.ssra.local",

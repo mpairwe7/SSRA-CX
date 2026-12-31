@@ -3,6 +3,8 @@ version: "3"
 env:
   PYTHONUNBUFFERED: "1"
   TZ: "UTC"
+  # The tools import the synthetic apps, which refuse to start without real secrets in any other mode.
+  SSRA_RUNTIME_MODE: reference
 
 tasks:
   default:

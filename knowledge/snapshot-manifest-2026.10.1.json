@@ -1,11 +1,12 @@
 {
   "approval_state": "PUBLISHED",
   "approved_by": "SSRA Legal & Policy Directorate (Seed Baseline \u2014 Subject to OQ-009 Sign-off)",
-  "attestation_hmac_sha256": "9b109c808413fd8c2ecfd9fa66096b4b280401947480f7de04a4a1684ccfa386",
-  "checksum_sha256": "7c976d27c0f73053d712ef097a0a05a282708074bbe25e7f8cc7534ebdff981c",
+  "attestation_hmac_sha256": "48933e6c410da9154773b4d487189dde6892de07dfe4e625d61459008b3e6cca",
+  "checksum_sha256": "5acb5f862fde1b378bf4b1425546490bf7d932eb11821c25a9189a612ac782d9",
   "counts": {
     "chunks": 35,
     "official_pdfs": 40,
+    "ontology_topics": 23,
     "sources": 16,
     "tax_facts": 58,
     "termbase_entries": 11
@@ -18,6 +19,12 @@
     "standard": "ISO/IEC 42001 Annex A.7 & EU AI Act Art. 10",
     "steganography_free_chunks": 35,
     "unique_chunk_ids": 35
+  },
+  "files_sha256": {
+    "ai/termbase/glossary.yaml": "39e744103e353398834c462e0d3e7a6cafb99292d88e388ab674e8c2a0909ee8",
+    "knowledge/corpus/seed-documents.json": "db0df765912a03900bdc0f31a3b50c522775c110328d9302c30f6de0d0e4093c",
+    "knowledge/ontology/tax-topics.jsonld": "39f67523db9059543a31a2ee8090bd5c87caf92c194630f9a4db9eb51816abb5",
+    "knowledge/sources.yaml": "5c4ff999488ca434b436fa38f4d741acfa2a110efced17283dba00c0b6fbee12"
   },
   "locales_covered": [
     "ar",

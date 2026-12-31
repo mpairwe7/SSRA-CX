@@ -7,14 +7,24 @@ to `Answer.numbers[]` AND to an approved tool artifact or cited TaxFact from the
 from __future__ import annotations
 
 import re
+import unicodedata
 from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
 from typing import Any
 
 from ssra_core import Answer
 
+from ssra_runtime.guardrails.figures import figures_in
+
 # Translate Eastern Arabic numerals (٠١٢٣٤٥٦٧٨٩) to Western digits for provenance checking
 _EASTERN_ARABIC_MAP = str.maketrans("٠١٢٣٤٥٦٧٨٩", "0123456789")
+
+# A list marker, a section number or a year is not a figure, but the same digits before a unit are:
+# "(45)% of pay", "Order 5000000 SSP", "by 2050 SSP".
+_NO_UNIT_NEXT = (
+    r"(?![\d%])(?!,\d)(?!\s*(?:%|(?:percent|per\s+cent|eur|gbp|kes|ugx|pounds?|dollars?|thousand"
+    r"|million|billion)\b|(?:ssp|usd)\b(?!\s*\d)))"
+)
 
 # Strip official URLs, UUIDs, ISO dates, section anchors, and masked TINs before scanning free-text numbers
 _SAFE_CONTEXT_PATTERNS: tuple[re.Pattern[str], ...] = (
@@ -32,12 +42,14 @@ _SAFE_CONTEXT_PATTERNS: tuple[re.Pattern[str], ...] = (
     ),
     re.compile(r"\+211(?:\s*\d{9}|•••••••\d{2}|\b)"),
     re.compile(r"\b918806493\b|\b912388318\b|\b919382390\b|\b917803637\b|\b921058043\b"),
-    re.compile(r"\(\d{1,2}\)"),  # Parenthesized list bullets e.g. (1), (2), (3), (4)
+    # Parenthesized list bullets e.g. (1), (2), (3), (4)
+    re.compile(rf"\(\d{{1,2}}\){_NO_UNIT_NEXT}", flags=re.IGNORECASE),
     re.compile(r"\b\d{4}-\d{2}(?:-\d{2})?\b"),
     re.compile(r"RSS/SSRA/[A-Z0-9/.\-\s]+VOL\.\s*II/\d+", flags=re.IGNORECASE),
     re.compile(
         r"\b(?:Parts?|Secs?|Sections?|Regulations?|Chapters?|Articles?|Orders?|Circulars?|Modules?|Slides?)"
-        r"\s*(?:No\.?\s*)?[0-9IVX]+(?:[.\-/][0-9A-Za-z()]+)*(?:\s*(?:,\s*and|,\s*or|to|and|,|-|–)\s*[0-9IVX]+(?:[.\-/][0-9A-Za-z()]+)*)*",
+        r"\s*(?:No\.?\s*)?[0-9IVX]+(?:[.\-/][0-9A-Za-z()]+)*+(?:\s*(?:,\s*and|,\s*or|to|and|,|-|–)\s*[0-9IVX]+(?:[.\-/][0-9A-Za-z()]+)*+)*"
+        + _NO_UNIT_NEXT,
         flags=re.IGNORECASE,
     ),
     re.compile(
@@ -47,7 +59,7 @@ _SAFE_CONTEXT_PATTERNS: tuple[re.Pattern[str], ...] = (
     re.compile(r"\b\d+-digit\b", flags=re.IGNORECASE),
     re.compile(r"\b10\+\s*persons\b", flags=re.IGNORECASE),
     re.compile(
-        r"\b(?:Category|Stage|Step|Form)\s+[0-9A-Z]+\b",
+        r"\b(?:Category|Stage|Step|Form)\s+[0-9A-Z]+\b" + _NO_UNIT_NEXT,
         flags=re.IGNORECASE,
     ),
     re.compile(r"\b(?:2\s+consecutive\s+years|6\s+years|8\s+stages)\b", flags=re.IGNORECASE),
@@ -64,7 +76,7 @@ _SAFE_CONTEXT_PATTERNS: tuple[re.Pattern[str], ...] = (
         r"\b(?:Act,?\s+|Order\s+|Regulations\s+|Ethics\s+|Policy\s+|R\.E\.\s+|by\s+|"
         r"January\s+|February\s+|March\s+|April\s+|May\s+|June\s+|"
         r"July\s+|August\s+|September\s+|October\s+|November\s+|December\s+|"
-        r"أكتوبر\s+|مارس\s+|لعام\s+|عام\s+|Maris\s+)\(?20\d{2}\)?\b",
+        r"أكتوبر\s+|مارس\s+|لعام\s+|عام\s+|Maris\s+)\(?20\d{2}\)?\b" + _NO_UNIT_NEXT,
         flags=re.IGNORECASE,
     ),
     re.compile(r"UTC\+0?2:00", flags=re.IGNORECASE),
@@ -140,7 +152,10 @@ def validate_numeric_provenance(
             declared_numbers[norm] = claim.source_ref
             declared_units.setdefault(norm, set()).add(claim.unit.value)
 
-    unverified: list[str] = []
+    # "½" and "²" are not decimal digits, so the token pattern below does not see them.
+    unverified: list[str] = [
+        ch for seg in answer.segments for ch in seg.text if unicodedata.category(ch) == "No"
+    ]
 
     # 1. Every declared NumericClaim must exist in the tool artifacts from this turn
     for norm_val, source_ref in declared_numbers.items():
@@ -200,20 +215,17 @@ def validate_numeric_provenance(
 
 
 def numbers_absent_from_evidence(text: str, *, evidence: list[str]) -> list[str]:
-    """Return numeric tokens in model-written *text* that do not occur in any *evidence* string.
+    """Return the figures in model-written *text* that no *evidence* string states with that unit.
+
+    A spelled-out number counts as a figure. This cannot detect two figures that both occur in the
+    evidence with the same unit and that the model swapped.
 
     Used before a model-composed answer is accepted: the model may restate a figure that is in
     the cited source, but it may never introduce one (Invariant 5).
     """
-    allowed: set[str] = set()
-    for chunk in evidence:
-        for token in _NUMBER_TOKEN_RE.findall(chunk.translate(_EASTERN_ARABIC_MAP)):
-            norm = _normalise_number_str(token)
-            if norm is not None:
-                allowed.add(norm)
-    missing: list[str] = []
-    for token in _NUMBER_TOKEN_RE.findall(text.translate(_EASTERN_ARABIC_MAP)):
-        norm = _normalise_number_str(token)
-        if norm is not None and norm not in allowed:
-            missing.append(token)
-    return missing
+    known = {figure for source in evidence for figure in figures_in(source)}
+    return [
+        f"{value} {unit}" if unit else value
+        for value, unit in figures_in(text)
+        if (value, unit) not in known
+    ]

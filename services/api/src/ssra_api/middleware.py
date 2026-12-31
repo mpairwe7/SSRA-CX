@@ -4,7 +4,8 @@ Enforces:
 1. W3C `traceparent` generation & propagation
 2. RFC 9112 §3.2 `Host` header validation and raw ASGI `scope["path"]` routing (`CVE-2026-48710` / `CVE-2026-54282`)
 3. Request payload size cap (`MAX_REQUEST_BODY_BYTES = 1_048_576`, `CVE-2026-54283`)
-4. IETF `Idempotency-Key` replay with SHA-256 request-body binding (`422` on mutated payload) and bounded FIFO cache
+4. IETF `Idempotency-Key` replay with SHA-256 request-body binding (`422` on mutated payload), `409` while the
+   original request is still running, and bounded FIFO cache
 5. Strong `ETag` / `If-None-Match` (`304 Not Modified`)
 6. Standard government HTTP security headers (`X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`)
 """
@@ -17,6 +18,7 @@ import os
 import re
 import time
 from collections.abc import Awaitable, Callable
+from contextlib import ExitStack
 
 from fastapi import FastAPI, Request, Response
 from fastapi.exceptions import RequestValidationError
@@ -86,6 +88,7 @@ def _problem_response(
     detail: str,
     instance: str,
     traceparent: str,
+    retry_after_seconds: int | None = None,
 ) -> Response:
     """Build an RFC 9457 application/problem+json HTTP error response with security headers."""
     body = json.dumps(
@@ -97,14 +100,17 @@ def _problem_response(
             "instance": instance,
             "code": code,
             "trace_id": traceparent,
-            "retriable": False,
+            "retriable": retry_after_seconds is not None,
         }
     ).encode("utf-8")
+    headers = {"traceparent": traceparent, **SECURITY_HEADERS}
+    if retry_after_seconds is not None:
+        headers["Retry-After"] = str(retry_after_seconds)
     return Response(
         content=body,
         status_code=status_code,
         media_type="application/problem+json",
-        headers={"traceparent": traceparent, **SECURITY_HEADERS},
+        headers=headers,
     )
 
 
@@ -112,6 +118,7 @@ def install_api_conventions_middleware(app: FastAPI) -> None:
     """Install API security, Host validation, bounded body streaming, Idempotency-Key, and ETag middleware."""
     install_logging("ssra-assist-api")
     idempotency_cache: dict[str, tuple[str, int, bytes, str]] = {}
+    idempotency_in_flight: set[str] = set()
 
     @app.exception_handler(RequestValidationError)
     async def validation_error_handler(request: Request, exc: RequestValidationError) -> Response:
@@ -135,10 +142,13 @@ def install_api_conventions_middleware(app: FastAPI) -> None:
         """Enforce RFC 9112 Host grammar, streaming body limits, caller-scoped idempotency, and ETag headers."""
         start_perf = time.perf_counter()
         raw_path = str(request.scope.get("path", "/"))
-        with bind_w3c_trace_context(
-            request.headers.get("traceparent"),
-            request_id=request.headers.get("x-request-id"),
-        ) as (traceparent, _trace_id, _span_id):
+        with (
+            ExitStack() as on_exit,
+            bind_w3c_trace_context(
+                request.headers.get("traceparent"),
+                request_id=request.headers.get("x-request-id"),
+            ) as (traceparent, _trace_id, _span_id),
+        ):
             # 1. Validate Host header per RFC 9112 §3.2 (CVE-2026-48710 & CVE-2026-54282)
             host_header = request.headers.get("host", "localhost")
             if not host_header or not _VALID_HOST_RE.match(host_header):
@@ -235,6 +245,18 @@ def install_api_conventions_middleware(app: FastAPI) -> None:
                             **base_sec_headers,
                         },
                     )
+                if cache_key in idempotency_in_flight:
+                    return _problem_response(
+                        status_code=409,
+                        code="IDEMPOTENCY_KEY_IN_FLIGHT",
+                        title="Request Still in Progress",
+                        detail="A request with this Idempotency-Key is still being processed; retry shortly.",
+                        instance=raw_path,
+                        traceparent=traceparent,
+                        retry_after_seconds=1,
+                    )
+                idempotency_in_flight.add(cache_key)
+                on_exit.callback(idempotency_in_flight.discard, cache_key)
 
             response = await call_next(request)
             elapsed_ms = (time.perf_counter() - start_perf) * 1000.0

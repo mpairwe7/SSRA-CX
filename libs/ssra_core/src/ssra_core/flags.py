@@ -20,6 +20,8 @@ from typing import Any
 
 import yaml
 
+from ssra_core.deployment import is_reference_mode
+
 _DEFAULT_FLAGS_FILE = Path(__file__).resolve().parents[4] / "ai" / "policies" / "feature-flags.yaml"
 _DEFAULT_SHARED_OVERRIDE_PATH = Path(
     os.environ.get(
@@ -192,6 +194,18 @@ def _parse_shared_override_rule(flag_name: str, value: object) -> FeatureFlagRul
     )
 
 
+def _configured_override_secret() -> str:
+    """Return `SSRA_FLAG_HMAC_SECRET`, or the content of the file `SSRA_FLAG_HMAC_SECRET_FILE` names."""
+    direct = os.environ.get("SSRA_FLAG_HMAC_SECRET", "").strip()
+    path = os.environ.get("SSRA_FLAG_HMAC_SECRET_FILE", "").strip()
+    if direct or not path:
+        return direct
+    try:
+        return Path(path).read_text(encoding="utf-8").strip()
+    except (OSError, UnicodeDecodeError):
+        return ""
+
+
 class FeatureFlagEngine:
     """Deterministic cohort and percentage feature-flag evaluator for SSRA Assist."""
 
@@ -237,6 +251,14 @@ class FeatureFlagEngine:
             )
             self._base_rules[str(f_name)] = rule
 
+    def _sign_overrides(self, canonical: bytes) -> str | None:
+        """Sign override content, or return None when no secret is configured outside reference mode.
+
+        The bucketing salt is published in the flag registry, so it can sign only synthetic state.
+        """
+        key = _configured_override_secret() or (self.salt if is_reference_mode() else "")
+        return hmac.new(key.encode("utf-8"), canonical, hashlib.sha256).hexdigest() if key else None
+
     def _sync_shared_overrides_from_disk(self) -> None:
         """Load content-addressed, HMAC-verified shared runtime overrides if present."""
         try:
@@ -272,8 +294,10 @@ class FeatureFlagEngine:
         except (TypeError, ValueError, OverflowError):
             self._overrides.clear()
             return
-        expected = hmac.new(self.salt.encode("utf-8"), canonical, hashlib.sha256).hexdigest()
-        if not hmac.compare_digest(sig, expected):
+        expected = self._sign_overrides(canonical)
+        if expected is None or not hmac.compare_digest(
+            sig.encode("utf-8"), expected.encode("ascii")
+        ):
             self._overrides.clear()
             return
 
@@ -290,12 +314,16 @@ class FeatureFlagEngine:
 
     def _persist_shared_overrides_to_disk(self) -> None:
         """Atomically persist HMAC-signed runtime overrides (`0o600` + `os.replace`) across local workers."""
-        self.shared_override_path.parent.mkdir(parents=True, exist_ok=True)
         overrides_dict = {k: asdict(v) for k, v in self._overrides.items()}
         canonical = json.dumps(overrides_dict, sort_keys=True, separators=(",", ":")).encode(
             "utf-8"
         )
-        sig = hmac.new(self.salt.encode("utf-8"), canonical, hashlib.sha256).hexdigest()
+        sig = self._sign_overrides(canonical)
+        if sig is None:
+            self._overrides.clear()
+            self._override_content_digest = None
+            raise RuntimeError("Set SSRA_FLAG_HMAC_SECRET to change feature flags at runtime")
+        self.shared_override_path.parent.mkdir(parents=True, exist_ok=True)
         envelope = {"overrides": overrides_dict, "hmac_sha256": sig}
         serialized_envelope = json.dumps(envelope, sort_keys=True)
         fd, tmp_name = tempfile.mkstemp(

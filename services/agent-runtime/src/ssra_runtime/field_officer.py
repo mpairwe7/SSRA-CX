@@ -17,7 +17,7 @@ from ssra_adapters import (
     MockBankPaymentReconciliationAdapter,
     MockEBorderAndExemptionAdapter,
 )
-from ssra_core import AuthLevel, LocaleCode, McpErrorCode, SSRAError
+from ssra_core import AuthLevel, LocaleCode, McpErrorCode, RequestModel, SSRAError
 from ssra_security import (
     HashChainedAuditLedger,
     IssuerTrustRegistry,
@@ -27,12 +27,11 @@ from ssra_security import (
 from ssra_runtime.tools import GovernedMcpGatewayClient
 
 
-class FieldOfficerAssistRequest(BaseModel):
+class FieldOfficerAssistRequest(RequestModel):
     model_config = ConfigDict(extra="forbid")
 
     officer_id: str = Field(min_length=3)
     office_code: str = "NIMULE_CUSTOMS"
-    auth_level: AuthLevel = AuthLevel.STAFF_PASSKEY
     task_type: str  # TARIFF_CHECK | VERIFY_CHANNEL | PAYE_CHECKLIST | COMPLIANCE_CHECKLIST | VERIFY_OFFLINE_VC | CHECK_EPERMIT | CHECK_EXEMPTION_NO_OBJECTION | RECONCILE_BANK_RECEIPT
     hs_code: str | None = None
     cif_value_usd: str | None = None
@@ -70,16 +69,28 @@ _ALLOWED_FIELD_OFFICER_TASKS = frozenset(
 )
 
 
+def _required(value: str | None, field: str) -> str:
+    if value is None or not value.strip():
+        raise SSRAError(
+            McpErrorCode.VALIDATION_FAILED,
+            f"This Field-Officer task needs '{field}'",
+            status_code=400,
+        )
+    return value.strip()
+
+
 def execute_field_officer_assist(
     req: FieldOfficerAssistRequest,
     *,
+    auth_level: AuthLevel,
     gateway: GovernedMcpGatewayClient,
     audit_ledger: HashChainedAuditLedger,
     vc_trust_registry: IssuerTrustRegistry | None = None,
     border_port: EBorderAndExemptionPort | None = None,
     reconciliation_port: BankPaymentReconciliationPort | None = None,
 ) -> FieldOfficerAssistResponse:
-    if req.auth_level != AuthLevel.STAFF_PASSKEY:
+    """Run one officer task. `auth_level` must come from a server-verified staff session."""
+    if auth_level != AuthLevel.STAFF_PASSKEY:
         raise SSRAError(
             McpErrorCode.NOT_AUTHORIZED,
             "Field-Officer Assist requires STAFF_PASSKEY authentication (WebAuthn passkey)",
@@ -94,38 +105,39 @@ def execute_field_officer_assist(
 
     official_portal = "https://etax.nra.gov.ss/"
     if req.task_type == "TARIFF_CHECK":
-        hs = req.hs_code or "8703.23"
-        cif = req.cif_value_usd or "10000"
+        hs = _required(req.hs_code, "hs_code")
+        cif = _required(req.cif_value_usd, "cif_value_usd")
         tariff_art = gateway.invoke_tool(
             server_name="customs",
             tool_name="lookup_tariff",
             arguments={"hs_code": hs},
-            auth_level=req.auth_level,
+            auth_level=auth_level,
             subject_ref=req.officer_id,
         )
         art = gateway.invoke_tool(
             server_name="customs",
             tool_name="estimate_duties",
             arguments={"hs_code": hs, "cif_value_usd": cif},
-            auth_level=req.auth_level,
+            auth_level=auth_level,
             subject_ref=req.officer_id,
         )
         sc = art.structured_content
         excise_pct = tariff_art.structured_content.get("excise_rate_percent", "0")
         guidance = (
-            f"HS {sc['hs_code']} (CIF {sc['cif_value_usd']} USD @ official BoSS rate "
-            f"{sc['boss_official_fx_rate_ssp_per_usd']} SSP/USD = {sc['customs_value_ssp']} SSP): "
+            f"Sample figures, not official rates: HS {sc['hs_code']} (CIF {sc['cif_value_usd']} USD "
+            f"@ {sc['boss_official_fx_rate_ssp_per_usd']} SSP/USD = {sc['customs_value_ssp']} SSP): "
             f"Duty rate {sc['duty_rate_percent']}%, excise rate {excise_pct}%, estimated duty {sc['estimated_duty_ssp']} SSP. "
+            f"Confirm the official tariff and exchange rate with SSRA Customs before you assess. "
             f"Collect strictly via e-Tax bank remittance (March 2026 cash-free directive)."
         )
         legal_ref = "Customs Service Act 2013 & Financial Act 2024/2025 Tariff Schedule"
     elif req.task_type == "VERIFY_CHANNEL":
-        cand = req.candidate_channel or "https://etax.nra.gov.ss/"
+        cand = _required(req.candidate_channel, "candidate_channel")
         art = gateway.invoke_tool(
             server_name="official-channels",
             tool_name="verify_payment_account",
             arguments={"account_or_portal": cand},
-            auth_level=req.auth_level,
+            auth_level=auth_level,
             subject_ref=req.officer_id,
         )
         sc = art.structured_content

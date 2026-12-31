@@ -7,6 +7,7 @@ Executes the 11-node deterministic shell in strict order:
 
 from __future__ import annotations
 
+import hashlib
 import os
 import re
 import threading
@@ -63,6 +64,7 @@ from ssra_runtime.nodes import (
 )
 from ssra_runtime.nodes.llm_compose import compose_mode
 from ssra_runtime.nodes.planner import MAX_WORKFLOW_STACK_DEPTH
+from ssra_runtime.nodes.understand import CALCULATION_SLOT_KEYS
 from ssra_runtime.replay import ConversationReplayStore, ReconstructedTurnRecord
 from ssra_runtime.schemas import PendingConfirmation, RuntimeTurnResponse, ToolArtifact
 from ssra_runtime.state import ConversationGraphState
@@ -72,15 +74,39 @@ from ssra_runtime.tools import GovernedMcpGatewayClient
 TURN_DEADLINE_SECONDS = 13.0
 
 _CARRYOVER_SLOT_KEYS: tuple[str, ...] = (
-    "amount_ssp",
-    "hs_code",
-    "cif_value_usd",
-    "wht_category",
+    *sorted(CALCULATION_SLOT_KEYS),
     "verification_mode",
     "office_code",
 )
 _SAFE_THREAD_ID_RE = re.compile(r"^[A-Za-z0-9_:-]{1,128}$")
 MAX_TRACKED_RUNTIME_THREADS: int = 2048
+
+
+class ThreadIdFilter:
+    """Remember thread ids in fixed memory (a Bloom filter).
+
+    It never forgets an id. It can claim to know a new one: about 1 in 100 after 400,000 ids. So use
+    it only where a wrong "yes" is safe, such as keeping a question inside the runtime.
+    """
+
+    _BITS = 1 << 22
+    _HASHES = 7
+
+    def __init__(self) -> None:
+        self._bits = bytearray(self._BITS // 8)
+
+    def _positions(self, thread_id: str) -> list[int]:
+        digest = hashlib.blake2b(thread_id.encode(), digest_size=4 * self._HASHES).digest()
+        return [
+            int.from_bytes(digest[i : i + 4], "big") % self._BITS for i in range(0, len(digest), 4)
+        ]
+
+    def add(self, thread_id: str) -> None:
+        for position in self._positions(thread_id):
+            self._bits[position // 8] |= 1 << (position % 8)
+
+    def __contains__(self, thread_id: str) -> bool:
+        return all(self._bits[p // 8] & (1 << (p % 8)) for p in self._positions(thread_id))
 
 
 def validate_safe_thread_id(thread_id: str) -> str:
@@ -188,6 +214,7 @@ class SSRAConversationRuntime:
         self._state_lock = threading.RLock()
         self._disabled_channels: set[ChannelName] = set()
         self._thread_subject_binding: dict[str, str] = {}
+        self._ever_bound = ThreadIdFilter()
         self._pending_by_thread: dict[str, tuple[PendingConfirmation, Intent | None, RiskTier]] = {}
         self._workflow_stack_by_thread: dict[str, list[dict[str, Any]]] = {}
         self._checkpoint_state_by_thread: dict[str, dict[str, Any]] = {}
@@ -362,17 +389,10 @@ class SSRAConversationRuntime:
                 **prev_slots,
                 **{k: cur_slots[k] for k in _CARRYOVER_SLOT_KEYS if k in cur_slots},
             }
-            if (
-                isinstance(cur_intent, Intent)
-                and cur_intent.intent
-                in (
-                    IntentName.CALCULATE_PAYE,
-                    IntentName.CALCULATE_WITHHOLDING,
-                )
-                and "hs_code" not in cur_slots
-            ):
-                next_prior_slots.pop("hs_code", None)
-                next_prior_slots.pop("cif_value_usd", None)
+            # These belong to one calculation, so they lapse when a turn does not use them.
+            for key in CALCULATION_SLOT_KEYS:
+                if key not in cur_slots:
+                    next_prior_slots.pop(key, None)
             next_prior_intent = (
                 cur_intent.intent.value
                 if isinstance(cur_intent, Intent)
@@ -418,8 +438,14 @@ class SSRAConversationRuntime:
                     f"Cross-subject thread hijacking blocked on thread '{safe_thread_id}' (ASI03)",
                     status_code=403,
                 )
+            is_anonymous = (
+                auth_level == AuthLevel.ANONYMOUS
+                and subject_ref is None
+                and safe_thread_id not in self._ever_bound
+            )
             if subject_ref is not None:
                 self._thread_subject_binding[safe_thread_id] = subject_ref
+                self._ever_bound.add(safe_thread_id)
                 self._evict_overflow_threads()
 
         text_parts = [p.value for p in event.data.parts if p.kind == "text"]
@@ -751,6 +777,7 @@ class SSRAConversationRuntime:
             "capabilities": capabilities,
             "auth_level": auth_level,
             "subject_ref": subject_ref,
+            "is_anonymous": is_anonymous,
             "raw_user_text": user_text,
             "slots": seed_slots,
             "workflow_stack": wf_stack_copy,

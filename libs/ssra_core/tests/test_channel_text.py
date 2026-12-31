@@ -52,6 +52,18 @@ def test_fit_text_drops_whole_sentences_and_never_ends_on_a_figure() -> None:
         assert figure in text
 
 
+def test_text_that_cannot_fit_leaves_only_the_words_around_it() -> None:
+    fitted = fit_text(
+        "Your PAYE is 25,000 SSP per month.",
+        fits=lambda _: False,
+        prefix="Estimate.",
+        suffix="Bye.",
+    )
+    assert fitted.text == "Estimate. ... Bye."
+    assert (fitted.kept_sentences, fitted.shortened_inside_sentence) == (0, True)
+    assert split_sentences("  ") == []
+
+
 def test_spoken_reply_frames_estimates_on_the_spoken_sentences() -> None:
     reply = "PAYE is 25,000 SSP. File by the 15th. Pay via bank. This is an estimate."
     spoken = compose_spoken_reply(reply, is_estimate=True)

@@ -51,6 +51,7 @@ def test_field_officer_offline_vc_epermit_exemption_and_bank_reconciliation() ->
             task_type="VERIFY_OFFLINE_VC",
             vc_qr_payload=qr,
         ),
+        auth_level=AuthLevel.STAFF_PASSKEY,
         gateway=gateway,
         audit_ledger=audit,
         vc_trust_registry=reg,
@@ -67,6 +68,7 @@ def test_field_officer_offline_vc_epermit_exemption_and_bank_reconciliation() ->
             task_type="VERIFY_OFFLINE_VC",
             vc_qr_payload=qr,
         ),
+        auth_level=AuthLevel.STAFF_PASSKEY,
         gateway=gateway,
         audit_ledger=audit,
     )
@@ -78,6 +80,7 @@ def test_field_officer_offline_vc_epermit_exemption_and_bank_reconciliation() ->
             task_type="VERIFY_OFFLINE_VC",
             vc_qr_payload="SSRAVC2:invalid_other",
         ),
+        auth_level=AuthLevel.STAFF_PASSKEY,
         gateway=gateway,
         audit_ledger=audit,
     )
@@ -95,6 +98,7 @@ def test_field_officer_offline_vc_epermit_exemption_and_bank_reconciliation() ->
             task_type="CHECK_EPERMIT",
             epermit_ref="EP-NIM-2026-0042",
         ),
+        auth_level=AuthLevel.STAFF_PASSKEY,
         gateway=gateway,
         audit_ledger=audit,
     )
@@ -109,6 +113,7 @@ def test_field_officer_offline_vc_epermit_exemption_and_bank_reconciliation() ->
             task_type="CHECK_EXEMPTION_NO_OBJECTION",
             mofp_certificate_ref="MOFP-EX-2026-102",
         ),
+        auth_level=AuthLevel.STAFF_PASSKEY,
         gateway=gateway,
         audit_ledger=audit,
     )
@@ -123,6 +128,7 @@ def test_field_officer_offline_vc_epermit_exemption_and_bank_reconciliation() ->
             task_type="RECONCILE_BANK_RECEIPT",
             payment_receipt_ref="CASH-ROADBLOCK-01",
         ),
+        auth_level=AuthLevel.STAFF_PASSKEY,
         gateway=gateway,
         audit_ledger=audit,
     )
@@ -133,11 +139,51 @@ def test_field_officer_offline_vc_epermit_exemption_and_bank_reconciliation() ->
         execute_field_officer_assist(
             FieldOfficerAssistRequest(
                 officer_id="off_nimule_01",
-                auth_level=AuthLevel.T1_TIN_BOUND,
                 task_type="CHECK_EPERMIT",
             ),
+            auth_level=AuthLevel.T1_TIN_BOUND,
             gateway=gateway,
             audit_ledger=audit,
         )
     assert exc_auth.value.status_code == 403
     assert audit.verify_integrity() is True
+
+
+@pytest.mark.parametrize(
+    ("task_type", "given", "missing"),
+    [
+        ("TARIFF_CHECK", {"cif_value_usd": "10000"}, "hs_code"),
+        ("TARIFF_CHECK", {"hs_code": "8703.23"}, "cif_value_usd"),
+        ("VERIFY_CHANNEL", {}, "candidate_channel"),
+    ],
+)
+def test_field_officer_task_never_fills_in_a_missing_input(
+    task_type: str, given: dict[str, str], missing: str
+) -> None:
+    with pytest.raises(SSRAError) as refused:
+        execute_field_officer_assist(
+            FieldOfficerAssistRequest.model_validate(
+                {"officer_id": "off_nimule_01", "task_type": task_type, **given}
+            ),
+            auth_level=AuthLevel.STAFF_PASSKEY,
+            gateway=GovernedMcpGatewayClient(),
+            audit_ledger=HashChainedAuditLedger(),
+        )
+    assert refused.value.status_code == 400
+    assert missing in refused.value.message
+
+
+def test_field_officer_tariff_check_says_the_figures_are_samples() -> None:
+    guidance = execute_field_officer_assist(
+        FieldOfficerAssistRequest(
+            officer_id="off_nimule_01",
+            task_type="TARIFF_CHECK",
+            hs_code="8703.23",
+            cif_value_usd="10000",
+        ),
+        auth_level=AuthLevel.STAFF_PASSKEY,
+        gateway=GovernedMcpGatewayClient(),
+        audit_ledger=HashChainedAuditLedger(),
+    ).cited_guidance
+    assert "not official rates" in guidance
+    assert "official BoSS rate" not in guidance

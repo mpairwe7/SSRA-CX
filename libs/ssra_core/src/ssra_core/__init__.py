@@ -109,6 +109,7 @@ from ssra_core.observability import (
     route_label_from_scope,
     turn_outcome,
 )
+from ssra_core.request_model import RequestModel, contains_nul, contains_unusable_text
 from ssra_core.resilience import (
     ChannelBulkhead,
     ChannelLatencySloEvaluation,
@@ -197,6 +198,7 @@ __all__ = [
     "Plan",
     "ProblemDetails",
     "RequestContextFilter",
+    "RequestModel",
     "RiskTier",
     "SSRAError",
     "StructuredJsonFormatter",
@@ -220,6 +222,8 @@ __all__ = [
     "compute_sms_segments",
     "configure_logging",
     "configure_structured_logging",
+    "contains_nul",
+    "contains_unusable_text",
     "count_sms_segments",
     "default_buckets",
     "ensure_w3c_traceparent",

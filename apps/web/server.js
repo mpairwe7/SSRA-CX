@@ -27,8 +27,10 @@ import {
   createDurableRevocationStore,
   createEd25519OidcKeyMaterial,
   createRegisteredUsersStore,
+  isReferenceMode,
   KEYCLOAK_CANONICAL_ISSUER,
   renderSessionHandoffHtml,
+  retryAfterHeader,
   timingSafeStringEqual,
   verifyBackchannelLogoutJwt,
 } from "../../packages/ui/server-auth.js";
@@ -734,9 +736,9 @@ function renderPwaShellHtml(locale, nonce) {
 
     /* Footer: no divider; the list fades out above it. */
     .rail-footer { display: flex; align-items: center; gap: 0.5rem; padding: 0.5rem 0.6rem max(0.7rem, env(safe-area-inset-bottom)) 0.75rem; }
-    .rail-auth { flex: 1; min-width: 0; display: flex; align-items: center; gap: 0.5rem; }
+    .rail-auth { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
     .rail-auth-btn {
-      flex: 1; min-width: 0; min-height: 36px; padding: 0 0.85rem; border-radius: 999px; border: 1px solid transparent;
+      flex: 1 1 auto; min-width: 0; min-height: 36px; padding: 0 0.85rem; border-radius: 999px; border: 1px solid transparent;
       font: inherit; font-size: 0.78rem; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer;
       transition: background-color 160ms ease, color 160ms ease, box-shadow 160ms ease;
     }
@@ -775,7 +777,7 @@ function renderPwaShellHtml(locale, nonce) {
     .lmv2-x:hover { background: var(--surface-2); color: var(--text-0); }
     .lmv2-list { padding: 8px; overflow-y: auto; flex: 1; min-height: 0; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; display: flex; flex-direction: column; gap: 2px; }
     .lmv2-group-label { padding: 8px 12px 4px; font-size: 0.75rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.06em; color: var(--text-3); }
-    .lmv2-opt { display: flex; width: 100%; min-height: 44px; align-items: center; justify-content: space-between; gap: 8px; padding: 9px 12px; border: none; border-radius: 8px; background: transparent; cursor: pointer; color: var(--text-0); font-family: inherit; text-align: start; }
+    .lmv2-opt { display: flex; flex-shrink: 0; width: 100%; min-height: 44px; align-items: center; justify-content: space-between; gap: 8px; padding: 9px 12px; border: none; border-radius: 8px; background: transparent; cursor: pointer; color: var(--text-0); font-family: inherit; text-align: start; }
     .lmv2-opt:hover { background: var(--surface-2); }
     .lmv2-opt[aria-checked="true"] { font-weight: 600; background: var(--surface-1); }
     .lmv2-opt .lmv2-check { color: var(--success); display: none; flex-shrink: 0; }
@@ -944,6 +946,11 @@ function renderPwaShellHtml(locale, nonce) {
     .attachment-meta { color: var(--text-2); font-size: 0.75rem; white-space: nowrap; }
     .attachment-act-btn { min-width: 28px; min-height: 28px; padding: 0 0.3rem; border-radius: 6px; border: 1px solid var(--border-1); background: var(--surface-2); color: var(--text-0); cursor: pointer; display: inline-flex; align-items: center; justify-content: center; }
     @media (pointer: coarse) { .attachment-act-btn { min-width: 44px; min-height: 44px; } }
+    @media (pointer: coarse), (max-width: 480px) {
+      .attachment-chip { display: flex; flex-wrap: wrap; width: 100%; }
+      .attachment-name { flex: 1 1 calc(100% - 2rem); max-width: none; white-space: normal; overflow-wrap: anywhere; }
+      .attachment-meta { flex: 1 1 5rem; min-width: 0; white-space: normal; }
+    }
     .composer-attachment-privacy { margin: 0; font-size: 0.75rem; color: var(--text-2); line-height: 1.35; }
     .addmenu-modal, .doc-modal, .camera-modal { max-width: 520px; width: 100%; max-height: min(86vh, 700px); background: var(--bg-1); border: 1px solid var(--border-2); border-radius: var(--radius-xl); padding: 1.15rem 1.25rem; box-shadow: var(--shadow-lg); display: flex; flex-direction: column; gap: 0.75rem; overflow-y: auto; text-align: start; }
     .addmenu-list { display: flex; flex-direction: column; gap: 0.45rem; }
@@ -1085,7 +1092,8 @@ function renderPwaShellHtml(locale, nonce) {
     .search-input { flex: 1; min-width: 0; width: 100%; padding: 14px 16px; border: none; background: transparent; color: var(--text-0); font: inherit; font-size: 1rem; outline: none; }
     .search-close-btn { width: 44px; height: 44px; flex-shrink: 0; border: none; border-radius: 8px; background: transparent; color: var(--text-1); cursor: pointer; display: inline-flex; align-items: center; justify-content: center; }
     .search-close-btn:hover { background: var(--surface-2); color: var(--text-0); }
-    .search-results { max-height: 320px; overflow-y: auto; padding: 8px; display: flex; flex-direction: column; gap: 4px; }
+    .search-results { max-height: 320px; overflow-y: auto; padding: 8px; }
+    .search-listbox { display: flex; flex-direction: column; gap: 4px; }
     .acct-pop-item {
       min-height: 44px; padding: 8px; border-radius: 7px; border: none; background: transparent;
       font-size: 0.78rem; font-family: inherit; cursor: pointer;
@@ -1202,7 +1210,7 @@ function renderPwaShellHtml(locale, nonce) {
     .confirm-modal-field { display: flex; flex-direction: column; gap: 0.35rem; font-size: 0.86rem; color: var(--text-1); }
     .confirm-modal-input { min-height: 44px; padding: 0.5rem 0.7rem; border-radius: var(--radius-sm); border: 1px solid var(--border-2); background: var(--surface-1); color: var(--text-0); font: inherit; font-size: 1rem; }
     .call-modal-title { margin: 0; color: var(--text-0); font-size: 1.25rem; }
-    .call-transcript-live { margin: 0; font-size: 0.9rem; color: var(--text-1); min-height: 2.5rem; }
+    .call-transcript-live { flex-shrink: 0; margin: 0; font-size: 0.9rem; color: var(--text-1); min-height: 2.5rem; }
     .call-prompts-row { display: flex; gap: 0.5rem; flex-wrap: wrap; justify-content: center; }
     .call-actions-row { display: flex; gap: 0.65rem; margin-top: 0.5rem; }
     .danger-outline-btn { background: rgba(251, 113, 133, 0.2); border-color: var(--danger); color: var(--danger); }
@@ -1393,7 +1401,7 @@ function renderPwaShellHtml(locale, nonce) {
           <div id="ssra-chat-messages" class="message-list" aria-label="Conversation messages"></div>
           <button type="button" id="scroll-to-latest-btn" class="scroll-to-latest is-hidden" aria-label="Scroll to latest response">${ICONS.chevronDown} <span id="scroll-latest-label">Latest</span></button>
         </div>
-        <div id="chat-announcer" class="sr-only" role="status" aria-live="polite" aria-atomic="true"></div>
+        <div id="chat-announcer" class="sr-only" lang="en" role="status" aria-live="polite" aria-atomic="true"></div>
 
         <!-- Floating Composer Dock -->
         <div class="composer-dock">
@@ -1456,7 +1464,7 @@ function renderPwaShellHtml(locale, nonce) {
             </div>
             <div class="composer-toolbar cmpv2-bar">
               <div class="composer-tools-left">
-                <span id="composer-hint" class="composer-hint" role="status" aria-live="polite"></span>
+                <span id="composer-hint" class="composer-hint" lang="en" dir="ltr" role="status" aria-live="polite"></span>
                 <span id="composer-keys-text" class="composer-keys">Enter to send · Shift+Enter for a new line · Ctrl+K to search</span>
               </div>
               <div class="composer-tools-right">
@@ -1481,7 +1489,7 @@ function renderPwaShellHtml(locale, nonce) {
             </button>
           </div>
         </div>
-        <p class="composer-disclosure" lang="en">SSRA Assist is an automated AI assistant and can make mistakes.</p>
+        <p class="composer-disclosure" lang="en" dir="ltr">SSRA Assist is an automated AI assistant and can make mistakes.</p>
       </main>
     </div>
   </div>
@@ -1510,12 +1518,12 @@ function renderPwaShellHtml(locale, nonce) {
         </div>
       </header>
       <div class="eyebrow-pill">${ICONS.mic} Voice input</div>
-      <h2 id="call-modal-title" class="call-modal-title" tabindex="-1">Speak or choose a sample question</h2>
-      <p id="call-transcript-live" class="call-transcript-live">Voice typing uses SSRA server speech recognition when available and falls back to your browser's speech recognition (English and Arabic; your browser may process audio outside SSRA) when server speech is offline. Do not speak or type a TIN, balance, or other private account details in this public chat.</p>
-      <p id="call-voice-status" class="call-transcript-live" role="status" aria-live="polite">Ready. Tap Start voice conversation for hands-free back-and-forth, or choose a sample question.</p>
+      <h2 id="call-modal-title" class="call-modal-title" lang="en" dir="ltr" tabindex="-1">Speak or choose a sample question</h2>
+      <p id="call-transcript-live" class="call-transcript-live" lang="en" dir="ltr">Voice typing uses SSRA server speech recognition when available and falls back to your browser's speech recognition (English and Arabic; your browser may process audio outside SSRA) when server speech is offline. Do not speak or type a TIN, balance, or other private account details in this public chat.</p>
+      <p id="call-voice-status" class="call-transcript-live" lang="en" dir="ltr" role="status" aria-live="polite">Ready. Tap Start voice conversation for hands-free back-and-forth, or choose a sample question.</p>
       <div class="call-thread-wrap">
         <div id="call-thread" class="call-thread" role="log" aria-label="Call transcript">
-          <p class="call-system-note">You are speaking with SSRA Assist, an automated AI assistant. It can make mistakes.</p>
+          <p class="call-system-note" lang="en" dir="ltr">You are speaking with SSRA Assist, an automated AI assistant. It can make mistakes.</p>
         </div>
         <button type="button" id="call-jump-btn" class="call-jump is-hidden">${ICONS.chevronDown} Jump to latest</button>
       </div>
@@ -1561,10 +1569,10 @@ function renderPwaShellHtml(locale, nonce) {
   <div id="search-modal-backdrop" class="modal-backdrop" role="dialog" aria-modal="true" aria-label="Search conversations">
     <div class="search-modal">
       <div class="search-head">
-        <input id="conv-search-input" class="search-input" type="text" aria-label="Search saved conversations" placeholder="Search saved conversations… (Esc to close)" autocomplete="off" />
+        <input id="conv-search-input" class="search-input" type="text" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="conv-search-listbox" aria-label="Search saved conversations" placeholder="Search saved conversations… (Esc to close)" autocomplete="off" />
         <button type="button" id="close-search-btn" class="search-close-btn" aria-label="Close search">${ICONS.close}</button>
       </div>
-      <div id="conv-search-results" class="search-results" role="group" aria-label="Search results"></div>
+      <div id="conv-search-results" class="search-results"></div>
     </div>
   </div>
 
@@ -2049,7 +2057,6 @@ function renderPwaShellHtml(locale, nonce) {
             lowDataMode: saved.lowDataMode ?? state.lowDataMode,
             autoNarrate: Boolean(saved.autoNarrate),
             saveHistory: saved.saveHistory !== false,
-            conversations: saved.conversations.filter((c) => !c.isAuthenticated),
           };
         }
       } catch {}
@@ -2071,50 +2078,204 @@ function renderPwaShellHtml(locale, nonce) {
       }
 
       // FE-G1: Zero-PII Shared-Device Storage Hygiene — never persist non-T0 or TIN-bearing turns to localStorage
+      const CURRENCY_BEFORE_RE = /(?:\\b(?:SSP|USD)|[$£€])\\s*(?:\\d{1,3}[\\s,])*$/i;
+      const CURRENCY_AFTER_RE = /^(?:[\\s,]\\d{3})*(?:\\.\\d+)?\\s*(?:(?:SSP|USD|pounds?|dollars?)\\b|[$£€]|جنيه|دولار)/i;
       function scrubPiiForStorage(text) {
-        return String(text || "")
+        const scrubbed = String(text || "")
           .replace(/[\\u0660-\\u0669\\u06f0-\\u06f9]/g, (c) => String(c.charCodeAt(0) & 15))
           .replace(/\\+?211[\\s-]?9\\d(?:[\\s-]?\\d){7}\\b|\\b09[12578](?:[\\s-]?\\d){7}\\b/g, "[REDACTED_PHONE]")
           .replace(/\\b(?:\\d{9,12}|\\d{3}[\\s-]\\d{3}[\\s-]?\\d{4})\\b/g, "[REDACTED_TIN]")
-          .replace(/\\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}\\b/g, (m) =>
-            m.toLowerCase() === "support@nra.gov.ss" ? m : "[REDACTED_EMAIL]",
-          );
+          // Money is grouped in threes too: keep round millions and numbers next to a currency.
+          .replace(/\\b\\d{3}[\\s-]\\d{3}[\\s-]?\\d{3}\\b/g, (m, at, whole) =>
+            !m.includes("-") &&
+            (/\\s000\\s?000$/.test(m) ||
+              CURRENCY_BEFORE_RE.test(whole.slice(Math.max(0, at - 24), at)) ||
+              CURRENCY_AFTER_RE.test(whole.slice(at + m.length, at + m.length + 24)))
+              ? m
+              : "[REDACTED_TIN]",
+          )
+          .replace(/\\b[RP]\\d{7,8}\\b/gi, "[REDACTED_ID]");
+        if (!scrubbed.includes("@")) return scrubbed;
+        // Bounded (RFC 5321 lengths) so a long run of letters cannot make the match quadratic.
+        return scrubbed.replace(/\\b[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9.-]{1,253}\\.[A-Za-z]{2,63}\\b/g, (m) =>
+          m.toLowerCase() === "support@nra.gov.ss" ? m : "[REDACTED_EMAIL]",
+        );
       }
+      function storableConversation(c) {
+        // A question is stored together with its answer. While the answer loads, only this tab has it,
+        // so another tab never sends the question back as one of its own turns.
+        const isPending = c.turns?.at(-1)?.meta?.kind === "pending";
+        const turns = isPending ? c.turns.slice(0, -2) : c.turns || [];
+        let at = 0;
+        return {
+          id: c.id,
+          title: scrubPiiForStorage(c.title),
+          pinned: Boolean(c.pinned),
+          isAuthenticated: false,
+          updatedAtMs: Number.isFinite(c.updatedAtMs) ? c.updatedAtMs : null,
+          turns: turns
+            .filter((t) => !t.meta?.tier || t.meta.tier === "T0")
+            .map((t, i) => {
+              // retry_text is the question as typed; it stays in this tab's memory only.
+              const { retry_text: _typed, ...meta } = t.meta || {};
+              // Turns saved by an earlier version have no pair. Their place gives the same one in every tab.
+              meta.pair ??= "old-" + i;
+              meta.at = at = meta.at ?? at;
+              // The payment check card repeats the number that the person asked about.
+              if (meta.ui_component?.props?.identifier) {
+                const { props } = meta.ui_component;
+                meta.ui_component = { ...meta.ui_component, props: { ...props, identifier: scrubPiiForStorage(props.identifier) } };
+              }
+              return { role: t.role, content: scrubPiiForStorage(t.content), spoken: Boolean(t.spoken), meta };
+            }),
+        };
+      }
+      const DELETED_KEPT_MS = 24 * 60 * 60 * 1000;
+      const MAX_DELETED_KEPT = 200;
+      function parseStoredChats(raw) {
+        let saved = null;
+        try {
+          saved = JSON.parse(raw || "null");
+        } catch {}
+        if (!saved || !Array.isArray(saved.conversations)) return { saveHistory: null, conversations: [], deleted: [] };
+        return {
+          saveHistory: saved.saveHistory !== false,
+          deleted: Object.entries(saved.deleted || {}).filter(([, at]) => at > Date.now() - DELETED_KEPT_MS),
+          conversations: saved.conversations.filter((c) => c?.id && !c.isAuthenticated).map(storableConversation),
+        };
+      }
+      // The store as this tab last read or wrote it.
+      let syncedRaw;
+      let syncedSaveHistory = state.saveHistory;
+      let syncedIds = new Set();
+      // When each conversation was deleted. An answer that is still loading in another tab must not
+      // bring its conversation back. The id opens the thread on the server, so only 48 of its 128
+      // random bits are kept, for a day.
+      const deletedAt = new Map();
+      const deletionMark = (id) => id.slice(0, "thr_web_".length + 12);
+      const isDeleted = (c) => deletedAt.has(deletionMark(c.id));
+      function deleteConversations(ids) {
+        for (const id of ids) deletedAt.set(deletionMark(id), Date.now());
+        state.conversations = state.conversations.filter((c) => !isDeleted(c));
+      }
+      function rememberStoredChats(raw, { saveHistory, conversations }) {
+        syncedRaw = raw;
+        syncedSaveHistory = saveHistory ?? syncedSaveHistory;
+        syncedIds = new Set(conversations.map((c) => c.id));
+      }
+      // Later than every version seen so far, also within one millisecond or after the clock was set back.
+      const nextVersion = (c) => Math.max(Date.now(), (c.updatedAtMs || 0) + 1);
+      const isAnswering = (c) => c.turns.at(-1)?.meta.kind === "pending";
+      // A question and its reply share a random "pair" and the version "at" which the reply came. Tabs
+      // can answer in one conversation at the same moment, so no copy replaces another: the result has
+      // every exchange of both, in the order of the replies, then the one that this tab waits for.
+      function mergeTurns(theirs, mine) {
+        const inFlight = isAnswering(mine) ? mine.turns.slice(-2) : [];
+        const settled = [...theirs.turns, ...mine.turns.slice(0, mine.turns.length - inFlight.length)];
+        // A question that was tried again keeps its pair, and only the latest attempt counts. Its reply
+        // may be missing here, because replies about a person's own case are not stored.
+        const latest = new Map();
+        for (const { meta } of settled) latest.set(meta.pair, Math.max(latest.get(meta.pair) ?? 0, meta.at));
+        const kept = new Map();
+        for (const turn of settled) if (turn.meta.at === latest.get(turn.meta.pair)) kept.set(turn.meta.pair + turn.role, turn);
+        return [...kept.values()]
+          .filter((turn) => turn.meta.pair !== inFlight[0]?.meta.pair)
+          .sort((a, b) => a.meta.at - b.meta.at)
+          .concat(inFlight);
+      }
+      // Bring other tabs' changes in, so that several open tabs never overwrite, erase or bring back
+      // each other's conversations. Existing objects are updated in place because an answer in flight or
+      // an open dialog still holds them.
+      function mergeStoredChats({ saving }) {
+        let raw = null;
+        try {
+          raw = localStorage.getItem(STORAGE_KEY);
+        } catch {}
+        if (raw === syncedRaw) return;
+        const stored = parseStoredChats(raw);
+        if (stored.saveHistory !== null && stored.saveHistory !== syncedSaveHistory) {
+          state.saveHistory = stored.saveHistory;
+        }
+        for (const [mark, at] of stored.deleted) deletedAt.set(mark, at);
+        const unseen = new Map(stored.conversations.filter((c) => !isDeleted(c)).map((c) => [c.id, c]));
+        const kept = state.conversations.filter((mine) => {
+          const theirs = unseen.get(mine.id);
+          unseen.delete(mine.id);
+          if (isDeleted(mine)) return false;
+          // A conversation that was in the store and is gone was deleted, or the browser was cleared. It
+          // must not come back on a shared device. With saving off, an empty store says nothing.
+          if (!theirs) return stored.saveHistory === false || !syncedIds.has(mine.id) || isAnswering(mine);
+          mine.turns = mergeTurns(theirs, mine);
+          const theirLead = (theirs.updatedAtMs || 0) - (mine.updatedAtMs || 0);
+          // A rename or a pin does not move updatedAtMs.
+          if (theirLead > 0 || (theirLead === 0 && !saving)) {
+            mine.updatedAtMs = theirs.updatedAtMs;
+            mine.pinned = theirs.pinned;
+            if (scrubPiiForStorage(mine.title) !== theirs.title) mine.title = theirs.title;
+          }
+          return true;
+        });
+        state.conversations = [...unseen.values(), ...kept];
+        if (!state.conversations.some((c) => c.id === state.activeId)) state.activeId = null;
+        rememberStoredChats(raw, stored);
+      }
+      // Two tabs that save at the same moment can write over each other. The tab whose exchange is
+      // missing from a stored conversation then saves again.
+      function isStoreMissingAnExchange() {
+        const stored = parseStoredChats(syncedRaw);
+        const idsOf = (c) => c.turns.map((t) => [c.id, t.meta.pair, t.role, t.meta.at].join());
+        const has = new Set(stored.conversations.flatMap(idsOf));
+        const known = new Set(stored.conversations.map((c) => c.id));
+        return state.conversations
+          .filter((c) => known.has(c.id))
+          .map(storableConversation)
+          .some((c) => idsOf(c).some((id) => !has.has(id)));
+      }
+      mergeStoredChats({ saving: false });
       function saveState() {
         try {
-          const publicOnlyConvs = state.conversations
-            .filter((c) => !c.isAuthenticated)
-            .slice(0, 25)
-            .map((c) => ({
-              id: c.id,
-              title: scrubPiiForStorage(c.title),
-              pinned: Boolean(c.pinned),
-              isAuthenticated: false,
-              updatedAtMs: Number.isFinite(c.updatedAtMs) ? c.updatedAtMs : null,
-              turns: (c.turns || [])
-                .filter((t) => (!t.meta?.tier || t.meta.tier === "T0") && t.meta?.kind !== "pending")
-                .map((t) => ({
-                  role: t.role,
-                  content: scrubPiiForStorage(t.content),
-                  spoken: Boolean(t.spoken),
-                  meta: t.meta,
-                })),
-            }));
-          localStorage.setItem(
-            STORAGE_KEY,
-            JSON.stringify({
-              locale: state.locale,
-              localeExplicit: Boolean(state.localeExplicit),
-              theme: state.themeChosen ? state.theme : null,
-              lowDataMode: state.lowDataMode,
-              autoNarrate: state.autoNarrate,
-              saveHistory: state.saveHistory,
-              conversations: state.saveHistory ? publicOnlyConvs : [],
-            }),
-          );
+          mergeStoredChats({ saving: true });
+          const saveHistory = state.saveHistory;
+          const conversations = saveHistory
+            ? state.conversations
+                .filter((c) => !c.isAuthenticated)
+                .sort((a, b) => (b.updatedAtMs || 0) - (a.updatedAtMs || 0))
+                .slice(0, 25)
+                .map(storableConversation)
+                .filter((c) => c.turns.length > 0)
+            : [];
+          const raw = JSON.stringify({
+            locale: state.locale,
+            localeExplicit: Boolean(state.localeExplicit),
+            theme: state.themeChosen ? state.theme : null,
+            lowDataMode: state.lowDataMode,
+            autoNarrate: state.autoNarrate,
+            saveHistory,
+            conversations,
+            deleted: Object.fromEntries([...deletedAt].slice(-MAX_DELETED_KEPT)),
+          });
+          localStorage.setItem(STORAGE_KEY, raw);
+          rememberStoredChats(raw, { saveHistory, conversations });
         } catch {}
         writeSharedTheme();
       }
+      function forgetConversations() {
+        // Learn every stored id first, so that none of them returns as another tab's new conversation.
+        mergeStoredChats({ saving: false });
+        deleteConversations(state.conversations.map((c) => c.id));
+        state.activeId = null;
+      }
+      window.addEventListener("storage", (e) => {
+        if (e.key !== null && e.key !== STORAGE_KEY) return;
+        const activeChat = () => JSON.stringify(state.conversations.find((c) => c.id === state.activeId) || null);
+        const before = activeChat();
+        mergeStoredChats({ saving: false });
+        if (isStoreMissingAnExchange()) saveState();
+        // renderApp scrolls to the latest turn, so run it only when the open conversation changed.
+        if (activeChat() === before) renderRail();
+        else renderApp();
+        if (state.settingsTab === "privacy" && settingsBackdrop?.classList.contains("open")) renderSettingsTabContent("privacy");
+      });
 
       function dispatchSwLogoutPurge() {
         try {
@@ -2182,8 +2343,7 @@ function renderPwaShellHtml(locale, nonce) {
             if (prevText) btn.textContent = prevText;
           }
           const errMsg = "Server sign-out did not complete. Please select Sign out again to retry.";
-          const announcer = document.getElementById("chat-announcer");
-          if (announcer) announcer.textContent = errMsg;
+          announce(errMsg);
           if (hintEl) hintEl.textContent = errMsg;
           return false;
         }
@@ -2195,6 +2355,7 @@ function renderPwaShellHtml(locale, nonce) {
           authSyncChannel?.postMessage({ type: "LOGOUT", reason: "self", ts: Date.now() });
         } catch {}
         dispatchSwLogoutPurge();
+        clearSignedInWork();
         signOutInFlight = false;
         if (btn) {
           btn.disabled = false;
@@ -2202,10 +2363,29 @@ function renderPwaShellHtml(locale, nonce) {
         }
         syncRailAuthButtons();
         const okMsg = "Signed out cleanly. Close this browser tab if you are on a shared device.";
-        const announcer = document.getElementById("chat-announcer");
-        if (announcer) announcer.textContent = okMsg;
+        announce(okMsg);
         if (hintEl) hintEl.textContent = okMsg;
         return true;
+      }
+
+      // ADR-011: the next person on a shared device must not see the last one's chat, draft or files.
+      function clearSignedInWork() {
+        leaveVoiceMode();
+        endVoiceTurn();
+        forgetConversations();
+        saveState();
+        if (input) input.value = "";
+        const callDraft = document.getElementById("call-text-input");
+        if (callDraft) callDraft.value = "";
+        lastHeardVoiceTranscript = "";
+        lastSpokenAssistantText = "";
+        pendingAttachments = [];
+        renderComposerAttachments();
+        callThreadEl?.querySelectorAll(":scope > :not(:first-child)").forEach((row) => row.remove());
+        syncComposerRows();
+        setVoiceStatus(callReadyText);
+        syncVoiceModalButtons();
+        renderApp();
       }
 
       function handleRemoteSessionChange(reason) {
@@ -2214,9 +2394,10 @@ function renderPwaShellHtml(locale, nonce) {
         dispatchSwLogoutPurge();
         syncRailAuthButtons();
         if (reason === "logout" && wasSignedIn) {
+          closeAllModals();
+          clearSignedInWork();
           const msg = "Your session ended in another browser tab.";
-          const announcer = document.getElementById("chat-announcer");
-          if (announcer) announcer.textContent = msg;
+          announce(msg);
           if (hintEl) hintEl.textContent = msg;
         }
       }
@@ -2493,9 +2674,9 @@ function renderPwaShellHtml(locale, nonce) {
         const menuThemeLabel = document.getElementById("header-menu-theme-label");
         if (menuThemeIcon) setSafeHtml(menuThemeIcon, iconHtml);
         if (menuThemeLabel) menuThemeLabel.textContent = "Theme: " + label;
-        saveState();
       }
       applyTheme(state.theme);
+      saveState();
       // A theme picked on another page or tab (e.g. the staff console) applies here too.
       window.addEventListener("storage", (e) => {
         if (e.key !== THEME_STORAGE_KEY) return;
@@ -2639,7 +2820,7 @@ function renderPwaShellHtml(locale, nonce) {
       }
 
       function renderTrustPills(meta) {
-        if (meta.kind === "failure") return '<div class="turn-meta-bar"><span class="meta-pill caution">' + ICONS.alertTriangle + " Not answered</span></div>";
+        if (meta.kind === "failure") return '<div class="turn-meta-bar" lang="en"><span class="meta-pill caution">' + ICONS.alertTriangle + " Not answered</span></div>";
         const count = Array.isArray(meta.citations) ? meta.citations.length : 0;
         const pills = [
           count > 0
@@ -2648,7 +2829,7 @@ function renderPwaShellHtml(locale, nonce) {
         ];
         if (meta.outcome_verified === false) pills.push('<span class="meta-pill caution">Not fully verified</span>');
         if (meta.is_estimate === true) pills.push('<span class="meta-pill">Estimate</span>');
-        return '<div class="turn-meta-bar">' + pills.join("") + "</div>";
+        return '<div class="turn-meta-bar" lang="en">' + pills.join("") + "</div>";
       }
 
       function safeMarkdownHref(rawHref) {
@@ -3144,6 +3325,8 @@ function renderPwaShellHtml(locale, nonce) {
         return blocksHtml.join("");
       }
 
+      // Failure and system messages exist only in English, whatever the page language (OQ-008).
+      const ENGLISH_ATTRS = ' lang="en" dir="ltr"';
       function renderTurnHtml(turn, index) {
         if (turn.role === "user") {
           const spokenDict = LOCALE_UI_STRINGS[state.locale] || LOCALE_UI_STRINGS.en;
@@ -3155,7 +3338,7 @@ function renderPwaShellHtml(locale, nonce) {
         const meta = turn.meta || {};
         if (meta.kind === "pending") {
           const grid = '<span class="lds-grid" aria-hidden="true">' + '<span class="lds-cell"></span>'.repeat(9) + "</span>";
-          return '<article class="message-row message-row-assistant" aria-label="SSRA Assist is replying" aria-busy="true"><div class="avatar assistant" aria-hidden="true">' + ICONS.ssraCrest + '</div><div class="bubble assistant"><div class="lds">' + grid + '<div class="turn-content-text">' + escapeHtml(turn.content) + "</div></div></div></article>";
+          return '<article class="message-row message-row-assistant" aria-label="SSRA Assist is replying" aria-busy="true"><div class="avatar assistant" aria-hidden="true">' + ICONS.ssraCrest + '</div><div class="bubble assistant"' + ENGLISH_ATTRS + '><div class="lds">' + grid + '<div class="turn-content-text">' + escapeHtml(turn.content) + "</div></div></div></article>";
         }
         const citationCount = Array.isArray(meta.citations) ? meta.citations.length : 0;
         const cleanCopy = cleanAnswerTextForCopy(turn.content);
@@ -3170,13 +3353,13 @@ function renderPwaShellHtml(locale, nonce) {
 
         return '<article class="message-row message-row-assistant" aria-label="SSRA Assist response">' +
           '<div class="avatar assistant" aria-hidden="true">' + ICONS.ssraCrest + "</div>" +
-          '<div class="bubble assistant">' +
+          '<div class="bubble assistant"' + (meta.kind === "failure" ? ENGLISH_ATTRS : "") + ">" +
             renderTrustPills(meta) +
             '<div class="turn-content-text">' + renderStructuredAnswerHtml(turn.content) + "</div>" +
             (meta.kind === "failure" ? "" : renderPublicCard(meta.ui_component, citationCount)) +
             (meta.needs_sign_in || meta.pending_confirmation ? cardHtml("Secure sign-in needed", "<p>" + escapeHtml(SIGN_IN_NOTICE) + "</p>") : "") +
             renderCitations(meta.citations) +
-            (actions ? '<div class="turn-actions">' + actions + "</div>" : "") +
+            (actions ? '<div class="turn-actions" lang="en">' + actions + "</div>" : "") +
           "</div>" +
         "</article>";
       }
@@ -3312,9 +3495,9 @@ function renderPwaShellHtml(locale, nonce) {
       window.addEventListener("resize", syncRailScrollFade, { passive: true });
 
       const newChatBtnEl = document.getElementById("new-chat-btn");
+      const DEFAULT_CHAT_HEADING = "SSRA Assist Conversation";
       let renderedRailHtml = null;
-      function renderApp() {
-        const activeConv = state.conversations.find((c) => c.id === state.activeId) || null;
+      function renderRail() {
         // Saving on this device is the quiet default (explained in Settings, Privacy tab); only the off state is called out.
         const deviceNote = document.getElementById("rail-device-note");
         if (deviceNote) {
@@ -3331,6 +3514,11 @@ function renderPwaShellHtml(locale, nonce) {
           }
           syncRailScrollFade();
         }
+      }
+      function renderApp() {
+        const activeConv = state.conversations.find((c) => c.id === state.activeId) || null;
+        const chatHeadingEl = document.getElementById("chat-view-heading");
+        renderRail();
         const menuClearBtn = document.getElementById("header-menu-clear-btn");
         if (menuClearBtn) menuClearBtn.disabled = !activeConv || activeConv.turns.length === 0;
         if (!activeConv || activeConv.turns.length === 0) {
@@ -3346,18 +3534,20 @@ function renderPwaShellHtml(locale, nonce) {
           }
           window.clearTimeout(prependTimer);
           renderedTranscript = { convId: null, turnHtml: [], offset: 0 };
+          // Hidden is not gone: a deleted or signed-out chat must leave the page too.
+          msgList?.replaceChildren();
+          if (chatHeadingEl) chatHeadingEl.textContent = DEFAULT_CHAT_HEADING;
         } else {
           landingView?.classList.add("is-hidden");
           chatView?.classList.remove("is-hidden");
           if (mainContentEl) mainContentEl.dataset.view = "chat";
           newChatBtnEl?.classList.remove("is-current");
           document.getElementById("scroll-to-latest-btn")?.classList.add("is-hidden");
-          const chatHeadingEl = document.getElementById("chat-view-heading");
           if (activeTitleEl) {
             const trimmedTitle = String(activeConv.title || "").trim();
             const hasCustomTitle = Boolean(trimmedTitle && !DEFAULT_NEW_CHAT_TITLES.has(trimmedTitle));
             activeTitleEl.textContent = hasCustomTitle ? trimmedTitle : "";
-            if (chatHeadingEl) chatHeadingEl.textContent = hasCustomTitle ? trimmedTitle : "SSRA Assist Conversation";
+            if (chatHeadingEl) chatHeadingEl.textContent = hasCustomTitle ? trimmedTitle : DEFAULT_CHAT_HEADING;
             if (hasCustomTitle) {
               activeTitleEl.setAttribute("title", trimmedTitle);
             } else {
@@ -3365,7 +3555,7 @@ function renderPwaShellHtml(locale, nonce) {
             }
             activeTitleEl.classList.toggle("is-hidden", !hasCustomTitle);
           } else if (chatHeadingEl) {
-            chatHeadingEl.textContent = "SSRA Assist Conversation";
+            chatHeadingEl.textContent = DEFAULT_CHAT_HEADING;
           }
           if (msgList) {
             renderTranscript(activeConv);
@@ -3442,6 +3632,23 @@ function renderPwaShellHtml(locale, nonce) {
         const list = VOICE_SPEAKERS_BY_LOCALE[loc] || VOICE_SPEAKERS_BY_LOCALE.en;
         const chosenId = selectedVoiceByLocale[loc];
         return list.find((s) => s.id === chosenId) || list[0];
+      }
+
+      // Stop the microphone, the reply being read and the answer in flight.
+      function endVoiceTurn() {
+        voiceTurnEpoch += 1;
+        voiceContinuousActive = false;
+        activeTurnAbortController?.abort();
+        stopActiveSpeechRecognition();
+        stopAssistantSpeechPlayback();
+        syncNarrationBar(false, "");
+      }
+      // Entering voice mode turned narration on, so every way of cancelling the mode turns it off.
+      function leaveVoiceMode() {
+        if (!voiceContinuousActive) return;
+        voiceContinuousActive = false;
+        state.autoNarrate = false;
+        saveState();
       }
 
       function speechUtterance(text) {
@@ -3599,9 +3806,10 @@ function renderPwaShellHtml(locale, nonce) {
       }
 
       const announcer = document.getElementById("chat-announcer");
-      function announce(message) {
+      function announce(message, lang = "en") {
         if (!announcer) return;
         announcer.textContent = "";
+        announcer.lang = lang;
         window.setTimeout(() => {
           announcer.textContent = message;
         }, 60);
@@ -3609,13 +3817,27 @@ function renderPwaShellHtml(locale, nonce) {
       function announceReply(reply) {
         const text = cleanAnswerTextForCopy(reply.content || "");
         const summary = text.length > 280 ? text.slice(0, 277) + "…" : text;
-        announce((reply.meta?.kind === "failure" ? "Not answered. " : "Answer received. ") + summary);
+        if (reply.meta?.kind === "failure") announce("Not answered. " + summary);
+        else announce("Answer received. " + summary, document.documentElement.lang);
       }
 
       function restoreDraft(text) {
         if (!input || input.value.trim()) return false;
         input.value = text;
+        syncComposerRows();
+        syncComposerRecordingUi();
         return true;
+      }
+
+      // One question at a time: while an answer loads, a new question is kept, never sent or dropped.
+      const STILL_ANSWERING = "An answer is still loading. ";
+      function tellStillAnswering(nextStep) {
+        showStatus(STILL_ANSWERING + nextStep);
+      }
+      // The composer hint is behind the open call dialog, which has its own status line.
+      function showStatus(message) {
+        if (callBackdrop?.classList.contains("open")) setVoiceStatus(message);
+        else if (hintEl) hintEl.textContent = message;
       }
 
       function joinDictatedText(base, spoken) {
@@ -3627,10 +3849,18 @@ function renderPwaShellHtml(locale, nonce) {
       }
 
       async function sendTurn(text, opts) {
-        if (activeTurnAbortController) return;
         const trimmed = String(text || "").trim();
         if (!trimmed) return;
+        if (activeTurnAbortController) {
+          tellStillAnswering(
+            restoreDraft(trimmed)
+              ? "Your question is in the message box. Send it when the answer arrives."
+              : "Send your question when the answer arrives.",
+          );
+          return;
+        }
         const fromVoiceLoop = Boolean(opts && opts.fromVoiceLoop);
+        if (hintEl && !fromVoiceLoop) hintEl.textContent = "";
         const isSpoken = Boolean(fromVoiceLoop || (opts && opts.spoken));
         const explicitSwitchTarget = detectExplicitLocaleSwitch(trimmed);
         if (!voiceContinuousActive && activeSpeechRec) {
@@ -3642,7 +3872,7 @@ function renderPwaShellHtml(locale, nonce) {
         if (!conv) {
           conv = {
             id: newThreadId(),
-            title: trimmed.slice(0, 48),
+            title: scrubPiiForStorage(trimmed).slice(0, 48),
             pinned: false,
             isAuthenticated: false,
             updatedAtMs: Date.now(),
@@ -3651,18 +3881,20 @@ function renderPwaShellHtml(locale, nonce) {
           state.conversations.unshift(conv);
           state.activeId = conv.id;
         }
-        conv.updatedAtMs = Date.now();
-        conv.turns.push({ role: "user", content: trimmed, spoken: isSpoken });
+        conv.updatedAtMs = nextVersion(conv);
+        const exchange = { pair: (opts && opts.pair) || newThreadId().slice(-12), at: conv.updatedAtMs };
+        const question = { role: "user", content: trimmed, spoken: isSpoken, meta: { ...exchange } };
+        conv.turns.push(question);
         if (callBackdrop?.classList.contains("open")) {
           appendCallCaption("caller", trimmed);
         }
 
         if (navigator.onLine === false) {
           const offline = computeOfflineResilienceAnswer(trimmed);
-          const offlineReply = { role: "assistant", content: offline.content, meta: offline.meta };
+          const offlineReply = { role: "assistant", content: offline.content, meta: { ...offline.meta, ...exchange } };
           conv.turns.push(offlineReply);
           if (callBackdrop?.classList.contains("open")) {
-            appendCallCaption("assistant", offline.content);
+            appendCallCaption("assistant", offline.content, true);
           }
           restoreDraft(trimmed);
           saveState();
@@ -3675,7 +3907,7 @@ function renderPwaShellHtml(locale, nonce) {
           return;
         }
 
-        conv.turns.push({ role: "assistant", content: "Preparing an answer…", meta: { tier: "T0", kind: "pending" } });
+        conv.turns.push({ role: "assistant", content: "Preparing an answer…", meta: { tier: "T0", kind: "pending", ...exchange } });
         renderApp();
         announce("Preparing an answer.");
 
@@ -3689,6 +3921,11 @@ function renderPwaShellHtml(locale, nonce) {
           subject_ref: null,
         };
 
+        // Read the store first: another tab's storage event can still be on its way.
+        const isStillOpen = () => {
+          mergeStoredChats({ saving: false });
+          return state.conversations.includes(conv);
+        };
         const controller = new AbortController();
         activeTurnAbortController = controller;
         voiceTurnEpoch += 1;
@@ -3715,6 +3952,8 @@ function renderPwaShellHtml(locale, nonce) {
               data = null;
             }
           }
+          // A deleted conversation's answer must not change the language, speak or show anything.
+          if (!isStillOpen()) return renderApp();
           const segments = Array.isArray(data?.answer?.segments) ? data.answer.segments : [];
           const replyText = segments.map((s) => (typeof s?.text === "string" ? s.text : "")).join(" ").trim();
           if (!res.ok) {
@@ -3767,6 +4006,15 @@ function renderPwaShellHtml(locale, nonce) {
           activeTurnAbortController = null;
           syncComposerRecordingUi();
         }
+        // The conversation was deleted, or its owner signed out, while the answer was loading.
+        if (!isStillOpen()) {
+          renderApp();
+          return;
+        }
+        conv.updatedAtMs = nextVersion(conv);
+        exchange.at = conv.updatedAtMs;
+        Object.assign(question.meta, exchange);
+        Object.assign(reply.meta, exchange);
         conv.turns[conv.turns.length - 1] = reply;
         if (fromVoiceLoop || voiceContinuousActive || callBackdrop?.classList.contains("open")) {
           lastSpokenAssistantText = cleanTextForSpeech(reply.content);
@@ -3774,12 +4022,16 @@ function renderPwaShellHtml(locale, nonce) {
         if (callBackdrop?.classList.contains("open")) {
           document.getElementById("call-repeat-btn")?.classList.remove("is-hidden");
           document.getElementById("call-more-detail-btn")?.classList.remove("is-hidden");
-          appendCallCaption("assistant", reply.content);
+          appendCallCaption("assistant", reply.content, reply.meta?.kind === "failure");
         }
-        if (reply.meta?.kind === "failure" && hintEl) {
-          hintEl.textContent = restoreDraft(trimmed)
-            ? "Not answered. Your message is back in the box."
-            : "Not answered.";
+        if (reply.meta?.kind === "failure") {
+          showStatus(
+            restoreDraft(trimmed) && !callBackdrop?.classList.contains("open")
+              ? "Not answered. Your message is back in the box."
+              : "Not answered.",
+          );
+        } else if (hintEl?.textContent.startsWith(STILL_ANSWERING)) {
+          showStatus("The answer arrived. You can send your question now.");
         }
         saveState();
         renderApp();
@@ -3806,7 +4058,7 @@ function renderPwaShellHtml(locale, nonce) {
       form?.addEventListener("submit", (e) => {
         e.preventDefault();
         if (activeTurnAbortController) {
-          activeTurnAbortController.abort();
+          tellStillAnswering("Send your question when it arrives, or select Stop first.");
           return;
         }
         const blockedAtts = pendingAttachments.filter((a) => a.status === "error");
@@ -3820,13 +4072,13 @@ function renderPwaShellHtml(locale, nonce) {
           input?.focus();
           return;
         }
-        if (pendingAttachments.length > 0 && hintEl) {
-          hintEl.textContent = "Local preflight only: attached files stay on your device and are not uploaded in public chat.";
-        }
         input.value = "";
         input.rows = 1;
         syncComposerRecordingUi();
         sendTurn(val);
+        if (pendingAttachments.length > 0 && hintEl) {
+          hintEl.textContent = "Local preflight only: attached files stay on your device and are not uploaded in public chat.";
+        }
       });
 
       // Grow the composer with its text, wrapped lines included, up to five lines; longer drafts scroll inside.
@@ -3916,7 +4168,7 @@ function renderPwaShellHtml(locale, nonce) {
             destructive: true,
           }).then((confirmed) => {
             if (confirmed !== true) return;
-            state.conversations = state.conversations.filter((x) => x.id !== cid);
+            deleteConversations([cid]);
             if (state.activeId === cid) state.activeId = state.conversations[0]?.id || null;
             saveState();
             renderApp();
@@ -3944,12 +4196,19 @@ function renderPwaShellHtml(locale, nonce) {
         if (retryBtn) {
           const conv = state.conversations.find((c) => c.id === state.activeId);
           const index = Number(retryBtn.getAttribute("data-retry-turn"));
-          const retryText = conv?.turns[index]?.meta?.retry_text;
-          if (!conv || !retryText || activeTurnAbortController || conv.turns[index - 1]?.role !== "user") return;
+          const { retry_text: retryText, pair } = conv?.turns[index]?.meta || {};
+          if (!conv || !retryText || conv.turns[index - 1]?.role !== "user") return;
+          if (activeTurnAbortController) {
+            tellStillAnswering("Try this question again when the answer arrives.");
+            return;
+          }
           conv.turns.splice(index - 1, 2);
-          if (input && input.value.trim() === retryText) input.value = "";
+          if (input && input.value.trim() === retryText) {
+            input.value = "";
+            syncComposerRows();
+          }
           input?.focus();
-          sendTurn(retryText);
+          sendTurn(retryText, { pair });
           return;
         }
         const speakBtn = e.target.closest("[data-speak]");
@@ -3970,8 +4229,10 @@ function renderPwaShellHtml(locale, nonce) {
         }
         const copyBtn = e.target.closest("[data-copy]");
         if (copyBtn) {
-          const showCopyResult = (copied) =>
+          const showCopyResult = (copied) => {
             setSafeHtml(copyBtn, copied ? ICONS.check + " Copied" : ICONS.alertTriangle + " Copy failed");
+            announce(copied ? "Answer copied." : "The answer was not copied.");
+          };
           if (!navigator.clipboard?.writeText) {
             showCopyResult(false);
             return;
@@ -3999,16 +4260,13 @@ function renderPwaShellHtml(locale, nonce) {
               locale: state.locale || "en",
             }),
           })
-            .then((res) => {
-              setSafeHtml(
-                csatBtn,
-                res.ok
-                  ? ICONS.check + " Feedback sent"
-                  : ICONS.alertTriangle + " Not sent · try again",
-              );
-            })
-            .catch(() => {
-              setSafeHtml(csatBtn, ICONS.alertTriangle + " Not sent · try again");
+            .then(
+              (res) => res.ok,
+              () => false,
+            )
+            .then((sent) => {
+              setSafeHtml(csatBtn, sent ? ICONS.check + " Feedback sent" : ICONS.alertTriangle + " Not sent · try again");
+              announce(sent ? "Feedback sent." : "Feedback was not sent. Try again.");
             })
             .finally(() => {
               csatBtn.disabled = false;
@@ -4341,6 +4599,7 @@ function renderPwaShellHtml(locale, nonce) {
         const next = state.theme === "dark" ? "light" : state.theme === "light" ? "high-contrast" : "dark";
         state.themeChosen = true;
         applyTheme(next);
+        saveState();
       });
       document.getElementById("header-menu-settings-btn")?.addEventListener("click", () => {
         setHeaderKebabMenu(false, false);
@@ -4356,7 +4615,7 @@ function renderPwaShellHtml(locale, nonce) {
           destructive: true,
         }).then((confirmed) => {
           if (confirmed !== true) return;
-          state.conversations = state.conversations.filter((x) => x.id !== state.activeId);
+          deleteConversations([state.activeId]);
           state.activeId = null;
           saveState();
           renderApp();
@@ -4395,11 +4654,7 @@ function renderPwaShellHtml(locale, nonce) {
             : "";
         txt.textContent = statusMsg;
         if (prevNetConnectionState !== null && prevNetConnectionState !== nextState) {
-          const announcer = document.getElementById("chat-announcer");
-          if (announcer) {
-            announcer.textContent =
-              statusMsg || dict.netStatusOnline || "Online";
-          }
+          announce(statusMsg || dict.netStatusOnline, uiLoc);
         }
         prevNetConnectionState = nextState;
       }
@@ -4502,15 +4757,19 @@ function renderPwaShellHtml(locale, nonce) {
         const matches = getSearchMatches();
         if (searchActiveIdx >= matches.length) searchActiveIdx = 0;
         let html = matches.map((c, idx) =>
-          '<button type="button" class="acct-pop-item' + (idx === searchActiveIdx ? " active" : "") + '" data-jump-conv="' + escapeHtml(c.id) + '" data-active="' + (idx === searchActiveIdx) + '"><span>' + ICONS.messageSquare + " " + escapeHtml(c.title) + '</span><span class="jump-open-tag">Open</span></button>'
+          '<button type="button" role="option" id="conv-search-opt-' + idx + '" aria-selected="' + (idx === searchActiveIdx) + '" class="acct-pop-item' + (idx === searchActiveIdx ? " active" : "") + '" data-jump-conv="' + escapeHtml(c.id) + '"><span>' + ICONS.messageSquare + " " + escapeHtml(c.title) + '</span><span class="jump-open-tag">Open</span></button>'
         ).join("");
+        if (html) html = '<div id="conv-search-listbox" class="search-listbox" role="listbox" aria-label="Search results">' + html + "</div>";
+        searchInput?.setAttribute("aria-expanded", String(matches.length > 0));
+        if (matches.length) searchInput?.setAttribute("aria-activedescendant", "conv-search-opt-" + searchActiveIdx);
+        else searchInput?.removeAttribute("aria-activedescendant");
         if (!matches.length && q) {
           html = '<p class="rail-empty-hint" role="status">No saved conversations match this search.</p>';
         } else if (!matches.length) {
           html = '<p class="rail-empty-hint" role="status">No saved conversations yet.</p>';
         }
         setSafeHtml(searchResults, html);
-        searchResults?.querySelector('[data-active="true"]')?.scrollIntoView({ block: "nearest" });
+        searchResults?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: "nearest" });
       }
       function openSearchModal() {
         if (searchInput) searchInput.value = "";
@@ -4796,6 +5055,7 @@ function renderPwaShellHtml(locale, nonce) {
           const choice = themeChoiceBtn.getAttribute("data-theme-choice") || "system";
           state.themeChosen = choice !== "system";
           applyTheme(choice === "system" ? systemTheme() : choice);
+          saveState();
           renderSettingsTabContent("general");
           settingsBackdrop?.querySelector('[data-theme-choice="' + choice + '"]')?.focus();
           return;
@@ -4886,8 +5146,7 @@ function renderPwaShellHtml(locale, nonce) {
             destructive: true,
           }).then((confirmed) => {
             if (confirmed !== true) return;
-            state.conversations = [];
-            state.activeId = null;
+            forgetConversations();
             dispatchSwLogoutPurge();
             saveState();
             renderApp();
@@ -4939,6 +5198,8 @@ function renderPwaShellHtml(locale, nonce) {
             callLangMenuEl.classList.add("is-hidden");
             callLangChipBtn?.setAttribute("aria-expanded", "false");
             callLangChipBtn?.focus();
+          } else if (openModal && openModal === callBackdrop) {
+            closeCallDialog();
           } else if (openModal) {
             closeTopModal();
           } else if (headerOptionsMenu?.classList.contains("open")) {
@@ -4948,8 +5209,10 @@ function renderPwaShellHtml(locale, nonce) {
             syncMobileRailA11y(true);
           } else if (activeSpeechRec || voiceContinuousActive) {
             e.preventDefault();
-            voiceContinuousActive = false;
+            leaveVoiceMode();
             stopActiveSpeechRecognition();
+            stopAssistantSpeechPlayback();
+            syncNarrationBar(false, "");
             syncVoiceModalButtons();
             setVoiceStatus("Voice recording cancelled.");
           } else if (assistantCurrentlySpeaking || !narrationBarEl?.classList.contains("is-hidden")) {
@@ -4963,6 +5226,7 @@ function renderPwaShellHtml(locale, nonce) {
 
       const callBackdrop = document.getElementById("call-modal-backdrop");
       const callVoiceStatusEl = document.getElementById("call-voice-status");
+      const callReadyText = callVoiceStatusEl?.textContent || "";
       const callListenBtn = document.getElementById("call-listen-btn");
       const callInterruptBtn = document.getElementById("call-interrupt-btn");
       const callStatusPillEl = document.getElementById("call-status-pill");
@@ -5009,7 +5273,11 @@ function renderPwaShellHtml(locale, nonce) {
         });
       }
 
-      function appendCallCaption(speaker, text) {
+      function markEnglish(el) {
+        el.lang = "en";
+        el.dir = "ltr";
+      }
+      function appendCallCaption(speaker, text, isEnglish) {
         if (!callThreadEl || !text) return;
         const row = document.createElement("div");
         if (speaker === "caller") {
@@ -5021,12 +5289,14 @@ function renderPwaShellHtml(locale, nonce) {
         } else if (speaker === "system") {
           const p = document.createElement("p");
           p.className = "call-system-note";
+          markEnglish(p);
           p.textContent = text;
           callThreadEl.appendChild(p);
         } else {
           row.className = "call-turn call-turn--agent";
           const s = document.createElement("div");
           s.className = "call-say";
+          if (isEnglish) markEnglish(s);
           const lines = String(text || "")
             .replace(/(?<=[:.!?؟؛;])\\s+(?=(?:\\((?:\\d{1,2}|[٠-٩]{1,2})\\)|(?:\\d{1,2}|[٠-٩]{1,2})[.)]|(?:Step|الخطوة|Khatwa|Dhöl|Dia|Daket|Di|Yoo)\\s+(?:\\d{1,2}|[٠-٩]{1,2})[:.)])\\s+\\S)/gi, "\\n")
             .split(/\\n+/)
@@ -5411,7 +5681,7 @@ function renderPwaShellHtml(locale, nonce) {
       });
 
       composerRecCancelBtn?.addEventListener("click", () => {
-        voiceContinuousActive = false;
+        leaveVoiceMode();
         lastHeardVoiceTranscript = "";
         const recTextEl = document.getElementById("composer-rec-text");
         if (recTextEl) recTextEl.textContent = "Listening…";
@@ -5613,6 +5883,10 @@ function renderPwaShellHtml(locale, nonce) {
           );
           return;
         }
+        if (activeTurnAbortController) {
+          tellStillAnswering("Request an officer when it arrives.");
+          return;
+        }
         if (callStatusPillEl) callStatusPillEl.setAttribute("data-status", "transferring");
         if (callStatusLabelEl) callStatusLabelEl.textContent = "Transferring · Officer handoff";
         callOfficerBtn.setAttribute("aria-label", "Request a callback instead");
@@ -5626,12 +5900,7 @@ function renderPwaShellHtml(locale, nonce) {
       });
 
       callHangupBtn?.addEventListener("click", () => {
-        voiceTurnEpoch += 1;
-        voiceContinuousActive = false;
-        if (activeTurnAbortController) activeTurnAbortController.abort();
-        stopActiveSpeechRecognition();
-        stopAssistantSpeechPlayback();
-        syncNarrationBar(false, "");
+        endVoiceTurn();
         resetOfficerBtnUi();
         document.getElementById("call-text-form")?.classList.add("is-hidden");
         const toggleBtn = document.getElementById("call-type-toggle-btn");
@@ -5671,6 +5940,10 @@ function renderPwaShellHtml(locale, nonce) {
 
       callMoreDetailBtn?.addEventListener("click", () => {
         if (callStatusPillEl?.getAttribute("data-status") === "ended") return;
+        if (activeTurnAbortController) {
+          tellStillAnswering("Ask for more detail when it arrives.");
+          return;
+        }
         sendTurn("Please provide more detail on the previous answer.", {
           fromVoiceLoop: voiceContinuousActive,
         });
@@ -5713,10 +5986,15 @@ function renderPwaShellHtml(locale, nonce) {
         e.preventDefault();
         const val = (callTextInput?.value || "").trim();
         if (!val) return;
+        if (activeTurnAbortController) {
+          tellStillAnswering("Your question is still in the box. Send it when the answer arrives.");
+          return;
+        }
         if (callTextInput) callTextInput.value = "";
         callTextForm.classList.add("is-hidden");
         callTypeToggleBtn?.classList.remove("is-active");
         callTypeToggleBtn?.setAttribute("aria-expanded", "false");
+        callTypeToggleBtn?.focus();
         sendTurn(val, { fromVoiceLoop: true });
       });
 
@@ -6308,8 +6586,7 @@ function renderPwaShellHtml(locale, nonce) {
       document.getElementById("open-call-btn")?.addEventListener("click", (e) => {
         if (voiceContinuousActive) {
           voiceTurnEpoch += 1;
-          voiceContinuousActive = false;
-          state.autoNarrate = false;
+          leaveVoiceMode();
           stopActiveSpeechRecognition();
           stopAssistantSpeechPlayback();
         }
@@ -6328,25 +6605,14 @@ function renderPwaShellHtml(locale, nonce) {
             .catch(() => {});
         }
       });
-      document.getElementById("close-call-btn")?.addEventListener("click", () => {
-        voiceTurnEpoch += 1;
-        voiceContinuousActive = false;
-        if (activeTurnAbortController) activeTurnAbortController.abort();
-        stopActiveSpeechRecognition();
-        stopAssistantSpeechPlayback();
+      function closeCallDialog() {
+        endVoiceTurn();
         closeAllModals();
         syncVoiceModalButtons();
-      });
+      }
+      document.getElementById("close-call-btn")?.addEventListener("click", closeCallDialog);
       callBackdrop?.addEventListener("click", (e) => {
-        if (e.target === callBackdrop) {
-          voiceTurnEpoch += 1;
-          voiceContinuousActive = false;
-          if (activeTurnAbortController) activeTurnAbortController.abort();
-          stopActiveSpeechRecognition();
-          stopAssistantSpeechPlayback();
-          closeAllModals();
-          syncVoiceModalButtons();
-        }
+        if (e.target === callBackdrop) closeCallDialog();
       });
       document.querySelectorAll(".call-sample-btn").forEach((btn) => {
         btn.addEventListener("click", () => {
@@ -6606,9 +6872,11 @@ function renderPwaShellHtml(locale, nonce) {
       async function handleAttachFiles(fileList) {
         if (!fileList || !fileList.length) return;
         const files = Array.from(fileList);
+        const alreadyListed = new Set(pendingAttachments.map((att) => att.id));
+        let limitNote = "";
         for (const f of files) {
           if (pendingAttachments.length >= MAX_ATTACHMENTS) {
-            if (hintEl) hintEl.textContent = "Up to 3 attachments allowed per turn.";
+            limitNote = "Up to 3 attachments allowed per turn.";
             break;
           }
           const safeName = sanitizeAttachmentName(f.name);
@@ -6738,6 +7006,10 @@ function renderPwaShellHtml(locale, nonce) {
           });
         }
         renderComposerAttachments();
+        const results = pendingAttachments
+          .filter((att) => !alreadyListed.has(att.id))
+          .map((att) => (att.status === "error" ? att.name + " was rejected: " + (att.error || "blocked") : att.name + " attached") + ".");
+        if (hintEl) hintEl.textContent = [...results, limitNote].filter(Boolean).join(" ");
       }
 
       function buildInspectionReceiptText(att) {
@@ -7905,6 +8177,19 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
+  // The identity provider below is synthetic (its seeded passwords are public), so it exists only
+  // in reference mode.
+  const isCredentialPost = method === "POST" && (pathname === "/signin" || pathname === "/signup");
+  if ((pathname.startsWith("/realms/ssra/") || isCredentialPost) && !isReferenceMode()) {
+    res.writeHead(503, {
+      "Content-Type": "application/json",
+      ...secHeaders,
+      "Cache-Control": "no-store",
+    });
+    res.end(method === "HEAD" ? undefined : JSON.stringify({ error: "SIGN_IN_UNAVAILABLE" }));
+    return;
+  }
+
   if (pathname.startsWith("/realms/ssra/")) {
     const secureReq = isHttpsRequest(req);
     const scheme = secureReq ? "https" : "http";
@@ -8050,7 +8335,7 @@ const server = http.createServer(async (req, res) => {
         let isNewRegistration = false;
 
         if (mode === "register") {
-          const regResult = KEYCLOAK_USERS_STORE.registerTaxpayer({
+          const regResult = await KEYCLOAK_USERS_STORE.registerTaxpayer({
             name: form.get("name") || "",
             email: form.get("email") || "",
             password: form.get("password") || "",
@@ -8060,7 +8345,11 @@ const server = http.createServer(async (req, res) => {
               req,
               res,
               regResult.status,
-              { "Content-Type": "text/html; charset=utf-8", ...noStoreHeaders },
+              {
+                "Content-Type": "text/html; charset=utf-8",
+                ...noStoreHeaders,
+                ...retryAfterHeader(regResult),
+              },
               renderKeycloakRealmAuthHtml({
                 nonce,
                 mode: "register",
@@ -8097,16 +8386,20 @@ const server = http.createServer(async (req, res) => {
           );
           return;
         } else {
-          const candidate = KEYCLOAK_USERS_STORE.verifyCredentials(
+          const signIn = await KEYCLOAK_USERS_STORE.verifyCredentials(
             form.get("username") || "",
             form.get("password") || "",
           );
-          if (!candidate) {
+          if (!signIn.ok) {
             sendBodyWithCompression(
               req,
               res,
-              401,
-              { "Content-Type": "text/html; charset=utf-8", ...noStoreHeaders },
+              signIn.status,
+              {
+                "Content-Type": "text/html; charset=utf-8",
+                ...noStoreHeaders,
+                ...retryAfterHeader(signIn),
+              },
               renderKeycloakRealmAuthHtml({
                 nonce,
                 mode: "signin",
@@ -8115,13 +8408,12 @@ const server = http.createServer(async (req, res) => {
                 codeChallenge,
                 state: stateParam,
                 oidcNonce,
-                errorMsg:
-                  "Invalid email/username or password. Verify your SSRA credentials or register a new taxpayer account.",
+                errorMsg: signIn.error,
               }),
             );
             return;
           }
-          resolvedAccount = candidate;
+          resolvedAccount = signIn.account;
         }
 
         const code = issueKeycloakAuthCode({
@@ -8240,8 +8532,7 @@ const server = http.createServer(async (req, res) => {
             : null;
         if (!record) {
           res.writeHead(303, {
-            Location:
-              "/signin/callback?error=invalid_grant&error_description=PKCE+S256+exchange+expired+or+already+consumed",
+            Location: "/signin/callback?error=invalid_grant",
             ...noStoreHeaders,
           });
           res.end();
@@ -8453,7 +8744,7 @@ const server = http.createServer(async (req, res) => {
       res,
       200,
       { "Content-Type": "text/html; charset=utf-8", ...secHeaders },
-      renderOpsDashboardHtml(pathname, nonce, "/en", { keycloakSsoEnabled: true }),
+      renderOpsDashboardHtml(pathname, nonce, "/en", { keycloakSsoEnabled: isReferenceMode() }),
     );
     return;
   }
@@ -8483,7 +8774,7 @@ const server = http.createServer(async (req, res) => {
       const rawBody = await readRequestBody(req);
       const form = new URLSearchParams(rawBody);
       if (pathname === "/signup") {
-        const regResult = KEYCLOAK_USERS_STORE.registerTaxpayer({
+        const regResult = await KEYCLOAK_USERS_STORE.registerTaxpayer({
           name: form.get("name") || "",
           email: form.get("email") || "",
           password: form.get("password") || form.get("new-password") || "",
@@ -8493,7 +8784,11 @@ const server = http.createServer(async (req, res) => {
             req,
             res,
             regResult.status,
-            { "Content-Type": "text/html; charset=utf-8", ...noStoreHeaders },
+            {
+              "Content-Type": "text/html; charset=utf-8",
+              ...noStoreHeaders,
+              ...retryAfterHeader(regResult),
+            },
             renderOpsDashboardHtml("/signup", nonce, "/en", {
               keycloakSsoEnabled: true,
               authError: regResult.error,
@@ -8525,25 +8820,29 @@ const server = http.createServer(async (req, res) => {
       }
 
       const requestedNext = sanitizeKcReturnTo(form.get("next"));
-      const account = KEYCLOAK_USERS_STORE.verifyCredentials(
+      const signIn = await KEYCLOAK_USERS_STORE.verifyCredentials(
         form.get("username") || form.get("email") || "",
         form.get("password") || "",
       );
-      if (!account) {
+      if (!signIn.ok) {
         sendBodyWithCompression(
           req,
           res,
-          401,
-          { "Content-Type": "text/html; charset=utf-8", ...noStoreHeaders },
+          signIn.status,
+          {
+            "Content-Type": "text/html; charset=utf-8",
+            ...noStoreHeaders,
+            ...retryAfterHeader(signIn),
+          },
           renderOpsDashboardHtml("/signin", nonce, "/en", {
             keycloakSsoEnabled: true,
             nextPath: requestedNext,
-            authError:
-              "Invalid email/username or password. Please verify your SSRA account credentials.",
+            authError: signIn.error,
           }),
         );
         return;
       }
+      const { account } = signIn;
       const tokens = mintKeycloakTokens(account, "ssra-staff-console", "");
       const targetPath = resolveKcTargetPathForRole(
         account.role,
@@ -8610,7 +8909,7 @@ const server = http.createServer(async (req, res) => {
         200,
         { "Content-Type": "text/html; charset=utf-8", ...secHeaders },
         renderOpsDashboardHtml(canonicalConsolePath, nonce, "/en", {
-          keycloakSsoEnabled: true,
+          keycloakSsoEnabled: isReferenceMode(),
           evalSummary: loadEvalSummaryFromRepo(),
         }),
       );
@@ -9075,9 +9374,15 @@ server.headersTimeout = 15_000;
 server.requestTimeout = 35_000;
 server.keepAliveTimeout = 5_000;
 
+// Inside Docker's 10 s stop grace, so an answer in flight can finish before SIGKILL.
+const SHUTDOWN_GRACE_MS = 9_000;
 function shutdownGracefully() {
-  server.closeIdleConnections?.();
-  const forceTimer = setTimeout(() => process.exit(0), 2_000);
+  // Kept-alive sockets become idle as their last answer ends; close them then, not 5 s later.
+  setInterval(() => server.closeIdleConnections(), 250).unref();
+  const forceTimer = setTimeout(() => {
+    process.stderr.write("ssra-web: forced exit with requests still open after 9 s\n");
+    process.exit(0);
+  }, SHUTDOWN_GRACE_MS);
   forceTimer.unref?.();
   server.close(() => process.exit(0));
 }
