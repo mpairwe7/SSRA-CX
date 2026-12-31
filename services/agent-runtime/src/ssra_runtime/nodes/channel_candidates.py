@@ -64,9 +64,17 @@ _OFFICIAL_CONTACT_RE = re.compile(
     r"(?:\s+(?:address|number|line|id|sender))?\b(?!\s+from\b)",
     re.IGNORECASE,
 )
-_REPORTS_A_MESSAGE_RE = re.compile(
-    r"\b(?:this|from|sent|came|told|tells?|sa(?:y|ys|id|ying)|ask\w*|wants?|me|my)\b", re.IGNORECASE
+# One plain question about a contact. Any other wording is treated as a message that was received.
+_CONTACT_QUESTION_RE = re.compile(
+    r"^\W*(?:is|are|what|which|where|how|do|does|can|give|tell|verify|confirm|check)\b[^.?!]*[.?!\s]*$",
+    re.IGNORECASE,
 )
+_REPORTS_A_MESSAGE_RE = re.compile(
+    r"\b(?:this|from|sent|came|told|tells?|sa(?:y|ys|id|ying)|ask\w*|wants?|needs?|demand\w*|request\w*"
+    r"|claim\w*|threat\w*|block\w*|pay\w*|owe\w*|send\w*|my)\b",
+    re.IGNORECASE,
+)
+_THIS_RE = re.compile(r"\bthis\b", re.IGNORECASE)
 _SENDER_CUE_RE = re.compile(
     rf"(?:\bsender\b(?:\s+(?:id|name|number)\b)*|{_RECEIVED_FROM})"
     r"[\s:]*(?:(?:is|from|named|called|the|an?)\b[\s:]*)*",
@@ -177,12 +185,21 @@ def find_channel_candidates(text: str) -> ChannelCandidates:
     has_contact |= take(_PHONE_OR_ACCOUNT_RE)
     take(_ACCOUNT_ID_RE)
 
-    if not _REPORTS_A_MESSAGE_RE.search(remaining):
+    if (
+        remaining.isascii()
+        and _CONTACT_QUESTION_RE.search(remaining)
+        and not _REPORTS_A_MESSAGE_RE.search(remaining)
+        and not _SENDER_CUE_RE.search(remaining)
+    ):
         remaining = _OFFICIAL_CONTACT_RE.sub(" ; ", remaining)
     if _RECEIVED_RE.search(remaining):
         has_contact = True
         found.append(UNVERIFIED_CONTACT)
     names = _sender_names(remaining)
+    if _THIS_RE.search(remaining) and any(_is_authority_name(name) for name in names):
+        # "The sender is SSRA, is this legitimate?" is about something the person received.
+        has_contact = True
+        found.append(UNVERIFIED_CONTACT)
     found.extend("SSRA" if _is_authority_name(name) else name for name in names)
     found.extend(
         token

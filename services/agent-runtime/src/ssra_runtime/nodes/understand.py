@@ -252,29 +252,48 @@ _SUSPICIOUS_MESSAGE_RE = re.compile(
     r"\b(?:sms|texts?|texted|messages?|msg|whatsapp|emails?|emailed|called|caller)\b.{0,60}"
     r"(?:\b(?:won|prize|lottery|click|unless\s+i\s+pay|send\s+(?:\w+\s+)?(?:money|cash))\b"
     r"|\b(?:ask|want|need|send|share|give)\w*\b.{0,20}\botp\b)"
+    r"|\b(?:they|he|she|someone|somebody|man|woman|officer|official|collector|agent|caller)\b.{0,30}"
+    r"\b(?:ask|want|need|request|demand|requir|send|share|give)\w*\b.{0,20}\b(?:otp|pin|password|passcode)\b"
+    r"|\b(?:called|texted|emailed|messaged)\s+me\b.{0,60}\b(?:otp|pin|password|passcode)\b"
 )
-# The person's own request for a new code. Words that report what somebody else said keep the warning.
+# A message that mentions somebody else or a demand keeps its warning, whatever else it says.
+_SOMEBODY_ELSE = (
+    r"they|them|he|him|she|her|someone|somebody|people|person|m[ae]n|wom[ae]n|guy|officers?|an\s+official"
+    r"|collectors?|agents?|callers?|company\s+called\s+me|ask(?:s|ed|ing)?|wants|needs|requir\w*|request\w*"
+    r"|demand\w*|claim\w*|told|tells?|sa(?:y|ys|id|ying)|threat\w*|shar(?:e|ed|ing)|won|prize|lottery"
+)
+_SOMEBODY_ELSE_RE = re.compile(rf"\b(?:{_SOMEBODY_ELSE})\b")
+# The person's own request for a new code.
 _CODE_NEVER_CAME_RE = re.compile(
     r"^(?:(?:hello|hi|please|sorry)[\s,.!]+)?"
     r"(?:i\b[^:]{0,30}\b(?:not|never|\w+n't)\s+(?:yet\s+)?(?:get|got|receiv\w+)\s+(?:\w+\s+){0,2}?(?:otp|code|sms|message)\b"
     r"|(?:(?:my|the)\s+)?(?:otp|code|sms|message)\b[^:]{0,30}"
     r"\b(?:not|never|\w+n't)\s+(?:yet\s+)?(?:get|got|receiv\w+|arriv\w+|come|came)\b)"
-    r"(?!.*(?::|\b(?:sa(?:y|ys|id|ying)|tells?|told|ask(?:s|ed|ing)?|wants?|needs|call(?:s|ed|er)?|texted|from"
-    r"|us|your)\b))"
+    rf"(?!.*(?::|\b(?:{_SOMEBODY_ELSE}|call(?:s|ed)?|texted|from|us|your)\b))"
 )
-# "My shop is called Prize Traders", "I emailed my return" and "where do I click" are the person's
-# own words about themselves, not about a message they received.
+# "My shop is called ..." and "I emailed my return" are the person's own words about themselves.
 _NOT_A_RECEIVED_MESSAGE_RE = re.compile(
     r"\b(?:compan(?:y|ies)|shop|store|business|firm|lottery|enterprise|organi[sz]ation|ngo|hotel"
-    r"|school|restaurant|app|website)\s+(?:is|was)\s+called\b"
+    r"|school|restaurant|app|website)\s+(?:is|was)\s+called\s+(?:\w+\s*){1,3}"
     r"|\b(?:my|our)\s+(?:company|shop|store|business|firm|enterprise|organi[sz]ation|ngo|hotel|school|restaurant)"
-    r"\s+called\b"
+    r"\s+called\s+(?:\w+\s*){1,3}"
     r"|\bi\s+(?:have\s+)?emailed\s+my\b"
 )
 # "What is the official SSRA phone number?" wants the contact details, not a check of a sender.
 _ASKS_FOR_A_CONTACT_RE = re.compile(
-    r"^\W*(?:what|which|where|how|is\s+there|do\s+you\s+have|give\s+me|tell\s+me)\b(?!.*\b(?:this|that|man|woman|person|someone|somebody|people|officers?|collectors?|agents?|callers?)\b)"
+    r"^\W*(?:what|which|where|how|is\s+there|do\s+you\s+have|give\s+me|tell\s+me)\b"
+    rf"(?!.*\b(?:this|that|{_SOMEBODY_ELSE})\b)"
 )
+
+
+def _is_suspicious_message(lower: str) -> bool:
+    """Recognise an unexpected offer or demand. In doubt the person gets the warning."""
+    if not _SUSPICIOUS_MESSAGE_RE.search(lower) or _CODE_NEVER_CAME_RE.search(lower):
+        return False
+    own_words = _NOT_A_RECEIVED_MESSAGE_RE.sub(" ", lower)
+    return bool(_SOMEBODY_ELSE_RE.search(own_words) or _SUSPICIOUS_MESSAGE_RE.search(own_words))
+
+
 _SCAM_REPORT_PHRASES: tuple[str, ...] = (
     "report a scam",
     "report scam",
@@ -477,10 +496,7 @@ def classify_intent_deterministic(
             "legitimate official portal",
             "official ssra government domain",
         )
-    ) or bool(
-        _SUSPICIOUS_MESSAGE_RE.search(_NOT_A_RECEIVED_MESSAGE_RE.sub(" ", lower))
-        and not _CODE_NEVER_CAME_RE.search(lower)
-    )
+    ) or _is_suspicious_message(lower)
     is_info_fee_or_receipt = any(
         k in lower
         for k in (
