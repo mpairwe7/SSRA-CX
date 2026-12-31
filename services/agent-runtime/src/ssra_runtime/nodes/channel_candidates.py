@@ -38,10 +38,10 @@ _DOMAIN_RE = re.compile(
     r"(?<![\w@/.-])((?:[^\s/$.?#()\[\]<>\"'“”,;:]{1,63}\.){1,126}[a-z\u0400-\u04ff]{2,}(?::[0-9A-Za-z]+)?(?:/\S*)?)",
     re.IGNORECASE,
 )
-# Only the whole name is official: "EVIL-TSA-ETAX-BANK" is somebody else's. So these list what may
-# stand beside it, and anything else makes it part of a longer name.
+# Only the whole word is official, apart from punctuation around it: "EVIL-TSA-ETAX-BANK" and
+# "TSA-ETAX-BANK:2" are other names.
 _TSA_ACCOUNT_RE = re.compile(
-    r"(?<![^\s\"'“”‘’(\[,،])TSA-ETAX-BANK(?![^\s\"'“”‘’)\].,;:?!،؛؟]|\.\w)", re.IGNORECASE
+    r"(?<!\S)[\"'“”‘’(\[]{0,4}(TSA-ETAX-BANK)[\"'“”‘’)\].,;:?!،؛؟]{0,8}(?!\S)", re.IGNORECASE
 )
 _NAME_WITH_TSA_ACCOUNT_RE = re.compile(r"\S{0,64}TSA-ETAX-BANK\S{0,64}", re.IGNORECASE)
 _NOT_AN_ACCOUNT_RE = re.compile(

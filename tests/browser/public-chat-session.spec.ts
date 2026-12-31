@@ -175,6 +175,8 @@ test("a conversation deleted in one tab stays deleted when another tab's answer 
   await composerOf(page).press("Enter");
   await expect(pendingOf(page)).toBeVisible();
   const answered = page.waitForResponse("**/api/turns");
+  const threadIds = (await stored(page)).raw.match(/thr_web_[0-9a-f]{32}/g) ?? [];
+  expect(threadIds).not.toEqual([]);
 
   await openPrivacySettings(other);
   await other.locator("#purge-local-btn").click();
@@ -186,7 +188,11 @@ test("a conversation deleted in one tab stays deleted when another tab's answer 
   await nextTheme(page);
   await nextTheme(other);
   await expect(railOf(other)).not.toContainText("Question to delete");
-  expect((await stored(page)).titles).toEqual([]);
+  const { raw, titles } = await stored(page);
+  expect(titles).toEqual([]);
+  // A thread id opens the conversation on the server, so none may stay on a shared device.
+  for (const id of threadIds) expect(raw).not.toContain(id);
+  expect(raw).not.toMatch(/thr_web_[0-9a-f]{13}/);
 });
 
 test("signing out clears the chat, the draft, the files and the answer in flight", async ({ page }) => {

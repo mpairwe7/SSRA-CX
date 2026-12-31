@@ -270,6 +270,10 @@ def test_a_refund_request_goes_to_an_officer(message: str) -> None:
         "TSA-ETAX-BANK-2",
         "TSA-ETAX-BANK.evil",
         "TSA-ETAX-BANK\u20132",
+        "TSA-ETAX-BANK:EVIL",
+        "TSA-ETAX-BANK,2",
+        "TSA-ETAX-BANK)-2",
+        "EVIL,TSA-ETAX-BANK",
     ],
 )
 def test_a_name_that_contains_the_official_account_is_not_official(name: str) -> None:
@@ -277,7 +281,9 @@ def test_a_name_that_contains_the_official_account_is_not_official(name: str) ->
     assert not _text(_ask(f"Is {name} an official SSRA payment account?")).startswith("OFFICIAL")
 
 
-@pytest.mark.parametrize("name", ["TSA-ETAX-BANK", "tsa-etax-bank", "'TSA-ETAX-BANK'"])
+@pytest.mark.parametrize(
+    "name", ["TSA-ETAX-BANK", "tsa-etax-bank", "'TSA-ETAX-BANK'", "(TSA-ETAX-BANK),"]
+)
 def test_the_official_account_name_alone_is_official(name: str) -> None:
     turn = _ask(f"Is {name} an official SSRA payment account?")
     assert _text(turn).startswith("OFFICIAL")

@@ -2122,15 +2122,17 @@ function renderPwaShellHtml(locale, nonce) {
             }),
         };
       }
+      const DELETED_KEPT_MS = 24 * 60 * 60 * 1000;
+      const MAX_DELETED_KEPT = 200;
       function parseStoredChats(raw) {
         let saved = null;
         try {
           saved = JSON.parse(raw || "null");
         } catch {}
-        if (!saved || !Array.isArray(saved.conversations)) return { saveHistory: null, conversations: [], deletedIds: [] };
+        if (!saved || !Array.isArray(saved.conversations)) return { saveHistory: null, conversations: [], deleted: [] };
         return {
           saveHistory: saved.saveHistory !== false,
-          deletedIds: Array.isArray(saved.deletedIds) ? saved.deletedIds.filter((id) => typeof id === "string") : [],
+          deleted: Object.entries(saved.deleted || {}).filter(([, at]) => at > Date.now() - DELETED_KEPT_MS),
           conversations: saved.conversations.filter((c) => c?.id && !c.isAuthenticated).map(storableConversation),
         };
       }
@@ -2138,13 +2140,15 @@ function renderPwaShellHtml(locale, nonce) {
       let syncedRaw;
       let syncedSaveHistory = state.saveHistory;
       let syncedVersions = new Map();
-      // The random ids of deleted conversations, oldest first. An answer that is still loading in
-      // another tab must not bring its conversation back.
-      const MAX_DELETED_IDS = 200;
-      const deletedIds = new Set();
+      // When each conversation was deleted. An answer that is still loading in another tab must not
+      // bring its conversation back. The id opens the thread on the server, so only 48 of its 128
+      // random bits are kept, for a day.
+      const deletedAt = new Map();
+      const deletionMark = (id) => id.slice(0, "thr_web_".length + 12);
+      const isDeleted = (c) => deletedAt.has(deletionMark(c.id));
       function deleteConversations(ids) {
-        for (const id of ids) deletedIds.add(id);
-        state.conversations = state.conversations.filter((c) => !deletedIds.has(c.id));
+        for (const id of ids) deletedAt.set(deletionMark(id), Date.now());
+        state.conversations = state.conversations.filter((c) => !isDeleted(c));
       }
       function rememberStoredChats(raw, { saveHistory, conversations }) {
         syncedRaw = raw;
@@ -2164,12 +2168,12 @@ function renderPwaShellHtml(locale, nonce) {
         if (stored.saveHistory !== null && stored.saveHistory !== syncedSaveHistory) {
           state.saveHistory = stored.saveHistory;
         }
-        for (const id of stored.deletedIds) deletedIds.add(id);
-        const unseen = new Map(stored.conversations.filter((c) => !deletedIds.has(c.id)).map((c) => [c.id, c]));
+        for (const [mark, at] of stored.deleted) deletedAt.set(mark, at);
+        const unseen = new Map(stored.conversations.filter((c) => !isDeleted(c)).map((c) => [c.id, c]));
         const kept = state.conversations.filter((mine) => {
           const theirs = unseen.get(mine.id);
           unseen.delete(mine.id);
-          if (deletedIds.has(mine.id)) return false;
+          if (isDeleted(mine)) return false;
           if ((mine.turns || []).some((t) => t.meta?.kind === "pending")) return true;
           if (!theirs) {
             // With saving off the store is empty, which says nothing about deletions.
@@ -2214,7 +2218,7 @@ function renderPwaShellHtml(locale, nonce) {
             autoNarrate: state.autoNarrate,
             saveHistory,
             conversations,
-            deletedIds: [...deletedIds].slice(-MAX_DELETED_IDS),
+            deleted: Object.fromEntries([...deletedAt].slice(-MAX_DELETED_KEPT)),
           });
           localStorage.setItem(STORAGE_KEY, raw);
           rememberStoredChats(raw, { saveHistory, conversations });
