@@ -5,6 +5,7 @@ from __future__ import annotations
 from datetime import UTC, date, datetime
 from pathlib import Path
 
+import pytest
 from hypothesis import given
 from hypothesis import strategies as st
 from ssra_core import (
@@ -341,3 +342,31 @@ def test_feature_flag_engine_accepts_strictly_valid_shared_override(tmp_path: Pa
         assert rule.allowed_locales == ("en",)
     finally:
         engine.reset_flag_override()
+
+
+def test_flag_overrides_need_the_deployment_secret_outside_reference_mode(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from ssra_core import FeatureFlagEngine
+
+    flag = "FF_AUTONOMOUS_GOAL_PLANNER"
+    override_file = tmp_path / "overrides.json"
+    # Signed with the salt that is published in ai/policies/feature-flags.yaml.
+    FeatureFlagEngine(shared_override_path=override_file).set_flag_override(flag, enabled=False)
+    assert FeatureFlagEngine(shared_override_path=override_file).evaluate(flag).active is False
+
+    monkeypatch.setenv("SSRA_RUNTIME_MODE", "production")
+    production = FeatureFlagEngine(shared_override_path=override_file)
+    assert production.evaluate(flag).active is True
+    with pytest.raises(RuntimeError, match="SSRA_FLAG_HMAC_SECRET"):
+        production.set_flag_override(flag, enabled=False)
+    assert production.evaluate(flag).active is True
+
+    secret_file = tmp_path / "flag_hmac_secret"
+    monkeypatch.setenv("SSRA_FLAG_HMAC_SECRET_FILE", str(secret_file))
+    assert production.evaluate(flag).active is True  # the file does not exist yet
+    secret_file.write_text("f" * 32, encoding="utf-8")
+    production.set_flag_override(flag, enabled=False)
+    assert FeatureFlagEngine(shared_override_path=override_file).evaluate(flag).active is False
+    monkeypatch.setenv("SSRA_FLAG_HMAC_SECRET", "g" * 32)
+    assert FeatureFlagEngine(shared_override_path=override_file).evaluate(flag).active is True

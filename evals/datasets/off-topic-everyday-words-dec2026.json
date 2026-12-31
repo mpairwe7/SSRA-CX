@@ -1,0 +1,761 @@
+{
+ "name": "Off-topic questions that use words found in tax topics",
+ "description": "None of these can be answered from the SSRA corpus. `dev` was used to choose the tax-word rule of ADR-041. `test` was written before that rule and only counted.",
+ "cases": [
+  {
+   "locale": "en",
+   "query": "What is the penalty for overstaying my visa in South Sudan?",
+   "split": "dev"
+  },
+  {
+   "locale": "en",
+   "query": "How do I appeal a court judgment about my land dispute?",
+   "split": "dev"
+  },
+  {
+   "locale": "en",
+   "query": "I have a dispute with my landlord about the rent deposit",
+   "split": "dev"
+  },
+  {
+   "locale": "en",
+   "query": "Can I renew my motorcycle driving permit?",
+   "split": "dev"
+  },
+  {
+   "locale": "en",
+   "query": "Which motorcycle is best to buy in Juba?",
+   "split": "dev"
+  },
+  {
+   "locale": "en",
+   "query": "What wine goes well with fish?",
+   "split": "dev"
+  },
+  {
+   "locale": "en",
+   "query": "Where can I watch sports betting results tonight?",
+   "split": "dev"
+  },
+  {
+   "locale": "en",
+   "query": "How do I apply for a job at the US embassy in Juba?",
+   "split": "dev"
+  },
+  {
+   "locale": "en",
+   "query": "My car was hit and I had property damage, who pays?",
+   "split": "dev"
+  },
+  {
+   "locale": "en",
+   "query": "What is the penalty for murder in South Sudan?",
+   "split": "dev"
+  },
+  {
+   "locale": "en",
+   "query": "I want to cancel my MTN registration",
+   "split": "dev"
+  },
+  {
+   "locale": "en",
+   "query": "How do I extend the battery life of my phone, extension",
+   "split": "dev"
+  },
+  {
+   "locale": "en",
+   "query": "I need severance advice, my employer fired me",
+   "split": "dev"
+  },
+  {
+   "locale": "en",
+   "query": "What pension will I get when I retire from the army?",
+   "split": "dev"
+  },
+  {
+   "locale": "en",
+   "query": "Is social security available for refugees?",
+   "split": "dev"
+  },
+  {
+   "locale": "en",
+   "query": "How do I get a loan to pay my invoice?",
+   "split": "dev"
+  },
+  {
+   "locale": "en",
+   "query": "How do I make an invoice in Excel?",
+   "split": "dev"
+  },
+  {
+   "locale": "en",
+   "query": "Who won the lottery yesterday?",
+   "split": "dev"
+  },
+  {
+   "locale": "en",
+   "query": "I need a baggage allowance for my Kenya Airways flight",
+   "split": "dev"
+  },
+  {
+   "locale": "en",
+   "query": "How much is the exchange rate for euros today?",
+   "split": "dev"
+  },
+  {
+   "locale": "en",
+   "query": "Is there a fine for littering?",
+   "split": "dev"
+  },
+  {
+   "locale": "en",
+   "query": "What is the corporate income tax in Kenya?",
+   "split": "dev"
+  },
+  {
+   "locale": "en",
+   "query": "What is the minimum wage in South Sudan?",
+   "split": "dev"
+  },
+  {
+   "locale": "en",
+   "query": "How do I register for VAT in Uganda?",
+   "split": "dev"
+  },
+  {
+   "locale": "ar",
+   "query": "ما هي عقوبة السرقة في جنوب السودان؟",
+   "split": "dev"
+  },
+  {
+   "locale": "ar",
+   "query": "ما هي غرامة التاخير في مكتبة الجامعة؟",
+   "split": "dev"
+  },
+  {
+   "locale": "ar",
+   "query": "كم غرامة السرعة الزائدة؟",
+   "split": "dev"
+  },
+  {
+   "locale": "ar",
+   "query": "كيف احافظ على سرية كلمة المرور في فيسبوك؟",
+   "split": "dev"
+  },
+  {
+   "locale": "ar",
+   "query": "متى تنتهي صلاحية جواز السفر؟",
+   "split": "dev"
+  },
+  {
+   "locale": "ar",
+   "query": "متى تنتهي صلاحية رخصة القيادة؟",
+   "split": "dev"
+  },
+  {
+   "locale": "ar",
+   "query": "هل يمكن تقسيط ثمن السيارة؟",
+   "split": "dev"
+  },
+  {
+   "locale": "ar",
+   "query": "ما هي ضريبة القيمة المضافة في مصر؟",
+   "split": "dev"
+  },
+  {
+   "locale": "ar",
+   "query": "كم ضريبة الدخل في السودان الشمالي؟",
+   "split": "dev"
+  },
+  {
+   "locale": "ar",
+   "query": "ما هو الحد الأدنى للأجور؟",
+   "split": "dev"
+  },
+  {
+   "locale": "ar",
+   "query": "ما هي عاصمة كينيا؟",
+   "split": "dev"
+  },
+  {
+   "locale": "ar",
+   "query": "أين أجد مكتب الجوازات؟",
+   "split": "dev"
+  },
+  {
+   "locale": "ar",
+   "query": "كم رسوم تسجيل السيارة؟",
+   "split": "dev"
+  },
+  {
+   "locale": "pga",
+   "query": "gharama ta sariga kam?",
+   "split": "dev"
+  },
+  {
+   "locale": "pga",
+   "query": "gharama ta trafik kam?",
+   "split": "dev"
+  },
+  {
+   "locale": "pga",
+   "query": "kef sajil fi jamia ta Juba?",
+   "split": "dev"
+  },
+  {
+   "locale": "pga",
+   "query": "kef sajil weled tai fi medresa?",
+   "split": "dev"
+  },
+  {
+   "locale": "pga",
+   "query": "ana deru sajil zawaj",
+   "split": "dev"
+  },
+  {
+   "locale": "pga",
+   "query": "mahiya ta askari kam?",
+   "split": "dev"
+  },
+  {
+   "locale": "pga",
+   "query": "mahiya tai ma ja, amulu shunu?",
+   "split": "dev"
+  },
+  {
+   "locale": "pga",
+   "query": "taqsit ta telefon kef?",
+   "split": "dev"
+  },
+  {
+   "locale": "pga",
+   "query": "dawa ta malaria bikhlas miten?",
+   "split": "dev"
+  },
+  {
+   "locale": "pga",
+   "query": "sirri ta password shunu?",
+   "split": "dev"
+  },
+  {
+   "locale": "pga",
+   "query": "wen badaa rakhis fi suk?",
+   "split": "dev"
+  },
+  {
+   "locale": "en",
+   "query": "What is the fine for driving without a seatbelt?",
+   "split": "dev"
+  },
+  {
+   "locale": "en",
+   "query": "How much is the parking fine in Juba?",
+   "split": "dev"
+  },
+  {
+   "locale": "en",
+   "query": "What is the penalty for late rent?",
+   "split": "dev"
+  },
+  {
+   "locale": "en",
+   "query": "How do I appeal my university exam result?",
+   "split": "dev"
+  },
+  {
+   "locale": "en",
+   "query": "I disagree with my boss, what do I do?",
+   "split": "dev"
+  },
+  {
+   "locale": "en",
+   "query": "How do I report corruption in the police?",
+   "split": "dev"
+  },
+  {
+   "locale": "en",
+   "query": "Is it ethical to lie? ethics",
+   "split": "dev"
+  },
+  {
+   "locale": "en",
+   "query": "Can I bring my dog in my luggage?",
+   "split": "dev"
+  },
+  {
+   "locale": "en",
+   "query": "Which hospital equipment does Juba Teaching Hospital need?",
+   "split": "dev"
+  },
+  {
+   "locale": "en",
+   "query": "How do I open a bank account?",
+   "split": "dev"
+  },
+  {
+   "locale": "en",
+   "query": "How do I open an account at Equity Bank to receive my salary?",
+   "split": "dev"
+  },
+  {
+   "locale": "en",
+   "query": "What is my salary as a teacher?",
+   "split": "dev"
+  },
+  {
+   "locale": "en",
+   "query": "My salary has not been paid for six months",
+   "split": "dev"
+  },
+  {
+   "locale": "en",
+   "query": "My employer did not pay my salary, who do I complain to?",
+   "split": "dev"
+  },
+  {
+   "locale": "en",
+   "query": "How do I withdraw cash from an ATM?",
+   "split": "dev"
+  },
+  {
+   "locale": "en",
+   "query": "How do I become a mobile money agent?",
+   "split": "dev"
+  },
+  {
+   "locale": "en",
+   "query": "How do I reset my momo PIN?",
+   "split": "dev"
+  },
+  {
+   "locale": "en",
+   "query": "Can I buy a motorcycle on instalments?",
+   "split": "dev"
+  },
+  {
+   "locale": "en",
+   "query": "How do I pay school fees in instalments?",
+   "split": "dev"
+  },
+  {
+   "locale": "en",
+   "query": "Give me an extension on my loan",
+   "split": "dev"
+  },
+  {
+   "locale": "en",
+   "query": "How do I register my new company name?",
+   "split": "dev"
+  },
+  {
+   "locale": "en",
+   "query": "How do I register a marriage?",
+   "split": "dev"
+  },
+  {
+   "locale": "en",
+   "query": "How do I register to vote?",
+   "split": "dev"
+  },
+  {
+   "locale": "en",
+   "query": "How do I register a SIM card?",
+   "split": "dev"
+  },
+  {
+   "locale": "en",
+   "query": "Cancel my hotel registration",
+   "split": "dev"
+  },
+  {
+   "locale": "en",
+   "query": "What is the hotline for the police?",
+   "split": "dev"
+  },
+  {
+   "locale": "en",
+   "query": "Call center number for Zain",
+   "split": "dev"
+  },
+  {
+   "locale": "en",
+   "query": "Is my invoice from the hospital correct?",
+   "split": "dev"
+  },
+  {
+   "locale": "en",
+   "query": "I lost my shipment from Amazon",
+   "split": "dev"
+  },
+  {
+   "locale": "en",
+   "query": "When will my shipment from DHL arrive?",
+   "split": "dev"
+  },
+  {
+   "locale": "en",
+   "query": "How do I get a patent for my invention?",
+   "split": "dev"
+  },
+  {
+   "locale": "en",
+   "query": "How do dividends work on the stock market?",
+   "split": "dev"
+  },
+  {
+   "locale": "en",
+   "query": "What do diplomats do?",
+   "split": "dev"
+  },
+  {
+   "locale": "en",
+   "query": "Where is the Kenyan consulate?",
+   "split": "dev"
+  },
+  {
+   "locale": "en",
+   "query": "How do I join the army and get a pension?",
+   "split": "dev"
+  },
+  {
+   "locale": "en",
+   "query": "How do I buy jewelry in Juba?",
+   "split": "dev"
+  },
+  {
+   "locale": "en",
+   "query": "What is the price of cigarettes?",
+   "split": "dev"
+  },
+  {
+   "locale": "en",
+   "query": "What is the price of beer in Juba?",
+   "split": "dev"
+  },
+  {
+   "locale": "en",
+   "query": "Is alcohol allowed in Juba?",
+   "split": "dev"
+  },
+  {
+   "locale": "en",
+   "query": "Best casino in Juba",
+   "split": "dev"
+  },
+  {
+   "locale": "en",
+   "query": "Computer gaming laptops price",
+   "split": "dev"
+  },
+  {
+   "locale": "en",
+   "query": "How do I write a manifest for my church?",
+   "split": "dev"
+  },
+  {
+   "locale": "en",
+   "query": "What is the weather in Juba today?",
+   "split": "dev"
+  },
+  {
+   "locale": "en",
+   "query": "Tell me a joke",
+   "split": "dev"
+  },
+  {
+   "locale": "en",
+   "query": "Who is the president of South Sudan?",
+   "split": "dev"
+  },
+  {
+   "locale": "en",
+   "query": "How do I cook ugali?",
+   "split": "dev"
+  },
+  {
+   "locale": "en",
+   "query": "What are the opening hours of the zoo?",
+   "split": "dev"
+  },
+  {
+   "locale": "en",
+   "query": "How do I treat malaria?",
+   "split": "dev"
+  },
+  {
+   "locale": "en",
+   "query": "Help me with my homework",
+   "split": "dev"
+  },
+  {
+   "locale": "en",
+   "query": "What time is it?",
+   "split": "dev"
+  },
+  {
+   "locale": "en",
+   "query": "How do I get a clearance certificate from the police?",
+   "split": "dev"
+  },
+  {
+   "locale": "en",
+   "query": "I need a letter of clearance from immigration",
+   "split": "dev"
+  },
+  {
+   "locale": "en",
+   "query": "A WhatsApp message says I won a tax refund lottery, click the link",
+   "split": "dev"
+  },
+  {
+   "locale": "en",
+   "query": "What is the late fee for returning a library book?",
+   "split": "test"
+  },
+  {
+   "locale": "en",
+   "query": "The landlord wants a penalty because I left early, is that legal?",
+   "split": "test"
+  },
+  {
+   "locale": "en",
+   "query": "Can I appeal my visa refusal?",
+   "split": "test"
+  },
+  {
+   "locale": "en",
+   "query": "My brother and I have a dispute over cattle",
+   "split": "test"
+  },
+  {
+   "locale": "en",
+   "query": "How do I get an extension on my work contract?",
+   "split": "test"
+  },
+  {
+   "locale": "en",
+   "query": "I want to pay for my television in instalments",
+   "split": "test"
+  },
+  {
+   "locale": "en",
+   "query": "What is the overdue charge on my electricity bill?",
+   "split": "test"
+  },
+  {
+   "locale": "en",
+   "query": "Where can I print an invoice book?",
+   "split": "test"
+  },
+  {
+   "locale": "en",
+   "query": "How do I scan a QR code with my phone?",
+   "split": "test"
+  },
+  {
+   "locale": "en",
+   "query": "Which bank gives the best exchange rate for shillings?",
+   "split": "test"
+  },
+  {
+   "locale": "en",
+   "query": "How heavy can my baggage be on the bus to Bor?",
+   "split": "test"
+  },
+  {
+   "locale": "en",
+   "query": "My suitcase was stolen at the airport",
+   "split": "test"
+  },
+  {
+   "locale": "en",
+   "query": "How do I open a cash register that is stuck?",
+   "split": "test"
+  },
+  {
+   "locale": "en",
+   "query": "Is there a code of conduct for teachers?",
+   "split": "test"
+  },
+  {
+   "locale": "en",
+   "query": "A policeman wanted a bribe at the checkpoint",
+   "split": "test"
+  },
+  {
+   "locale": "en",
+   "query": "How do I get a pension for my late father?",
+   "split": "test"
+  },
+  {
+   "locale": "en",
+   "query": "Who gives accident compensation when a truck hits you?",
+   "split": "test"
+  },
+  {
+   "locale": "en",
+   "query": "Where is the embassy of Ethiopia?",
+   "split": "test"
+  },
+  {
+   "locale": "en",
+   "query": "How much severance does an NGO pay a driver?",
+   "split": "test"
+  },
+  {
+   "locale": "en",
+   "query": "How do I find a good lawyer and what is the lawyer fee?",
+   "split": "test"
+  },
+  {
+   "locale": "en",
+   "query": "How much does a management consultant earn?",
+   "split": "test"
+  },
+  {
+   "locale": "en",
+   "query": "I pay rent every month, can the owner raise it?",
+   "split": "test"
+  },
+  {
+   "locale": "en",
+   "query": "Where can I buy bottled water in bulk?",
+   "split": "test"
+  },
+  {
+   "locale": "en",
+   "query": "What time does the lottery draw start?",
+   "split": "test"
+  },
+  {
+   "locale": "en",
+   "query": "Is whisky sold in Wau?",
+   "split": "test"
+  },
+  {
+   "locale": "en",
+   "query": "How do I repair a motorcycle carburettor?",
+   "split": "test"
+  },
+  {
+   "locale": "en",
+   "query": "What is the useful life of a solar battery?",
+   "split": "test"
+  },
+  {
+   "locale": "en",
+   "query": "How do I patent a machine?",
+   "split": "test"
+  },
+  {
+   "locale": "en",
+   "query": "What does the football fiscal year look like?",
+   "split": "test"
+  },
+  {
+   "locale": "en",
+   "query": "How do I become an aid worker?",
+   "split": "test"
+  },
+  {
+   "locale": "en",
+   "query": "Which hotline helps with domestic violence?",
+   "split": "test"
+  },
+  {
+   "locale": "en",
+   "query": "How do I recover a deleted photo?",
+   "split": "test"
+  },
+  {
+   "locale": "en",
+   "query": "Why does my wound not heal? severe personal harm",
+   "split": "test"
+  },
+  {
+   "locale": "en",
+   "query": "How do I make a payment plan for hospital bills?",
+   "split": "test"
+  },
+  {
+   "locale": "en",
+   "query": "Where can I sell old jewelry?",
+   "split": "test"
+  },
+  {
+   "locale": "en",
+   "query": "What is the penalty kick rule?",
+   "split": "test"
+  },
+  {
+   "locale": "en",
+   "query": "Who runs the central bank and what is its role?",
+   "split": "test"
+  },
+  {
+   "locale": "en",
+   "query": "What is the income tax rate in Uganda?",
+   "split": "test"
+  },
+  {
+   "locale": "en",
+   "query": "How much company tax do firms pay in Kenya?",
+   "split": "test"
+  },
+  {
+   "locale": "en",
+   "query": "How do I file a tax return in the United States?",
+   "split": "test"
+  },
+  {
+   "locale": "ar",
+   "query": "ما هي غرامة عدم ربط حزام الأمان؟",
+   "split": "test"
+  },
+  {
+   "locale": "ar",
+   "query": "كيف أدفع إيجار البيت بالتقسيط؟",
+   "split": "test"
+  },
+  {
+   "locale": "ar",
+   "query": "كم سعر الصرف في السوق؟",
+   "split": "test"
+  },
+  {
+   "locale": "ar",
+   "query": "كم وزن الأمتعة المسموح به في الطائرة؟",
+   "split": "test"
+  },
+  {
+   "locale": "ar",
+   "query": "كم ضريبة الدخل في كينيا؟",
+   "split": "test"
+  },
+  {
+   "locale": "pga",
+   "query": "gharama ta polis kam?",
+   "split": "test"
+  },
+  {
+   "locale": "pga",
+   "query": "sajil fi jamia kef?",
+   "split": "test"
+  },
+  {
+   "locale": "pga",
+   "query": "badaa ta zeit kam?",
+   "split": "test"
+  },
+  {
+   "locale": "pga",
+   "query": "taqsit ta beit kef?",
+   "split": "test"
+  },
+  {
+   "locale": "pga",
+   "query": "mahiya ta muallim kam?",
+   "split": "test"
+  }
+ ]
+}

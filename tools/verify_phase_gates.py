@@ -46,8 +46,9 @@ def verify_all_gates() -> dict[str, str]:
 
     # Gate 2: confirm reference runtime behavior and expected production/identity blocks.
     assert (ROOT / "docs" / "ai-governance" / "impact-assessment.md").exists()
-    with patch.dict("os.environ", {"SSRA_RUNTIME_MODE": "production"}):
+    with patch.dict("os.environ", {"SSRA_RUNTIME_MODE": "reference"}):
         production_runtime_client = AsgiTestClient(create_runtime_app())
+    with patch.dict("os.environ", {"SSRA_RUNTIME_MODE": "production"}):
         production_turn = production_runtime_client.post(
             "/v1/turns",
             json={"message": "How do I get a TIN?", "thread_id": "thr_gate2_verify"},

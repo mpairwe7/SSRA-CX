@@ -5,33 +5,6 @@ packages:
 # Section 12.4: Enforce a dependency cooldown of at least 7 days (10080 minutes)
 minimumReleaseAge: 10080
 
-# Explicitly approved human override (AGENTS.md §2, 2026-12-20): typescript@7.1.2
-# published 2026-12-17T21:07:07.951Z (sha512-cdQgy9zeZD9/O33DgeCRmRCC2Krndfwy28I/iE3smiIe94nXIxVHOHTWDa/uVFOXVjsUlc6IWAgtn7cGAVIEog==).
-# Clears the 7-day cooldown on 2026-12-24T21:07:08Z — remove this entry on/after 2026-12-24.
-minimumReleaseAgeExclude:
-  - "typescript@7.1.2"
-  - "@typescript/typescript-aix-ppc64@7.1.2"
-  - "@typescript/typescript-android-arm64@7.1.2"
-  - "@typescript/typescript-darwin-arm64@7.1.2"
-  - "@typescript/typescript-darwin-x64@7.1.2"
-  - "@typescript/typescript-freebsd-arm64@7.1.2"
-  - "@typescript/typescript-freebsd-x64@7.1.2"
-  - "@typescript/typescript-linux-arm@7.1.2"
-  - "@typescript/typescript-linux-arm64@7.1.2"
-  - "@typescript/typescript-linux-loong64@7.1.2"
-  - "@typescript/typescript-linux-mips64el@7.1.2"
-  - "@typescript/typescript-linux-ppc64@7.1.2"
-  - "@typescript/typescript-linux-riscv64@7.1.2"
-  - "@typescript/typescript-linux-s390x@7.1.2"
-  - "@typescript/typescript-linux-x64@7.1.2"
-  - "@typescript/typescript-netbsd-arm64@7.1.2"
-  - "@typescript/typescript-netbsd-x64@7.1.2"
-  - "@typescript/typescript-openbsd-arm64@7.1.2"
-  - "@typescript/typescript-openbsd-x64@7.1.2"
-  - "@typescript/typescript-sunos-x64@7.1.2"
-  - "@typescript/typescript-win32-arm64@7.1.2"
-  - "@typescript/typescript-win32-x64@7.1.2"
-
 # Supply-chain policy requires pnpm >= 10.26. These settings are explicit so
 # a future package-manager default cannot weaken repository policy.
 trustPolicy: no-downgrade
@@ -47,13 +20,17 @@ allowBuilds: {}
 # satisfies the 7-day minimumReleaseAge policy).
 #
 # Remediate CVE-2026-140118, CVE-2026-140119, CVE-2026-140229..140238 (node-tar
-# < 8.0.0 path traversal / DoS in transitive @go-task/cli -> tar dependency)
-# using 8.1.4 (published 2026-12-06, satisfies the 7-day minimumReleaseAge policy).
+# < 8.0.0 path traversal / DoS in transitive @go-task/cli -> tar dependency),
+# GHSA-qxp6-2fh7-hvwj (high, process exit on a truncated gzip stream),
+# GHSA-4fq2-59rh-c7cw (moderate, symlink escape) and GHSA-2h56-6pjq-xv8m (low)
+# using 8.1.12 (published 2026-12-21, satisfies the 7-day minimumReleaseAge policy).
+# GHSA-q375-c72j-q2hj (low, Windows drive roots only) needs >= 8.2.1, which clears
+# the cooldown on 2027-01-01.
 #
 # Remediate CVE-2026-140097 / GHSA-p4f5-76q4-ffq7 (vite >= 8.3.0 < 8.3.7
 # arbitrary file read / SSRF in transitive vitest -> vite dependency) using
 # 8.3.7 (published 2026-11-09, satisfies the 7-day minimumReleaseAge policy).
 overrides:
   basic-ftp: "6.2.6"
-  tar: "8.1.4"
+  tar: "8.1.12"
   vite: "8.3.7"

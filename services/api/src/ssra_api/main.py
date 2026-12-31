@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import hmac
-import os
 from collections.abc import Awaitable, Callable
 
 from fastapi import FastAPI, Header, Request, Response
@@ -20,6 +19,7 @@ from ssra_core import (
     record_web_vitals,
 )
 from ssra_core.deployment import is_reference_mode
+from ssra_security import metrics_scrape_token
 
 from ssra_api.admin.api import router as admin_router
 from ssra_api.analytics_api.api import router as analytics_router
@@ -93,9 +93,7 @@ def create_api_app() -> FastAPI:
         authorization: str | None = Header(default=None, alias="Authorization"),
     ) -> Response:
         """Return Prometheus text exposition gated by a dedicated read-only `METRICS_TOKEN`."""
-        expected_token = (
-            os.getenv("SSRA_METRICS_TOKEN", "").strip() or os.getenv("METRICS_TOKEN", "").strip()
-        )
+        expected_token = metrics_scrape_token()
         raw_auth = (authorization or "").strip()
         provided_token = raw_auth[7:].strip() if raw_auth.lower().startswith("bearer ") else ""
         if (

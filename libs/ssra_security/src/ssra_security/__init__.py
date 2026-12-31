@@ -62,6 +62,7 @@ from ssra_security.readiness import (
     assert_sovereign_and_production_readiness,
     evaluate_sovereign_and_production_readiness,
     is_allowed_sovereign_host,
+    metrics_scrape_token,
     read_secret_file,
     resolve_runtime_secret,
 )
@@ -166,6 +167,7 @@ __all__ = [
     "is_allowed_sovereign_host",
     "issue_verifiable_credential",
     "mask_tin",
+    "metrics_scrape_token",
     "read_secret_file",
     "redact_pii",
     "resolve_runtime_secret",

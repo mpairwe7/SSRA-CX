@@ -1,7 +1,7 @@
 # Dependency Security Exceptions
 
 **Status:** Repository control record
-**Date:** 2026-12-20
+**Date:** 2026-12-31
 **Owner:** SSRA Assist engineering maintainers
 **Related:** [ADR-015](../adr/0015-supply-chain-hardening-and-sovereign-gitops.md), [OQ-012](../open-questions.md), [OQ-018](../open-questions.md#oq-018--artifact-and-model-trust)
 
@@ -11,7 +11,7 @@ The repository enforces a seven-day dependency release cooldown (`minimumRelease
 
 ## Active cooldown overrides
 
-- **`typescript@7.1.2` (+ 21 `@typescript/typescript-*@7.1.2` Go platform binaries):** Approved human override (`AGENTS.md` §2, `2026-12-20`, published `2026-12-17T21:07:07.951Z`). Clears the 7-day cooldown on **`2026-12-24T21:07:08Z`** — remove `minimumReleaseAgeExclude` on or after `2026-12-24`.
+- **npm (`pnpm`) cooldown overrides:** **None.** The `typescript@7.1.2` override ended on 2026-12-24 and was removed on 2026-12-31 (DEP-EXC-003). The verifier rejects any `minimumReleaseAgeExclude`.
 - **Python (`uv`) cooldown overrides:** **None.** `verify_uv_cooldown_policy` rejects any `exclude-newer-package` entry in `pyproject.toml` or `uv.lock`.
 
 ## Tracked transitive lifecycle & license records
@@ -26,6 +26,14 @@ The repository enforces a seven-day dependency release cooldown (`minimumRelease
 | Lifecycle / EOL | Trail of Bits commits to security patches through **`2027-05-31`**. Review upstream LangGraph replacement before `2027-05-31` under `OQ-012`. |
 | SBOM tracking | Explicitly tracked in `infra/observability/cyclonedx-sbom.json` via `tools/generate_sbom.py` (`ssra:dependency:scope = transitive`). |
 
+### `tar` 8.1.12 (transitive, development only, via `@go-task/cli`)
+
+| Field | Record |
+|---|---|
+| Fixed on 2026-12-31 | `GHSA-qxp6-2fh7-hvwj` (high), `GHSA-4fq2-59rh-c7cw` (moderate), `GHSA-2h56-6pjq-xv8m` (low). `8.1.4` was affected, so `pnpm audit` had started to fail on `main`. |
+| Remaining | `GHSA-q375-c72j-q2hj` (low, Windows drive roots only). It needs `tar >= 8.2.1`, which reaches the 7-day age on 2027-01-01. |
+| Action | Raise the `tar` override in `pnpm-workspace.yaml` on or after 2027-01-01. |
+
 ## Closed / Historical records
 
 ### DEP-EXC-001 — uv 0.13.4 (Cooldown elapsed 2026-10-27)
@@ -35,7 +43,7 @@ The repository enforces a seven-day dependency release cooldown (`minimumRelease
 | Component | `uv` 0.13.4, pinned for repository lock resolution and CI setup |
 | Release date | 2026-10-20 (reached normal 7-day age on 2026-10-27; newer mature `0.13.15` exists) |
 | Security reason | Fixes [GHSA-hq85-5cpj-mr62](https://github.com/astral-sh/uv/security/advisories/GHSA-hq85-5cpj-mr62). Archive SHA-256: `2b428396f12572d4429cf210ca234dd599a33b3af0958a4d5ed569d63e3f344f`. |
-| Status | Closed as an early-release exception (past 2026-10-27); exact pin remains enforced by `tools/verify_supply_chain_and_signatures.py`. |
+| Status | Closed as an early-release exception (past 2026-10-27); the pin moved to `0.13.7` on 2026-12-31 and stays enforced by `tools/verify_supply_chain_and_signatures.py`. |
 
 ### DEP-EXC-002 — certifi 2026.10.19 (Removed 2026-12-20)
 
@@ -43,6 +51,14 @@ The repository enforces a seven-day dependency release cooldown (`minimumRelease
 |---|---|
 | Component | `certifi` transitive CA bundle (`GHSA-6q48-6c7w-9gw2`) |
 | Resolution | Removed `exclude-newer-package = { certifi = "2026-10-21T00:00:00Z" }` from `pyproject.toml` and `uv.lock`, upgraded `certifi` to mature `2026.11.20` (published `2026-11-20`), and tightened `verify_uv_cooldown_policy` to enforce zero `exclude-newer-package` entries plus `certifi >= 2026.10.19`. |
+| Status | Closed / Removed. |
+
+### DEP-EXC-003 — typescript 7.1.2 (Removed 2026-12-31)
+
+| Field | Record |
+|---|---|
+| Component | `typescript@7.1.2` and its 21 platform packages, published 2026-12-17 and used early under a human override (`AGENTS.md` §2, 2026-12-20) |
+| Resolution | The 7-day age was reached on 2026-12-24. All `minimumReleaseAgeExclude` entries were removed. |
 | Status | Closed / Removed. |
 
 ## Future exception procedure
@@ -55,4 +71,4 @@ The repository enforces a seven-day dependency release cooldown (`minimumRelease
 
 ## Verification
 
-`task lint` runs `tools/verify_supply_chain_and_signatures.py`, enforcing the exact CI `uv` version/checksum, rolling 7-day cooldowns, zero Python `exclude-newer-package` entries, `certifi >= 2026.10.19`, and npm overrides (`basic-ftp@6.2.6`, `tar@8.1.4`, `vite@8.3.7`).
+`task lint` runs `tools/verify_supply_chain_and_signatures.py`, enforcing the exact CI `uv` version/checksum, rolling 7-day cooldowns, zero Python `exclude-newer-package` entries, `certifi >= 2026.10.19`, and npm overrides (`basic-ftp@6.2.6`, `tar@8.1.12`, `vite@8.3.7`).

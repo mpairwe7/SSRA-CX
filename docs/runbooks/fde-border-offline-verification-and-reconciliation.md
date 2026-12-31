@@ -6,6 +6,8 @@
 
 ---
 
+> **The HTTP route is closed.** `POST /v1/field-officer/assist` answers 403 in reference mode and 503 in production until staff sessions are verified by the server (OQ-014). The steps below describe the function, which tests call directly.
+
 ## 1. Disconnected Border Station Offline QR Verification (`OQ-019`)
 
 When border stations (e.g., Nimule, Kaya, Renk, Wau) experience internet or power outages, officers verify presented certificates (`TCC`, `E_PERMIT`, `LETTER_OF_NO_OBJECTION`, `PAYMENT_RECEIPT`) offline using `ssra_security.verify_vc_qr_payload` via `execute_field_officer_assist(task_type="VERIFY_OFFLINE_VC")`:

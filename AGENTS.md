@@ -45,6 +45,7 @@ This file is the authoritative engineering and safety rulebook for all coding ag
 
 - **Keep Living Docs, ADRs & Runbooks Current (`living-docs-adr-runbooks-traceability` & `keep-docs-current` skills):** Update `AGENTS.md`, `docs/PROGRESS.md`, affected ADR(s) in `docs/adr/`, `docs/ai-governance/model-cards-and-datasheet.md`, `docs/open-questions.md`, and affected runbooks (`docs/runbooks/`) in the **same commit and PR** as any architectural, model, config, or code update, and run `task gen` + `task lint` (`tools/verify_supply_chain_and_signatures.py`) to enforce traceability.
 - **Codebase Knowledge Graph (`graphify`):** Once the repository scaffold is created, maintain and query `graphify-out/GRAPH_REPORT.md` before broad file exploration, using only SSRA-approved local/configured backends with zero secrets or PII.
+- **Tax topics are data (ADR-041):** Add or change the words that lead to a topic in `knowledge/ontology/tax-topics.jsonld`, not in Python. Measure with `tools/eval_retrieval.py`, never read the `test` questions, and run `task gen` to renew the manifest. Keep `SSRA_DECISION_MODE=off` in production while OQ-004 and OQ-026 are open.
 - **Commands:** Use `Taskfile.yml` as the single entry point:
   - `task up` — start local stack with mock upstreams via rootless `podman compose` (Docker Compose fallback) (`infra/compose/docker-compose.yml` & `tools/smoke_test_stack.py`)
   - `task prune` — prune dangling container images, unused builder cache, and old temporary logs to conserve disk space
@@ -68,11 +69,11 @@ This file is the authoritative engineering and safety rulebook for all coding ag
 ## 5. Mandatory Feature-Branch, Pull Request, CI & CodeRabbit Workflow (`pr-ci-coderabbit-workflow`)
 
 1. **Never push directly to `main`:** Every code, configuration, knowledge-base, or documentation change must be committed to a feature/fix branch (`feat/<slug>`, `fix/<slug>`, `chore/<slug>`) branched from the latest `origin/main`.
-2. **Always authenticate as `mpairwe7` via `~/bin/gh` (`gh-mpairwe7` skill):** Run `~/bin/gh auth switch --user mpairwe7 && ~/bin/gh api user --jq .login` immediately before every `git push`, `pr create`, `pr comment`, or `pr merge`.
-3. **Open a Pull Request & Preserve Issue State (`no-issue-autoclose` skill):** Open a PR against `main` using `~/bin/gh pr create` with bare `(#N)` issue references only (never `fixes #N`, `closes #N`, or `resolves #N`).
-4. **Watch CI & Resolve Any Failures Immediately:** Monitor GitHub Actions checks (`~/bin/gh pr checks <PR> --watch`). If any CI step fails, inspect `~/bin/gh run view <RUN_ID> --log-failed`, fix the root cause on the feature branch, push the fix commit, and re-verify until 100% of CI checks are green.
-5. **Resolve All CodeRabbit (`coderabbitai[bot]`) & Reviewer Comments:** Inspect all PR reviews, inline review comments, and issue comments (`~/bin/gh api repos/mpairwe7/SSRA-CX/pulls/<PR>/comments`, `/reviews`, and `/issues/<PR>/comments`). Address every actionable finding on the branch before merging.
-6. **Merge Only When CI is 100% Green:** Merge via `~/bin/gh pr merge <PR> --squash --delete-branch` only after all CI checks pass and review comments are resolved, then sync local `main` (`git checkout main && git pull --ff-only origin main`).
+2. **Two repositories, `landwind22` first:** The project lives in `landwind22/SSRA-CX` and `mpairwe7/SSRA-CX`. CI and review run on `landwind22`. Before every push or PR command, select the account that owns the target repository: `gh auth switch --user <account> && gh api user --jq .login`.
+3. **Open a Pull Request & Preserve Issue State (`no-issue-autoclose` skill):** Push the branch to `landwind22` and open the PR there against `main` with bare `(#N)` issue references only (never `fixes #N`, `closes #N`, or `resolves #N`).
+4. **Watch CI & Resolve Any Failures Immediately:** Run `gh pr checks <PR> --watch`. If a step fails, read `gh run view <RUN_ID> --log-failed`, fix the root cause on the feature branch, push, and repeat until 100% of CI checks are green.
+5. **Resolve All CodeRabbit (`coderabbitai[bot]`) & Reviewer Comments:** Read `gh api repos/landwind22/SSRA-CX/pulls/<PR>/comments`, `/reviews`, and `/issues/<PR>/comments`. Address every actionable finding on the branch before merging.
+6. **Merge to `main` on Both Accounts Only When CI is 100% Green:** Push the commit that passed to `mpairwe7`, open a PR there, and merge it with `gh pr merge <PR> --squash --delete-branch`. Check first that it is the commit that passed CI and that no review comment is open in either repository. Then push the merged `main` to `landwind22`, so both branches are the same commit.
 
 <!-- BEGIN:turborepo-agent-rules -->
 

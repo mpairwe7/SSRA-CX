@@ -587,6 +587,7 @@ def _run_node_bff_live_dast(repo_root: Path) -> None:
         "PORT": str(web_port),
         "INTERNAL_API_URL": "http://127.0.0.1:9",
         "INTERNAL_RUNTIME_URL": "http://127.0.0.1:9",
+        "SSRA_RUNTIME_MODE": "reference",
     }
     env_con = {
         **os.environ,
@@ -1281,6 +1282,10 @@ def main() -> None:
         help="Fail closed if any external CLI scanner binary cannot be provisioned and SHA-256 verified",
     )
     args = parser.parse_args()
+
+    # The probes drive in-process synthetic apps, which refuse to be imported without real secrets
+    # in any other mode. DAST-04 switches the mode itself to prove that production fails closed.
+    os.environ["SSRA_RUNTIME_MODE"] = "reference"
 
     summaries: list[dict[str, str]] = []
     summaries.extend(verify_cicd_pipeline_model(ROOT))

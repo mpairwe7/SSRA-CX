@@ -5,6 +5,8 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+from cryptography.hazmat.primitives.serialization import Encoding, NoEncryption, PrivateFormat
 from hypothesis import given
 from hypothesis import strategies as st
 from ssra_core import AuthLevel, Intent, IntentName, McpErrorCode, RiskTier, SSRAError
@@ -14,6 +16,7 @@ from ssra_security import (
     AuditEvent,
     ConfirmationTokenManager,
     HashChainedAuditLedger,
+    InMemorySecurityReplayStore,
     TokenExchangeService,
     compute_merkle_root,
     format_audit_event_as_cef,
@@ -21,6 +24,12 @@ from ssra_security import (
     mask_tin,
     redact_pii,
     validate_inter_model_handoff,
+)
+
+_PRIVATE_KEY_PEM = (
+    Ed25519PrivateKey.generate()
+    .private_bytes(Encoding.PEM, PrivateFormat.PKCS8, NoEncryption())
+    .decode()
 )
 
 
@@ -263,6 +272,50 @@ def test_rfc8693_token_exchange_enforces_audience_and_tier() -> None:
         cfm_outcomes = list(pool.map(_try_consume_cfm, range(8)))
     assert cfm_outcomes.count(True) == 1
     assert cfm_outcomes.count(False) == 7
+
+
+@pytest.mark.parametrize("shared_store", [True, False])
+def test_used_confirmation_token_stays_used_when_its_text_is_altered(shared_store: bool) -> None:
+    """A spent token must not work again with padding or junk that a lenient decoder would ignore."""
+    store = InMemorySecurityReplayStore() if shared_store else None
+    issuing_replica = ConfirmationTokenManager(replay_store=store)
+    other_replica = ConfirmationTokenManager(replay_store=store)
+    args = {"slot_id": "s1"}
+    rec = issuing_replica.issue_token(
+        conversation_id="thr_1",
+        tool_name="book_appointment",
+        arguments=args,
+        subject_ref="sub_1",
+    )
+
+    def _accepted(manager: ConfirmationTokenManager, token: str) -> bool:
+        try:
+            manager.consume_token(
+                token=token,
+                tool_name="book_appointment",
+                arguments=args,
+                subject_ref="sub_1",
+                idempotency_key=rec.idempotency_key,
+                conversation_id="thr_1",
+            )
+        except SSRAError as exc:
+            assert exc.status_code == 403
+            return False
+        return True
+
+    head, payload, tag = rec.token.split(".")
+    assert _accepted(issuing_replica, rec.token) is True
+    for altered in (
+        rec.token,
+        f"{rec.token}=",
+        f"{rec.token}!!",
+        f"{rec.token}\n",
+        f"{head}.{payload}==.{tag}",
+        f"{head}.{payload[:5]}*{payload[5:]}.{tag}",
+    ):
+        assert _accepted(issuing_replica, altered) is False, altered
+        assert _accepted(other_replica, altered) is False, altered
+        assert altered == rec.token or other_replica.get_record(altered) is None
 
 
 def test_siem_ocsf_cef_export_and_inter_model_handoff_validator() -> None:
@@ -683,9 +736,13 @@ def test_sovereign_readiness_and_stateless_hmac_confirmation_tokens() -> None:
     assert is_allowed_sovereign_host("") is False
 
     # 1. Sovereign Mode checks (including unset HF_HUB_OFFLINE failing closed)
-    assert len(evaluate_sovereign_and_production_readiness({"SSRA_SOVEREIGN_MODE": "true"})) == 1
+    sov_offline_unset = evaluate_sovereign_and_production_readiness(
+        {"SSRA_RUNTIME_MODE": "reference", "SSRA_SOVEREIGN_MODE": "true"}
+    )
+    assert len(sov_offline_unset) == 1
     sov_ok = evaluate_sovereign_and_production_readiness(
         {
+            "SSRA_RUNTIME_MODE": "reference",
             "SSRA_SOVEREIGN_MODE": "true",
             "HF_HUB_OFFLINE": "1",
             "SSRA_VLLM_SUNFLOWER_URL": "http://ssra-vllm-sunflower:8001/v1",
@@ -696,6 +753,7 @@ def test_sovereign_readiness_and_stateless_hmac_confirmation_tokens() -> None:
 
     sov_bad = evaluate_sovereign_and_production_readiness(
         {
+            "SSRA_RUNTIME_MODE": "reference",
             "SSRA_SOVEREIGN_MODE": "true",
             "HF_HUB_OFFLINE": "0",
             "OPENAI_API_KEY": "sk-secret-do-not-log",
@@ -732,7 +790,8 @@ def test_sovereign_readiness_and_stateless_hmac_confirmation_tokens() -> None:
             "SSRA_CHANNEL_WEBHOOK_SECRET": "w" * 32,
             "SSRA_METRICS_TOKEN": "m" * 32,
             "SSRA_OPENBAO_TRANSIT_KEY": "k" * 32,
-            "SSRA_OIDC_SIGNING_PRIVATE_KEY_PEM": "pem-configured",
+            "SSRA_GATEWAY_INTERNAL_TOKEN": "g" * 32,
+            "SSRA_OIDC_SIGNING_PRIVATE_KEY_PEM": _PRIVATE_KEY_PEM,
         }
     )
     assert prod_ok == []
@@ -888,7 +947,8 @@ def test_p0_fail_closed_crypto_and_realm_split(monkeypatch: pytest.MonkeyPatch) 
                     "SSRA_CHANNEL_WEBHOOK_SECRET_FILE": tmp.name,
                     "SSRA_METRICS_TOKEN_FILE": tmp.name,
                     "SSRA_OPENBAO_TRANSIT_KEY_FILE": tmp.name,
-                    "SSRA_OIDC_SIGNING_PRIVATE_KEY_PEM_FILE": tmp.name,
+                    "SSRA_GATEWAY_INTERNAL_TOKEN_FILE": tmp.name,
+                    "SSRA_OIDC_SIGNING_PRIVATE_KEY_PEM": _PRIVATE_KEY_PEM,
                 }
             )
             == []
@@ -908,8 +968,56 @@ def test_p0_fail_closed_crypto_and_realm_split(monkeypatch: pytest.MonkeyPatch) 
         resolve_runtime_secret(
             env_var="SSRA_TEST_SECRET",
             file_env_var="SSRA_TEST_SECRET_FILE",
-            env={"SSRA_ENV": "development"},
+            env={"SSRA_RUNTIME_MODE": "reference"},
         )
+
+
+_DEPLOYMENTS_NEEDING_REAL_SECRETS: list[dict[str, str]] = [
+    {},
+    {"SSRA_RUNTIME_MODE": ""},
+    {"SSRA_RUNTIME_MODE": "production"},
+    {"SSRA_RUNTIME_MODE": "referense"},
+    {"SSRA_RUNTIME_MODE": "production", "SSRA_ENV": "development"},
+    {"SSRA_ENV": "development"},
+    {"SSRA_RUNTIME_MODE": "reference", "SSRA_ENV": "production"},
+    {"SSRA_RUNTIME_MODE": "reference", "APP_ENV": "staging"},
+]
+
+
+@pytest.mark.parametrize("env", _DEPLOYMENTS_NEEDING_REAL_SECRETS)
+def test_public_development_keys_are_refused_outside_reference_mode(
+    env: dict[str, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from ssra_security import evaluate_sovereign_and_production_readiness
+
+    for name in (
+        "SSRA_ENV",
+        "APP_ENV",
+        "SSRA_RUNTIME_MODE",
+        "SSRA_TOKEN_EXCHANGE_SECRET",
+        "SSRA_TOKEN_EXCHANGE_SECRET_FILE",
+        "SSRA_CONFIRM_HMAC_SECRET",
+        "SSRA_CONFIRM_HMAC_SECRET_FILE",
+    ):
+        monkeypatch.delenv(name, raising=False)
+    for name, value in env.items():
+        monkeypatch.setenv(name, value)
+    with pytest.raises(RuntimeError, match="SSRA_TOKEN_EXCHANGE_SECRET"):
+        TokenExchangeService()
+    with pytest.raises(RuntimeError, match="SSRA_CONFIRM_HMAC_SECRET"):
+        ConfirmationTokenManager()
+    violations = evaluate_sovereign_and_production_readiness()
+    assert any("SSRA_TOKEN_EXCHANGE_SECRET" in v for v in violations)
+
+
+@pytest.mark.parametrize("env", [{}, {"SSRA_ENV": "local"}, {"APP_ENV": "test"}])
+def test_reference_mode_still_runs_without_configured_secrets(env: dict[str, str]) -> None:
+    from ssra_security import evaluate_sovereign_and_production_readiness
+
+    assert (
+        evaluate_sovereign_and_production_readiness({"SSRA_RUNTIME_MODE": " Reference ", **env})
+        == []
+    )
 
 
 def test_http_openbao_transit_adapter_roundtrip_and_guards() -> None:

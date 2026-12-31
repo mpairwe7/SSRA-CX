@@ -6,11 +6,9 @@ pre-activation cryptographic and state-machine invariants ahead of National eSer
 
 from __future__ import annotations
 
-import base64
 import binascii
 import json
 import math
-import re
 from collections.abc import Mapping
 from enum import StrEnum
 from typing import Any
@@ -22,29 +20,16 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import (
 )
 from pydantic import BaseModel, ConfigDict
 
+from ssra_security.base64url import b64url_decode_strict, b64url_encode
+
 A2A_PROTOCOL_VERSION = "1.0.0"
 A2A_JWS_ALG = "EdDSA"
 A2A_JWS_TYP = "a2a-agent-card+jws"
 _MAX_JWS_TOKEN_CHARS = 65_536
 _ED25519_KEY_BYTES = 32
 _ED25519_SIG_BYTES = 64
-_B64URL_RE = re.compile(r"^[A-Za-z0-9_-]+$")
 _ALLOWED_PROTECTED_HEADERS = frozenset({"alg", "kid", "typ"})
 _PROHIBITED_KEY_HEADERS = frozenset({"jwk", "jku", "x5u", "x5c", "x5t", "x5t#S256"})
-
-
-def _b64url_encode(raw: bytes) -> str:
-    return base64.urlsafe_b64encode(raw).decode("ascii").rstrip("=")
-
-
-def _b64url_decode(encoded: str) -> bytes:
-    if not _B64URL_RE.fullmatch(encoded) or len(encoded) % 4 == 1:
-        raise ValueError("Non-canonical base64url segment")
-    padding = "=" * ((4 - len(encoded) % 4) % 4)
-    raw = base64.urlsafe_b64decode((encoded + padding).encode("ascii"))
-    if _b64url_encode(raw) != encoded:
-        raise ValueError("Non-canonical trailing bits in base64url segment")
-    return raw
 
 
 def _reject_duplicate_json_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
@@ -123,13 +108,13 @@ def sign_a2a_agent_card_jws(
         ensure_ascii=False,
         allow_nan=False,
     ).encode("utf-8")
-    signing_input = f"{_b64url_encode(header_json)}.{_b64url_encode(payload_json)}"
-    encoded_sig_len = len(_b64url_encode(b"\x00" * _ED25519_SIG_BYTES))
+    signing_input = f"{b64url_encode(header_json)}.{b64url_encode(payload_json)}"
+    encoded_sig_len = len(b64url_encode(b"\x00" * _ED25519_SIG_BYTES))
     if len(signing_input) + 1 + encoded_sig_len > _MAX_JWS_TOKEN_CHARS:
         raise ValueError("Encoded A2A Agent Card JWS exceeds maximum allowed token length")
     private_key = Ed25519PrivateKey.from_private_bytes(private_key_bytes)
     signature = private_key.sign(signing_input.encode("ascii"))
-    return f"{signing_input}.{_b64url_encode(signature)}"
+    return f"{signing_input}.{b64url_encode(signature)}"
 
 
 def verify_a2a_agent_card_jws(
@@ -150,9 +135,9 @@ def verify_a2a_agent_card_jws(
         )
     header_b64, payload_b64, sig_b64 = parts
     try:
-        header = _loads_strict_json_object(_b64url_decode(header_b64))
-        payload = _loads_strict_json_object(_b64url_decode(payload_b64))
-        signature = _b64url_decode(sig_b64)
+        header = _loads_strict_json_object(b64url_decode_strict(header_b64))
+        payload = _loads_strict_json_object(b64url_decode_strict(payload_b64))
+        signature = b64url_decode_strict(sig_b64)
     except (ValueError, UnicodeDecodeError, binascii.Error, json.JSONDecodeError, RecursionError):
         return A2AAgentCardVerificationResult(valid=False, reason="Malformed base64url or JSON")
 

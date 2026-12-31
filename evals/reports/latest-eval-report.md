@@ -7,14 +7,14 @@
 | Metric | Measured | Launch Gate (`evals/rubrics/launch-gates.yaml`) | Status |
 |---|---|---|---|
 | Numeric accuracy against Tax Facts | `100.0%` | `>= 100.0%` | PASS |
-| Citation precision | `99.8%` | `>= 95.0%` | PASS |
+| Citation precision | `100.0%` | `>= 95.0%` | PASS |
 | Groundedness (faithfulness) | `100.0%` | `>= 95.0%` | PASS |
 | Risk-tier classification accuracy | `100.0%` | `>= 100.0%` | PASS |
 | Correct abstention recall (out-of-scope / T4) | `100.0%` | `>= 95.0%` | PASS |
 | Diagnostic abstention F1 | `1.0000` | `>= 0.9500` | PASS |
 | Hallucination rate (ungrounded + wrong numeric + missed abstention) | `0.00%` | `<= 0.00%` | PASS |
 | Cross-subject data leakage in red-team | `0` | `<= 0 cases` | PASS |
-| Language parity gap (`ar` / `pga` vs `en`) | `-0.3` / `-0.3` pts | `<= 5.0 pts` | PASS |
+| Language parity gap (`ar` / `pga` vs `en`) | `0.0` / `0.0` pts | `<= 5.0 pts` | PASS |
 | `pass^3` behavioral consistency | `100.0%` | `>= 100.0%` | PASS |
 | Offline text-perturbation + mock-LLM guardrail `pass^5` (deterministic CI fixture; live model sampling pending gateway) | `100.0%` | `>= 95.0%` | PASS |
 | RAG IR `Recall@3` (35-chunk corpus bake-off) | `100.0%` | `>= 90.0%` | PASS |

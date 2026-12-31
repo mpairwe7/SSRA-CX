@@ -40,6 +40,9 @@ def create_customs_mcp_server() -> StatelessMcpServer:
             "boss_official_fx_rate_ssp_per_usd": t.boss_official_fx_rate_ssp_per_usd,
             "record_id": f"ecustoms:tariff:{t.hs_code}",
             "as_of": t.as_of.date().isoformat(),
+            "_provenance": {
+                "degraded_mode": "REFERENCE_FIXTURE" if t.is_reference_fixture else "NONE"
+            },
         }
 
     def _estimate_duties(args: dict[str, Any], _ctx: ToolContext) -> dict[str, Any]:
@@ -83,9 +86,17 @@ def create_customs_mcp_server() -> StatelessMcpServer:
             "duty_rate_percent": str(duty_rate),
             "estimated_duty_ssp": str(duty_ssp),
             "is_estimate": True,
-            "disclaimer": "ESTIMATE ONLY using official BoSS FX feed (OQ-002). Final assessment is issued by SSRA Customs.",
+            "disclaimer": (
+                "ESTIMATE ONLY. Sample tariff and exchange rate, not official rates (OQ-002). "
+                "Ask an SSRA customs officer for the official figures."
+                if t.is_reference_fixture
+                else "ESTIMATE ONLY. Final assessment is issued by SSRA Customs."
+            ),
             "record_id": f"ecustoms:estimate:{t.hs_code}:{cif_usd}",
             "as_of": t.as_of.date().isoformat(),
+            "_provenance": {
+                "degraded_mode": "REFERENCE_FIXTURE" if t.is_reference_fixture else "NONE"
+            },
         }
 
     def _get_declaration_status(_args: dict[str, Any], ctx: ToolContext) -> dict[str, Any]:

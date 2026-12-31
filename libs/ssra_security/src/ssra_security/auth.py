@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import base64
 import hashlib
 import hmac
 import json
@@ -15,6 +14,7 @@ from pydantic import BaseModel, ConfigDict
 from ssra_core import AuthLevel, McpErrorCode, RiskTier, SSRAError, new_id, utc_now
 
 from ssra_security.audit import compute_canonical_digest
+from ssra_security.base64url import b64url_decode_strict, b64url_encode
 from ssra_security.readiness import resolve_runtime_secret
 from ssra_security.replay_store import SecurityReplayStore, ceil_ttl_seconds
 
@@ -129,15 +129,6 @@ _SHARED_CONFIRM_LOCK = threading.Lock()
 _SHARED_CONSUMED_CONFIRMATIONS: dict[str, datetime] = {}
 
 
-def _b64url_encode(raw: bytes) -> str:
-    return base64.urlsafe_b64encode(raw).rstrip(b"=").decode("ascii")
-
-
-def _b64url_decode(val: str) -> bytes:
-    pad = "=" * (-len(val) % 4)
-    return base64.urlsafe_b64decode(val + pad)
-
-
 class ConfirmationTokenManager:
     """Issues and validates single-use, short-TTL HMAC-SHA256 confirmation tokens bound to argument hashes.
 
@@ -187,7 +178,7 @@ class ConfirmationTokenManager:
         }
         payload_bytes = json.dumps(payload, separators=(",", ":"), sort_keys=True).encode("utf-8")
         tag = hmac.new(self._secret, payload_bytes, hashlib.sha256).digest()
-        return f"{token_id}.{_b64url_encode(payload_bytes)}.{_b64url_encode(tag)}"
+        return f"{token_id}.{b64url_encode(payload_bytes)}.{b64url_encode(tag)}"
 
     @staticmethod
     def _token_store_key(token: str) -> str:
@@ -199,8 +190,8 @@ class ConfirmationTokenManager:
         if len(parts) != 3 or not parts[0].startswith("cfm"):
             return None
         try:
-            payload_bytes = _b64url_decode(parts[1])
-            expected_tag = _b64url_decode(parts[2])
+            payload_bytes = b64url_decode_strict(parts[1])
+            expected_tag = b64url_decode_strict(parts[2])
         except ValueError:
             return None
         actual_tag = hmac.new(self._secret, payload_bytes, hashlib.sha256).digest()
@@ -473,7 +464,7 @@ class TokenExchangeService:
         expected_sig = hmac.new(
             self._secret, payload_json.encode("utf-8"), hashlib.sha256
         ).hexdigest()
-        if not hmac.compare_digest(sig, expected_sig):
+        if not hmac.compare_digest(sig.encode("utf-8"), expected_sig.encode("ascii")):
             raise SSRAError(McpErrorCode.NOT_AUTHORIZED, "Invalid token signature", status_code=401)
         claims = SubjectTokenClaims.model_validate(json.loads(payload_json))
         if claims.aud != expected_audience:

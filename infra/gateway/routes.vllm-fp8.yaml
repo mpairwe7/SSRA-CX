@@ -78,6 +78,13 @@ spec:
     maxTokensCap: 1024
     streaming: false
     allowTools: false
+  # Evidence decisions (ADR-041, OQ-026). No upstream is set here: the route answers 503 until
+  # SSRA_DECISION_UPSTREAM_URL is set, and refuses the vendor's hosted API outside reference mode.
+  evidenceDecisions:
+    route: "/v1/evidence-decisions"
+    forcedModel: "jev-1.16.0"
+    riskTierHeader: "X-SSRA-Risk-Tier"
+    allowedTiers: ["T0"]   # anonymous questions only
   a2a:
     enabled: false
     agentCardStub: "./a2a-agent-card.stub.json"

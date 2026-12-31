@@ -33,8 +33,9 @@ export interface QueuedOfflineVoiceNote {
 }
 
 const UNMASKED_TIN_OR_PHONE_PATTERN = /\d{9,12}|\+?211\d{9}/;
+// Email lengths are bounded (RFC 5321) so a long run of letters cannot make the match quadratic.
 const UNMASKED_NATIONAL_ID_OR_EMAIL_PATTERN =
-  /\b[RP]\d{7,8}\b|[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/i;
+  /\b[RP]\d{7,8}\b|[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9.-]{1,253}\.[A-Za-z]{2,63}/i;
 
 /**
  * Detect unmasked TINs, `+211` phone numbers, South Sudan National IDs (including Arabic-Indic numerals), or emails.

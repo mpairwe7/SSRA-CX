@@ -10,12 +10,10 @@ Implements October 2026 Keycloak 26.x security mitigations (Section 12.1 & ADR-0
 
 from __future__ import annotations
 
-import base64
 import hashlib
 import hmac
 import json
 import math
-import re
 import threading
 from datetime import UTC, datetime, timedelta
 from typing import Any, Literal
@@ -28,6 +26,7 @@ from cryptography.hazmat.primitives.asymmetric.utils import encode_dss_signature
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from ssra_core import McpErrorCode, SSRAError, new_id, utc_now
 
+from ssra_security.base64url import b64url_decode_strict, b64url_encode
 from ssra_security.replay_store import SecurityReplayStore, ceil_ttl_seconds
 
 ALLOWED_WEBAUTHN_ALGORITHMS: frozenset[str] = frozenset({"ES256", "EdDSA", "-7", "-8"})
@@ -250,17 +249,6 @@ _FORBIDDEN_JWK_PRIVATE_FIELDS: frozenset[str] = frozenset(
     {"d", "p", "q", "dp", "dq", "qi", "oth", "k"}
 )
 _MAX_DPOP_PROOF_BYTES = 8192
-_B64URL_UNPADDED_RE = re.compile(r"^[A-Za-z0-9_-]+$")
-
-
-def _b64url_decode_strict(segment: str) -> bytes:
-    if not _B64URL_UNPADDED_RE.fullmatch(segment) or len(segment) % 4 == 1:
-        raise ValueError("invalid base64url segment")
-    padded = segment + "=" * (-len(segment) % 4)
-    decoded = base64.urlsafe_b64decode(padded.encode("ascii"))
-    if base64.urlsafe_b64encode(decoded).rstrip(b"=").decode("ascii") != segment:
-        raise ValueError("non-canonical base64url segment")
-    return decoded
 
 
 def _canonicalize_htu(uri: str) -> str:
@@ -319,7 +307,7 @@ def compute_jwk_thumbprint(jwk: dict[str, Any]) -> str:
             )
         canonical[field_name] = val
     raw = json.dumps(canonical, separators=(",", ":"), sort_keys=True).encode("utf-8")
-    return base64.urlsafe_b64encode(hashlib.sha256(raw).digest()).rstrip(b"=").decode("ascii")
+    return b64url_encode(hashlib.sha256(raw).digest())
 
 
 def _verify_dpop_jws_signature(
@@ -334,14 +322,14 @@ def _verify_dpop_jws_signature(
         if alg == "EdDSA":
             if kty != "OKP" or jwk.get("crv") != "Ed25519":
                 raise ValueError("EdDSA requires OKP/Ed25519 JWK")
-            pub_ed = ed25519.Ed25519PublicKey.from_public_bytes(_b64url_decode_strict(jwk["x"]))
+            pub_ed = ed25519.Ed25519PublicKey.from_public_bytes(b64url_decode_strict(jwk["x"]))
             pub_ed.verify(signature, signing_input)
             return
         if alg == "ES256":
             if kty != "EC" or jwk.get("crv") != "P-256" or len(signature) != 64:
                 raise ValueError("ES256 requires EC/P-256 JWK and 64-byte raw signature")
-            x_bytes = _b64url_decode_strict(jwk["x"])
-            y_bytes = _b64url_decode_strict(jwk["y"])
+            x_bytes = b64url_decode_strict(jwk["x"])
+            y_bytes = b64url_decode_strict(jwk["y"])
             if len(x_bytes) != 32 or len(y_bytes) != 32:
                 raise ValueError("ES256 coordinates must be 32 bytes")
             pub_ec = ec.EllipticCurvePublicNumbers(
@@ -358,8 +346,8 @@ def _verify_dpop_jws_signature(
         if alg in ("RS256", "PS256"):
             if kty != "RSA":
                 raise ValueError("RS256/PS256 requires RSA JWK")
-            n_int = int.from_bytes(_b64url_decode_strict(jwk["n"]), "big")
-            e_int = int.from_bytes(_b64url_decode_strict(jwk["e"]), "big")
+            n_int = int.from_bytes(b64url_decode_strict(jwk["n"]), "big")
+            e_int = int.from_bytes(b64url_decode_strict(jwk["e"]), "big")
             if n_int.bit_length() < 2048 or e_int < 3:
                 raise ValueError("RSA key modulus must be >= 2048 bits")
             pub_rsa = rsa.RSAPublicNumbers(e_int, n_int).public_key()
@@ -507,7 +495,7 @@ class KeycloakOidcSecurityService:
                 status_code=400,
             )
         digest = hashlib.sha256(code_verifier.encode("ascii")).digest()
-        return base64.urlsafe_b64encode(digest).rstrip(b"=").decode("ascii")
+        return b64url_encode(digest)
 
     def verify_pkce_and_client_bound_code(
         self,
@@ -675,11 +663,7 @@ class KeycloakOidcSecurityService:
                     "Bound access token must be ASCII for RFC 9449 ath calculation",
                     status_code=401,
                 ) from exc
-            expected_ath = (
-                base64.urlsafe_b64encode(hashlib.sha256(tok_ascii).digest())
-                .rstrip(b"=")
-                .decode("ascii")
-            )
+            expected_ath = b64url_encode(hashlib.sha256(tok_ascii).digest())
             if (
                 not proof.ath
                 or not proof.ath.isascii()
@@ -719,9 +703,9 @@ class KeycloakOidcSecurityService:
             )
         header_b64, payload_b64, sig_b64 = parts
         try:
-            header = json.loads(_b64url_decode_strict(header_b64).decode("utf-8"))
-            payload = json.loads(_b64url_decode_strict(payload_b64).decode("utf-8"))
-            sig_bytes = _b64url_decode_strict(sig_b64)
+            header = json.loads(b64url_decode_strict(header_b64).decode("utf-8"))
+            payload = json.loads(b64url_decode_strict(payload_b64).decode("utf-8"))
+            sig_bytes = b64url_decode_strict(sig_b64)
         except (ValueError, UnicodeDecodeError, RecursionError) as exc:
             raise SSRAError(
                 McpErrorCode.NOT_AUTHORIZED,

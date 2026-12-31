@@ -38,7 +38,7 @@ from ssra_llm import (
     extract_completion_text,
     parse_risk_tier,
 )
-from ssra_security import is_allowed_sovereign_host
+from ssra_security import is_allowed_sovereign_host, read_secret_file
 
 # The web BFF aborts a turn after 15 s (apps/web/server.js, /api/turns), so the model call must end
 # well before that, leaving time for retrieval, guards, and delivery of the extractive answer.
@@ -48,7 +48,7 @@ DEFAULT_MAX_TOKENS = 256
 
 # httpx timeouts are per operation (connect, write, each read), not a total deadline, so the whole
 # request runs on a worker thread and the caller stops waiting at the wall-clock budget. The worker
-# itself stops reading and closes the connection once the budget is spent (`_post`), so an
+# itself stops reading and closes the connection once the budget is spent (`_stream_post`), so an
 # abandoned request frees its worker within one read timeout.
 _REQUEST_POOL = concurrent.futures.ThreadPoolExecutor(
     max_workers=4, thread_name_prefix="ssra-llm-request"
@@ -78,6 +78,67 @@ def _positive_int(raw: str | None, default: int) -> int:
     except ValueError:
         return default
     return value if value > 0 else default
+
+
+def gateway_headers(tier: RiskTier, *, traceparent: str | None = None) -> dict[str, str]:
+    """Headers every governed gateway call carries: risk tier, trace context and the internal token."""
+    headers = {
+        RISK_TIER_HEADER: tier.value,
+        "traceparent": ensure_w3c_traceparent(traceparent or get_active_traceparent()),
+    }
+    token = (os.environ.get("SSRA_GATEWAY_INTERNAL_TOKEN") or "").strip()
+    token_file = (os.environ.get("SSRA_GATEWAY_INTERNAL_TOKEN_FILE") or "").strip()
+    if not token and token_file:
+        token = read_secret_file(token_file)
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
+    return headers
+
+
+def post_within_budget(
+    endpoint: str,
+    body: dict[str, Any],
+    headers: dict[str, str],
+    *,
+    budget: float,
+    pool: concurrent.futures.Executor = _REQUEST_POOL,
+    transport: httpx.BaseTransport | None = None,
+) -> httpx.Response:
+    """POST JSON and give up once *budget* wall-clock seconds are spent, waiting for *pool* included."""
+    future = pool.submit(_stream_post, endpoint, body, headers, budget, transport)
+    try:
+        return future.result(timeout=budget)
+    except concurrent.futures.TimeoutError as exc:
+        future.cancel()
+        raise httpx.TimeoutException("gateway request exceeded its wall-clock budget") from exc
+
+
+def _stream_post(
+    endpoint: str,
+    body: dict[str, Any],
+    headers: dict[str, str],
+    budget: float,
+    transport: httpx.BaseTransport | None,
+) -> httpx.Response:
+    """Stream the body so the worker checks the deadline between chunks and closes the connection.
+
+    A response that keeps trickling bytes cannot hold the worker.
+    """
+    deadline = time.monotonic() + budget
+    with (
+        httpx.Client(
+            timeout=httpx.Timeout(budget, connect=min(5.0, budget)),
+            transport=transport,
+            trust_env=False,
+        ) as client,
+        client.stream("POST", endpoint, json=body, headers=headers) as resp,
+    ):
+        chunks: list[bytes] = []
+        for chunk in resp.iter_bytes():
+            if time.monotonic() > deadline:
+                raise httpx.TimeoutException("gateway response exceeded the wall-clock budget")
+            chunks.append(chunk)
+        return httpx.Response(resp.status_code, headers=resp.headers, content=b"".join(chunks))
 
 
 class GovernedLlmClient:
@@ -147,29 +208,12 @@ class GovernedLlmClient:
             user_prompt=user_prompt,
             max_tokens=self.max_tokens,
         )
-        headers = {
-            RISK_TIER_HEADER: tier.value,
-            "traceparent": ensure_w3c_traceparent(traceparent or get_active_traceparent()),
-        }
-        gw_token = (os.environ.get("SSRA_GATEWAY_INTERNAL_TOKEN") or "").strip()
-        if not gw_token:
-            gw_token_file = (os.environ.get("SSRA_GATEWAY_INTERNAL_TOKEN_FILE") or "").strip()
-            if gw_token_file:
-                from ssra_security import read_secret_file
-
-                gw_token = read_secret_file(gw_token_file)
-        if gw_token:
-            headers["Authorization"] = f"Bearer {gw_token}"
+        headers = gateway_headers(tier, traceparent=traceparent)
         started = time.monotonic()
         try:
-            future = _REQUEST_POOL.submit(self._post, body, headers, budget)
-            try:
-                resp = future.result(timeout=budget)
-            except concurrent.futures.TimeoutError as exc:
-                future.cancel()
-                raise httpx.TimeoutException(
-                    "LLM request exceeded the turn's wall-clock budget"
-                ) from exc
+            resp = post_within_budget(
+                self.endpoint, body, headers, budget=budget, transport=self._transport
+            )
             if resp.status_code != 200:
                 raise SSRAError(
                     McpErrorCode.UPSTREAM_UNAVAILABLE,
@@ -193,28 +237,6 @@ class GovernedLlmClient:
             latency_ms=int((time.monotonic() - started) * 1000),
             max_tokens=self.max_tokens,
         )
-
-    def _post(self, body: dict[str, Any], headers: dict[str, str], budget: float) -> httpx.Response:
-        """Send the request and stop reading the body once the wall-clock budget is spent.
-
-        The body is streamed so the worker checks the deadline between chunks and closes the
-        connection itself; a response that keeps trickling bytes cannot hold the worker.
-        """
-        deadline = time.monotonic() + budget
-        with (
-            httpx.Client(
-                timeout=httpx.Timeout(budget, connect=min(5.0, budget)),
-                transport=self._transport,
-                trust_env=False,
-            ) as client,
-            client.stream("POST", self.endpoint, json=body, headers=headers) as resp,
-        ):
-            chunks: list[bytes] = []
-            for chunk in resp.iter_bytes():
-                if time.monotonic() > deadline:
-                    raise httpx.TimeoutException("LLM response exceeded the wall-clock budget")
-                chunks.append(chunk)
-            return httpx.Response(resp.status_code, headers=resp.headers, content=b"".join(chunks))
 
 
 @functools.lru_cache(maxsize=1)

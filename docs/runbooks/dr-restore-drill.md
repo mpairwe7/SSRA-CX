@@ -12,7 +12,7 @@
 Run the automated DR restore and WORM audit-chain verification drill at any time via:
 
 ```bash
-uv run python tools/run_dr_restore_drill.py
+SSRA_RUNTIME_MODE=reference uv run python tools/run_dr_restore_drill.py
 ```
 
 ---
@@ -20,7 +20,8 @@ uv run python tools/run_dr_restore_drill.py
 ## 2. Production NCA Quarterly Docker Compose Restore Procedure
 
 1. **Pre-Restore Secrets, PKI, Firewall & OpenTofu Prerequisites (`PT-06`, `PT-09`):**
-   - Start OpenBao Agent (`infra/openbao/openbao-agent.hcl`) via SPIFFE JWT auth to render `0400` file secrets under `${SSRA_SECRETS_DIR:-/run/ssra-secrets}` (`postgres_password`, `keycloak_admin_password`, `openbao_transit_key`, `openbao_token`, `valkey_password`, `valkey_acl`) and short-lived 24 h TLS 1.3 leaf certs + consumer-owned `0400` keys under `${SSRA_PKI_DIR:-/run/ssra-pki}/{postgres,wal-archiver,valkey,nats,api,agent-runtime,agentgateway,keycloak,otel-collector,loki,tempo}`.
+   - Start OpenBao Agent (`infra/openbao/openbao-agent.hcl`) via SPIFFE JWT auth to render `0400` file secrets under `${SSRA_SECRETS_DIR:-/run/ssra-secrets}` (`postgres_password`, `keycloak_admin_password`, `openbao_transit_key`, `openbao_token`, `valkey_password`, `valkey_acl`, and the start-up secrets of the runtime services: `gateway_internal_token`, `confirm_hmac_secret`, `flag_hmac_secret`, `token_exchange_secret`, `channel_webhook_secret`, `metrics_token`, `oidc_signing_private_key_pem`, all read from `secret/data/ssra/prod/runtime`) and short-lived 24 h TLS 1.3 leaf certs + consumer-owned `0400` keys under `${SSRA_PKI_DIR:-/run/ssra-pki}/{postgres,wal-archiver,valkey,nats,api,agent-runtime,agentgateway,keycloak,otel-collector,loki,tempo}`.
+   - Each start-up secret needs at least 32 characters. Compose mounts the files with the owner and mode they have on the host, so uid `10001` must be able to read them. When one is missing or too short, `agentgateway` and `agent-runtime` refuse to start and name it in the log ([full list](./reference-mode-readiness.md#start-up-secrets)).
    - Confirm `api` and `agent-runtime` use `https://otel-collector:4318` with their mounted `OTEL_EXPORTER_OTLP_*` CA/client identity files. Collector receiver/exporter and Tempo receiver TLS blocks reload certificates hourly; verify both renewed files and collector ingestion after restore.
    - Start the TLS collector, Loki, and Tempo with the `prod` or `dr` profile; their production overlay keeps all three active without separately enabling the reference `observability` profile.
    - Validate and load the host micro-segmentation policy (`nft -c -f infra/edge/nftables-sovereign.conf && nft -f infra/edge/nftables-sovereign.conf`) matching the pinned Compose bridge interfaces (`br-edge`, `br-data`, `br-auth`, `br-ai`).

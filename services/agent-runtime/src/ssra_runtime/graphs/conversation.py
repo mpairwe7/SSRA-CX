@@ -71,11 +71,15 @@ from ssra_runtime.tools import GovernedMcpGatewayClient
 # The web BFF aborts /api/turns after 15 s (apps/web/server.js); answer inside 13 s.
 TURN_DEADLINE_SECONDS = 13.0
 
-_CARRYOVER_SLOT_KEYS: tuple[str, ...] = (
+_CALCULATION_SLOT_KEYS: tuple[str, ...] = (
     "amount_ssp",
+    "amount_needed_for",
     "hs_code",
     "cif_value_usd",
     "wht_category",
+)
+_CARRYOVER_SLOT_KEYS: tuple[str, ...] = (
+    *_CALCULATION_SLOT_KEYS,
     "verification_mode",
     "office_code",
 )
@@ -362,17 +366,10 @@ class SSRAConversationRuntime:
                 **prev_slots,
                 **{k: cur_slots[k] for k in _CARRYOVER_SLOT_KEYS if k in cur_slots},
             }
-            if (
-                isinstance(cur_intent, Intent)
-                and cur_intent.intent
-                in (
-                    IntentName.CALCULATE_PAYE,
-                    IntentName.CALCULATE_WITHHOLDING,
-                )
-                and "hs_code" not in cur_slots
-            ):
-                next_prior_slots.pop("hs_code", None)
-                next_prior_slots.pop("cif_value_usd", None)
+            # These belong to one calculation, so they lapse when a turn does not use them.
+            for key in _CALCULATION_SLOT_KEYS:
+                if key not in cur_slots:
+                    next_prior_slots.pop(key, None)
             next_prior_intent = (
                 cur_intent.intent.value
                 if isinstance(cur_intent, Intent)
@@ -418,6 +415,9 @@ class SSRAConversationRuntime:
                     f"Cross-subject thread hijacking blocked on thread '{safe_thread_id}' (ASI03)",
                     status_code=403,
                 )
+            is_anonymous = (
+                auth_level == AuthLevel.ANONYMOUS and subject_ref is None and bound_subject is None
+            )
             if subject_ref is not None:
                 self._thread_subject_binding[safe_thread_id] = subject_ref
                 self._evict_overflow_threads()
@@ -751,6 +751,7 @@ class SSRAConversationRuntime:
             "capabilities": capabilities,
             "auth_level": auth_level,
             "subject_ref": subject_ref,
+            "is_anonymous": is_anonymous,
             "raw_user_text": user_text,
             "slots": seed_slots,
             "workflow_stack": wf_stack_copy,

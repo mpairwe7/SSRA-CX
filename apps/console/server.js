@@ -16,8 +16,10 @@ import { renderOpsDashboardHtml } from "../../packages/ui/ops-console.js";
 import {
   createDurableRevocationStore,
   createRegisteredUsersStore,
+  isReferenceMode,
   KEYCLOAK_CANONICAL_ISSUER,
   renderSessionHandoffHtml,
+  retryAfterHeader,
   verifyBackchannelLogoutJwt,
 } from "../../packages/ui/server-auth.js";
 
@@ -365,6 +367,15 @@ const server = http.createServer(async (req, res) => {
   }
 
   if (method === "POST" && (pathname === "/signin" || pathname === "/signup")) {
+    if (!isReferenceMode()) {
+      res.writeHead(503, {
+        "Content-Type": "application/json",
+        ...secHeaders,
+        "Cache-Control": "no-store",
+      });
+      res.end(JSON.stringify({ error: "SIGN_IN_UNAVAILABLE" }));
+      return;
+    }
     const protoHdr = String(req.headers["x-forwarded-proto"] ?? "")
       .split(",")[0]
       ?.trim()
@@ -421,24 +432,28 @@ const server = http.createServer(async (req, res) => {
       }
 
       const requestedNext = sanitizeConsoleNext(form.get("next"));
-      const account = CONSOLE_USERS_STORE.verifyCredentials(
+      const signIn = await CONSOLE_USERS_STORE.verifyCredentials(
         form.get("username") || form.get("email") || "",
         form.get("password") || "",
       );
-      if (!account) {
+      if (!signIn.ok) {
         sendBodyWithCompression(
           req,
           res,
-          401,
-          { "Content-Type": "text/html; charset=utf-8", ...secHeaders },
+          signIn.status,
+          {
+            "Content-Type": "text/html; charset=utf-8",
+            ...secHeaders,
+            ...retryAfterHeader(signIn),
+          },
           renderOpsDashboardHtml("/signin", nonce, undefined, {
             nextPath: requestedNext,
-            authError:
-              "Invalid email/username or password. Please verify your SSRA account credentials.",
+            authError: signIn.error,
           }),
         );
         return;
       }
+      const { account } = signIn;
       if (account.role === "verified_taxpayer") {
         sendBodyWithCompression(
           req,
@@ -490,9 +505,15 @@ server.headersTimeout = 15_000;
 server.requestTimeout = 35_000;
 server.keepAliveTimeout = 5_000;
 
+// Inside Docker's 10 s stop grace, so an answer in flight can finish before SIGKILL.
+const SHUTDOWN_GRACE_MS = 9_000;
 function shutdownConsoleGracefully() {
-  server.closeIdleConnections?.();
-  const forceTimer = setTimeout(() => process.exit(0), 2_000);
+  // Kept-alive sockets become idle as their last answer ends; close them then, not 5 s later.
+  setInterval(() => server.closeIdleConnections(), 250).unref();
+  const forceTimer = setTimeout(() => {
+    process.stderr.write("ssra-console: forced exit with requests still open after 9 s\n");
+    process.exit(0);
+  }, SHUTDOWN_GRACE_MS);
   forceTimer.unref?.();
   server.close(() => process.exit(0));
 }

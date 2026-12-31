@@ -6,7 +6,7 @@ from typing import NoReturn
 
 from fastapi import APIRouter
 from pydantic import BaseModel, ConfigDict, Field
-from ssra_core import McpErrorCode, SSRAError
+from ssra_core import McpErrorCode, RequestModel, SSRAError
 from ssra_core.deployment import is_reference_mode
 
 from ssra_api.cases.application import open_case_use_case
@@ -23,7 +23,7 @@ def _raise_staff_session_required() -> NoReturn:
     )
 
 
-class CreateCaseRequest(BaseModel):
+class CreateCaseRequest(RequestModel):
     model_config = ConfigDict(extra="forbid")
 
     case_type: str = "INQUIRY"
@@ -40,7 +40,7 @@ class CaseResponse(BaseModel):
     priority: str
 
 
-class MakerCheckerApprovalRequest(BaseModel):
+class MakerCheckerApprovalRequest(RequestModel):
     model_config = ConfigDict(extra="forbid")
 
     maker_staff_id: str = Field(min_length=3)

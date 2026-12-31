@@ -14,7 +14,6 @@ Security invariants:
 
 from __future__ import annotations
 
-import base64
 import hashlib
 import json
 import zlib
@@ -37,6 +36,8 @@ from cryptography.hazmat.primitives.serialization import (
     PublicFormat,
 )
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
+
+from ssra_security.base64url import b64url_decode_strict, b64url_encode
 
 W3C_VC_V2_CONTEXT = "https://www.w3.org/ns/credentials/v2"
 SSRA_VC_QR_PREFIX = "SSRAVC2:"
@@ -147,15 +148,6 @@ class IssuerTrustRegistry:
         return credential_id in self._revoked_ids
 
 
-def _b64url_encode(raw: bytes) -> str:
-    return base64.urlsafe_b64encode(raw).decode("ascii").rstrip("=")
-
-
-def _b64url_decode(encoded: str) -> bytes:
-    padding = "=" * ((4 - len(encoded) % 4) % 4)
-    return base64.urlsafe_b64decode((encoded + padding).encode("ascii"))
-
-
 def _canonical_signing_input(
     *,
     context: tuple[str, ...],
@@ -245,7 +237,7 @@ def issue_verifiable_credential(
         valid_from=vf_utc,
         valid_until=vu_utc,
         credential_subject=dict(credential_subject),
-        proof_value=_b64url_encode(sig),
+        proof_value=b64url_encode(sig),
     )
 
 
@@ -257,7 +249,7 @@ def encode_vc_qr_payload(envelope: VerifiableCredentialEnvelope) -> str:
             f"Serialized VC envelope ({len(raw)} bytes) exceeds max limit ({_MAX_DECOMPRESSED_BYTES} bytes)"
         )
     compressed = zlib.compress(raw, level=9)
-    encoded = f"{SSRA_VC_QR_PREFIX}{_b64url_encode(compressed)}"
+    encoded = f"{SSRA_VC_QR_PREFIX}{b64url_encode(compressed)}"
     if len(encoded) > _MAX_QR_PAYLOAD_CHARS:
         raise ValueError(
             f"Encoded SSRAVC2 QR payload ({len(encoded)} chars) exceeds max limit ({_MAX_QR_PAYLOAD_CHARS} chars)"
@@ -271,7 +263,7 @@ def decode_vc_qr_payload(qr_payload: str) -> VerifiableCredentialEnvelope:
     if not trimmed.startswith(SSRA_VC_QR_PREFIX) or len(trimmed) > _MAX_QR_PAYLOAD_CHARS:
         raise ValueError("Invalid or oversized SSRAVC2 QR payload")
     body = trimmed[len(SSRA_VC_QR_PREFIX) :]
-    compressed = _b64url_decode(body)
+    compressed = b64url_decode_strict(body)
     decompressor = zlib.decompressobj()
     raw = decompressor.decompress(compressed, _MAX_DECOMPRESSED_BYTES + 1)
     if len(raw) > _MAX_DECOMPRESSED_BYTES or not decompressor.eof:
@@ -375,7 +367,7 @@ def verify_verifiable_credential(
         credential_subject=envelope.credential_subject,
     )
     try:
-        sig_bytes = _b64url_decode(envelope.proof_value)
+        sig_bytes = b64url_decode_strict(envelope.proof_value)
         Ed25519PublicKey.from_public_bytes(pub_bytes).verify(sig_bytes, signing_input)
     except (InvalidSignature, ValueError):
         return _fail(

@@ -1,5 +1,20 @@
 # Changelog
 
+## 2026-12-31
+
+- Everyday questions find the right section more often. Tax topics are now data in `knowledge/ontology/tax-topics.jsonld` (ADR-041).
+- Questions about topics without an approved source, such as the sales tax rate, now abstain and offer an officer.
+- Added an optional check of retrieved sections by a typed decision model (Jev). It is off by default and not approved for production (OQ-004, OQ-026).
+- Calculators ask for a missing amount. They no longer assume one, and they no longer take a figure from an unrelated message.
+- A message or call that claims to come from SSRA is never confirmed as official, because a sender name can be forged. "Verify sender SSRA" still confirms the name.
+- Refund, waiver and dispute requests go to a person. Questions about another country's tax are refused as out of scope.
+- An amount of 9 to 12 digits beside a currency is no longer masked as a TIN. A number that is labelled as a TIN, an account, an ID or a phone stays masked.
+- Text that is not valid Unicode is refused with a 4xx answer.
+- Messages longer than 4,096 characters are refused with 413.
+- `POST /v1/field-officer/assist` answers 403 until staff sign-in is approved (OQ-014), and `auth_level` was removed from its request.
+- The production start-up checks now run unless `SSRA_RUNTIME_MODE=reference`. Before, they ran only when `SSRA_ENV` or `APP_ENV` was `production`. [Required secrets](docs/runbooks/reference-mode-readiness.md#start-up-secrets).
+- Developers need `uv` 0.13.7.
+
 ## 2026-12-15
 
 - Closed OQ-020 based on the project owner's Colab conversion attestation and the upstream Apache-2.0 model card. Added an explicitly labeled R&D Space image that serves the GGUF as the default TTT model in reference mode; OQ-018 continues to block production use.

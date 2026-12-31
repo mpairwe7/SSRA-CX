@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date
 from typing import Any, Literal
 
@@ -12,6 +12,7 @@ from ssra_mcp import scrub_untrusted_urls_and_cap_length
 
 from ssra_runtime.guardrails.grounding import detect_conflicting_chunks
 from ssra_runtime.guardrails.injection import check_prompt_injection
+from ssra_runtime.retrieval.evidence_decisions import EvidenceGate, EvidenceVerdict
 from ssra_runtime.retrieval.filters import filter_published_chunks
 from ssra_runtime.retrieval.rerank import (
     expand_query_with_multilingual_termbase,
@@ -39,6 +40,7 @@ class RetrievalPostprocessResult:
     score_margin: float = 0.0
     calibrated_confidence: float = 0.0
     cross_query_consistent: bool = True
+    evidence_decision: dict[str, Any] = field(default_factory=dict[str, Any])
 
 
 def verify_cross_query_consistency(
@@ -130,8 +132,13 @@ def postprocess_retrieved_chunks_with_diagnostics(
     audience: str = "PUBLIC",
     top_k: int = 3,
     enforce_crag_abstention: bool = True,
+    judge: EvidenceGate | None = None,
 ) -> RetrievalPostprocessResult:
-    """Run all 5 post-retrieval defense & CRAG stages and return chunks plus audit-safe diagnostics."""
+    """Run all 5 post-retrieval defense & CRAG stages and return chunks plus audit-safe diagnostics.
+
+    *judge* is the optional decision-model check (ADR-041). It sees only sections that passed the
+    deterministic filters, and can remove them or move them forward, never add one.
+    """
     target_date = as_of or juba_today()
 
     # Stage 1: Metadata, snapshot, approval_state, audience ACL, and bi-temporal valid-time filter
@@ -174,6 +181,10 @@ def postprocess_retrieved_chunks_with_diagnostics(
             not in conflicted_keys
         ]
 
+    verdict = judge(query, safe_chunks) if judge is not None and safe_chunks else EvidenceVerdict()
+    quarantined_inj.extend(sorted(verdict.injected))
+    safe_chunks = [chk for chk in safe_chunks if str(chk.get("id")) not in verdict.removed]
+
     if not safe_chunks:
         return RetrievalPostprocessResult(
             chunks=[],
@@ -183,10 +194,12 @@ def postprocess_retrieved_chunks_with_diagnostics(
             filtered_out_count=filtered_out,
             quarantined_injection_ids=tuple(quarantined_inj),
             quarantined_conflict_anchors=tuple(quarantined_anchors),
+            evidence_decision=verdict.trace,
         )
 
     # Stage 4: Cross-lingual termbase-enriched hybrid rerank with MMR diversity selection
     ranked = rerank_chunks(safe_chunks, query=query, locale=locale, top_k=top_k, use_mmr=True)
+    ranked.sort(key=lambda chk: str(chk.get("id")) not in verdict.answering)
 
     # Stage 5: Corrective RAG (CRAG) sufficiency grading, conformal margin & CQC-RAG consistency
     # Exclude the language-preference bonus from CRAG sufficiency so locale match alone never clears the gate.
@@ -245,6 +258,7 @@ def postprocess_retrieved_chunks_with_diagnostics(
             score_margin=score_margin,
             calibrated_confidence=calibrated_confidence,
             cross_query_consistent=cqc_ok,
+            evidence_decision=verdict.trace,
         )
 
     return RetrievalPostprocessResult(
@@ -258,6 +272,7 @@ def postprocess_retrieved_chunks_with_diagnostics(
         score_margin=score_margin,
         calibrated_confidence=calibrated_confidence,
         cross_query_consistent=cqc_ok,
+        evidence_decision=verdict.trace,
     )
 
 

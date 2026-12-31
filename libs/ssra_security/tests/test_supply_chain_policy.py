@@ -91,7 +91,7 @@ def _write_uv_policy_fixture(
     """Create the smallest lock pair that satisfies the zero-exception uv cooldown policy."""
     (tmp_path / "pyproject.toml").write_text(
         f"""[tool.uv]
-required-version = "==0.13.4"
+required-version = "==0.13.7"
 exclude-newer = "1 week"
 {pyproject_override}""",
         encoding="utf-8",

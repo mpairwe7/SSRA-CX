@@ -2,19 +2,30 @@
 
 from __future__ import annotations
 
+import json
+from collections.abc import Callable, Iterable
+from types import NoneType
+from typing import Any, get_args
+
+import pytest
+from fastapi import FastAPI
+from fastapi.routing import APIRoute
 from hypothesis import given, settings
 from hypothesis import strategies as st
 from ssra_api import create_api_app
+from ssra_channel_gateway import create_channel_gateway_app
 from ssra_core import (
     Answer,
     AnswerSegment,
     Citation,
     NumericClaim,
     NumericUnit,
+    RequestModel,
 )
 from ssra_runtime import create_runtime_app
 from ssra_runtime.guardrails import validate_numeric_provenance
 from ssra_testing import AsgiTestClient
+from starlette.routing import BaseRoute
 
 _api_client = AsgiTestClient(create_api_app())
 _rt_client = AsgiTestClient(create_runtime_app())
@@ -73,37 +84,77 @@ def test_property_numeric_provenance_always_catches_any_deviating_number(
     )
 
 
-def test_field_officer_assist_requires_staff_passkey_and_audits_tariff_check() -> None:
-    # 1. Non-passkey auth level is rejected with 403
-    r_denied = _rt_client.post(
+@pytest.mark.parametrize("claimed", [{}, {"auth_level": "STAFF_PASSKEY"}])
+def test_field_officer_route_never_accepts_an_authorisation_level_from_the_caller(
+    claimed: dict[str, str],
+) -> None:
+    response = _rt_client.post(
         "/v1/field-officer/assist",
         json={
             "officer_id": "off_nimule_01",
-            "office_code": "NIMULE_CUSTOMS",
-            "auth_level": "T1_TIN_BOUND",
             "task_type": "TARIFF_CHECK",
             "hs_code": "8703.23",
             "cif_value_usd": "10000",
+            **claimed,
         },
     )
-    assert r_denied.status_code == 403
+    assert response.status_code in (403, 422)
+    assert "cited_guidance" not in response.text
 
-    # 2. STAFF_PASSKEY succeeds and returns official BoSS FX-converted duty guidance + audit hash
-    r_ok = _rt_client.post(
-        "/v1/field-officer/assist",
-        json={
-            "officer_id": "off_nimule_01",
-            "office_code": "NIMULE_CUSTOMS",
-            "auth_level": "STAFF_PASSKEY",
-            "task_type": "TARIFF_CHECK",
-            "hs_code": "8703.23",
-            "cif_value_usd": "10000",
-        },
+
+_HALF_A_PAIR = "\ud83d"
+
+
+@pytest.mark.parametrize(
+    ("client", "path", "body"),
+    [
+        (_api_client, "/v1/conversations", {"channel": _HALF_A_PAIR, "locale": "en"}),
+        (_api_client, "/v1/cases", {"thread_id": "thr_1", "case_type": _HALF_A_PAIR}),
+        (_rt_client, "/v1/turns", {"message": "hello", "thread_id": _HALF_A_PAIR}),
+        (_rt_client, "/v1/turns", {"message": _HALF_A_PAIR}),
+    ],
+)
+def test_half_a_surrogate_pair_is_a_client_error(
+    client: AsgiTestClient, path: str, body: dict[str, str]
+) -> None:
+    response = client.post(
+        path, content=json.dumps(body), headers={"Content-Type": "application/json"}
     )
-    assert r_ok.status_code == 200
-    body = r_ok.json()
-    assert "4500" in body["cited_guidance"]
-    assert len(body["audit_event_hash"]) == 64
+    assert response.status_code == 422, response.text
+    assert response.headers["content-type"].startswith("application/problem+json")
+
+
+def _body_models(routes: Iterable[BaseRoute]) -> set[Any]:
+    models: set[Any] = set()
+    for route in routes:
+        if isinstance(route, APIRoute) and route.body_field is not None:
+            annotation = route.body_field.field_info.annotation
+            models.update(set(get_args(annotation) or (annotation,)) - {NoneType})
+        elif router := getattr(route, "original_router", None):
+            models |= _body_models(router.routes)
+    return models
+
+
+@pytest.mark.parametrize(
+    ("create_app", "expected"),
+    [(create_api_app, 10), (create_runtime_app, 6), (create_channel_gateway_app, 1)],
+)
+def test_every_request_body_refuses_unusable_text(
+    create_app: Callable[[], FastAPI], expected: int
+) -> None:
+    bodies = _body_models(create_app().routes)
+    assert len(bodies) >= expected
+    assert [body for body in bodies if not issubclass(body, RequestModel)] == []
+
+
+def test_a_voice_token_outside_ascii_is_refused() -> None:
+    first = _rt_client.post("/v1/voice/receptionist/turn", json={"session_id": "voice_token_1"})
+    assert first.status_code == 200, first.text
+    second = _rt_client.post(
+        "/v1/voice/receptionist/turn",
+        json={"session_id": "voice_token_1", "session_token": "é", "transcript": "hello"},
+    )
+    assert second.status_code == 403
 
 
 @settings(max_examples=20)

@@ -3,8 +3,9 @@
 # (:7860) and, unless SSRA_SUNFLOWER_ENABLED=0, the CPU Sunflower GGUF text model (:8002) behind
 # the governed agentgateway LLM route (:8090), plus, unless SSRA_ASR_ENABLED=0, the primary CPU
 # speech-to-text server (Sunbird faster-whisper, :8003). All internal ports bind to loopback only.
-# The web BFF is the Space's liveness anchor: if it exits, everything stops. The model loads in the
-# background and may take several minutes on CPU; its failure is logged but never stops the app.
+# The API, the runtime and the web BFF are all required: if one exits, everything stops with an error,
+# because the web port alone would keep the Space "healthy" while every question fails. The models load
+# in the background and may take several minutes on CPU; their failure never stops the app.
 set -u
 
 # CPU budget (cpu-basic has 2 vCPUs, cpu-upgrade 8). Only the model servers get multi-threaded
@@ -173,17 +174,36 @@ RT_PID=$!
 env ${SINGLE} SSRA_REVOCATION_STORE_PATH="${SSRA_REVOCATION_STORE_PATH:-/tmp/ssra-web-revocations.json}" node apps/web/server.js &
 WEB_PID=$!
 
+# Less than Docker's 10 s, so a stuck service is killed here and the key files are still removed.
+STOP_GRACE_SECONDS=8
 stop_all() {
   # shellcheck disable=SC2086 # optional service PIDs may be empty and must then expand to nothing
   kill -TERM "$API_PID" "$RT_PID" "$WEB_PID" $GW_PID $LLM_PID $ASR_PID $TTS_PID $TTS_LLAMA_PID $TTS_TIER2_PID 2>/dev/null || true
+  # A service that ignores TERM must not keep a broken Space alive.
+  # shellcheck disable=SC2086
+  (sleep "$STOP_GRACE_SECONDS"; kill -KILL "$API_PID" "$RT_PID" "$WEB_PID" $GW_PID $LLM_PID $ASR_PID $TTS_PID $TTS_LLAMA_PID $TTS_TIER2_PID) >/dev/null 2>&1 &
+  KILLER_PID=$!
   # shellcheck disable=SC2086
   wait "$API_PID" "$RT_PID" "$WEB_PID" $GW_PID $LLM_PID $ASR_PID $TTS_PID $TTS_LLAMA_PID $TTS_TIER2_PID 2>/dev/null || true
+  kill "$KILLER_PID" 2>/dev/null || true
   [ -n "$ORPHEUS_EPHEMERAL_KEY_FILE" ] && rm -f "$ORPHEUS_EPHEMERAL_KEY_FILE" 2>/dev/null || true
   [ -n "$SUNFLOWER_EPHEMERAL_KEY_FILE" ] && rm -f "$SUNFLOWER_EPHEMERAL_KEY_FILE" 2>/dev/null || true
 }
 trap 'stop_all; exit 0' TERM INT
 
-wait "$WEB_PID"
-STATUS=$?
-stop_all
-exit "$STATUS"
+while :; do
+  for service in "api:$API_PID" "runtime:$RT_PID" "web:$WEB_PID"; do
+    pid="${service#*:}"
+    kill -0 "$pid" 2>/dev/null && continue
+    wait "$pid"
+    STATUS=$?
+    echo "ERROR: ${service%%:*} exited (status ${STATUS}); stopping the Space" >&2
+    stop_all
+    [ "$STATUS" -ne 0 ] || STATUS=1
+    exit "$STATUS"
+  done
+  # Waiting on a background sleep lets the TERM trap run at once; it also reaps exited children, which
+  # `kill -0` would otherwise still report as running.
+  sleep 3 &
+  wait $!
+done

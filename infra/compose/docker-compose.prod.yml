@@ -3,6 +3,16 @@
 #   docker compose -f infra/compose/docker-compose.yml -f infra/compose/docker-compose.prod.yml --profile prod up -d --wait
 name: ssra-cx
 
+# Every secret that `assert_sovereign_and_production_readiness` demands, by file. Without any one of
+# them agentgateway and agent-runtime refuse to start.
+x-readiness-secret-files: &readiness-secret-files
+  SSRA_CONFIRM_HMAC_SECRET_FILE: /run/secrets/confirm_hmac_secret
+  SSRA_FLAG_HMAC_SECRET_FILE: /run/secrets/flag_hmac_secret
+  SSRA_TOKEN_EXCHANGE_SECRET_FILE: /run/secrets/token_exchange_secret
+  SSRA_CHANNEL_WEBHOOK_SECRET_FILE: /run/secrets/channel_webhook_secret
+  SSRA_METRICS_TOKEN_FILE: /run/secrets/metrics_token
+  SSRA_OIDC_SIGNING_PRIVATE_KEY_PEM_FILE: /run/secrets/oidc_signing_private_key_pem
+
 services:
   postgres:
     command:
@@ -301,7 +311,10 @@ services:
 
   agentgateway:
     environment:
+      <<: *readiness-secret-files
       SSRA_RUNTIME_MODE: production
+      OPENBAO_ADDR: ${OPENBAO_ADDR:-https://openbao:8200}
+      SSRA_GATEWAY_INTERNAL_TOKEN_FILE: /run/secrets/gateway_internal_token
       SSRA_VALKEY_URL: rediss://valkey:6379
       SSRA_VALKEY_USERNAME: ssra
       SSRA_VALKEY_PASSWORD_FILE: /run/secrets/valkey_password
@@ -310,6 +323,13 @@ services:
       SSRA_VALKEY_CLIENT_KEY_FILE: /run/pki/client.key
     secrets:
       - valkey_password
+      - gateway_internal_token
+      - confirm_hmac_secret
+      - flag_hmac_secret
+      - token_exchange_secret
+      - channel_webhook_secret
+      - metrics_token
+      - oidc_signing_private_key_pem
     volumes:
       - ${SSRA_PKI_DIR:-/run/ssra-pki}/agentgateway:/run/pki:ro
     networks:
@@ -333,7 +353,9 @@ services:
 
   agent-runtime:
     environment:
+      <<: *readiness-secret-files
       SSRA_RUNTIME_MODE: production
+      SSRA_GATEWAY_INTERNAL_TOKEN_FILE: /run/secrets/gateway_internal_token
       OPENBAO_ADDR: ${OPENBAO_ADDR:-https://openbao:8200}
       OPENBAO_TOKEN_FILE: /run/secrets/openbao_token
       SSRA_VALKEY_URL: rediss://valkey:6379
@@ -350,6 +372,13 @@ services:
       - openbao_transit_key
       - openbao_token
       - valkey_password
+      - gateway_internal_token
+      - confirm_hmac_secret
+      - flag_hmac_secret
+      - token_exchange_secret
+      - channel_webhook_secret
+      - metrics_token
+      - oidc_signing_private_key_pem
     volumes:
       - ${SSRA_PKI_DIR:-/run/ssra-pki}/agent-runtime:/run/pki:ro
     networks:
@@ -366,6 +395,9 @@ services:
   channel-gateway:
     environment:
       SSRA_RUNTIME_MODE: production
+      SSRA_CHANNEL_WEBHOOK_SECRET_FILE: /run/secrets/channel_webhook_secret
+    secrets:
+      - channel_webhook_secret
     deploy:
       resources:
         limits:
@@ -446,6 +478,7 @@ services:
 
   frontend:
     environment:
+      SSRA_RUNTIME_MODE: production
       SSRA_REVOCATION_STORE_PATH: /var/run/ssra-revocations/web-revocations.json
     volumes:
       - frontend_revocation_state:/var/run/ssra-revocations:rw
@@ -461,6 +494,7 @@ services:
 
   console:
     environment:
+      SSRA_RUNTIME_MODE: production
       SSRA_REVOCATION_STORE_PATH: /var/run/ssra-revocations/console-revocations.json
     volumes:
       - console_revocation_state:/var/run/ssra-revocations:rw
@@ -539,6 +573,20 @@ secrets:
     file: ${SSRA_VALKEY_ACL_FILE:-/run/ssra-secrets/valkey_acl}
   valkey_password:
     file: ${SSRA_VALKEY_PASSWORD_FILE:-/run/ssra-secrets/valkey_password}
+  gateway_internal_token:
+    file: ${SSRA_GATEWAY_INTERNAL_TOKEN_FILE:-/run/ssra-secrets/gateway_internal_token}
+  confirm_hmac_secret:
+    file: ${SSRA_CONFIRM_HMAC_SECRET_FILE:-/run/ssra-secrets/confirm_hmac_secret}
+  flag_hmac_secret:
+    file: ${SSRA_FLAG_HMAC_SECRET_FILE:-/run/ssra-secrets/flag_hmac_secret}
+  token_exchange_secret:
+    file: ${SSRA_TOKEN_EXCHANGE_SECRET_FILE:-/run/ssra-secrets/token_exchange_secret}
+  channel_webhook_secret:
+    file: ${SSRA_CHANNEL_WEBHOOK_SECRET_FILE:-/run/ssra-secrets/channel_webhook_secret}
+  metrics_token:
+    file: ${SSRA_METRICS_TOKEN_FILE:-/run/ssra-secrets/metrics_token}
+  oidc_signing_private_key_pem:
+    file: ${SSRA_OIDC_SIGNING_PRIVATE_KEY_PEM_FILE:-/run/ssra-secrets/oidc_signing_private_key_pem}
 
 volumes:
   wal_archive:

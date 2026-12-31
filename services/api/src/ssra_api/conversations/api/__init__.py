@@ -7,7 +7,7 @@ from typing import NoReturn
 from fastapi import APIRouter, Header
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field
-from ssra_core import McpErrorCode, SSRAError
+from ssra_core import McpErrorCode, RequestModel, SSRAError
 
 from ssra_api.conversations.application import create_conversation_use_case
 from ssra_api.conversations.infrastructure import InMemoryConversationRepository
@@ -25,7 +25,7 @@ def _raise_staff_session_required() -> NoReturn:
     )
 
 
-class CreateConversationRequest(BaseModel):
+class CreateConversationRequest(RequestModel):
     """Request payload for creating a new taxpayer conversation thread."""
 
     model_config = ConfigDict(extra="forbid")
@@ -62,7 +62,7 @@ class ConversationResponse(BaseModel):
     officer_resolution: OfficerResolutionResponse | None = None
 
 
-class TakeoverRequest(BaseModel):
+class TakeoverRequest(RequestModel):
     """Request payload for an SSRA officer taking over a conversation."""
 
     model_config = ConfigDict(extra="forbid")
@@ -70,7 +70,7 @@ class TakeoverRequest(BaseModel):
     staff_id: str
 
 
-class HandbackResolutionRequest(BaseModel):
+class HandbackResolutionRequest(RequestModel):
     """Optional structured resolution payload when an officer hands a conversation back to AI."""
 
     model_config = ConfigDict(extra="forbid")
@@ -81,7 +81,7 @@ class HandbackResolutionRequest(BaseModel):
     return_to_ai_step: int = Field(ge=1, le=10, default=1)
 
 
-class CopilotDraftRequest(BaseModel):
+class CopilotDraftRequest(RequestModel):
     """Request payload for generating an AI copilot reply draft."""
 
     model_config = ConfigDict(extra="forbid")
@@ -102,7 +102,7 @@ class CopilotDraftResponse(BaseModel):
     snapshot_version: str
 
 
-class QaScoreRequest(BaseModel):
+class QaScoreRequest(RequestModel):
     """Request payload for scoring a conversation against the 4-dimension QA rubric."""
 
     model_config = ConfigDict(extra="forbid")

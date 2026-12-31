@@ -1,0 +1,1471 @@
+{
+  "@context": {
+    "skos": "http://www.w3.org/2004/02/skos/core#",
+    "dct": "http://purl.org/dc/terms/",
+    "ssra": "urn:ssra:ontology:",
+    "id": "@id",
+    "type": "@type",
+    "Concept": "skos:Concept",
+    "ConceptScheme": "skos:ConceptScheme",
+    "prefLabel": {
+      "@id": "skos:prefLabel",
+      "@container": "@language"
+    },
+    "altLabel": {
+      "@id": "skos:altLabel",
+      "@container": "@language"
+    },
+    "hiddenLabel": {
+      "@id": "skos:hiddenLabel",
+      "@container": "@language"
+    },
+    "specificLabel": {
+      "@id": "ssra:specificLabel",
+      "@container": "@language"
+    },
+    "questionContext": {
+      "@id": "ssra:questionContext",
+      "@container": "@language"
+    },
+    "scopeNote": {
+      "@id": "skos:scopeNote",
+      "@container": "@language"
+    },
+    "broader": {
+      "@id": "skos:broader",
+      "@type": "@id"
+    },
+    "evidencedBy": {
+      "@id": "ssra:evidencedBy"
+    },
+    "glossaryTerm": {
+      "@id": "ssra:glossaryTerm"
+    },
+    "version": "dct:hasVersion",
+    "status": "ssra:reviewStatus",
+    "title": "dct:title",
+    "concepts": {
+      "@reverse": "skos:inScheme"
+    },
+    "requires": {
+      "@id": "ssra:requires",
+      "@type": "@id"
+    }
+  },
+  "id": "ssra:tax-topics",
+  "type": "ConceptScheme",
+  "title": "SSRA Assist tax topic ontology",
+  "version": "2026.12.31",
+  "status": "ENGINEERING_DRAFT_PENDING_OQ_008_OQ_009",
+  "questionContext": {
+    "en": [
+      "tax",
+      "taxes",
+      "taxed",
+      "taxpayer",
+      "ssra",
+      "nra",
+      "etax",
+      "duty",
+      "tariff",
+      "excise",
+      "withholding",
+      "withheld",
+      "import",
+      "export"
+    ],
+    "ar": [
+      "ضريبه",
+      "ضرائب",
+      "ضريبي",
+      "ضريبيه",
+      "جمارك",
+      "جمرك",
+      "جمركيه",
+      "اقرار"
+    ],
+    "pga": [
+      "dariba",
+      "daribi",
+      "gamarik",
+      "iqrar"
+    ]
+  },
+  "concepts": [
+    {
+      "id": "ssra:tin-registration",
+      "type": "Concept",
+      "prefLabel": {
+        "en": "Taxpayer Identification Number (TIN) registration"
+      },
+      "glossaryTerm": "term_tin",
+      "altLabel": {
+        "en": [
+          "TIN",
+          "taxpayer identification number",
+          "tax number",
+          "TIN certificate"
+        ]
+      },
+      "hiddenLabel": {
+        "en": [
+          "register tax",
+          "register taxes",
+          "register taxpayer",
+          "register company tax",
+          "sign up tax",
+          "new taxpayer",
+          "tax id",
+          "tin number",
+          "register business ssra",
+          "register company ssra",
+          "apply tin",
+          "get tin",
+          "requirements tin",
+          "documents tin",
+          "foreigner tin",
+          "ngo tin",
+          "citizen tin",
+          "director tin",
+          "shop tax number",
+          "start business tax",
+          "become taxpayer",
+          "open tax account",
+          "tin download",
+          "tin paper",
+          "register pay taxes",
+          "register new business",
+          "register new company",
+          "shop register tax",
+          "business register tax"
+        ],
+        "ar": [
+          "الرقم الضريبي",
+          "الرقم التعريفي",
+          "رقم التعريف"
+        ],
+        "pga": [
+          "tasjil",
+          "sajil"
+        ]
+      },
+      "evidencedBy": [
+        "Part-I-Sec-1-TIN-Registration"
+      ]
+    },
+    {
+      "id": "ssra:tin-validity",
+      "type": "Concept",
+      "prefLabel": {
+        "en": "TIN validity, cancellation and taxpayer confidentiality"
+      },
+      "broader": "ssra:tin-registration",
+      "altLabel": {
+        "en": [
+          "TIN validity",
+          "TIN cancellation",
+          "deregistration",
+          "taxpayer confidentiality"
+        ]
+      },
+      "hiddenLabel": {
+        "en": [
+          "tin expire",
+          "tin expiry",
+          "tin renew",
+          "tin cancel",
+          "cancel registration",
+          "close tax account",
+          "close business tax",
+          "stop business tax",
+          "two tins",
+          "second tin",
+          "tin die",
+          "tin died",
+          "change legal status",
+          "legal status change",
+          "tax information private",
+          "tax information secret",
+          "tax information confidential",
+          "who see tax information",
+          "share tax information",
+          "disclose taxpayer",
+          "records retained",
+          "records kept",
+          "change company type",
+          "company changed",
+          "change business name",
+          "business closed",
+          "tin still valid",
+          "renew tin",
+          "duplicate tin",
+          "more than one tin",
+          "two different tin"
+        ],
+        "ar": [
+          "تنتهي صلاحيه",
+          "سريه",
+          "الغاء التسجيل",
+          "الغاء الرقم",
+          "ينتهي الرقم",
+          "تجديد الرقم",
+          "اكثر من رقم ضريبي"
+        ],
+        "pga": [
+          "bikhlas",
+          "sirri",
+          "sirriya",
+          "ilgha",
+          "alghi",
+          "salahiyat",
+          "tin itnin"
+        ]
+      },
+      "evidencedBy": [
+        "Sec-4-FAQs-TIN-Validity-Confidentiality-And-Cancellation"
+      ]
+    },
+    {
+      "id": "ssra:tax-compliance-certificate",
+      "type": "Concept",
+      "prefLabel": {
+        "en": "Tax Compliance Certificate (TCC)"
+      },
+      "glossaryTerm": "term_tcc",
+      "altLabel": {
+        "en": [
+          "TCC",
+          "tax compliance certificate",
+          "tax clearance certificate"
+        ]
+      },
+      "hiddenLabel": {
+        "en": [
+          "clearance certificate",
+          "tax clearance",
+          "clearance paper",
+          "clearance letter",
+          "tax certificate",
+          "verify tcc",
+          "tool verify tcc",
+          "authentic tcc",
+          "genuine tcc"
+        ]
+      },
+      "specificLabel": {
+        "en": [
+          "compliance certificate",
+          "certificate tender"
+        ]
+      },
+      "evidencedBy": [
+        "Part-III-Sec-4-TCC"
+      ],
+      "requires": [
+        "ssra:tin-registration",
+        "ssra:return-filing"
+      ]
+    },
+    {
+      "id": "ssra:official-support",
+      "type": "Concept",
+      "prefLabel": {
+        "en": "Official SSRA helpdesk and verification tools"
+      },
+      "altLabel": {
+        "en": [
+          "e-Tax helpdesk",
+          "official support lines",
+          "TIN verification",
+          "verification tools"
+        ]
+      },
+      "hiddenLabel": {
+        "en": [
+          "help desk",
+          "helpdesk",
+          "support email",
+          "support phone",
+          "support number",
+          "contact ssra",
+          "call ssra",
+          "phone number ssra",
+          "email ssra",
+          "check tin real",
+          "verify tin",
+          "tin search",
+          "tools page",
+          "etax problem",
+          "website problem",
+          "etax not working",
+          "portal not working",
+          "portal down",
+          "call etax",
+          "who call problem",
+          "customer care",
+          "call center",
+          "call centre",
+          "hotline",
+          "talk someone ssra",
+          "speak someone ssra",
+          "contact tax office",
+          "email tax office",
+          "phone tax office",
+          "reach ssra",
+          "verify certificate online",
+          "check certificate genuine",
+          "check certificate real",
+          "verify document online",
+          "tool verify",
+          "complain etax",
+          "technical problem etax"
+        ]
+      },
+      "evidencedBy": [
+        "Part-I-Sec-2-Official-Support-And-Verification-Tools"
+      ]
+    },
+    {
+      "id": "ssra:return-filing",
+      "type": "Concept",
+      "prefLabel": {
+        "en": "Filing and amending returns on e-Tax"
+      },
+      "altLabel": {
+        "en": [
+          "tax declaration",
+          "file a return",
+          "tax return",
+          "e-Tax filing manual"
+        ]
+      },
+      "hiddenLabel": {
+        "en": [
+          "forgot tin",
+          "forget tin",
+          "lost tin",
+          "excel template",
+          "tax-code template",
+          "switch profile",
+          "switch business account",
+          "correct return",
+          "filing fee",
+          "log in etax",
+          "login etax",
+          "log in otp",
+          "forgotten tin",
+          "remember tin",
+          "recover tin",
+          "tax template",
+          "tax form download",
+          "download template",
+          "upload excel",
+          "is filing free",
+          "charge filing",
+          "individual business profile",
+          "switch individual business",
+          "how declare tax",
+          "declare taxes",
+          "submit taxes",
+          "file taxes",
+          "filing taxes online",
+          "password etax",
+          "otp login",
+          "assessment invoice",
+          "card payment etax"
+        ]
+      },
+      "specificLabel": {
+        "en": [
+          "amend return",
+          "submit return",
+          "file return online",
+          "upload return",
+          "fee file return",
+          "cost file return",
+          "pay file return",
+          "declare income"
+        ]
+      },
+      "evidencedBy": [
+        "Module-2-Slides-1-19-Declaration-And-Filing"
+      ],
+      "requires": [
+        "ssra:tin-registration"
+      ]
+    },
+    {
+      "id": "ssra:cash-free-payment",
+      "type": "Concept",
+      "prefLabel": {
+        "en": "Cash-free payment into SSRA block accounts"
+      },
+      "altLabel": {
+        "en": [
+          "cash-free collection",
+          "SSRA block account",
+          "Treasury Single Account"
+        ]
+      },
+      "hiddenLabel": {
+        "en": [
+          "pay cash",
+          "cash payment",
+          "officer cash",
+          "officer asks money",
+          "personal account",
+          "mobile money tax payment",
+          "pay tax mobile money",
+          "cash",
+          "give cash",
+          "accept cash",
+          "officer personal",
+          "officer money",
+          "officer asking money",
+          "tax collector money",
+          "send money officer",
+          "transfer money officer",
+          "mobile money officer",
+          "momo",
+          "which bank tax",
+          "bank pay tax",
+          "bank account tax",
+          "account pay taxes",
+          "pay taxes bank",
+          "unofficial payment"
+        ]
+      },
+      "specificLabel": {
+        "en": [
+          "collector account",
+          "pay collector",
+          "block account",
+          "treasury account",
+          "nimule payment",
+          "pay border",
+          "bank transfer border"
+        ]
+      },
+      "evidencedBy": [
+        "Sec-1-Cash-Free-Collection-And-BoSS-Block-Accounts"
+      ],
+      "requires": [
+        "ssra:tin-registration"
+      ]
+    },
+    {
+      "id": "ssra:penalties-extensions",
+      "type": "Concept",
+      "prefLabel": {
+        "en": "Penalties, extensions and instalment agreements"
+      },
+      "altLabel": {
+        "en": [
+          "late filing penalty",
+          "late payment penalty",
+          "filing extension",
+          "installment payment agreement",
+          "instalment plan"
+        ]
+      },
+      "hiddenLabel": {
+        "en": [
+          "penalty",
+          "fine late",
+          "late fine",
+          "late return",
+          "pay late",
+          "missed deadline",
+          "miss deadline",
+          "extension",
+          "installment",
+          "instalment",
+          "pay in parts",
+          "payment plan",
+          "downpayment",
+          "down payment",
+          "post-dated cheque",
+          "deadline weekend",
+          "deadline holiday",
+          "underestimation",
+          "penalties",
+          "fined",
+          "punishment late",
+          "what happens late",
+          "forgot file",
+          "did not file",
+          "not filed",
+          "not pay time",
+          "overdue",
+          "late month",
+          "delay payment",
+          "deadline sunday",
+          "deadline saturday",
+          "deadline public holiday",
+          "due date holiday",
+          "due date weekend",
+          "cannot pay full",
+          "can not pay all",
+          "pay slowly",
+          "pay bit by bit",
+          "pay small small",
+          "spread payment",
+          "monthly instalments debt",
+          "interest tax debt",
+          "cheque later date",
+          "postdated cheque",
+          "payment goes first",
+          "partial payment",
+          "ask more time",
+          "tax fine",
+          "fine amount",
+          "pay fine"
+        ],
+        "ar": [
+          "غرامه التاخير",
+          "غرامات التاخير",
+          "الغرامه الشهريه",
+          "اتفاقيه التقسيط",
+          "تقسيط",
+          "تمديد تقديم",
+          "تمديد شهرين",
+          "غرامه"
+        ],
+        "pga": [
+          "gharama",
+          "taqsit",
+          "tamdid"
+        ]
+      },
+      "specificLabel": {
+        "en": [
+          "file late",
+          "delay filing",
+          "postpone filing",
+          "more time file",
+          "request time file"
+        ]
+      },
+      "evidencedBy": [
+        "Reg-1.21-1.22-1.36-1.40-Penalties-Extensions-And-Installments"
+      ]
+    },
+    {
+      "id": "ssra:mandate-appeals",
+      "type": "Concept",
+      "prefLabel": {
+        "en": "SSRA mandate and the Appeals Board"
+      },
+      "glossaryTerm": "term_appeals_board",
+      "altLabel": {
+        "en": [
+          "Appeals Board",
+          "tax appeal",
+          "tax dispute",
+          "SSRA mandate",
+          "appeal assessment"
+        ]
+      },
+      "hiddenLabel": {
+        "en": [
+          "ssra divisions",
+          "divisions ssra",
+          "disagree assessment",
+          "object assessment",
+          "challenge assessment",
+          "appeal assessment",
+          "legal mandate",
+          "customs revenue division",
+          "domestic tax division",
+          "tax to gdp",
+          "not agree tax",
+          "wrong assessment",
+          "unfair tax",
+          "complain assessment",
+          "dispute assessment",
+          "ssra departments",
+          "appeal",
+          "dispute",
+          "disagree",
+          "not happy assessment",
+          "tax bill wrong",
+          "tax bill too high",
+          "assessment too high",
+          "who hears",
+          "complain tax decision",
+          "fight tax decision",
+          "under which ministry",
+          "ministry finance ssra",
+          "who runs ssra",
+          "role ssra",
+          "structure ssra",
+          "new name nra"
+        ]
+      },
+      "specificLabel": {
+        "en": [
+          "departments revenue authority",
+          "agree amount assessed",
+          "assessed too much",
+          "revenue collected non-oil"
+        ]
+      },
+      "evidencedBy": [
+        "Part-II-Sec-6-Mandate-And-Appeals-Board"
+      ]
+    },
+    {
+      "id": "ssra:etr-digital-stamps",
+      "type": "Concept",
+      "prefLabel": {
+        "en": "Electronic tax registers, digital tax stamps and the ICT policy"
+      },
+      "altLabel": {
+        "en": [
+          "electronic tax register",
+          "ETR",
+          "digital tax stamp",
+          "ICT policy",
+          "staff code of conduct"
+        ]
+      },
+      "hiddenLabel": {
+        "en": [
+          "tax stamp",
+          "cash register",
+          "code of conduct",
+          "ethics",
+          "bribe",
+          "corruption officer",
+          "tax sticker",
+          "sticker packs",
+          "electronic register",
+          "tax machine",
+          "till machine",
+          "sales machine",
+          "excise stamp",
+          "officer bribe",
+          "bribery",
+          "asks bribe",
+          "officer impersonate",
+          "fake officer",
+          "staff conduct",
+          "leaks taxpayer data"
+        ]
+      },
+      "specificLabel": {
+        "en": [
+          "receipt machine",
+          "receipt device",
+          "fiscal device",
+          "stamps excisable goods",
+          "stamp bottles",
+          "stamp goods",
+          "stamp cigarettes",
+          "sticker bottles",
+          "sticker cigarettes"
+        ]
+      },
+      "evidencedBy": [
+        "Part-II-Sec-9-ETR-Digital-Stamps-And-ICT-Policy-2026"
+      ]
+    },
+    {
+      "id": "ssra:employment-income-tax",
+      "type": "Concept",
+      "prefLabel": {
+        "en": "Personal income tax on wages (PAYE)"
+      },
+      "glossaryTerm": "term_paye",
+      "altLabel": {
+        "en": [
+          "PAYE",
+          "pay as you earn",
+          "personal income tax",
+          "payroll tax"
+        ]
+      },
+      "hiddenLabel": {
+        "en": [
+          "salary tax",
+          "tax salary",
+          "wage tax",
+          "tax wages",
+          "workers pay tax",
+          "staff pay tax",
+          "employee tax",
+          "tax employees",
+          "tax workers",
+          "income tax",
+          "payroll",
+          "tax bracket",
+          "tax band",
+          "take home pay",
+          "paye return",
+          "paye rate",
+          "tax deducted salary",
+          "deduct tax workers",
+          "tax monthly pay",
+          "tax monthly salary",
+          "tax monthly earnings",
+          "tax earnings",
+          "earn before tax",
+          "salary before tax",
+          "tax free salary",
+          "tax free earnings",
+          "minimum salary tax",
+          "how much tax salary",
+          "percentage salary tax",
+          "tax staff salaries",
+          "employer remit tax",
+          "employer deadline tax",
+          "workers tax",
+          "employees tax",
+          "employee salaries",
+          "staff salaries",
+          "my salary"
+        ],
+        "ar": [
+          "ضريبه الدخل",
+          "ضريبه المرتب",
+          "ضريبه الراتب"
+        ],
+        "pga": [
+          "mahiya"
+        ]
+      },
+      "specificLabel": {
+        "en": [
+          "deduct salary",
+          "exempt band",
+          "percent salary"
+        ]
+      },
+      "evidencedBy": [
+        "Part-IV-Sec-18-PAYE-Filing"
+      ]
+    },
+    {
+      "id": "ssra:pit-exemptions-nsif",
+      "type": "Concept",
+      "prefLabel": {
+        "en": "Personal income tax exemptions and social insurance"
+      },
+      "broader": "ssra:employment-income-tax",
+      "altLabel": {
+        "en": [
+          "NSIF",
+          "National Social Insurance Fund",
+          "income exempt from PIT"
+        ]
+      },
+      "hiddenLabel": {
+        "en": [
+          "social insurance",
+          "pension contribution",
+          "diplomat tax",
+          "diplomats",
+          "embassy staff",
+          "ngo staff tax",
+          "ngo worker tax",
+          "aid worker",
+          "humanitarian worker",
+          "international organization staff",
+          "un staff tax",
+          "compensation injury",
+          "compensation taxed",
+          "personal harm",
+          "property damage",
+          "dividends",
+          "tax pension",
+          "pension money",
+          "retired worker",
+          "pension",
+          "social security",
+          "social fund",
+          "exempt income tax",
+          "exempted income tax",
+          "who exempt paye",
+          "not pay income tax",
+          "embassy",
+          "consulate",
+          "un worker",
+          "un employee",
+          "ingo staff",
+          "international ngo",
+          "donor project staff",
+          "aid agency staff",
+          "injury money",
+          "accident compensation",
+          "insurance compensation"
+        ]
+      },
+      "specificLabel": {
+        "en": [
+          "pension deduction",
+          "removed salary",
+          "cut salary pension",
+          "insurance fund deduction"
+        ]
+      },
+      "evidencedBy": [
+        "Chapter-XI-PIT-Exemptions-And-8-Percent-NSIF-Deduction"
+      ]
+    },
+    {
+      "id": "ssra:business-profit-tax",
+      "type": "Concept",
+      "prefLabel": {
+        "en": "Business Profit Tax (BPT)"
+      },
+      "glossaryTerm": "term_bpt",
+      "altLabel": {
+        "en": [
+          "BPT",
+          "business profit tax",
+          "advance BPT",
+          "corporate income tax"
+        ]
+      },
+      "hiddenLabel": {
+        "en": [
+          "profit tax",
+          "tax profit",
+          "company tax",
+          "corporate tax",
+          "business income tax",
+          "rental investment",
+          "real estate company",
+          "fiscal year",
+          "financial year",
+          "tax credit import",
+          "company profit",
+          "business profit",
+          "profit company",
+          "profits",
+          "tax on my business",
+          "small business tax",
+          "business tax rate",
+          "shop tax",
+          "tax shop",
+          "company pay tax",
+          "tax rate company",
+          "tax rate business",
+          "ngo exempt",
+          "ngo profit tax",
+          "charity tax",
+          "rental income company",
+          "property company tax",
+          "landlord company",
+          "real estate tax",
+          "advance tax import",
+          "advance tax goods",
+          "claim advance tax",
+          "government year start",
+          "fiscal year start"
+        ],
+        "ar": [
+          "ضريبه الارباح",
+          "الاستثمارات الايجاريه",
+          "شركات العقارات"
+        ],
+        "pga": [
+          "badaa",
+          "arbah"
+        ]
+      },
+      "evidencedBy": [
+        "Chapter-XII-Sec-66-69-Business-Profit-Tax"
+      ],
+      "requires": [
+        "ssra:tin-registration"
+      ],
+      "specificLabel": {
+        "en": [
+          "percent profit"
+        ]
+      }
+    },
+    {
+      "id": "ssra:depreciation-instalments",
+      "type": "Concept",
+      "prefLabel": {
+        "en": "Depreciation and quarterly advance BPT"
+      },
+      "broader": "ssra:business-profit-tax",
+      "altLabel": {
+        "en": [
+          "depreciation",
+          "amortization",
+          "quarterly advance tax"
+        ]
+      },
+      "hiddenLabel": {
+        "en": [
+          "depreciate",
+          "wear and tear",
+          "write down",
+          "quarterly",
+          "quarterly instalment",
+          "quarterly installment",
+          "quarterly payment",
+          "every three months",
+          "annual bpt return",
+          "intangible property",
+          "tangible property",
+          "patent",
+          "yearly return",
+          "annual return",
+          "instalments profit tax",
+          "value loss computers",
+          "value loss vehicle",
+          "write off computers",
+          "write off vehicle",
+          "write off building",
+          "computers rate",
+          "business assets",
+          "useful life",
+          "software licence cost",
+          "pay profit tax quarter",
+          "quarter date",
+          "quarterly date",
+          "advance profit tax",
+          "instalment april",
+          "instalment july",
+          "instalment october",
+          "instalment january"
+        ]
+      },
+      "specificLabel": {
+        "en": [
+          "annual return due",
+          "yearly business profit return",
+          "annual business profit return",
+          "business profit return date",
+          "asset deduction",
+          "deduct building cost",
+          "deduct vehicle cost",
+          "certified accountant return",
+          "auditor sign return"
+        ]
+      },
+      "evidencedBy": [
+        "Chapter-XII-Sec-74-84-Depreciation-And-Quarterly-Advance-Tax"
+      ]
+    },
+    {
+      "id": "ssra:withholding-tax",
+      "type": "Concept",
+      "prefLabel": {
+        "en": "Withholding Tax (WHT)"
+      },
+      "glossaryTerm": "term_wht",
+      "altLabel": {
+        "en": [
+          "WHT",
+          "withholding tax",
+          "tax deducted at source"
+        ]
+      },
+      "hiddenLabel": {
+        "en": [
+          "withhold",
+          "withheld",
+          "government contractor",
+          "contractor payment",
+          "consultant fee",
+          "consultancy fee",
+          "technical fee",
+          "management fee",
+          "professional fee",
+          "rent tax",
+          "tax rent",
+          "office rent",
+          "end of service",
+          "eosb",
+          "gratuity",
+          "mobile money commission",
+          "mobile money agent",
+          "pay consultant",
+          "pay contractor",
+          "work government",
+          "contract government",
+          "foreign contractor",
+          "cut payment",
+          "withholding rate",
+          "resident contractor",
+          "supplier payment",
+          "service contract tax",
+          "contract tax deduct",
+          "goods contract",
+          "services contract",
+          "lawyer fee",
+          "accountant fee",
+          "engineer fee",
+          "management services fee",
+          "landlord withhold",
+          "shop rent",
+          "rent building",
+          "pay rent",
+          "final benefits",
+          "severance",
+          "leaving job benefits",
+          "mobile money dealer",
+          "mobile money dealers",
+          "momo agent commission",
+          "commission agent"
+        ]
+      },
+      "specificLabel": {
+        "en": [
+          "withheld payment",
+          "deduct supplier",
+          "deduct contractor",
+          "pay supplier deduct",
+          "deduct payment",
+          "deducted payment",
+          "non-resident contractor",
+          "cut pay consultant",
+          "cut pay contractor",
+          "percent deducted payment"
+        ]
+      },
+      "evidencedBy": [
+        "Chapter-XIV-Sec-92-Withholding-Tax"
+      ]
+    },
+    {
+      "id": "ssra:excise-tax",
+      "type": "Concept",
+      "prefLabel": {
+        "en": "Excise Tax"
+      },
+      "glossaryTerm": "term_excise",
+      "altLabel": {
+        "en": [
+          "excise tax",
+          "excise duty",
+          "gross gaming tax"
+        ]
+      },
+      "hiddenLabel": {
+        "en": [
+          "excise",
+          "beer tax",
+          "tax beer",
+          "tax alcohol",
+          "tax spirits",
+          "tax wine",
+          "tax cigarettes",
+          "tax tobacco",
+          "tax soda",
+          "tax perfume",
+          "tax cosmetics",
+          "tax motorcycle",
+          "boda boda import",
+          "betting",
+          "lottery",
+          "gaming",
+          "aviation fuel",
+          "excise motorcycles",
+          "excise car",
+          "tax cars import",
+          "import car tax",
+          "beer",
+          "wine",
+          "whisky",
+          "spirits",
+          "alcohol tax",
+          "cigarette tax",
+          "cigarettes tax",
+          "tobacco tax",
+          "soda tax",
+          "water tax bottled",
+          "bottled water",
+          "mineral water",
+          "perfume tax",
+          "cosmetics tax",
+          "makeup",
+          "motorcycle",
+          "motorbike tax",
+          "bus tax",
+          "minibus",
+          "truck excise",
+          "lorry excise",
+          "airtime tax",
+          "telecom tax",
+          "sports betting",
+          "betting company",
+          "casino",
+          "jet fuel"
+        ]
+      },
+      "evidencedBy": [
+        "Chapter-XV-Excise-Tax-Schedule"
+      ]
+    },
+    {
+      "id": "ssra:customs-valuation",
+      "type": "Concept",
+      "prefLabel": {
+        "en": "Customs duty, tariff rates and valuation"
+      },
+      "glossaryTerm": "term_customs_cif",
+      "altLabel": {
+        "en": [
+          "customs duty",
+          "import duty",
+          "customs tariff",
+          "CIF value",
+          "official exchange rate",
+          "passenger baggage"
+        ]
+      },
+      "hiddenLabel": {
+        "en": [
+          "customs",
+          "tariff",
+          "border tax",
+          "border duty",
+          "duty goods",
+          "exchange rate",
+          "dollar rate",
+          "luggage",
+          "baggage",
+          "bring gifts",
+          "export duty",
+          "raw materials",
+          "banknotes",
+          "jewelry",
+          "iron and steel",
+          "medical equipment",
+          "import tax",
+          "tax imported goods",
+          "tax import",
+          "bring goods",
+          "bringing goods",
+          "goods uganda",
+          "goods kenya",
+          "shipment",
+          "import cost",
+          "duty rate",
+          "duty percent",
+          "how customs calculate",
+          "rate exchange customs",
+          "dollars customs",
+          "personal items",
+          "personal goods airport",
+          "traveller goods",
+          "suitcase",
+          "import factory",
+          "materials factory",
+          "manufacturing import",
+          "import meat",
+          "import fish",
+          "import plastic",
+          "import leather",
+          "plastic bags",
+          "steel import",
+          "hospital equipment",
+          "carry dollars",
+          "travel cash dollars"
+        ],
+        "ar": [
+          "جمارك",
+          "جمرك",
+          "جمركيه",
+          "الامتعه",
+          "سعر الصرف"
+        ],
+        "pga": [
+          "gamarik"
+        ]
+      },
+      "specificLabel": {
+        "en": [
+          "clear goods",
+          "clear shipment",
+          "goods border",
+          "value goods calculated",
+          "customs car",
+          "customs vehicle",
+          "customs goods",
+          "customs phone",
+          "pay customs",
+          "free customs",
+          "much customs",
+          "customs duty free",
+          "customs clothes"
+        ]
+      },
+      "evidencedBy": [
+        "Part-V-Sec-12-Customs-Valuation-FX"
+      ]
+    },
+    {
+      "id": "ssra:ecustoms-declaration",
+      "type": "Concept",
+      "prefLabel": {
+        "en": "eCustoms declaration process"
+      },
+      "broader": "ssra:customs-valuation",
+      "altLabel": {
+        "en": [
+          "eCustoms",
+          "customs declaration",
+          "SAD form 17A",
+          "release note",
+          "clearing agent licence"
+        ]
+      },
+      "hiddenLabel": {
+        "en": [
+          "customs.eservices.gov.ss",
+          "ecustoms.nra.gov.ss",
+          "customs stages",
+          "customs steps",
+          "customs status",
+          "customs agent",
+          "agent license",
+          "cpc",
+          "manifest",
+          "customs inspection",
+          "goods released",
+          "customs online",
+          "customs system",
+          "customs account",
+          "register customs",
+          "customs papers",
+          "customs process",
+          "customs clearance steps",
+          "who can clear",
+          "goods stuck",
+          "exit note",
+          "import application online",
+          "export application",
+          "csv upload"
+        ]
+      },
+      "specificLabel": {
+        "en": [
+          "declaration stages",
+          "declaration status",
+          "track declaration",
+          "clearing agent",
+          "clearing company",
+          "clearing licence",
+          "clearing license",
+          "become clearing agent",
+          "hs code enter",
+          "steps clear goods",
+          "sad form"
+        ]
+      },
+      "evidencedBy": [
+        "Slides-1-18-eCustoms-Declaration-And-8-Stages"
+      ],
+      "requires": [
+        "ssra:tin-registration"
+      ]
+    },
+    {
+      "id": "ssra:b2b-einvoice",
+      "type": "Concept",
+      "prefLabel": {
+        "en": "B2B e-Invoice"
+      },
+      "glossaryTerm": "term_einvoice",
+      "altLabel": {
+        "en": [
+          "e-Invoice",
+          "electronic invoice",
+          "B2B invoice"
+        ]
+      },
+      "hiddenLabel": {
+        "en": [
+          "einvoice",
+          "invoice",
+          "fake invoice",
+          "invoice qr code",
+          "invoice number",
+          "bank transfer invoice",
+          "electronic invoices",
+          "invoice supplier",
+          "invoice another company",
+          "invoice customer business",
+          "create invoice",
+          "generate invoice",
+          "make invoice",
+          "invoice free",
+          "bank asks invoice",
+          "bank wants invoice",
+          "invoice real",
+          "check invoice",
+          "verify invoice",
+          "scan qr",
+          "purchaser invoice",
+          "buyer invoice"
+        ]
+      },
+      "evidencedBy": [
+        "Slides-1-18-B2B-EInvoice-Generation-And-Validation"
+      ],
+      "requires": [
+        "ssra:tin-registration"
+      ]
+    },
+    {
+      "id": "ssra:sales-tax",
+      "type": "Concept",
+      "prefLabel": {
+        "en": "Sales tax and VAT"
+      },
+      "altLabel": {
+        "en": [
+          "sales tax",
+          "VAT",
+          "value added tax"
+        ]
+      },
+      "hiddenLabel": {
+        "en": [
+          "value-added tax",
+          "goods and services tax",
+          "vat rate",
+          "vat registration",
+          "sales tax rate",
+          "charge vat"
+        ],
+        "ar": [
+          "ضريبه المبيعات",
+          "ضريبه القيمه المضافه"
+        ]
+      },
+      "evidencedBy": [],
+      "scopeNote": {
+        "en": "Known topic with no approved SSRA source in this snapshot. A question only about it must abstain and offer an officer."
+      }
+    },
+    {
+      "id": "ssra:property-tax",
+      "type": "Concept",
+      "prefLabel": {
+        "en": "Property, land and capital gains tax"
+      },
+      "altLabel": {
+        "en": [
+          "property tax",
+          "land tax",
+          "capital gains tax"
+        ]
+      },
+      "hiddenLabel": {
+        "en": [
+          "house tax",
+          "tax house",
+          "tax plot",
+          "plot tax",
+          "sell land tax",
+          "tax sell house",
+          "inheritance tax",
+          "gift tax",
+          "wealth tax",
+          "tax land",
+          "tax house owner",
+          "tax building owner"
+        ]
+      },
+      "evidencedBy": [],
+      "scopeNote": {
+        "en": "Known topic with no approved SSRA source in this snapshot. A question only about it must abstain and offer an officer."
+      }
+    },
+    {
+      "id": "ssra:stamp-duty",
+      "type": "Concept",
+      "prefLabel": {
+        "en": "Stamp duty"
+      },
+      "altLabel": {
+        "en": [
+          "stamp duty"
+        ]
+      },
+      "hiddenLabel": {
+        "en": [
+          "duty contracts stamp"
+        ]
+      },
+      "evidencedBy": [],
+      "scopeNote": {
+        "en": "Known topic with no approved SSRA source in this snapshot. A question only about it must abstain and offer an officer."
+      }
+    },
+    {
+      "id": "ssra:vehicle-registration",
+      "type": "Concept",
+      "prefLabel": {
+        "en": "Vehicle registration and driving licences"
+      },
+      "altLabel": {
+        "en": [
+          "vehicle registration",
+          "driving licence"
+        ]
+      },
+      "hiddenLabel": {
+        "en": [
+          "number plate",
+          "licence plate",
+          "license plate",
+          "logbook",
+          "driving license",
+          "drivers license",
+          "road tax",
+          "road license",
+          "car registration",
+          "register car",
+          "register motorcycle",
+          "register vehicle",
+          "traffic fine"
+        ]
+      },
+      "evidencedBy": [],
+      "scopeNote": {
+        "en": "Known topic with no approved SSRA source in this snapshot. A question only about it must abstain and offer an officer."
+      }
+    },
+    {
+      "id": "ssra:identity-documents",
+      "type": "Concept",
+      "prefLabel": {
+        "en": "National ID, passport and visa services"
+      },
+      "altLabel": {
+        "en": [
+          "passport application",
+          "visa application"
+        ]
+      },
+      "hiddenLabel": {
+        "en": [
+          "renew passport",
+          "apply passport",
+          "passport office",
+          "get visa",
+          "visa fee",
+          "renew visa",
+          "apply national id",
+          "lost national id",
+          "work permit fee",
+          "work permit cost"
+        ]
+      },
+      "evidencedBy": [],
+      "scopeNote": {
+        "en": "Known topic with no approved SSRA source in this snapshot. A question only about it must abstain and offer an officer."
+      }
+    }
+  ]
+}

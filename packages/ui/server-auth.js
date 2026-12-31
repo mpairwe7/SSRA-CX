@@ -4,8 +4,10 @@
  *
  * Security Invariants (December 2026 — RFC 10017 / RFC 9700 / OWASP ASVS 5.0 / NIST SP 800-63-4):
  * - NEVER imported into browser bundles; zero password hashes are ever embedded in HTML/JS.
- * - Password verification uses server-side `crypto.scryptSync` + constant-time `crypto.timingSafeEqual`
+ * - Password verification uses server-side async `crypto.scrypt` + constant-time `crypto.timingSafeEqual`
  *   with per-account random salts for newly registered accounts and timing-padded misses.
+ * - The seeded accounts and self-registration are synthetic: callers serve them only when
+ *   `isReferenceMode()` is true (AGENTS.md section 1.11).
  * - Mints asymmetric Ed25519 (`EdDSA`) JWTs whose `kid` and public key match `/certs` (`jwks_uri`)
  *   1-for-1 (eliminating the RFC 8037 test-vector / HS256 mismatch).
  * - Truthfully emits `acr: "urn:ssra:acr:pwd-reference"` for password-authenticated sessions and
@@ -15,9 +17,26 @@
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
+import { promisify } from "node:util";
 
 export const KEYCLOAK_CANONICAL_ISSUER = "https://sso.ssra.gov.ss/realms/ssra";
 const MAX_REGISTERED_USERS = 1024;
+const MAX_NAME_CHARS = 100;
+const MAX_EMAIL_CHARS = 254; // RFC 5321 path limit
+const MAX_PASSWORD_CHARS = 256;
+// libuv's default pool has 4 threads and also resolves DNS for the upstream proxy, so sign-in
+// may hold at most half of it.
+const SCRYPT_MAX_RUNNING = 2;
+const SCRYPT_MAX_WAITING = 16;
+
+/** Missing, blank or unknown values mean production, as in `ssra_core.deployment`. */
+export function isReferenceMode(env = process.env) {
+  return (
+    String(env.SSRA_RUNTIME_MODE ?? "")
+      .trim()
+      .toLowerCase() === "reference"
+  );
+}
 
 export const SEEDED_REFERENCE_ACCOUNTS = Object.freeze([
   Object.freeze({
@@ -113,9 +132,40 @@ export const SEEDED_REFERENCE_ACCOUNTS = Object.freeze([
   }),
 ]);
 
-export function computeAccountScryptDigest(role, credentialInput, perAccountSalt = "") {
-  const salt = perAccountSalt ? `ssra-kc-salt-v2:${perAccountSalt}` : `ssra-kc-salt-v1:${role}`;
-  return crypto.scryptSync(String(credentialInput ?? ""), salt, 32).toString("hex");
+const scryptAsync = promisify(crypto.scrypt);
+let scryptRunning = 0;
+const scryptWaiters = [];
+
+/** Resolves to the hex digest, or `null` when the bounded queue is full. */
+async function computeAccountScryptDigest(role, credentialInput, perAccountSalt = "") {
+  if (scryptRunning < SCRYPT_MAX_RUNNING) {
+    scryptRunning += 1;
+  } else {
+    if (scryptWaiters.length >= SCRYPT_MAX_WAITING) return null;
+    await new Promise((resolve) => scryptWaiters.push(resolve));
+  }
+  try {
+    const salt = perAccountSalt ? `ssra-kc-salt-v2:${perAccountSalt}` : `ssra-kc-salt-v1:${role}`;
+    return (await scryptAsync(credentialInput, salt, 32)).toString("hex");
+  } finally {
+    const next = scryptWaiters.shift();
+    if (next) next();
+    else scryptRunning -= 1;
+  }
+}
+
+function authBusyResult() {
+  return {
+    ok: false,
+    status: 429,
+    retryAfterSeconds: 1,
+    error: "Too many people are signing in right now. Wait a few seconds and try again.",
+  };
+}
+
+/** Response header for a busy sign-in or sign-up result; empty for every other result. */
+export function retryAfterHeader(result) {
+  return result.retryAfterSeconds ? { "Retry-After": String(result.retryAfterSeconds) } : {};
 }
 
 export function timingSafeStringEqual(a, b) {
@@ -145,7 +195,8 @@ export function createRegisteredUsersStore(storePath) {
       const raw = fs.readFileSync(storePath, "utf8");
       const parsed = JSON.parse(raw);
       if (!Array.isArray(parsed)) return;
-      for (const item of parsed.slice(0, MAX_REGISTERED_USERS)) {
+      registeredUsers.clear();
+      for (const item of parsed.slice(-MAX_REGISTERED_USERS)) {
         if (
           item &&
           typeof item.email === "string" &&
@@ -201,7 +252,8 @@ export function createRegisteredUsersStore(storePath) {
     return null;
   }
 
-  function registerTaxpayer({ name, email, password }) {
+  /** Resolves to `{ ok: true, status, account }` or `{ ok: false, status, error, retryAfterSeconds? }`. */
+  async function registerTaxpayer({ name, email, password }) {
     if (!hasPersistentStore) {
       return {
         ok: false,
@@ -223,23 +275,28 @@ export function createRegisteredUsersStore(storePath) {
           "Enter your full name, a valid email address, and a password of at least 8 characters.",
       };
     }
-    load();
-    if (findByIdentifier(emailVal)) {
+    if (
+      nameVal.length > MAX_NAME_CHARS ||
+      emailVal.length > MAX_EMAIL_CHARS ||
+      pwVal.length > MAX_PASSWORD_CHARS
+    ) {
       return {
         ok: false,
-        status: 409,
-        error: "An account already exists for this email address. Sign in instead.",
+        status: 400,
+        error: `Use at most ${MAX_NAME_CHARS} characters for the name, ${MAX_EMAIL_CHARS} for the email address, and ${MAX_PASSWORD_CHARS} for the password.`,
       };
     }
-    if (registeredUsers.size >= MAX_REGISTERED_USERS) {
-      return {
-        ok: false,
-        status: 503,
-        error: "Reference account store is at capacity. Contact SSRA support.",
-      };
-    }
+    const duplicateResult = {
+      ok: false,
+      status: 409,
+      error: "An account already exists for this email address. Sign in instead.",
+    };
+    if (findByIdentifier(emailVal)) return duplicateResult;
     const scryptSalt = crypto.randomBytes(16).toString("hex");
-    const scryptHex = computeAccountScryptDigest("verified_taxpayer", pwVal, scryptSalt);
+    const scryptHex = await computeAccountScryptDigest("verified_taxpayer", pwVal, scryptSalt);
+    if (scryptHex === null) return authBusyResult();
+    // Another sign-up may have finished during the await, so read the store again.
+    if (findByIdentifier(emailVal)) return duplicateResult;
     const account = {
       role: "verified_taxpayer",
       email: emailVal,
@@ -255,7 +312,8 @@ export function createRegisteredUsersStore(storePath) {
       scryptSalt,
       scryptHex,
     };
-    const nextEntries = [...Array.from(registeredUsers.values()), account];
+    // Oldest first: a full demo store drops its oldest account instead of refusing every sign-up.
+    const nextEntries = [...registeredUsers.values(), account].slice(-MAX_REGISTERED_USERS);
     if (!persistSnapshot(nextEntries)) {
       return {
         ok: false,
@@ -263,27 +321,38 @@ export function createRegisteredUsersStore(storePath) {
         error: "Could not persist the new account. Please try again shortly.",
       };
     }
-    registeredUsers.set(emailVal, account);
     return { ok: true, status: 200, account };
   }
 
-  function verifyCredentials(rawIdentifier, rawPassword) {
+  /** Resolves to `{ ok: true, status, account }` or `{ ok: false, status, error, retryAfterSeconds? }`. */
+  async function verifyCredentials(rawIdentifier, rawPassword) {
+    const identifier = String(rawIdentifier ?? "").trim();
     const cleanPw = String(rawPassword ?? "").trim();
-    const candidate = findByIdentifier(rawIdentifier);
-    if (!candidate || !cleanPw) {
-      // Mitigate user enumeration timing delta by still running scrypt on misses.
-      computeAccountScryptDigest("verified_taxpayer", cleanPw || "dummy_timing_pad");
-      return null;
+    if (identifier.length > MAX_EMAIL_CHARS || cleanPw.length > MAX_PASSWORD_CHARS) {
+      return {
+        ok: false,
+        status: 400,
+        error: `Use at most ${MAX_EMAIL_CHARS} characters for the email or username and ${MAX_PASSWORD_CHARS} for the password.`,
+      };
     }
-    const computed = computeAccountScryptDigest(
-      candidate.role,
-      cleanPw,
-      typeof candidate.scryptSalt === "string" ? candidate.scryptSalt : "",
-    );
-    if (!timingSafeStringEqual(computed, candidate.scryptHex)) {
-      return null;
+    const candidate = cleanPw ? findByIdentifier(identifier) : null;
+    // Mitigate user enumeration timing delta by still running scrypt on misses.
+    const computed = candidate
+      ? await computeAccountScryptDigest(
+          candidate.role,
+          cleanPw,
+          typeof candidate.scryptSalt === "string" ? candidate.scryptSalt : "",
+        )
+      : await computeAccountScryptDigest("verified_taxpayer", cleanPw || "dummy_timing_pad");
+    if (computed === null) return authBusyResult();
+    if (!candidate || !timingSafeStringEqual(computed, candidate.scryptHex)) {
+      return {
+        ok: false,
+        status: 401,
+        error: "Invalid email/username or password. Please verify your SSRA account credentials.",
+      };
     }
-    return candidate;
+    return { ok: true, status: 200, account: candidate };
   }
 
   load();

@@ -20,13 +20,14 @@ from urllib.parse import urlparse
 from fastapi import FastAPI, Header, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, StreamingResponse
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import ConfigDict, Field, model_validator
 from ssra_core import (
     METRICS_CONTENT_TYPE,
     AuthLevel,
     ChannelName,
     LocaleCode,
     McpErrorCode,
+    RequestModel,
     SSRAError,
     bind_w3c_trace_context,
     ensure_w3c_traceparent,
@@ -45,6 +46,7 @@ from ssra_security import (
     ValkeySecurityReplayStore,
     assert_sovereign_and_production_readiness,
     evaluate_sovereign_and_production_readiness,
+    metrics_scrape_token,
 )
 from ssra_testing import make_conversation_event
 from ssra_voice import (
@@ -74,7 +76,6 @@ from ssra_voice import (
 from ssra_runtime.field_officer import (
     FieldOfficerAssistRequest,
     FieldOfficerAssistResponse,
-    execute_field_officer_assist,
 )
 from ssra_runtime.graphs import (
     SSRAConversationRuntime,
@@ -98,10 +99,14 @@ _RUNTIME_SECURITY_HEADERS: dict[str, str] = {
 }
 
 
-class AguiStreamRequest(BaseModel):
+# The channel gateway accepts messages up to this length, so no channel can send a longer one.
+MAX_TURN_MESSAGE_CHARS = 4096
+
+
+class AguiStreamRequest(RequestModel):
     model_config = ConfigDict(extra="forbid")
 
-    message: str
+    message: str = Field(max_length=MAX_TURN_MESSAGE_CHARS)
     thread_id: str | None = None
     locale: LocaleCode = LocaleCode.EN
     channel: ChannelName = ChannelName.WEB
@@ -124,7 +129,7 @@ class AguiStreamRequest(BaseModel):
         return self
 
 
-class MemoryConsentRequest(BaseModel):
+class MemoryConsentRequest(RequestModel):
     model_config = ConfigDict(extra="forbid")
 
     consented: bool
@@ -135,13 +140,13 @@ class MemoryConsentRequest(BaseModel):
     voice_first_a11y: bool = False
 
 
-class BatchAguiTurnRequest(BaseModel):
+class BatchAguiTurnRequest(RequestModel):
     model_config = ConfigDict(extra="forbid")
 
     items: list[AguiStreamRequest] = Field(min_length=1, max_length=100)
 
 
-class VoiceTtsRequest(BaseModel):
+class VoiceTtsRequest(RequestModel):
     model_config = ConfigDict(extra="forbid")
 
     text: str = Field(min_length=1, max_length=2000)
@@ -149,7 +154,7 @@ class VoiceTtsRequest(BaseModel):
     voice: str | None = None
 
 
-class VoiceAsrRequest(BaseModel):
+class VoiceAsrRequest(RequestModel):
     model_config = ConfigDict(extra="forbid")
 
     audio_base64: str = Field(min_length=8, max_length=2_800_000)
@@ -157,7 +162,7 @@ class VoiceAsrRequest(BaseModel):
     duration_seconds: float = Field(default=5.0, gt=0.0, le=120.0)
 
 
-class VoiceReceptionistTurnRequest(BaseModel):
+class VoiceReceptionistTurnRequest(RequestModel):
     model_config = ConfigDict(extra="forbid")
 
     session_id: str = Field(min_length=3, max_length=64, pattern=r"^[A-Za-z0-9_:-]+$")
@@ -431,16 +436,22 @@ def create_runtime_app(
     async def validation_error_handler(
         request: Request, exc: RequestValidationError
     ) -> JSONResponse:
-        """Format FastAPI RequestValidationError exceptions as RFC 9457 Problem Details 422 responses."""
+        """Format request validation errors as RFC 9457 Problem Details: 413 for a long message, else 422."""
         raw_path = str(request.scope.get("path", "/"))
         tp = ensure_w3c_traceparent(request.headers.get("traceparent"))
+        errors = exc.errors()
+        message_too_long = any(
+            e["type"] == "string_too_long" and e["loc"][-1] == "message" for e in errors
+        )
         err = SSRAError(
             McpErrorCode.VALIDATION_FAILED,
-            f"Runtime request validation failed ({len(exc.errors())} error(s))",
-            status_code=422,
+            f"Message is longer than {MAX_TURN_MESSAGE_CHARS} characters"
+            if message_too_long
+            else f"Runtime request validation failed ({len(errors)} error(s))",
+            status_code=413 if message_too_long else 422,
         )
         return JSONResponse(
-            status_code=422,
+            status_code=err.status_code,
             content=err.to_problem_details(instance=raw_path, trace_id=tp).model_dump(mode="json"),
             media_type="application/problem+json",
             headers={"traceparent": tp, **_RUNTIME_SECURITY_HEADERS},
@@ -457,9 +468,7 @@ def create_runtime_app(
         authorization: str | None = Header(default=None, alias="Authorization"),
     ) -> Response:
         """Return Prometheus text exposition for agent-runtime gated by `METRICS_TOKEN`."""
-        expected_token = (
-            os.getenv("SSRA_METRICS_TOKEN", "").strip() or os.getenv("METRICS_TOKEN", "").strip()
-        )
+        expected_token = metrics_scrape_token()
         raw_auth = (authorization or "").strip()
         provided_token = raw_auth[7:].strip() if raw_auth.lower().startswith("bearer ") else ""
         if (
@@ -732,14 +741,12 @@ def create_runtime_app(
         return records
 
     @app.post("/v1/field-officer/assist", response_model=FieldOfficerAssistResponse)
-    def field_officer_assist(
-        body: FieldOfficerAssistRequest,
-    ) -> FieldOfficerAssistResponse:
-        """Execute passkey-gated Field-Officer Assist tasks with WORM audit logging."""
-        return execute_field_officer_assist(
-            body,
-            gateway=active_runtime.gateway,
-            audit_ledger=active_runtime.audit_ledger,
+    def field_officer_assist(body: FieldOfficerAssistRequest) -> FieldOfficerAssistResponse:
+        """Fail closed until an approved staff identity adapter validates a server-side session."""
+        raise SSRAError(
+            McpErrorCode.NOT_AUTHORIZED,
+            "Field-Officer Assist is unavailable until an approved server-verified session and role policy are configured (OQ-014).",
+            status_code=403,
         )
 
     @app.post("/v1/agui/stream")
@@ -909,7 +916,9 @@ def create_runtime_app(
             if sess is not None:
                 expected_tok = voice_call_session_tokens.get(body.session_id, "")
                 provided_tok = (body.session_token or x_voice_session_token or "").strip()
-                if not provided_tok or not hmac.compare_digest(expected_tok, provided_tok):
+                if not provided_tok or not hmac.compare_digest(
+                    expected_tok.encode(), provided_tok.encode()
+                ):
                     raise SSRAError(
                         McpErrorCode.NOT_AUTHORIZED,
                         "Invalid or missing voice session_token",

@@ -34,6 +34,8 @@ from ssra_core import (
     RiskTier,
     SSRAError,
     build_mcp_span_attributes,
+    contains_nul,
+    contains_unusable_text,
     ensure_w3c_traceparent,
     otlp_exporter,
     utc_now,
@@ -133,17 +135,6 @@ def validate_mcp_transport_headers(
             )
 
 
-def _contains_null_byte(val: Any) -> bool:
-    """Return True if any dict key or string value contains a NUL byte (GHSA-q382-vc8q-7jhj)."""
-    if isinstance(val, str):
-        return "\x00" in val
-    if isinstance(val, dict):
-        return any(_contains_null_byte(k) or _contains_null_byte(v) for k, v in val.items())
-    if isinstance(val, (list, tuple)):
-        return any(_contains_null_byte(item) for item in val)
-    return False
-
-
 def _validate_mcp_argument_complexity(
     val: Any,
     *,
@@ -219,10 +210,10 @@ async def read_bounded_mcp_json_body(
             "Malformed JSON in MCP request body",
             status_code=400,
         ) from exc
-    if not isinstance(parsed, dict) or _contains_null_byte(parsed):
+    if not isinstance(parsed, dict) or contains_unusable_text(parsed):
         raise SSRAError(
             McpErrorCode.VALIDATION_FAILED,
-            "MCP request body must be a JSON object without NUL characters (GHSA-q382-vc8q-7jhj)",
+            "MCP request body must be a JSON object of valid text without NUL characters (GHSA-q382-vc8q-7jhj)",
             status_code=400,
         )
     return parsed
@@ -742,7 +733,7 @@ class StatelessMcpServer:
         traceparent: str | None = None,
     ) -> dict[str, Any]:
         """Execute a registered MCP tool with OAuth 2.1, confirmation token, JSON Schema 2020-12, and output sanitisation."""
-        if _contains_null_byte(arguments):
+        if contains_nul(arguments):
             raise SSRAError(
                 McpErrorCode.VALIDATION_FAILED,
                 f"Tool '{tool_name}' arguments contain prohibited NUL byte (GHSA-q382-vc8q-7jhj)",
@@ -827,7 +818,9 @@ class StatelessMcpServer:
 
         # 3. Validate input arguments against JSON Schema 2020-12
         try:
-            jsonschema.Draft202012Validator(tool.input_schema).validate(clean_args)
+            jsonschema.Draft202012Validator(
+                tool.input_schema, format_checker=jsonschema.Draft202012Validator.FORMAT_CHECKER
+            ).validate(clean_args)
         except jsonschema.ValidationError as exc:
             raise SSRAError(
                 McpErrorCode.VALIDATION_FAILED,
@@ -1013,7 +1006,14 @@ class StatelessMcpServer:
                         status_code=400,
                     )
                 body = await read_bounded_mcp_json_body(request)
-                req = StatelessMcpRequest.model_validate(body)
+                try:
+                    req = StatelessMcpRequest.model_validate(body)
+                except ValidationError as exc:
+                    raise SSRAError(
+                        McpErrorCode.VALIDATION_FAILED,
+                        "Malformed MCP request body (JSON-RPC Invalid Request -32600)",
+                        status_code=400,
+                    ) from exc
                 effective_proto = req.meta.effective_protocol_version
                 if effective_proto != MCP_PROTOCOL_VERSION:
                     raise SSRAError(
@@ -1083,7 +1083,13 @@ class StatelessMcpServer:
                     )
 
                 tool_name = str(req.params.get("name", ""))
-                arguments = dict(req.params.get("arguments", {}))
+                arguments = req.params.get("arguments", {})
+                if not isinstance(arguments, dict):
+                    raise SSRAError(
+                        McpErrorCode.VALIDATION_FAILED,
+                        "MCP 'arguments' must be a JSON object (JSON-RPC Invalid params -32602)",
+                        status_code=400,
+                    )
                 raw_meta = req.params.get("_meta")
                 meta_tp = (
                     str(raw_meta.get("traceparent"))

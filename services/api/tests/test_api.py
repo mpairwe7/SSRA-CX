@@ -2,17 +2,19 @@
 
 from __future__ import annotations
 
+import asyncio
 from datetime import UTC, datetime
 
+import httpx
 import pytest
-from fastapi import FastAPI
+from fastapi import FastAPI, Response
 from ssra_api import create_api_app
 from ssra_api.conversations.domain import ConversationEntity
 from ssra_api.conversations.infrastructure import InMemoryConversationRepository
 from ssra_api.database import POSTGRES18_RLS_AND_WORM_DDL, Base
 from ssra_api.middleware import install_api_conventions_middleware
 from ssra_api.outbox import InMemoryOutboxBuffer
-from ssra_core import McpErrorCode, SSRAError
+from ssra_core import McpErrorCode, SSRAError, metrics
 from ssra_testing import AsgiTestClient
 
 
@@ -69,14 +71,13 @@ def test_api_health_and_database_ddl_invariants() -> None:
         subject="case_01",
         data={},
     )
-    with pytest.raises(SSRAError):
-        bounded.stage_domain_event(
-            context_name="cases",
-            event_type="ssra.case.created.v1",
-            subject="case_02",
-            data={},
-        )
-    assert len(bounded.staged_events) == 1
+    bounded.stage_domain_event(
+        context_name="cases",
+        event_type="ssra.case.created.v1",
+        subject="case_02",
+        data={},
+    )
+    assert [event.subject for event in bounded.staged_events] == ["case_02"]
 
 
 def test_reference_outbox_capacity_and_snapshot_state_are_explicit() -> None:
@@ -93,16 +94,121 @@ def test_reference_outbox_capacity_and_snapshot_state_are_explicit() -> None:
     )
     assert outbox.active_knowledge_snapshot == "2026.10.2"
 
-    with pytest.raises(SSRAError) as overflow:
-        outbox.stage_domain_event(
-            context_name="knowledge",
-            event_type="ssra.knowledge.snapshot.published.v1",
-            subject="snapshot_2026.10.3",
-            data={"active_version": "2026.10.3"},
-        )
-    assert overflow.value.status_code == 503
-    assert outbox.active_knowledge_snapshot == "2026.10.2"
-    assert len(outbox.staged_events) == 1
+    outbox.stage_domain_event(
+        context_name="knowledge",
+        event_type="ssra.knowledge.snapshot.published.v1",
+        subject="snapshot_2026.10.3",
+        data={"active_version": "2026.10.3"},
+    )
+    assert outbox.active_knowledge_snapshot == "2026.10.3"
+    assert [event.subject for event in outbox.staged_events] == ["snapshot_2026.10.3"]
+
+
+def _dropped_reference_events() -> float:
+    return sum(
+        float(line.rsplit(" ", 1)[1])
+        for line in metrics.to_prometheus().splitlines()
+        if line.startswith("ssra_reference_outbox_dropped_total")
+    )
+
+
+def test_api_keeps_serving_after_the_reference_event_buffer_is_full(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(
+        "ssra_api.outbox._default_outbox", InMemoryOutboxBuffer(max_staged_events=2)
+    )
+    client = AsgiTestClient(create_api_app())
+    dropped_before = _dropped_reference_events()
+    opened = [client.post("/v1/cases", json={"summary": "Refund of VAT"}) for _ in range(5)]
+    assert [response.status_code for response in opened] == [200] * 5
+    revoked = client.post(
+        "/v1/consent",
+        json={"subject_ref": "s", "channel": "sms", "purpose": "reminders", "revoked": True},
+    )
+    assert revoked.status_code == 200
+    assert _dropped_reference_events() - dropped_before == 4
+
+
+def test_a_case_whose_event_cannot_be_recorded_is_not_kept(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from ssra_api.cases import application
+
+    class _FailingOutbox:
+        def stage_domain_event(self, **_event: object) -> None:
+            raise SSRAError(McpErrorCode.UPSTREAM_UNAVAILABLE, "event store down", status_code=503)
+
+    monkeypatch.setattr(application, "get_outbox_store", _FailingOutbox)
+    stored_before = set(vars(application)["_case_store"])
+    response = AsgiTestClient(create_api_app()).post("/v1/cases", json={"summary": "Refund"})
+    assert response.status_code == 503
+    assert set(vars(application)["_case_store"]) == stored_before
+
+
+def test_overlapping_requests_with_one_idempotency_key_run_the_operation_once() -> None:
+    """IETF idempotency-key draft: a retry that overlaps the original gets 409, then the replay."""
+    app = FastAPI()
+    install_api_conventions_middleware(app)
+    started, release = asyncio.Event(), asyncio.Event()
+    runs: list[int] = []
+
+    @app.post("/v1/slow")
+    async def slow() -> dict[str, int]:  # pyright: ignore[reportUnusedFunction]
+        runs.append(1)
+        started.set()
+        await release.wait()
+        return {"run": len(runs)}
+
+    async def scenario() -> None:
+        transport = httpx.ASGITransport(app=app)
+        async with httpx.AsyncClient(transport=transport, base_url="http://localhost") as client:
+
+            async def send(key: str) -> httpx.Response:
+                return await client.post("/v1/slow", json={}, headers={"Idempotency-Key": key})
+
+            original = asyncio.create_task(send("dbl-click"))
+            await started.wait()
+            overlap = await asyncio.wait_for(send("dbl-click"), timeout=5)
+            other_key = asyncio.create_task(send("another"))
+            release.set()
+
+            assert overlap.status_code == 409
+            assert overlap.headers["retry-after"] == "1"
+            assert overlap.headers["content-type"].startswith("application/problem+json")
+            assert overlap.json()["code"] == "IDEMPOTENCY_KEY_IN_FLIGHT"
+            assert overlap.json()["retriable"] is True
+            assert (await original).json() == {"run": 1}
+            assert (await other_key).status_code == 200
+            replay = await send("dbl-click")
+            assert replay.headers["x-idempotency-replayed"] == "true"
+            assert replay.json() == {"run": 1}
+
+    asyncio.run(scenario())
+    assert len(runs) == 2
+
+
+def test_an_idempotency_key_is_free_again_after_the_request_fails() -> None:
+    app = FastAPI()
+    install_api_conventions_middleware(app)
+    outcomes: list[str] = ["crash", "refuse", "succeed"]
+
+    @app.post("/v1/flaky")
+    async def flaky() -> Response:  # pyright: ignore[reportUnusedFunction]
+        outcome = outcomes.pop(0)
+        if outcome == "crash":
+            raise RuntimeError("handler crashed")
+        return Response(status_code=503 if outcome == "refuse" else 200)
+
+    async def scenario() -> list[int]:
+        transport = httpx.ASGITransport(app=app, raise_app_exceptions=False)
+        async with httpx.AsyncClient(transport=transport, base_url="http://localhost") as client:
+            return [
+                (await client.post("/v1/flaky", headers={"Idempotency-Key": "k"})).status_code
+                for _ in range(3)
+            ]
+
+    assert asyncio.run(scenario()) == [500, 503, 200]
 
 
 def test_reference_conversation_repository_scopes_reads_by_office() -> None:
@@ -125,8 +231,6 @@ def test_reference_conversation_repository_scopes_reads_by_office() -> None:
 
 
 def test_appointments_slots_endpoint_abstains_without_inventory_provider() -> None:
-    import asyncio
-
     from ssra_api.appointments.api import get_slots
 
     response = AsgiTestClient(create_api_app()).get("/v1/appointments/slots?office_code=JUBA_HQ")

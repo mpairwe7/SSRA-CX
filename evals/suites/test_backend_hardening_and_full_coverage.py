@@ -876,10 +876,10 @@ def test_runtime_nodes_subgraphs_gateway_and_channels_remaining_branches() -> No
         FieldOfficerAssistRequest(
             officer_id="stf_fo_1",
             office_code="NIMULE_CUSTOMS",
-            auth_level=AuthLevel.STAFF_PASSKEY,
             task_type="VERIFY_CHANNEL",
             candidate_channel="https://etax.nra.gov.ss/",
         ),
+        auth_level=AuthLevel.STAFF_PASSKEY,
         gateway=rt.gateway,
         audit_ledger=rt.audit_ledger,
     )
@@ -888,9 +888,9 @@ def test_runtime_nodes_subgraphs_gateway_and_channels_remaining_branches() -> No
         FieldOfficerAssistRequest(
             officer_id="stf_fo_1",
             office_code="NIMULE_CUSTOMS",
-            auth_level=AuthLevel.STAFF_PASSKEY,
             task_type="COMPLIANCE_CHECKLIST",
         ),
+        auth_level=AuthLevel.STAFF_PASSKEY,
         gateway=rt.gateway,
         audit_ledger=rt.audit_ledger,
     )

@@ -4,10 +4,18 @@ from __future__ import annotations
 
 from typing import Any
 
-from ssra_core import AuthLevel, IntentName, LocaleCode, SSRAError, juba_today
+from ssra_core import (
+    AuthLevel,
+    IntentName,
+    LocaleCode,
+    McpErrorCode,
+    SSRAError,
+    juba_today,
+)
 
 from ssra_runtime.nodes.verifier import verify_plan_outcomes
 from ssra_runtime.retrieval import postprocess_retrieved_chunks_with_diagnostics
+from ssra_runtime.retrieval.evidence_decisions import evidence_gate
 from ssra_runtime.schemas import ToolArtifact
 from ssra_runtime.state import ConversationGraphState
 from ssra_runtime.tools import GovernedMcpGatewayClient
@@ -94,8 +102,44 @@ _ANCHOR_TO_TAX_FACT_KEYS: dict[str, tuple[str, ...]] = {
     ),
 }
 
+# Fixed retrieval query for each guided journey: English, then the Arabic addition.
+_GUIDED_QUERIES: dict[IntentName, tuple[str, str]] = {
+    IntentName.GUIDED_TIN_REGISTRATION: ("TIN registration e-Tax", "تسجيل الرقم الضريبي"),
+    IntentName.GUIDED_TCC: ("Tax Compliance Certificate TCC", "شهادة الامتثال الضريبي"),
+    IntentName.GUIDED_FILING_AND_PAYMENT: (
+        "how to file and pay tax return e-Tax",
+        "تقديم الإقرار ودفع الضريبة",
+    ),
+}
+# What each guide is about. A question that names another topic as well is about that topic.
+_GUIDE_TOPICS: dict[IntentName, str] = {
+    IntentName.GUIDED_TIN_REGISTRATION: "ssra:tin-registration",
+    IntentName.GUIDED_TCC: "ssra:tax-compliance-certificate",
+}
+_ACCESS_ERROR_CODES = frozenset({McpErrorCode.NOT_AUTHORIZED, McpErrorCode.STEP_UP_REQUIRED})
+
 
 def execute_knowledge_qa_subgraph(
+    state: ConversationGraphState,
+    gateway: GovernedMcpGatewayClient,
+) -> dict[str, Any]:
+    """Run the public T0 tools. When one refuses or is switched off, abstain and offer an officer."""
+    try:
+        return _run_public_tools(state, gateway)
+    except SSRAError as exc:
+        if exc.code in _ACCESS_ERROR_CODES:
+            raise
+        plan = state.get("plan")
+        failed = plan.steps[0] if plan is not None and plan.steps else "knowledge.search_corpus"
+        outcome = verify_plan_outcomes(plan, [], failed_steps=[failed])
+        return {
+            "artifacts": list(state.get("artifacts", [])),
+            "budget": state.get("budget"),
+            "outcome_verification": outcome.model_dump(mode="json"),
+        }
+
+
+def _run_public_tools(
     state: ConversationGraphState,
     gateway: GovernedMcpGatewayClient,
 ) -> dict[str, Any]:
@@ -113,6 +157,8 @@ def execute_knowledge_qa_subgraph(
     failed_steps: list[str] = []
 
     if intent_name == IntentName.OUT_OF_SCOPE:
+        return {"artifacts": artifacts, "budget": budget}
+    if slots.get("amount_needed"):
         return {"artifacts": artifacts, "budget": budget}
 
     def _invoke_secondary_customs_if_present() -> None:
@@ -147,7 +193,7 @@ def execute_knowledge_qa_subgraph(
             failed_steps.append("customs.estimate_duties" if cif_comp else "customs.lookup_tariff")
 
     if intent_name == IntentName.CALCULATE_PAYE:
-        gross = str(slots.get("amount_ssp", "250000"))
+        gross = str(slots["amount_ssp"])
         art = gateway.invoke_tool(
             server_name="tax-facts",
             tool_name="calculate_paye_estimate",
@@ -158,7 +204,7 @@ def execute_knowledge_qa_subgraph(
         )
         artifacts.append(art)
         if slots.get("compound_wht"):
-            wht_gross = str(slots.get("wht_amount_ssp") or slots.get("amount_ssp", "1000000"))
+            wht_gross = str(slots["wht_amount_ssp"])
             wht_cat = str(slots.get("wht_category", "goods_and_services"))
             try:
                 wht_art = gateway.invoke_tool(
@@ -181,7 +227,7 @@ def execute_knowledge_qa_subgraph(
         }
 
     if intent_name == IntentName.CALCULATE_WITHHOLDING:
-        gross = str(slots.get("amount_ssp", "1000000"))
+        gross = str(slots["amount_ssp"])
         wht_cat = str(slots.get("wht_category", "goods_and_services"))
         art = gateway.invoke_tool(
             server_name="tax-facts",
@@ -201,27 +247,24 @@ def execute_knowledge_qa_subgraph(
         }
 
     if intent_name == IntentName.VERIFY_OFFICIAL_CHANNEL:
-        candidate = str(slots.get("candidate_channel", "https://etax.nra.gov.ss/"))
-        verif_mode = str(slots.get("verification_mode", "payment_account"))
-        if verif_mode == "sender":
-            art = gateway.invoke_tool(
-                server_name="official-channels",
-                tool_name="verify_sender",
-                arguments={"sender_id_or_url": candidate},
-                auth_level=auth_level,
-                subject_ref=subject_ref,
-                budget=budget,
-            )
+        if slots.get("verification_mode") == "sender":
+            tool_name, argument = "verify_sender", "sender_id_or_url"
         else:
-            art = gateway.invoke_tool(
+            tool_name, argument = "verify_payment_account", "account_or_portal"
+        checks = [
+            gateway.invoke_tool(
                 server_name="official-channels",
-                tool_name="verify_payment_account",
-                arguments={"account_or_portal": candidate},
+                tool_name=tool_name,
+                arguments={argument: candidate},
                 auth_level=auth_level,
                 subject_ref=subject_ref,
                 budget=budget,
             )
-        artifacts.append(art)
+            for candidate in state.get("channel_candidates") or [str(slots["candidate_channel"])]
+        ]
+        # The answer reports the first check, so one unofficial item outweighs any official ones.
+        checks.sort(key=lambda art: art.structured_content["status"] == "OFFICIAL_VERIFIED")
+        artifacts.extend(checks)
         return {"artifacts": artifacts, "budget": budget}
 
     # Customs HS code tariff lookup / duty estimate (T0 public customs tools; Principle 1 safe abstention on unknown HS codes)
@@ -266,28 +309,40 @@ def execute_knowledge_qa_subgraph(
         if router_env is not None and router_env.canonical_en_query.strip()
         else raw_query
     )
-    if slots.get("guided_step_number"):
-        guided_query_map = {
-            IntentName.GUIDED_TIN_REGISTRATION: "TIN registration e-Tax",
-            IntentName.GUIDED_TCC: "Tax Compliance Certificate TCC",
-            IntentName.GUIDED_FILING_AND_PAYMENT: "how to file and pay tax return e-Tax",
-        }
-        query = guided_query_map.get(intent_name, query)
     bounded_query = query.strip()[:500] or "SSRA eTax"
     as_of_today = juba_today()
-    kn_art = gateway.invoke_tool(
-        server_name="knowledge",
-        tool_name="search_knowledge",
-        arguments={
-            "query": bounded_query,
-            "language": locale.value,
-            "top_k": 5,
-            "as_of": as_of_today.isoformat(),
-        },
-        auth_level=auth_level,
-        subject_ref=subject_ref,
-        budget=budget,
-    )
+
+    def search(text: str) -> ToolArtifact:
+        return gateway.invoke_tool(
+            server_name="knowledge",
+            tool_name="search_knowledge",
+            arguments={
+                "query": text,
+                "language": locale.value,
+                "top_k": 5,
+                "as_of": as_of_today.isoformat(),
+            },
+            auth_level=auth_level,
+            subject_ref=subject_ref,
+            budget=budget,
+        )
+
+    # The Arabic chunks match only on Arabic words, so the English query alone finds another
+    # language's translation.
+    guided_queries = _GUIDED_QUERIES.get(intent_name, ())
+    guided_query = " ".join(guided_queries if locale == LocaleCode.AR else guided_queries[:1])
+    if guided_query and slots.get("guided_step_number"):
+        # "Next step" says nothing to search for.
+        bounded_query = guided_query
+    kn_art = search(bounded_query)
+    linked_topics = kn_art.structured_content.get("linked_topics", [])
+    if (
+        guided_query
+        and bounded_query != guided_query
+        and {_GUIDE_TOPICS.get(intent_name)}.issuperset(linked_topics)
+    ):
+        bounded_query = guided_query
+        kn_art = search(bounded_query)
 
     # 5-stage December 2026 post-retrieval defense & CRAG gate:
     # Metadata/Snapshot/Approval ACL -> Indirect Injection Quarantine -> Conflict Quarantine -> Rerank -> CRAG
@@ -302,6 +357,7 @@ def execute_knowledge_qa_subgraph(
         audience="PUBLIC",
         top_k=3,
         enforce_crag_abstention=True,
+        judge=evidence_gate(locale=locale.value, is_anonymous=state.get("is_anonymous", False)),
     )
 
     sanitized_sc = dict(kn_art.structured_content)
@@ -337,6 +393,9 @@ def execute_knowledge_qa_subgraph(
         "quarantined_injection_count": len(post_res.quarantined_injection_ids),
         "quarantined_conflict_anchors": list(post_res.quarantined_conflict_anchors),
         "result_count": len(post_res.chunks),
+        "linked_topics": list(kn_art.structured_content.get("linked_topics", [])),
+        "unsourced_topic": bool(kn_art.structured_content.get("unsourced_topic", False)),
+        "evidence_decision": post_res.evidence_decision,
     }
 
     top_results = post_res.chunks

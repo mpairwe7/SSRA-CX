@@ -52,6 +52,56 @@ template {
   contents    = "{{ with secret \"secret/data/ssra/prod/valkey\" }}user default off\nuser ssra on >{{ .Data.data.password }} ~ssra:sec:* +set +get +exists +getdel +eval +ping\n{{ end }}"
 }
 
+# Start-up secrets of agentgateway, agent-runtime and channel-gateway. At least 32 characters each.
+template {
+  destination          = "/run/ssra-secrets/gateway_internal_token"
+  perms                = "0400"
+  error_on_missing_key = true
+  contents             = "{{ with secret \"secret/data/ssra/prod/runtime\" }}{{ .Data.data.gateway_internal_token }}{{ end }}"
+}
+
+template {
+  destination          = "/run/ssra-secrets/confirm_hmac_secret"
+  perms                = "0400"
+  error_on_missing_key = true
+  contents             = "{{ with secret \"secret/data/ssra/prod/runtime\" }}{{ .Data.data.confirm_hmac_secret }}{{ end }}"
+}
+
+template {
+  destination          = "/run/ssra-secrets/flag_hmac_secret"
+  perms                = "0400"
+  error_on_missing_key = true
+  contents             = "{{ with secret \"secret/data/ssra/prod/runtime\" }}{{ .Data.data.flag_hmac_secret }}{{ end }}"
+}
+
+template {
+  destination          = "/run/ssra-secrets/token_exchange_secret"
+  perms                = "0400"
+  error_on_missing_key = true
+  contents             = "{{ with secret \"secret/data/ssra/prod/runtime\" }}{{ .Data.data.token_exchange_secret }}{{ end }}"
+}
+
+template {
+  destination          = "/run/ssra-secrets/channel_webhook_secret"
+  perms                = "0400"
+  error_on_missing_key = true
+  contents             = "{{ with secret \"secret/data/ssra/prod/runtime\" }}{{ .Data.data.channel_webhook_secret }}{{ end }}"
+}
+
+template {
+  destination          = "/run/ssra-secrets/metrics_token"
+  perms                = "0400"
+  error_on_missing_key = true
+  contents             = "{{ with secret \"secret/data/ssra/prod/runtime\" }}{{ .Data.data.metrics_token }}{{ end }}"
+}
+
+template {
+  destination          = "/run/ssra-secrets/oidc_signing_private_key_pem"
+  perms                = "0400"
+  error_on_missing_key = true
+  contents             = "{{ with secret \"secret/data/ssra/prod/runtime\" }}{{ .Data.data.oidc_signing_private_key_pem }}{{ end }}"
+}
+
 template {
   destination = "/run/ssra-pki/valkey/valkey.crt"
   perms       = "0444"

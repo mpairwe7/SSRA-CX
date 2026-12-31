@@ -6,7 +6,7 @@ from typing import NoReturn
 
 from fastapi import APIRouter
 from pydantic import BaseModel, ConfigDict
-from ssra_core import McpErrorCode, SSRAError
+from ssra_core import McpErrorCode, RequestModel, SSRAError
 
 router = APIRouter(prefix="/v1/knowledge-admin", tags=["knowledge_admin"])
 
@@ -20,20 +20,20 @@ class SnapshotResponse(BaseModel):
     checksum: str
 
 
-class CreateDraftSnapshotRequest(BaseModel):
+class CreateDraftSnapshotRequest(RequestModel):
     model_config = ConfigDict(extra="forbid")
 
     version: str
     content_digest_input: str
 
 
-class ApproveSnapshotRequest(BaseModel):
+class ApproveSnapshotRequest(RequestModel):
     model_config = ConfigDict(extra="forbid")
 
     legal_approver: str
 
 
-class PublishSnapshotRequest(BaseModel):
+class PublishSnapshotRequest(RequestModel):
     model_config = ConfigDict(extra="forbid")
 
     eval_regression_passed: bool = True

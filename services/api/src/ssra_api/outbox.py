@@ -1,13 +1,17 @@
-"""Process-local CloudEvents buffer used by reference-mode tests; it is not a transactional outbox."""
+"""Process-local CloudEvents buffer for reference mode; it is not a transactional outbox.
+
+It keeps only the newest events and forgets the rest, so nothing may rely on it for delivery.
+"""
 
 from __future__ import annotations
 
 import threading
+from collections import deque
 from datetime import datetime
 from typing import Any
 
 from pydantic import BaseModel, ConfigDict
-from ssra_core import McpErrorCode, SSRAError, new_id, utc_now
+from ssra_core import McpErrorCode, SSRAError, metrics, new_id, utc_now
 from ssra_security import redact_pii
 
 MAX_STAGED_OUTBOX_EVENTS = 4096
@@ -49,15 +53,17 @@ class OutboxCloudEvent(BaseModel):
 
 
 class InMemoryOutboxBuffer:
-    """Hold bounded, PII-redacted events for reference tests without claiming durable delivery."""
+    """Hold the newest PII-redacted events for reference mode without claiming durable delivery.
+
+    A full buffer drops its oldest event and counts it in `ssra_reference_outbox_dropped_total`.
+    """
 
     def __init__(self, *, max_staged_events: int = MAX_STAGED_OUTBOX_EVENTS) -> None:
         """Initialise an in-memory event buffer with an explicit capacity."""
         if max_staged_events < 1:
             raise ValueError("max_staged_events must be at least 1")
         self._lock = threading.RLock()
-        self._max_staged_events = max_staged_events
-        self._staged: list[OutboxCloudEvent] = []
+        self._staged: deque[OutboxCloudEvent] = deque(maxlen=max_staged_events)
         self._active_knowledge_snapshot: str = "2026.10.1"
 
     @property
@@ -82,12 +88,6 @@ class InMemoryOutboxBuffer:
     ) -> OutboxCloudEvent:
         """Stage a PII-redacted CloudEvents 1.0 event in the process-local reference buffer."""
         with self._lock:
-            if len(self._staged) >= self._max_staged_events:
-                raise SSRAError(
-                    McpErrorCode.UPSTREAM_UNAVAILABLE,
-                    "Reference event buffer is full; no staged event was discarded.",
-                    status_code=503,
-                )
             is_snapshot_event = (
                 event_type
                 in (
@@ -107,6 +107,8 @@ class InMemoryOutboxBuffer:
                 data=_redact_outbox_data(data),
                 published_to_nats=False,
             )
+            if len(self._staged) == self._staged.maxlen:
+                metrics.inc("reference_outbox_dropped_total")
             self._staged.append(evt)
             return evt
 

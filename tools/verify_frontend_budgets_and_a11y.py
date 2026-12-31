@@ -255,7 +255,12 @@ def main() -> None:
     }
     proc = subprocess.Popen(  # noqa: S603
         [node_bin, str(ROOT / "apps" / "web" / "server.js")],
-        env={**clean_env, "PORT": "39123", "SSRA_KEYCLOAK_USERS_FILE": kc_users_file},
+        env={
+            **clean_env,
+            "PORT": "39123",
+            "SSRA_KEYCLOAK_USERS_FILE": kc_users_file,
+            "SSRA_RUNTIME_MODE": "reference",
+        },
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
     )
@@ -778,7 +783,7 @@ def main() -> None:
 
     console_proc = subprocess.Popen(  # noqa: S603
         [node_bin, str(ROOT / "apps" / "console" / "server.js")],
-        env={**os.environ, "PORT": "39124"},
+        env={**os.environ, "PORT": "39124", "SSRA_RUNTIME_MODE": "reference"},
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
     )

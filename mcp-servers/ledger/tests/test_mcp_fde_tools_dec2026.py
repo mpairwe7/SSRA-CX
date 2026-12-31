@@ -575,7 +575,9 @@ def test_owasp_mcp02_03_09_tool_hash_lockfile_and_gateway_elicitation(
     )
     assert r_unsup.status_code == 400
 
-    # 503 upstream failure on agentgateway includes Retry-After: 30 and retryable: True
+    # 503 upstream failure on agentgateway includes Retry-After: 30 and retryable: True. The gateway
+    # refuses /mcp itself in production, so let the call past that gate to reach the failing server.
+    monkeypatch.setattr("ssra_runtime.gateway_server.is_reference_mode", lambda: True)
     monkeypatch.setenv("SSRA_RUNTIME_MODE", "production")
     r_503 = gw_http.post(
         "/mcp",
@@ -593,6 +595,7 @@ def test_owasp_mcp02_03_09_tool_hash_lockfile_and_gateway_elicitation(
     # 8. CLI tool-hash lockfile check exits 0 cleanly
     import sys
 
+    monkeypatch.setenv("SSRA_RUNTIME_MODE", "reference")
     sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "tools"))
     from generate_mcp_tool_lock import main as lock_main  # type: ignore[import-not-found]
 

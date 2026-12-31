@@ -60,9 +60,9 @@ dev = [
 ]
 
 [tool.uv]
-# Relative dependency cooldowns require uv >= 0.9.17. uv 0.13.4 is a
-# reviewed security-fix exception recorded in docs/runbooks/dependency-security-exceptions.md.
-required-version = "==0.13.4"
+# Relative dependency cooldowns require uv >= 0.9.17. Dependabot's uv updater supports only
+# 0.13.7 and fails every Python update on any other exact pin, so move the pin with it.
+required-version = "==0.13.7"
 exclude-newer = "1 week"
 
 [tool.uv.workspace]

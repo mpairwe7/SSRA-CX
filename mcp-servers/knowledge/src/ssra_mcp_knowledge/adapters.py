@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import functools
+import hashlib
 import json
 import math
 import re
@@ -23,12 +24,13 @@ from ssra_core import (
     tokenize_for_retrieval,
 )
 
-_SEED_CORPUS = Path(__file__).resolve().parents[4] / "knowledge" / "corpus" / "seed-documents.json"
-_SOURCES_YAML = Path(__file__).resolve().parents[4] / "knowledge" / "sources.yaml"
-_TERMBASE_YAML = Path(__file__).resolve().parents[4] / "ai" / "termbase" / "glossary.yaml"
-_MANIFEST_JSON = (
-    Path(__file__).resolve().parents[4] / "knowledge" / "snapshot-manifest-2026.10.1.json"
-)
+from ssra_mcp_knowledge.ontology import TaxOntology, load_tax_ontology
+
+_REPO_ROOT = Path(__file__).resolve().parents[4]
+_SEED_CORPUS = _REPO_ROOT / "knowledge" / "corpus" / "seed-documents.json"
+_SOURCES_YAML = _REPO_ROOT / "knowledge" / "sources.yaml"
+_TERMBASE_YAML = _REPO_ROOT / "ai" / "termbase" / "glossary.yaml"
+_MANIFEST_JSON = _REPO_ROOT / "knowledge" / "snapshot-manifest-2026.10.1.json"
 MAX_SEARCH_QUERY_CHARS = 512
 MAX_SEARCH_TOP_K = 10
 
@@ -48,6 +50,9 @@ _MIN_TRIGRAM_SIMILARITY = 0.16
 _STRONG_TRIGRAM_ONLY_SIMILARITY = 0.38
 _MIN_BM25_RELEVANCE = 1.15
 _STRONG_BM25_RELEVANCE = 2.6
+
+# Rank bonus for a section the ontology names as evidence for a topic in the question (ADR-041).
+_TOPIC_RANK_BOOST = 8.0
 
 # Exact statutory identifier cues that shift dynamic hybrid alpha toward lexical BM25F precision
 _STATUTORY_CODE_RE = re.compile(
@@ -135,6 +140,13 @@ _GENERIC_CORPUS_TERMS: frozenset[str] = frozenset(
 )
 
 
+def _file_sha256(path: Path) -> str | None:
+    try:
+        return hashlib.sha256(path.read_bytes()).hexdigest()
+    except OSError:
+        return None
+
+
 @dataclass(frozen=True)
 class KnowledgeSearchResult:
     """Structured retrieval outcome with Corrective RAG (CRAG) sufficiency & calibration diagnostics."""
@@ -149,6 +161,8 @@ class KnowledgeSearchResult:
     lexical_alpha: float = 0.65
     decomposed_subqueries: tuple[str, ...] = ()
     cross_ref_anchors: tuple[str, ...] = ()
+    linked_topics: tuple[str, ...] = ()
+    unsourced_topic: bool = False
 
 
 def compute_query_lexical_alpha(query: str) -> float:
@@ -293,356 +307,14 @@ def _parse_iso_date_safe(raw: object) -> date | None:
         return None
 
 
-def _compute_anchor_domain_boost(norm_query: str, anchor: str) -> float:
-    """Compute bounded domain-anchor precision boost for South Sudan statutory sub-topics."""
-    boost = 0.0
-    is_tin_faq_query = any(
-        k in norm_query
-        for k in (
-            "expire",
-            "confidential",
-            "cancel",
-            "deregistration",
-            "tin validity",
-            "validity lapse",
-            "two tins",
-            "legal status",
-            "status change",
-            "notify",
-            "another person",
-            "تنتهي صلاحيه",
-            "سريه",
-            "الغاء",
-            "bikhlas",
-            "sirri",
-            "ilgha",
-            "alghi",
-            "salahiyat",
-        )
-    )
-    is_etr_ict_query = re.search(r"\betrs?\b", norm_query) is not None or any(
-        k in norm_query
-        for k in (
-            "electronic tax register",
-            "digital tax stamp",
-            "digital stamp",
-            "ict policy",
-            "code of conduct",
-            "ethics",
-        )
-    )
-    is_mandate_appeals_query = any(
-        k in norm_query
-        for k in (
-            "legal mandate",
-            "mandate of the south sudan",
-            "appeals board",
-            "divisions exist",
-            "transition from national revenue",
-            "invalidate prior",
-            "administrative remedies",
-        )
-    )
-    is_tin_query = (
-        (
-            re.search(r"\btin\b", norm_query) is not None
-            or any(
-                k in norm_query
-                for k in ("tasjil", "sajil", "الرقم الضريبي", "الرقم التعريفي", "رقم التعريف")
-            )
-            or (
-                re.search(r"\bregister(?:ing|ed)?\b", norm_query) is not None
-                and not is_etr_ict_query
-            )
-        )
-        and not is_tin_faq_query
-        and not is_etr_ict_query
-        and not is_mandate_appeals_query
-    )
-    is_tcc_query = any(
-        k in norm_query
-        for k in (
-            "tcc",
-            "tax compliance certificate",
-            "tax clearance certificate",
-            "شهاده الامتثال",
-            "shahada ta imtisal",
-        )
-    )
-    is_customs_query = any(
-        k in norm_query
-        for k in (
-            "customs",
-            "tariff",
-            "exchange rate",
-            "boss",
-            "جمارك",
-            "جمرك",
-            "التقييم الجمركي",
-            "الامتعه",
-            "امتعه",
-            "سعر الصرف",
-            "gamarik",
-            "accreditation permit",
-            "trade.eservices.gov.ss",
-            "passenger baggage",
-            "baggage",
-            "luggage",
-            "export duty",
-            "re-export",
-            "banknotes",
-            "precious metals",
-            "jewelry",
-            "iron and steel",
-            "medical",
-            "surgical",
-            "chapter 2",
-            "chapter 3",
-            "chapter 22",
-            "chapter 24",
-            "chapter 39",
-            "chapter 41",
-            "chapter 49",
-            "chapter 71",
-            "chapter 99",
-            "chapter 100",
-            "chapter 101",
-            "chapter 102",
-        )
-    )
-    is_bpt_query = any(
-        k in norm_query
-        for k in (
-            "business profit tax",
-            "bpt",
-            "advance bpt",
-            "badaa",
-            "rental investment",
-            "fiscal year",
-            "ضريبه ارباح الاعمال",
-            "الاستثمارات الايجاريه",
-            "شركات العقارات",
-            "dariba ta arbah",
-        )
-    )
-    is_wht_query = any(
-        k in norm_query
-        for k in (
-            "withholding tax",
-            "wht",
-            "technical",
-            "management fee",
-            "professional fee",
-            "government contractor",
-            "contractor",
-            "mobile money commission",
-            "end of service",
-            "eosb",
-        )
-    )
-    is_excise_query = any(
-        k in norm_query
-        for k in (
-            "excise",
-            "beer",
-            "cigarettes",
-            "perfumes",
-            "passenger cars",
-            "lottery",
-            "gaming",
-            "betting",
-            "royalty",
-            "8702",
-            "8703",
-            "8704",
-            "8707",
-            "8711",
-        )
-    )
-    is_paye_bracket_or_filing_query = any(
-        k in norm_query
-        for k in (
-            "paye",
-            "payroll",
-            "marginal",
-            "bracket",
-            "50,000",
-            "50000",
-            "150,000",
-            "150000",
-            "300,000",
-            "300000",
-            "exempt band",
-            "threshold",
-            "deadline",
-            "timezone",
-        )
-    )
-    is_support_tools_query = any(
-        k in norm_query
-        for k in (
-            "support@nra.gov.ss",
-            "e-invoice-search",
-            "helpdesk",
-            "918806493",
-            "official support",
-            "verification tools",
-            "public notices",
-        )
-    )
-    is_einvoice_query = any(
-        k in norm_query for k in ("b2b e-invoice", "e-invoice", "qr code", "purchases")
-    )
-    is_filing_manual_query = any(
-        k in norm_query
-        for k in (
-            "forgot your tin",
-            "excel",
-            "tax-code template",
-            "switch between",
-            "amend",
-            "declaration",
-            "payment slip",
-            "fee charged",
-            "official ssra fee",
-        )
-    )
-    is_ecustoms_manual_query = any(
-        k in norm_query
-        for k in (
-            "customs.eservices.gov.ss",
-            "ecustoms",
-            "sad form 17a",
-            "release note",
-            "declaration stages",
-            "8 stages",
-            "customs declaration",
-            "clearing agent",
-            "selectivity",
-        )
-    )
-    is_faq_penalty_query = any(
-        k in norm_query
-        for k in (
-            "installment",
-            "extension",
-            "late filing",
-            "late payment",
-            "underestimation",
-            "penalty",
-            "downpayment",
-            "غرامه التاخير",
-            "غرامات التاخير",
-            "الغرامه الشهريه",
-            "اتفاقيه التقسيط",
-            "تمديد تقديم",
-            "تمديد شهرين",
-            "gharama",
-        )
-    )
-    is_depreciation_query = any(
-        k in norm_query
-        for k in (
-            "depreciation",
-            "depreciates",
-            "tangible property",
-            "intangible property",
-            "15 april",
-            "quarterly advance",
-            "category 1",
-            "category 2",
-            "category 3",
-            "warehouse",
-            "trucks",
-        )
-    )
-    is_pit_nsif_query = any(
-        k in norm_query
-        for k in (
-            "nsif",
-            "social insurance",
-            "pension deduction",
-            "diplomatic",
-            "diplomats",
-            "ngo",
-            "humanitarian",
-            "personal harm",
-            "property damage",
-            "8%",
-        )
-    )
-
-    if is_tin_faq_query and "FAQs-TIN-Validity-Confidentiality" in anchor:
-        boost += 7.5
-    if (
-        is_tin_query
-        and "TIN-Registration" in anchor
-        and not is_tcc_query
-        and not is_ecustoms_manual_query
-        and not is_einvoice_query
-        and not is_bpt_query
-        and not is_filing_manual_query
-    ):
-        boost += 6.0
-    if is_tcc_query and "TCC" in anchor:
-        boost += 7.5
-    if is_customs_query and "Customs-Valuation-FX" in anchor and not is_ecustoms_manual_query:
-        boost += 7.5
-    if is_bpt_query and "Business-Profit-Tax" in anchor and not is_depreciation_query:
-        boost += 8.0
-    if is_wht_query and "Withholding-Tax" in anchor and not is_faq_penalty_query:
-        boost += 9.5
-    if (
-        is_excise_query
-        and "Excise-Tax-Schedule" in anchor
-        and not (
-            "customs tariff" in norm_query
-            or "customs import duty" in norm_query
-            or "chapter 22" in norm_query
-            or "chapter 24" in norm_query
-        )
-    ):
-        boost += 7.0
-    if (
-        is_paye_bracket_or_filing_query
-        and "PAYE-Filing" in anchor
-        and not is_pit_nsif_query
-        and not is_faq_penalty_query
-        and not is_filing_manual_query
-    ):
-        boost += 9.0
-    if is_etr_ict_query and "ETR-Digital-Stamps-And-ICT-Policy-2026" in anchor:
-        boost += 9.0
-    if is_mandate_appeals_query and "Mandate-And-Appeals-Board" in anchor:
-        boost += 9.0
-    if is_support_tools_query and "Official-Support-And-Verification-Tools" in anchor:
-        boost += 7.0
-    if is_einvoice_query and "B2B-EInvoice" in anchor and not is_filing_manual_query:
-        boost += 7.5
-    if is_filing_manual_query and "Declaration-And-Filing" in anchor:
-        boost += 8.5
-    if is_ecustoms_manual_query and "eCustoms-Declaration" in anchor:
-        boost += 8.0
-    if is_faq_penalty_query and "Penalties-Extensions-And-Installments" in anchor:
-        boost += 11.0
-    if is_depreciation_query and "Depreciation-And-Quarterly-Advance-Tax" in anchor:
-        boost += 10.5
-    if (
-        is_pit_nsif_query
-        and "PIT-Exemptions-And-8-Percent-NSIF" in anchor
-        and not (
-            "threshold" in norm_query
-            or "exempt band" in norm_query
-            or "50000" in norm_query
-            or "50,000" in norm_query
-        )
-    ):
-        boost += 7.5
-    return boost
-
-
 class KnowledgeCorpusAdapter:
-    def __init__(self, corpus_path: Path | None = None, sources_path: Path | None = None) -> None:
+    def __init__(
+        self,
+        corpus_path: Path | None = None,
+        sources_path: Path | None = None,
+        ontology: TaxOntology | None = None,
+    ) -> None:
+        self._ontology = ontology if ontology is not None else load_tax_ontology()
         target = (corpus_path or _SEED_CORPUS).resolve()
         src_file = (sources_path or _SOURCES_YAML).resolve()
         snap_ver, chunks, sources_by_id = _load_cached_corpus_and_sources(target, src_file)
@@ -786,7 +458,7 @@ class KnowledgeCorpusAdapter:
         return expanded
 
     def verify_manifest_integrity(self, manifest_path: Path | None = None) -> bool:
-        """Verify loaded snapshot_version and chunk count against the published RAGShield manifest."""
+        """Compare the snapshot and every knowledge file on disk with the published RAGShield manifest."""
         target = manifest_path or _MANIFEST_JSON
         if not target.exists():
             return False
@@ -802,6 +474,9 @@ class KnowledgeCorpusAdapter:
         chunks_count = counts.get("chunks")
         if not isinstance(chunks_count, int) or isinstance(chunks_count, bool):
             return False
+        digests = manifest.get("files_sha256")
+        if not isinstance(digests, dict) or not digests:
+            return False
         checksum = manifest.get("checksum_sha256")
         return (
             manifest.get("snapshot_version") == self.snapshot_version
@@ -809,6 +484,7 @@ class KnowledgeCorpusAdapter:
             and chunks_count == len(self._chunks)
             and isinstance(checksum, str)
             and len(checksum) == 64
+            and all(_file_sha256(_REPO_ROOT / name) == sha for name, sha in digests.items())
         )
 
     def is_temporally_valid(self, chk: dict[str, Any], as_of: date) -> bool:
@@ -907,10 +583,13 @@ class KnowledgeCorpusAdapter:
         dict[str, _IndexedChunk],
     ]:
         """Score one atomic query via inverted-index candidate lookup, BM25F, trigram cosine, and CRAG gate."""
+        topics = self._ontology.link(subquery)
+        topic_names = " ".join(c.pref_label for c in topics.concepts if c.evidenced_by)
         expanded_q = _expand_query_with_termbase(subquery)
-        norm_expanded = normalize_south_sudan_search_text(expanded_q)
         raw_query_tokens = tokenize_for_retrieval(subquery, drop_stopwords=True)
-        expanded_tokens = tokenize_for_retrieval(expanded_q, drop_stopwords=True)
+        # Topic names help the word match only: extra text would dilute the trigram similarity that
+        # still finds a section when the question is misspelt.
+        expanded_tokens = tokenize_for_retrieval(f"{expanded_q} {topic_names}", drop_stopwords=True)
         query_trigrams = char_trigrams(expanded_q)
         q_tri_norm = math.sqrt(max(1, len(query_trigrams)))
 
@@ -943,9 +622,8 @@ class KnowledgeCorpusAdapter:
 
             cid = str(chk.get("id", ""))
             bm25, matched = self._bm25f_score(raw_query_tokens, expanded_tokens, item)
-            anchor_boost = _compute_anchor_domain_boost(
-                norm_expanded, str(chk.get("section_anchor", ""))
-            )
+            on_topic = str(chk.get("section_anchor", "")) in topics.anchors
+            anchor_boost = _TOPIC_RANK_BOOST if on_topic else 0.0
 
             tri_sim = 0.0
             if query_trigrams and item.trigrams:
@@ -962,6 +640,7 @@ class KnowledgeCorpusAdapter:
             strong_trigram_only = tri_sim >= _STRONG_TRIGRAM_ONLY_SIMILARITY
             passes_discriminative_gate = bool(
                 strong_trigram_only
+                or (on_topic and matched_discriminative)
                 or not discriminative_raw
                 or (len(matched_discriminative) >= 2 and (disc_coverage >= 0.4 or bm25 >= 3.5))
                 or (
@@ -971,7 +650,7 @@ class KnowledgeCorpusAdapter:
                 )
                 or (len(matched_discriminative) == 1 and bm25 >= 3.6 and disc_coverage >= 0.5)
             )
-            # Anchor boosts rank already-qualified candidates; they never manufacture evidence sufficiency.
+            # A section of the linked topic qualifies with one shared word. Any other section needs more.
             has_genuine_signal = bool(
                 strong_trigram_only
                 or (passes_discriminative_gate and bm25 >= _MIN_BM25_RELEVANCE)
@@ -989,7 +668,7 @@ class KnowledgeCorpusAdapter:
                 bm25_scores[cid] = combined_lex
             if tri_sim >= _MIN_TRIGRAM_SIMILARITY:
                 tri_scores[cid] = tri_sim
-            # Evidence sufficiency score excludes anchor_boost so CRAG never accepts unrelated queries.
+            # The sufficiency grade uses the text match alone, without the topic's rank boost.
             raw_rel[cid] = max(bm25, tri_sim * 10.0)
             rank_boosts[cid] = anchor_boost
             by_id[cid] = item
@@ -1016,6 +695,19 @@ class KnowledgeCorpusAdapter:
                 top_relevance_score=0.0,
                 abstention_recommended=True,
                 candidate_count=0,
+            )
+
+        topics = self._ontology.link(bounded_query)
+        linked_topics = tuple(c.concept_id for c in topics.concepts)
+        if topics.only_unsourced:
+            return KnowledgeSearchResult(
+                results=[],
+                retrieval_grade="INCORRECT",
+                top_relevance_score=0.0,
+                abstention_recommended=True,
+                candidate_count=0,
+                linked_topics=linked_topics,
+                unsourced_topic=True,
             )
 
         subqueries = decompose_compound_legal_query(bounded_query)
@@ -1069,6 +761,7 @@ class KnowledgeCorpusAdapter:
                 candidate_count=0,
                 lexical_alpha=alpha,
                 decomposed_subqueries=subqueries if len(subqueries) > 1 else (),
+                linked_topics=linked_topics,
             )
 
         # Combine dynamic-alpha RRF + DBSF convex score + bounded ranking signal (anchor_boost ranks qualified candidates only) + bounded locale tie-breaker
@@ -1121,19 +814,20 @@ class KnowledgeCorpusAdapter:
                 calibrated_confidence=calibrated_conf,
                 lexical_alpha=alpha,
                 decomposed_subqueries=subqueries if len(subqueries) > 1 else (),
+                linked_topics=linked_topics,
             )
 
-        out_chunks: list[dict[str, Any]] = []
+        # One chunk per section first; repeated sections only fill what is left of top_k.
         seen_anchors: set[str] = set()
-        deferred: list[tuple[float, float, str, _IndexedChunk]] = []
+        distinct: list[tuple[float, float, str, _IndexedChunk]] = []
+        repeated: list[tuple[float, float, str, _IndexedChunk]] = []
         for entry in fused:
-            anc = str(entry[3].chunk.get("section_anchor", ""))
-            if anc and anc in seen_anchors:
-                deferred.append(entry)
-                continue
-            if anc:
-                seen_anchors.add(anc)
-            final_score, rel, _cid, item = entry
+            anchor = str(entry[3].chunk.get("section_anchor", ""))
+            (repeated if anchor and anchor in seen_anchors else distinct).append(entry)
+            seen_anchors.add(anchor)
+
+        out_chunks: list[dict[str, Any]] = []
+        for final_score, rel, _cid, item in (*distinct, *repeated)[:bounded_top_k]:
             enriched = dict(item.chunk)
             enriched["snapshot_version"] = self.snapshot_version
             enriched["approval_state"] = "PUBLISHED"
@@ -1143,22 +837,6 @@ class KnowledgeCorpusAdapter:
             if item.cross_ref_anchors:
                 enriched["cross_ref_anchors"] = list(item.cross_ref_anchors)
             out_chunks.append(enriched)
-            if len(out_chunks) >= bounded_top_k:
-                break
-
-        if len(out_chunks) < bounded_top_k:
-            for final_score, rel, _cid, item in deferred:
-                enriched = dict(item.chunk)
-                enriched["snapshot_version"] = self.snapshot_version
-                enriched["approval_state"] = "PUBLISHED"
-                enriched["audience"] = str(item.chunk.get("audience") or "PUBLIC")
-                enriched["retrieval_score"] = round(rel, 4)
-                enriched["rrf_score"] = round(final_score, 6)
-                if item.cross_ref_anchors:
-                    enriched["cross_ref_anchors"] = list(item.cross_ref_anchors)
-                out_chunks.append(enriched)
-                if len(out_chunks) >= bounded_top_k:
-                    break
 
         return KnowledgeSearchResult(
             results=out_chunks,
@@ -1171,6 +849,7 @@ class KnowledgeCorpusAdapter:
             lexical_alpha=alpha,
             decomposed_subqueries=subqueries if len(subqueries) > 1 else (),
             cross_ref_anchors=top_item.cross_ref_anchors,
+            linked_topics=linked_topics,
         )
 
     def search_knowledge(

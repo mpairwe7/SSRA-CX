@@ -43,6 +43,8 @@ def build_knowledge_tools(adapter: KnowledgeCorpusAdapter) -> list[RegisteredToo
             "lexical_alpha": search_res.lexical_alpha,
             "decomposed_subqueries": list(search_res.decomposed_subqueries),
             "cross_ref_anchors": list(search_res.cross_ref_anchors),
+            "linked_topics": list(search_res.linked_topics),
+            "unsourced_topic": search_res.unsourced_topic,
         }
 
     def _get_section(args: dict[str, Any], _ctx: ToolContext) -> dict[str, Any]:
@@ -113,6 +115,8 @@ def build_knowledge_tools(adapter: KnowledgeCorpusAdapter) -> list[RegisteredToo
                     "lexical_alpha": {"type": "number"},
                     "decomposed_subqueries": {"type": "array", "items": {"type": "string"}},
                     "cross_ref_anchors": {"type": "array", "items": {"type": "string"}},
+                    "linked_topics": {"type": "array", "items": {"type": "string"}},
+                    "unsourced_topic": {"type": "boolean"},
                 },
             },
             data_classification="PUBLIC",

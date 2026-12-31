@@ -191,7 +191,7 @@ test("the page advertises only shortcuts that work", async ({ page }) => {
   await expect(page.locator("#ssra-app-shell")).toHaveAttribute("data-sidebar", "open");
   await expect(page.locator("#header-rail-btn")).toBeHidden();
   await page.keyboard.press("Control+k");
-  const searchInput = page.getByRole("textbox", { name: "Search saved conversations" });
+  const searchInput = page.getByRole("combobox", { name: "Search saved conversations" });
   await expect(searchInput).toBeFocused();
   await page.keyboard.press("Enter");
   await expect(page.locator("#chat-view")).toBeVisible();

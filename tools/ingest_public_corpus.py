@@ -33,6 +33,7 @@ CORPUS_JSON = ROOT / "knowledge" / "corpus" / "seed-documents.json"
 PDF_MANIFEST_JSON = ROOT / "knowledge" / "corpus" / "pdfs" / "pdf-manifest.json"
 CMS_SNAPSHOT_JSON = ROOT / "knowledge" / "corpus" / "cms-official-snapshot.json"
 TERMBASE_YAML = ROOT / "ai" / "termbase" / "glossary.yaml"
+ONTOLOGY_JSONLD = ROOT / "knowledge" / "ontology" / "tax-topics.jsonld"
 MANIFEST_OUT = ROOT / "knowledge" / "snapshot-manifest-2026.10.1.json"
 
 _PERCENT_RE = re.compile(r"\b(\d+(?:\.\d+)?)%")
@@ -216,6 +217,7 @@ def build_snapshot_manifest() -> dict[str, object]:
     )
     facts = [f.model_dump(mode="json") for f in registry.list_facts()]
     terms = list(termbase_raw.get("terms", []))
+    ontology = json.loads(ONTOLOGY_JSONLD.read_text(encoding="utf-8"))
 
     canonical_bundle = json.dumps(
         {
@@ -224,6 +226,7 @@ def build_snapshot_manifest() -> dict[str, object]:
             "chunks": chunks,
             "tax_facts": facts,
             "terms": terms,
+            "ontology": ontology,
             "pdf_manifest_sha256s": [f["sha256"] for f in pdf_files],
         },
         sort_keys=True,
@@ -245,6 +248,10 @@ def build_snapshot_manifest() -> dict[str, object]:
         "published_at": str(sources_raw["published_at"]),
         "checksum_sha256": checksum,
         "attestation_hmac_sha256": attestation_hmac,
+        "files_sha256": {
+            path.relative_to(ROOT).as_posix(): hashlib.sha256(path.read_bytes()).hexdigest()
+            for path in (SOURCES_YAML, CORPUS_JSON, TERMBASE_YAML, ONTOLOGY_JSONLD)
+        },
         "ragshield_verified_rate_mentions": verified_rate_mentions,
         "ragshield_injection_clean_chunks": injection_clean_chunks,
         "ragshield_conflict_free": True,
@@ -255,6 +262,7 @@ def build_snapshot_manifest() -> dict[str, object]:
             "chunks": len(chunks),
             "tax_facts": len(facts),
             "termbase_entries": len(terms),
+            "ontology_topics": len(ontology["concepts"]),
         },
         "locales_covered": locales_covered,
     }

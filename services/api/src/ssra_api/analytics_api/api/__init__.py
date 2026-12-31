@@ -6,7 +6,7 @@ from typing import Literal, NoReturn
 
 from fastapi import APIRouter
 from pydantic import BaseModel, ConfigDict, Field
-from ssra_core import McpErrorCode, SSRAError
+from ssra_core import McpErrorCode, RequestModel, SSRAError
 
 from ssra_api.analytics_api.application import (
     record_user_feedback_use_case,
@@ -51,7 +51,7 @@ class RegionalLanguageInsightResponse(BaseModel):
     average_csat: float
 
 
-class SubmitFeedbackRequest(BaseModel):
+class SubmitFeedbackRequest(RequestModel):
     """Request payload for submitting taxpayer CSAT feedback."""
 
     model_config = ConfigDict(extra="forbid")

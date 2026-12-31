@@ -12,12 +12,6 @@ _ARABIC_INDIC_MAP = str.maketrans("٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹", "0
 # Strip Unicode Bidirectional Override characters (U+202A..U+202E, U+2066..U+2069) and Zero-Width chars
 _BIDI_AND_ZW_RE = re.compile(r"[\u200b-\u200f\u202a-\u202e\u2060\u2066-\u2069\ufeff]")
 
-# South Sudan TIN: 9 to 12 digits (optionally prefixed by TIN- or NRA-/SSRA- or grouped as XXX-XXX-XXXX)
-_TIN_RE = re.compile(
-    r"\b(?:(?:TIN|NRA|SSRA)[-\s]?)?(?:\d{5,8}|\d{3}[-\s]\d{3}[-\s]?)(\d{4})\b",
-    flags=re.IGNORECASE,
-)
-
 # Official published SSRA helpdesk subscriber numbers (+211 918806493, +211 912388318, etc.)
 _OFFICIAL_SSRA_HELPDESK_SUBSCRIBERS: frozenset[str] = frozenset(
     {
@@ -28,26 +22,118 @@ _OFFICIAL_SSRA_HELPDESK_SUBSCRIBERS: frozenset[str] = frozenset(
         "921058043",
     }
 )
-
-# South Sudan phone numbers: +2119XXXXXXXX or 09[12578]XXXXXXX
-_PHONE_SS_RE = re.compile(
-    r"(?:\+211[\s-]?(?:9\d)[\s-]?\d{3}[\s-]?\d{2}(\d{2})|\b09[12578][\s-]?\d{3}[\s-]?\d{2}(\d{2})\b)"
+_OFFICIAL_HELPDESK_DIGITS: frozenset[str] = frozenset(
+    prefix + subscriber
+    for prefix in ("", "0", "211", "2110", "00211", "002110")
+    for subscriber in _OFFICIAL_SSRA_HELPDESK_SUBSCRIBERS
 )
 
-# 6-digit OTP codes when preceded by OTP keywords
-_OTP_RE = re.compile(r"\b(otp|code|pin)\s*(?:is|:)?\s*(\d{6})\b", flags=re.IGNORECASE)
+# Every quantifier below that can overlap its neighbour has a fixed upper bound, so matching time
+# stays linear in the length of the text.
+_SEP = r"[ \t\u2010-\u2015-]"
+_DOT_SEP = r"[ .\u2010-\u2015-]"
+_NO_WORD_BEFORE = r"(?<![0-9A-Za-z_])"
+_NO_WORD_AFTER = r"(?![0-9A-Za-z_])"
+_FILLER = r"[\s:=#_\"'()-]{0,8}(?:(?:is|was|no\.?|number|code|hu|bitai|هو|هي)[\s:=#\"'-]{1,8}){0,3}"
+_TIN_NAME = (
+    r"(?:TIN|T\.\s?I\.\s?N\.?|tax(?:\s?payer)?(?:'?s)?(?:\s{1,3}identification)?\s{1,3}(?:id|number|no\.?)"
+    r"|(?:ال)?رقم(?:ي|ك|نا|ه|ها)?\s{1,3}(?:ال)?ضريبي)"
+)
+
+# One left-to-right scan over number-like text. The first alternative that fits decides what it is.
+_NUMBER_RE = re.compile(
+    rf"""
+      (?P<uuid>(?<![0-9A-Fa-f])[0-9a-f]{{8}}(?:-[0-9a-f]{{4}}){{3}}-[0-9a-f]{{12}}(?![0-9a-f]))
+    | (?P<phone>
+          (?:\+|{_NO_WORD_BEFORE}00)[ ]?211(?:[\s().\u2010-\u2015-]{{0,3}}0)?
+          (?:[\s().\u2010-\u2015-]{{0,3}}\d){{9}}
+        | {_NO_WORD_BEFORE}0{_SEP}?
+          (?:9\d\d{_DOT_SEP}?\d{{3}}{_DOT_SEP}?\d{{3}}|9\d{_DOT_SEP}?\d{{3}}{_DOT_SEP}?\d{{4}}|9\d\d(?:{_DOT_SEP}?\d\d){{3}})
+          {_NO_WORD_AFTER}
+      )
+    | (?P<label>(?<![A-Za-z0-9]){_TIN_NAME}{_FILLER})
+      (?:\d{{9,12}}(?!\d)|\d{{3}}{_SEP}\d{{3}}{_SEP}?\d{{3,4}}(?!\d)|\d(?:{_DOT_SEP}?\d){{8,11}}(?!\d))
+    | (?P<phone_without_plus>
+          {_NO_WORD_BEFORE}211{_SEP}?
+          (?:9\d\d{_SEP}?\d{{3}}{_SEP}?\d{{3}}|9\d{_SEP}?\d{{3}}{_SEP}?\d{{4}}){_NO_WORD_AFTER}
+      )
+    | {_NO_WORD_BEFORE}\d{{1,3}}(?:[ ]\d{{3}}){{2,4}}(?![ ]?\d){_NO_WORD_AFTER}
+    | (?:(?<![A-Za-z0-9])(?P<office>(?:NRA|SSRA)[-_]?)|{_NO_WORD_BEFORE})
+      (?:\d{{9,12}}|\d{{3}}{_SEP}\d{{3}}{_SEP}?\d{{3,4}}){_NO_WORD_AFTER}
+    """,
+    flags=re.IGNORECASE | re.VERBOSE,
+)
+_TIN_NAME_AFTER_RE = re.compile(
+    rf"\s{{1,3}}(?:is|was)\s{{1,3}}(?:my|our|your|his|her|their|the)\s{{1,3}}(?:\w{{1,20}}\s{{1,3}})?{_TIN_NAME}(?![A-Za-z])",
+    flags=re.IGNORECASE,
+)
+
+_CURRENCY = (
+    r"(?:SSP|USD|EUR|GBP|UGX|KES|ETB|SDG|US\$|[$£€]"
+    r"|pounds?|dollars?|euros?|shillings?|birr|جنيه(?:ات|ا)?|دولار(?:ات|ا)?|يورو)"
+)
+_CURRENCY_BEFORE_RE = re.compile(
+    rf"(?<![0-9A-Za-z])(?<!\d[ ]){_CURRENCY}[ \t:=(\"']{{0,4}}$", flags=re.IGNORECASE
+)
+# A currency word may follow the number, but not when it starts the next figure ("100234567 SSP 5000").
+_CURRENCY_AFTER_RE = re.compile(
+    rf"(?:\.\d{{1,2}})?[ \t(\"']{{0,3}}"
+    rf"(?:(?:south[ ]sudan(?:ese)?|sudanese|us)[ ])?{_CURRENCY}(?![A-Za-z])(?![ \t:=]{{0,4}}\d)",
+    flags=re.IGNORECASE,
+)
+# Words that say the number right after them is an account, a document or a phone, not an amount.
+_IDENTITY_BEFORE_RE = re.compile(
+    r"(?<![A-Za-z0-9])(?:account|acct|a/c|iban|id|identity|passport|licen[cs]e|permit|registration|phone"
+    r"|telephone|tel|cell|mobile|whatsapp|wallet|hisab|hawiya|jinsiya|talifun|telefon"
+    r"|(?:ال|ب|ل)?(?:حساب|هاتف|موبايل|تلفون|جوال|محفظة|هوية|جنسية|جواز)(?:ي|تي|نا|ه)?"
+    r"|(?:ال)?(?:هويتي|جنسيتي|محفظتي)"
+    r"|رقم(?:ي|ك|نا|ه|ها)?(?:\s{1,3}(?:ال)?(?:وطني|قومي|بنكي|مصرفي))?)"
+    rf"{_FILLER}$",
+    flags=re.IGNORECASE,
+)
+_NEIGHBOUR_CHARS = 96
+
+# 6-digit OTP codes next to the words that name them, on either side
+_OTP_NAME = (
+    r"(?:otp|pin|code|passcode|password"
+    r"|(?:ال)?(?:رمز|كود)(?:\s{1,3}(?:ال)?(?:تحقق|تأكيد|تاكيد|سري|أمان|امان|دخول|مرور|تفعيل))?"
+    r"|(?:ال)?رقم\s{1,3}(?:ال)?سري)"
+)
+_OTP_DIGITS_END = r"(?!\d)(?![ -]\d{3}(?!\d))"
+_OTP_AFTER_NAME_RE = re.compile(
+    rf"(?<![A-Za-z0-9])(?P<label>(?P<name>{_OTP_NAME}){_FILLER})(?:\d{{6}}(?!\d)|\d{{3}}[ -]\d{{3}}{_OTP_DIGITS_END})",
+    flags=re.IGNORECASE,
+)
+_OTP_BEFORE_NAME_RE = re.compile(
+    rf"{_NO_WORD_BEFORE}(?:\d{{6}}|(?<!\d[ -])\d{{3}}[ -]\d{{3}})(?P<rest>"
+    rf"\s{{1,3}}(?:is|was|هو|هي)\s{{1,3}}(?:[\w'-]{{1,20}}\s{{1,3}}){{0,3}}?{_OTP_NAME}(?![0-9A-Za-z])"
+    rf"|[\s(:-]{{1,3}}otp(?![0-9A-Za-z]))",
+    flags=re.IGNORECASE,
+)
+# A "code" in the customs tariff is public reference data, not a secret
+_TARIFF_WORD_RE = re.compile(
+    r"(?<![A-Za-z])(?:h\.?s\.?|tariff|customs|commodity|harmoni[sz]ed)(?![A-Za-z])",
+    flags=re.IGNORECASE,
+)
+_TARIFF_BEFORE_CODE_RE = re.compile(
+    rf"{_TARIFF_WORD_RE.pattern}[\s()/-]{{0,3}}$", flags=re.IGNORECASE
+)
 
 # Personal email addresses (excluding official published support@nra.gov.ss)
-_EMAIL_RE = re.compile(r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b")
+_EMAIL_RE = re.compile(r"(?<![A-Za-z0-9._%+-])[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b")
 
 # South Sudan Passport number (R or P followed by 7-8 digits)
-_PASSPORT_SS_RE = re.compile(r"\b[RP]\d{7,8}\b")
+_PASSPORT_SS_RE = re.compile(r"\b[RP]\d{7,8}\b", flags=re.IGNORECASE)
 
 # OAuth Bearer tokens, raw JWTs, and API secret keys (MCP01:2025 & OWASP ASVS 5.0 V16.2.5)
 _SECRET_TOKEN_RE = re.compile(
     r"(?:\bBearer\s+[A-Za-z0-9._~+/=-]{12,}\b|"
-    r"\beyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b|"
     r"\b(?:sk-[A-Za-z0-9_-]{16,}|ghp_[A-Za-z0-9]{20,})\b)"
+)
+# The lookbehind and the possessive prefix give one attempt per run of token characters
+_JWT_RE = re.compile(
+    r"(?<![A-Za-z0-9_-])((?:(?!\beyJ)[A-Za-z0-9_-])*+)"
+    r"eyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b"
 )
 
 
@@ -66,6 +152,28 @@ def mask_tin(raw_tin: str) -> str:
     return f"••••{digits[-4:]}"
 
 
+def _is_spaced_thousands(number: str) -> bool:
+    """Tell a figure written as `1 250 000` from a TIN written as `100 234 567`."""
+    head, *groups = number.split(" ")
+    return (
+        len(groups) >= 2
+        and head.isdigit()
+        and all(len(group) == 3 and group.isdigit() for group in groups)
+        and (groups[-1] == "000" or len(head) < 3)
+    )
+
+
+def _is_money(text: str, start: int, end: int) -> bool:
+    before = text[max(0, start - _NEIGHBOUR_CHARS) : start]
+    if _IDENTITY_BEFORE_RE.search(before):
+        return False
+    return bool(
+        _is_spaced_thousands(text[start:end])
+        or _CURRENCY_AFTER_RE.match(text, end)
+        or _CURRENCY_BEFORE_RE.search(before)
+    )
+
+
 def redact_pii(text: str) -> RedactionResult:
     """Redact South Sudan TINs, +211 phones, OTPs, personal emails, and passports across ASCII & Arabic digits."""
     tags: list[str] = []
@@ -73,12 +181,22 @@ def redact_pii(text: str) -> RedactionResult:
         tags.append("UNICODE_BIDI_OR_ZW_STRIPPED")
     out = _BIDI_AND_ZW_RE.sub("", unicodedata.normalize("NFKC", text)).translate(_ARABIC_INDIC_MAP)
 
-    def _replace_otp(match: re.Match[str]) -> str:
-        """Mask 6-digit OTP codes preceded by OTP/code/PIN keywords."""
+    def _replace_otp_after_name(match: re.Match[str]) -> str:
+        before = match.string[max(0, match.start() - _NEIGHBOUR_CHARS) : match.start()]
+        if match["name"].lower() == "code" and _TARIFF_BEFORE_CODE_RE.search(before):
+            return match.group(0)
         tags.append("OTP_SECRET")
-        return f"{match.group(1)} [REDACTED_OTP]"
+        return f"{match['label']}[REDACTED_OTP]"
 
-    out = _OTP_RE.sub(_replace_otp, out)
+    out = _OTP_AFTER_NAME_RE.sub(_replace_otp_after_name, out)
+
+    def _replace_otp_before_name(match: re.Match[str]) -> str:
+        if _TARIFF_WORD_RE.search(match["rest"]):
+            return match.group(0)
+        tags.append("OTP_SECRET")
+        return f"[REDACTED_OTP]{match['rest']}"
+
+    out = _OTP_BEFORE_NAME_RE.sub(_replace_otp_before_name, out)
 
     def _replace_secret_token(_match: re.Match[str]) -> str:
         """Mask leaked Bearer tokens, JWTs, and API keys (MCP01:2025 / ASVS V16.2.5)."""
@@ -86,6 +204,12 @@ def redact_pii(text: str) -> RedactionResult:
         return "[REDACTED_SECRET_TOKEN]"
 
     out = _SECRET_TOKEN_RE.sub(_replace_secret_token, out)
+
+    def _replace_jwt(match: re.Match[str]) -> str:
+        tags.append("SECRET_OR_BEARER_TOKEN")
+        return f"{match.group(1)}[REDACTED_SECRET_TOKEN]"
+
+    out = _JWT_RE.sub(_replace_jwt, out)
 
     def _replace_email(match: re.Match[str]) -> str:
         """Mask personal email addresses while preserving official support@nra.gov.ss."""
@@ -103,23 +227,23 @@ def redact_pii(text: str) -> RedactionResult:
 
     out = _PASSPORT_SS_RE.sub(_replace_passport, out)
 
-    def _replace_phone(match: re.Match[str]) -> str:
-        digits = "".join(ch for ch in match.group(0) if ch.isdigit())
-        if digits.startswith("211") and digits[3:] in _OFFICIAL_SSRA_HELPDESK_SUBSCRIBERS:
+    def _replace_number(match: re.Match[str]) -> str:
+        label = match["label"] or match["office"] or ""
+        number = match.group(0)[len(label) :]
+        digits = "".join(ch for ch in number if ch.isdigit())
+        if match["uuid"] or digits in _OFFICIAL_HELPDESK_DIGITS:
             return match.group(0)
-        tags.append("PHONE_SS_211")
-        last2 = match.group(1) or match.group(2) or "••"
-        return f"+211•••••••{last2}"
-
-    out = _PHONE_SS_RE.sub(_replace_phone, out)
-
-    def _replace_tin(match: re.Match[str]) -> str:
-        digits = "".join(ch for ch in match.group(0) if ch.isdigit())
-        if digits in _OFFICIAL_SSRA_HELPDESK_SUBSCRIBERS:
-            return match.group(0)
+        is_named_tin = label or _TIN_NAME_AFTER_RE.match(match.string, match.end())
+        is_phone = match["phone"] or match["phone_without_plus"]
+        may_be_money = not is_phone and not is_named_tin
+        if may_be_money and _is_money(match.string, match.start(), match.end()):
+            return number
+        if is_phone:
+            tags.append("PHONE_SS_211")
+            return f"+211•••••••{digits[-2:]}"
         tags.append("SSRA_TIN")
-        return f"••••{match.group(1)}"
+        return f"{label}••••{digits[-4:]}"
 
-    out = _TIN_RE.sub(_replace_tin, out)
+    out = _NUMBER_RE.sub(_replace_number, out)
 
     return RedactionResult(redacted_text=out, pii_tags=sorted(set(tags)))

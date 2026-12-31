@@ -378,7 +378,7 @@ def test_turn_recorders_security_events_client_telemetry_and_turn_audit() -> Non
         assert len(env_audit["question_sha256"]) == 64
 
 
-def test_api_metrics_and_client_telemetry_endpoints() -> None:
+def test_api_metrics_and_client_telemetry_endpoints(tmp_path: Path) -> None:
     app = create_api_app()
     client = AsgiTestClient(app)
     rt_client = AsgiTestClient(create_runtime_app())
@@ -427,6 +427,15 @@ def test_api_metrics_and_client_telemetry_endpoints() -> None:
     ):
         unconfigured = client.get("/metrics", headers={"Authorization": f"Bearer {token}"})
         assert unconfigured.status_code == 401
+
+    token_file = tmp_path / "metrics_token"
+    token_file.write_text(f"{token}\n", encoding="utf-8")
+    with mock.patch.dict(
+        os.environ, {"SSRA_METRICS_TOKEN": "", "SSRA_METRICS_TOKEN_FILE": str(token_file)}
+    ):
+        for service in (client, rt_client):
+            from_file = service.get("/metrics", headers={"Authorization": f"Bearer {token}"})
+            assert from_file.status_code == 200
 
     with mock.patch.dict(os.environ, {"SSRA_RUNTIME_MODE": "reference"}):
         vitals_ok = client.post(
