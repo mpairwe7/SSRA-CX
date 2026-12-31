@@ -597,8 +597,9 @@ def classify_intent_deterministic(
         )
     )
     candidates = find_channel_candidates(own_words)
-    if describes_a_scam and not is_explicit_channel_verify:
-        # Never looked up by an address in the message: a scam can quote the official portal.
+    if describes_a_scam:
+        # The unverified contact outweighs an address in the message: a scam can quote the official
+        # portal, also in "Is this really SSRA?".
         slots["candidate_channel"] = UNVERIFIED_CONTACT
         slots["verification_mode"] = "sender"
         return Intent(

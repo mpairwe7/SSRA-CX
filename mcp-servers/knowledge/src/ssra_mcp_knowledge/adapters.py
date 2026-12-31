@@ -761,6 +761,9 @@ class KnowledgeCorpusAdapter:
                 rank_boost_map[cid] = max(rank_boost_map.get(cid, 0.0), boost_map.get(cid, 0.0))
                 by_id[cid] = item
 
+        subject_unclear = not subject_is_known and self._ontology.is_subject_unclear(
+            bounded_query, language=language
+        )
         if not by_id:
             return KnowledgeSearchResult(
                 results=[],
@@ -771,6 +774,7 @@ class KnowledgeCorpusAdapter:
                 lexical_alpha=alpha,
                 decomposed_subqueries=subqueries if len(subqueries) > 1 else (),
                 linked_topics=linked_topics,
+                subject_unclear=subject_unclear,
             )
 
         # Combine dynamic-alpha RRF + DBSF convex score + bounded ranking signal (anchor_boost ranks qualified candidates only) + bounded locale tie-breaker
@@ -807,11 +811,7 @@ class KnowledgeCorpusAdapter:
         # Calibrated confidence in [0.0, 1.0] combining absolute lexical strength and rank margin
         calibrated_conf = round(1.0 / (1.0 + math.exp(-0.45 * (top_rel - 2.0))), 4)
 
-        subject_unclear = (
-            not subject_is_known
-            and top_rel < _CLEAR_RELEVANCE
-            and self._ontology.is_subject_unclear(bounded_query, language=language)
-        )
+        subject_unclear = subject_unclear and top_rel < _CLEAR_RELEVANCE
 
         # Corrective RAG (CRAG) sufficiency grade
         if subject_unclear and top_rel < _MIN_RELEVANCE_IF_SUBJECT_UNCLEAR:

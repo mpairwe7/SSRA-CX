@@ -127,6 +127,9 @@ describe("@ssra/chat-ui Generative UI Registry", () => {
       { ...props, estimated_tax_ssp: "1" },
       { ...props, calculator_type: "PAYE" },
       { calculator_type: "CUSTOMS_DUTY", is_estimate: true },
+      { ...props, estimated_duty_ssp: "" },
+      { ...props, estimated_duty_ssp: "  " },
+      { ...props, disclaimer: "   " },
     ]) {
       const refused = resolveGenerativeUIComponent(
         { name: "CalculatorForm", props: invalid },

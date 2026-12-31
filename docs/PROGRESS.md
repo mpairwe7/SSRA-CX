@@ -13,8 +13,8 @@
 - **Fixed safety replies in Arabic (`safety_replies.py`):** Not reviewed by a native speaker (OQ-008).
 - **Model figures (`guardrails/figures.py`):** A section number no longer supports a figure, and a year is a unit of its own.
 - **Customs estimate card (`packages/chat-ui`, `apps/web/server.js`):** `CUSTOMS_DUTY` is in the closed registry and needs its warning to be shown (OQ-002).
-- **Threat-model delta:** The scam warning never looks up an address from the message, because a scam can quote the official portal. The tool lock changed for `knowledge.search_knowledge` only. No dependency changed.
-- **Verification:** All 1205 Python tests pass, with coverage of 98.8% in the domain layer and 98.1% overall. The 91 rendered-browser tests, `basedpyright`, Ruff, import-linter, OPA parity, OpenAPI, supply-chain, SAST/DAST and frontend gates pass, the evaluation report passes every gate, and `task gen` leaves no difference. Two reviews found one slow pattern, one wrong confirmation, and requests that a greeting hid from an officer. CI found that "remit" was read as a plea for relief. All are fixed and covered by tests.
+- **Threat-model delta:** An official address in a message cannot remove the scam warning, because a scam can quote the official portal. The tool lock changed for `knowledge.search_knowledge` only. No dependency changed.
+- **Verification:** All 1234 Python tests pass, with coverage of 98.8% in the domain layer and 98.1% overall. The 91 rendered-browser tests, `basedpyright`, Ruff, import-linter, OPA parity, OpenAPI, supply-chain, SAST/DAST and frontend gates pass, the evaluation report passes every gate, and `task gen` leaves no difference. Two reviews found one slow pattern, one wrong confirmation, and requests that a greeting hid from an officer. CI found that "remit" was read as a plea for relief. CodeRabbit found 12 more points, such as a tariff code taken for a secret. All are fixed, and those in the code are covered by tests.
 
 ## 0.63 Quality Audit — Tax Topic Ontology, Typed Evidence Decisions, Answer-Path Correctness, Security & Supply-Chain Fixes (2026-12-31)
 

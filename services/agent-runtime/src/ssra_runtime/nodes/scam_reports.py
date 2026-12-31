@@ -166,11 +166,32 @@ _SIGNS: tuple[_Sign, ...] = (
 )
 
 
-def scam_signs(text: str) -> dict[str, int]:
-    """Return the signs found in *text* with their weights."""
-    folded = fold_amount_text(text[:_MAX_CHARS])
+# "HS code" is no secret, and "someone else pays my tax" is no demand.
+_HARMLESS_RE = re.compile(
+    r"\b(?P<kept>hs|tariff|commodity|customs|tax|qr|bank|swift|postal|country|area)\s+codes?\b"
+    r"|(?:رمز|كود)\s+(?:ال)?(?:نظام|تصنيف|تعريف\w*|hs|سلع\w*|جمرك\w*)(?!\w)"
+    r"|\bsome(?:one|body)\s+else\s+(?=(?:pay|file|register|collect)\b)"
+    r"|(?<!\w)(?:ل)?(?:شخص|زول|واحد)\s+(?:اخر|تاني|غيري)(?!\w)"
+)
+# "I need my ID" is the person's own need, unless somebody else is part of the story.
+_OWN_NEED_RE = re.compile(r"\b(?:i|we)\s+(?:need|want|require)\b")
+_SOMEBODY_ELSE = {"stranger", "claims_an_office"}
+
+
+def _signs_in(folded: str) -> dict[str, int]:
     both = f"{folded}\n{_DOUBLED_LETTER_RE.sub(r'\1', folded)}"
     return {sign.name: sign.weight for sign in _SIGNS if sign.pattern.search(both)}
+
+
+def scam_signs(text: str) -> dict[str, int]:
+    """Return the signs found in *text* with their weights."""
+    folded = _HARMLESS_RE.sub(
+        lambda match: match["kept"] or " ", fold_amount_text(text[:_MAX_CHARS])
+    )
+    signs = _signs_in(folded)
+    if "secret_wanted" in signs and not signs.keys() & _SOMEBODY_ELSE:
+        return _signs_in(_OWN_NEED_RE.sub(" ", folded))
+    return signs
 
 
 def reports_a_suspicious_contact(text: str) -> bool:

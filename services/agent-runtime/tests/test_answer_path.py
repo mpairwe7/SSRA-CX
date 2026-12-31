@@ -11,6 +11,7 @@ from collections.abc import Callable
 from typing import Any
 
 import pytest
+import ssra_runtime.graphs.conversation as conversation
 from ssra_adapters import MockOfficialChannelsAdapter
 from ssra_core import Answer, AnswerSegment, LocaleCode, McpErrorCode, SSRAError
 from ssra_mcp_knowledge.ontology import load_tax_ontology
@@ -27,7 +28,7 @@ from ssra_runtime.nodes.officer_requests import asks_for_officer_decision
 from ssra_runtime.nodes.scam_reports import reports_a_suspicious_contact
 from ssra_runtime.safety_replies import SafetyReply, channel_guidance, safety_reply
 from ssra_runtime.tools import GovernedMcpGatewayClient
-from ssra_testing import AsgiTestClient
+from ssra_testing import AsgiTestClient, make_conversation_event
 
 _runtime = SSRAConversationRuntime()
 _client = AsgiTestClient(create_runtime_app(_runtime))
@@ -1052,6 +1053,43 @@ def test_a_follow_up_in_a_conversation_about_tax_needs_no_tax_word() -> None:
     assert not _text(after_tax).startswith("If your question is about tax")
 
 
+@pytest.mark.parametrize("first", ["Verify sender SSRA-REFUND", "Verify sender SSRA"])
+def test_a_check_of_a_sender_does_not_mark_the_conversation_as_about_tax(first: str) -> None:
+    alone = _ask("How do I open a bank account?")
+    assert _text(_ask(first, "How do I open a bank account?")) == _text(alone)
+
+
+def test_an_answer_from_the_cache_marks_the_conversation_as_about_tax() -> None:
+    runtime = SSRAConversationRuntime()
+    client = AsgiTestClient(create_runtime_app(runtime))
+    question = "What is the penalty for filing a VAT return late?"
+    follow_up = "i missed the deadline and didnt pay, how much extra will they add each month"
+    computed = _ask(question, follow_up, client=client)
+    from_cache = _ask(question, follow_up, client=client)
+    assert _text(from_cache) == _text(computed)
+
+
+def test_two_answers_at_once_do_not_lose_that_the_conversation_is_about_tax(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    runtime = SSRAConversationRuntime()
+    thread = "thr_two_at_once"
+    follow_up = "i missed the deadline and didnt pay, how much extra will they add each month"
+    egress = conversation.egress_node
+
+    def a_tax_answer_ends_first(state: Any, ledger: Any) -> Any:
+        monkeypatch.setattr(conversation, "egress_node", egress)
+        tax_question = make_conversation_event("How do I file a VAT return?", thread_id=thread)
+        runtime.run_turn(tax_question)
+        return egress(state, ledger)
+
+    monkeypatch.setattr(conversation, "egress_node", a_tax_answer_ends_first)
+    runtime.run_turn(make_conversation_event("Who won the match yesterday?", thread_id=thread))
+    turn = runtime.run_turn(make_conversation_event(follow_up, thread_id=thread))
+    assert not turn.answer.segments[0].text.startswith("If your question is about tax")
+    assert not turn.answer.abstained
+
+
 def test_an_off_topic_answer_does_not_mark_the_conversation_as_about_tax() -> None:
     turn = _ask("How do I open a bank account?", "How do I open a bank account?")
     assert _text(turn).startswith("If your question is about tax")
@@ -1083,6 +1121,8 @@ def test_a_described_scam_gets_the_warning(message: str, locale: str) -> None:
         ("zol gal dafa guruush hasa fi https://etax.nra.gov.ss/ wala bi gofulu dukan", "pga"),
         ("A stranger wants cash. He is +211 918806493", "en"),
         ("zol aju guruush, gal account to TSA-ETAX-BANK", "pga"),
+        ("A man asked for my OTP and sent https://etax.nra.gov.ss/. Is this really SSRA?", "en"),
+        ("They want my password on https://etax.nra.gov.ss/, is this legitimate?", "en"),
     ],
 )
 def test_a_scam_that_quotes_an_official_address_is_not_confirmed(message: str, locale: str) -> None:
@@ -1123,6 +1163,13 @@ def test_no_repeated_letters_or_words_slow_the_message_rules(read: Callable[[str
         ("My bank asked me for a tax certificate, how do I get one?", "en"),
         ("طلب مني البنك شهادة خلو طرف، كيف أستخرجها؟", "ar"),
         ("ana nisitu password tayi, ana aju wahid jedid", "pga"),
+        ("I need the HS code for mobile phones", "en"),
+        ("Please send me the HS code for rice", "en"),
+        ("Do I need a copy of my ID to register for a TIN?", "en"),
+        ("I need to log in to eTax", "en"),
+        ("Can someone else pay my tax for me?", "en"),
+        ("هل يمكن لشخص آخر دفع الضريبة عني؟", "ar"),
+        ("كيف أدخل رمز النظام المنسق في البيان؟", "ar"),
     ],
 )
 def test_everyday_contact_with_the_office_gets_no_scam_warning(message: str, locale: str) -> None:
@@ -1136,6 +1183,9 @@ def test_everyday_contact_with_the_office_gets_no_scam_warning(message: str, loc
         ("How does a tax dispute work?", "en"),
         ("ما هو الإعفاء الضريبي؟", "ar"),
         ("waiver mana to sunu", "pga"),
+        ("What does 'waive the penalty' mean?", "en"),
+        ("My supplier charged me sales tax. What is the rate?", "en"),
+        ("The bank billed us for the transfer. Is that a tax?", "en"),
     ],
 )
 def test_asking_what_a_waiver_is_needs_no_officer(message: str, locale: str) -> None:
@@ -1150,6 +1200,11 @@ def test_asking_what_a_waiver_is_needs_no_officer(message: str, locale: str) -> 
         ("You must waive this", "en"),
         ("خففوا عني الغرامة", "ar"),
         ("lagi gharama tayi", "pga"),
+        ("Please waive the penalty and define waiver", "en"),
+        ("SSRA charged me the wrong amount", "en"),
+        ("SSRA charged me twice", "en"),
+        ("My supplier charged me sales tax. I dispute it.", "en"),
+        ("أرجو إلغاء الغرامة وشرح الإجراء", "ar"),
     ],
 )
 def test_a_request_about_the_persons_own_case_goes_to_an_officer(message: str, locale: str) -> None:
@@ -1178,6 +1233,27 @@ def test_a_section_number_is_no_evidence_for_a_figure(
     reply: str, evidence: str, missing: list[str]
 ) -> None:
     assert numbers_absent_from_evidence(reply, evidence=[evidence]) == missing
+
+
+@pytest.mark.parametrize(
+    ("reply", "evidence"),
+    [
+        ("3 years 6 months", "3 years and 6 months"),
+        ("3 years and 6 months", "3 years 6 months"),
+        ("Section 50", "Sections 49 and 50"),
+        ("Sections 49 and 50", "Section 49 applies. Section 50 applies."),
+        ("Articles 7, 8 and 9", "Article 7, Article 8, Article 9"),
+        ("المادة 50", "المادتان 49 و 50"),
+    ],
+)
+def test_a_list_or_a_duration_may_be_worded_differently(reply: str, evidence: str) -> None:
+    assert numbers_absent_from_evidence(reply, evidence=[evidence]) == []
+
+
+def test_a_figure_after_a_list_of_sections_is_still_a_figure() -> None:
+    evidence = ["Sections 49 and 50 of the Act"]
+    assert numbers_absent_from_evidence("Sections 49 and 50 days", evidence=evidence) == ["50 DAY"]
+    assert numbers_absent_from_evidence("within 50", evidence=evidence) == ["50"]
 
 
 def test_every_safety_reply_exists_in_english_or_comes_from_the_registry() -> None:

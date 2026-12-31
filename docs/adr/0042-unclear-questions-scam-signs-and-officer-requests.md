@@ -54,7 +54,7 @@ After one clear answer about tax, the conversation counts as being about tax, an
 | 1 | a stranger; a claim to an office; a payment; an unusual channel; doubt |
 | −2 | the message asks about a rule or a calculation |
 
-The warning is never based on an address in the message, because a scam can quote the official portal. The reply is the T0 warning. It opens no case and stores nothing. An explicit "report a scam" in English still starts the T2 report.
+An address in the message may be looked up, but it cannot remove the warning, because a scam can quote the official portal. The reply is the T0 warning. It opens no case and stores nothing. An explicit "report a scam" in English still starts the T2 report.
 
 ### 3.3 Requests for an officer
 

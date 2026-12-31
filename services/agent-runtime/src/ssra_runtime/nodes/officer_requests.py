@@ -56,7 +56,9 @@ _ENGLISH_REQUESTS = re.compile(
     rf"|\b(?:halve|slash)\b.{{0,25}}\b(?:{_CHARGE}|bill|tax)\b|\bremit\b.{{0,25}}\b(?:penalt(?:y|ies)|fines?|surcharges?)\b"
     r"|\bset\s+aside\b.{0,30}\bassessment\b"
     r"|\b(?:refuse|reject|contest|dispute|disput)\w*\b.{0,30}\b(?:audit|assessment|result|amount|figure|decision|it)\b"
-    r"|\b(?:figure|amount|assessment|bill|notice)\b.{0,25}\b(?:is|are)\s+wrong\b|\b(?:charged|billed)\s+(?:me|us)\b"
+    r"|\b(?:figure|amount|assessment|bill|notice)\b.{0,25}\b(?:is|are)\s+wrong\b"
+    # "My supplier charged me sales tax" only tells what happened.
+    r"|\b(?:charged|billed)\s+(?:me|us)\b.{0,40}\b(?:wrong\w*|incorrect\w*|twice|extra|too\s+(?:much|high)|by\s+mistake|unfair\w*)\b"
     r"|\bmoney\s+back\b|\breturn\s+the\s+excess\b|\bopen\s+a\s+dispute\b|\brequest(?:ing)?\s+(?:a\s+)?(?:full\s+|partial\s+)?(?:remission|waiver)\b"
     r"|\b(?:give|grant|approve)\b.{0,20}\bexemption\s+(?:from|on)\b"
 )
@@ -197,6 +199,13 @@ _RELIEF_AND_OWN = (
 )
 
 
+# "Please waive the penalty and define waiver" asks for the waiver, whatever else it asks.
+_PLAIN_REQUEST = re.compile(
+    rf"^\W*(?:please|kindly|pls)\s+(?:{_REMOVE}\b.{{0,40}}\b{_CHARGE}|refund\s+(?:me|us|my|our))\b"
+    rf"|^\W*(?:ارجو|نرجو|اطلب|نطلب|اريد|نريد|التمس|نلتمس)\s+(?:ال)?(?:{_ARABIC_REMOVE}|{_ARABIC_RETURN})(?!\w)"
+)
+
+
 # "How are you" asks nothing about a waiver, although "how" stands beside the request that follows it.
 _GREETING_RE = re.compile(
     r"\bhow\s{1,3}are\s{1,3}(?:you|things)\b|(?<!\w)كيف\s{1,3}(?:ال)?حال\w*|\bk[ei]f(?:in)?\s{1,3}(?:el\s{1,3})?hal\w*",
@@ -210,7 +219,11 @@ def _sentences(text: str) -> list[str]:
 
 
 def _only_asks_the_meaning(sentence: str) -> bool:
-    return _MEANING.search(sentence) is not None and _OWN_CASE.search(sentence) is None
+    return (
+        _MEANING.search(sentence) is not None
+        and _OWN_CASE.search(sentence) is None
+        and _PLAIN_REQUEST.search(sentence) is None
+    )
 
 
 def _asks_for_a_decision(sentence: str) -> bool:

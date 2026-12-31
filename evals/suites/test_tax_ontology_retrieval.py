@@ -208,3 +208,11 @@ def test_retrieval_on_untuned_everyday_questions_stays_above_the_gate() -> None:
     assert with_ontology.recall_at_3 >= 0.72
     assert with_ontology.abstained >= 9
     assert with_ontology.first > without.first
+
+
+def test_a_question_with_no_match_at_all_is_still_unclear_about_its_subject() -> None:
+    adapter = KnowledgeCorpusAdapter()
+    question = "Where can I buy bread?"
+    assert adapter.search_knowledge_with_diagnostics(query=question).subject_unclear
+    known = adapter.search_knowledge_with_diagnostics(query=question, subject_is_known=True)
+    assert not known.subject_unclear

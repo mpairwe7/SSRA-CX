@@ -60,7 +60,10 @@ export const CalculatorFormPropsSchema = z
         return false;
       }
       const isDuty = val.calculator_type === "CUSTOMS_DUTY";
-      if (isDuty !== (val.estimated_duty_ssp !== undefined) || (isDuty && !val.disclaimer)) {
+      if (isDuty !== (val.estimated_duty_ssp !== undefined)) {
+        return false;
+      }
+      if (isDuty && !(val.estimated_duty_ssp?.trim() && val.disclaimer?.trim())) {
         return false;
       }
       if (val.calculator_type === "WHT" && val.estimated_tax_ssp !== undefined) {
