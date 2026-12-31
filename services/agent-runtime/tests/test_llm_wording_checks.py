@@ -299,6 +299,26 @@ def test_the_answer_no_does_not_count_as_the_negation_of_the_sentence(
     }
 
 
+@pytest.mark.parametrize(
+    "evidence",
+    (
+        "No, visitors register online. You must not pay cash.",
+        "You must not pay cash. No, visitors register online.",
+        "لا، يسجل الزوار عبر البوابة. لا يجوز دفع النقود للمحصل.",
+    ),
+)
+def test_a_prohibition_in_the_next_sentence_does_not_reject_a_faithful_reply(evidence: str) -> None:
+    locale = LocaleCode.EN if evidence.isascii() else LocaleCode.AR
+    assert check_model_reply(evidence, evidence=evidence, locale=locale) is None
+
+
+def test_a_reply_that_leaves_out_the_answer_no_is_rejected() -> None:
+    """ "No, cash to officers." loses its meaning without the first word, so this side stays strict."""
+    evidence = "No, visitors register through the portal."
+    reply = "Visitors register through the portal."
+    assert check_model_reply(reply, evidence=evidence) == "DROPPED_NEGATION"
+
+
 def test_arabic_negation_joined_to_a_conjunction() -> None:
     """Synthetic: "The number is issued free and it is not permitted to share it with others."."""
     evidence = "يصدر الرقم مجانا ولا يجوز مشاركة الرقم مع الآخرين."

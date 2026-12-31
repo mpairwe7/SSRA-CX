@@ -28,12 +28,19 @@ from ssra_runtime.tools import GovernedMcpGatewayClient
 
 _audit_logger = logging.getLogger("ssra.audit")
 _RECORD_ID_RE = re.compile(r"[A-Za-z0-9_:-]{1,128}")
+_RESULT_STATUS_RE = re.compile(r"[A-Z][A-Z0-9_]{0,63}")
 
 
 def _record_id(artifact: ToolArtifact) -> str | None:
     """Return the id that the tool gave its record, unless it does not look like an id."""
     record_id = str(artifact.structured_content.get("record_id") or "")
     return record_id if _RECORD_ID_RE.fullmatch(record_id) else None
+
+
+def _result_status(artifact: ToolArtifact) -> str | None:
+    """Return the status code of the tool's result, such as NOT_SAVED_NOT_FORWARDED, if it is one."""
+    status = artifact.structured_content.get("status")
+    return status if isinstance(status, str) and _RESULT_STATUS_RE.fullmatch(status) else None
 
 
 class _WriteAudit:
@@ -88,16 +95,24 @@ class _WriteAudit:
             ) from exc
 
     def record_outcome(
-        self, *, intent_event_id: str, status: str, record_id: str | None = None
+        self, *, intent_event_id: str, status: str, artifact: ToolArtifact | None = None
     ) -> None:
-        """Store the outcome. The tool has run, so a failure here is logged and not raised."""
+        """Store the outcome. The tool has run, so a failure here is logged and not raised.
+
+        `status` says how the call went, and `result_status` what the tool did.
+        """
         try:
             if self._ledger is None:
                 raise RuntimeError("no audit ledger")
             self._append(
                 self._ledger,
                 "tool.write.outcome",
-                {"intent_event_id": intent_event_id, "status": status, "record_id": record_id},
+                {
+                    "intent_event_id": intent_event_id,
+                    "status": status,
+                    "result_status": _result_status(artifact) if artifact else None,
+                    "record_id": _record_id(artifact) if artifact else None,
+                },
             )
         except Exception as exc:
             _audit_logger.error(
@@ -214,7 +229,7 @@ def confirm_or_execute_write_node(
             status=exc.code.value if isinstance(exc, SSRAError) else "INTERNAL_ERROR",
         )
         raise
-    audit.record_outcome(intent_event_id=intent_event_id, status="ok", record_id=_record_id(art))
+    audit.record_outcome(intent_event_id=intent_event_id, status="ok", artifact=art)
     artifacts = [*list(state.get("artifacts", [])), art]
     return {
         "artifacts": artifacts,

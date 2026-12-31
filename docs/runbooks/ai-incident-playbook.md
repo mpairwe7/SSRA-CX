@@ -40,7 +40,7 @@ Each line is one event, in JSON. `resource` names the conversation (`thread://..
 | Was a turn answered in safe mode or from the cache? | `conversation.turn.safe_mode_egress`, `conversation.turn.cache_hit_egress` | `reason` (safe mode), `citation_ids` (cache) |
 | Was a request refused? | `conversation.turn.refused` | `error_code`, `status_code`, `stage`, `reason_code` |
 | Was a conversation deleted, or a deletion refused? | `conversation.thread.forgotten`, `conversation.thread.forget_refused` | `replay_record_count`, `reason_code` |
-| Did a tool write, and with what result? | `tool.write.intent`, then `tool.write.outcome` | `server`, `tool`, `tier`, `confirmation_ref`, `intent_event_id`, `status`, `record_id` |
+| Did a tool write, and with what result? | `tool.write.intent`, then `tool.write.outcome` | `server`, `tool`, `tier`, `confirmation_ref`, `intent_event_id`, `status` (of the call), `result_status` (of the tool, for example `NOT_SAVED_NOT_FORWARDED`), `record_id` |
 
 - An intent without an outcome means that the result of the call is not recorded. Check the record with the owner of the tool.
 - The application log line `audit_event_recorded` carries the egress payload as `audit_payload`, with `audit_event_id` and `audit_event_hash`.

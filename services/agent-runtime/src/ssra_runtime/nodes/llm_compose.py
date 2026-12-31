@@ -269,7 +269,8 @@ def _without_answer_words(text: str) -> str:
     for sentence in _EVIDENCE_SENTENCE_RE.split(text):
         body = _after_answer_word(sentence)
         sentences.append(sentence if body is None else body)
-    return "\n".join(sentences)
+    # A blank line, because `_EVIDENCE_SENTENCE_RE` splits there again.
+    return "\n\n".join(sentences)
 
 
 def _evidence_sentences(text: str, is_negated: Callable[[str], bool]) -> list[str]:

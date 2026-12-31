@@ -336,15 +336,20 @@ def _confirm(
 
 
 @pytest.mark.parametrize(
-    ("message", "server", "tool"),
+    ("message", "server", "tool", "result_status"),
     (
-        (_BOOKING, "appointments", "book_appointment"),
-        ("Please open a support case for my eTax receipt", "cases", "create_case"),
-        ("Report a scam caller demanding cash", "official-channels", "report_scam"),
+        (_BOOKING, "appointments", "book_appointment", "CONFIRMED"),
+        ("Please open a support case for my eTax receipt", "cases", "create_case", "OPEN"),
+        (
+            "Report a scam caller demanding cash",
+            "official-channels",
+            "report_scam",
+            "NOT_SAVED_NOT_FORWARDED",
+        ),
     ),
 )
 def test_a_write_has_an_intent_before_it_and_an_outcome_after_it(
-    message: str, server: str, tool: str, monkeypatch: pytest.MonkeyPatch
+    message: str, server: str, tool: str, result_status: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     runtime = SSRAConversationRuntime()
     pending = _stage(runtime, message)
@@ -368,6 +373,7 @@ def test_a_write_has_an_intent_before_it_and_an_outcome_after_it(
         "confirmation_ref": reference,
         "intent_event_id": intent.id,
         "status": "ok",
+        "result_status": result_status,
         "record_id": turn.artifacts[0].structured_content["record_id"],
     }
     for event in (intent, outcome):
@@ -428,8 +434,30 @@ def test_a_failed_write_records_its_error_code() -> None:
     (outcome,) = _events(runtime, _OUTCOME)
     assert outcome.payload is not None
     assert outcome.payload["status"] == "UPSTREAM_UNAVAILABLE"
+    assert outcome.payload["result_status"] is None
     assert outcome.payload["record_id"] is None
     assert len(_events(runtime, _REFUSED)) == 1
+
+
+@pytest.mark.parametrize("status", ("Paid by Amina", "x" * 65, "", 7, None, ["OPEN"]))
+def test_a_result_that_is_no_code_stays_out_of_the_audit_log(
+    status: object, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    runtime = SSRAConversationRuntime()
+    pending = _stage(runtime)
+    invoke = runtime.gateway.invoke_tool
+
+    def with_other_status(**call: Any) -> Any:
+        artifact = invoke(**call)
+        artifact.structured_content["status"] = status
+        return artifact
+
+    monkeypatch.setattr(runtime.gateway, "invoke_tool", with_other_status)
+    _confirm(runtime, pending)
+    (outcome,) = _events(runtime, _OUTCOME)
+    assert outcome.payload is not None
+    assert outcome.payload["status"] == "ok"
+    assert outcome.payload["result_status"] is None
 
 
 def test_a_write_whose_outcome_is_not_stored_is_still_returned(

@@ -42,7 +42,7 @@
 - `SSRA_LLM_COMPOSE_MODE` is `off` in every image, template and Compose default. This includes the `space-rd` image. The public demo shows passages from the cited sources word for word.
 - Everything else in that image stays. It loads and serves the Sunflower GGUF model, and it runs the speech models.
 - `tools/verify_supply_chain_and_signatures.py` fails when an image target sets another value.
-- An operator can still switch the mode on. `nodes/llm_compose.py` then checks the wording of a model. In English and Arabic it now also rejects a reply that drops a negation of the source (`DROPPED_NEGATION`), opens with a yes or no that the source does not give (`UNSUPPORTED_ANSWER_WORD`), or has no content words (`NO_CONTENT_WORDS`). It rejects a web address without `http` that is neither in the source nor on an official host (`UNTRACED_URL`). An opening "No," counts as the answer to a question, never as the negation of its sentence.
+- An operator can still switch the mode on. `nodes/llm_compose.py` then checks the wording of a model. In English and Arabic it now also rejects a reply that drops a negation of the source (`DROPPED_NEGATION`), opens with a yes or no that the source does not give (`UNSUPPORTED_ANSWER_WORD`), or has no content words (`NO_CONTENT_WORDS`). It rejects a web address without `http` that is neither in the source nor on an official host (`UNTRACED_URL`). When a reply opens with "No,", that word counts as the answer to a question and not as the negation of its sentence. A reply that leaves out the "No," of the source is still rejected as a dropped negation.
 - These are checks of words. They do not replace the decision to keep the mode off.
 
 ### 3.2 Audit log
@@ -51,7 +51,7 @@
 - A value under a key for free text, a name or a secret is stored as `[OMITTED]`. TINs, phone numbers, emails, tokens and introduced names in other values are masked. Not every name is recognised (ADR-043), so callers pass ids and codes, not sentences.
 - The thread id of a message by SMS or WhatsApp holds a keyed hash of the sender, not the number. A plain hash would not do, because somebody can try all numbers. A TIN or a phone number inside another id is masked in the event.
 - `conversation.turn.egress` also holds the guard that stopped the turn, the codes of the safety flags and the names of the tools used. The log line `audit_event_recorded` carries the same payload as `audit_payload`.
-- New events: `conversation.turn.refused`, `conversation.thread.forgotten`, `conversation.thread.forget_refused`, `tool.write.intent` before a `T2` or `T3` tool writes, and `tool.write.outcome` after it. If the intent cannot be stored, the tool does not run and the caller gets 503.
+- New events: `conversation.turn.refused`, `conversation.thread.forgotten`, `conversation.thread.forget_refused`, `tool.write.intent` before a `T2` or `T3` tool writes, and `tool.write.outcome` after it. The outcome holds the status of the call and the status that the tool gave. If the intent cannot be stored, the tool does not run and the caller gets 503.
 - `SSRA_AUDIT_LOG_PATH` names the file. The Compose stacks keep it in `/var/lib/ssra-audit` on a named volume. In production, the runtime and `agentgateway` each have their own volume, because two processes must never append to one hash chain. Production start-up refuses to run without the path.
 - The demo Space keeps its log in memory, and the log ends with the process.
 - The image targets set `LOG_FORMAT=json`. The base Compose stack defaults to `json`.
