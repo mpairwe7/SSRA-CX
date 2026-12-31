@@ -2,6 +2,8 @@
 
 ## 2026-12-31
 
+- All settings are listed in `infra/config/settings.yaml`. `task settings:init` writes a `.env` with random passwords, and `task settings:check` names what is wrong in a settings file before a start (ADR-049).
+- The local template leaves the cloud speech off. Set `FLAG_CLOUDFLARE_FALLBACK=true` to use it as before.
 - Developers can hand a change with several parts to `/orchestrate-changes` in Claude Code (ADR-046).
 - `tools/eval_retrieval.py --decisions` compares the optional decision check with the current ranking on labelled synthetic questions.
 - `tools/build_language_review_sheet.py` writes the Arabic and Juba Arabic texts into one sheet for a native speaker.
@@ -13,7 +15,7 @@
 - A question that does not say it is about tax, such as "How do I open a bank account?", no longer gets a plain tax answer. The assistant asks what is meant, or opens with "If your question is about tax or customs in South Sudan" (ADR-042).
 - Scam warnings work in Arabic and Juba Arabic, and in many more English wordings. The warning, the referral to an officer and the "no answer" texts now exist in Arabic. A native speaker still has to review them (OQ-008).
 - A message that asks if a web address is real, or wants to log in to one, gets that address checked against the official list.
-- "What is a penalty waiver?" gets an answer. "Lower the penalty please" goes to an officer.
+- "What is a penalty waiver?" no longer goes to an officer. The assistant asks if it is about tax, and answers "What does a tax penalty waiver mean?". "Lower the penalty please" goes to an officer.
 - The customs duty estimate appears as a card with its warning that the figures are samples.
 - "Section 49" in a source no longer supports "49 years" in a model reply.
 - Everyday questions find the right section more often. Tax topics are now data in `knowledge/ontology/tax-topics.jsonld` (ADR-041).

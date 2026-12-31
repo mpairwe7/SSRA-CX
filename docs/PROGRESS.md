@@ -5,6 +5,15 @@
 **Current Status:** Phases 0–4 contain reference implementations; Gates R0 and R1 are approved for non-production remediation. Production readiness remains blocked by provider, staff identity, analytics provenance, durable-state questions, artifact/model trust, and later phase gates. Local verification is separate from production approval.
 **Single Source of Truth:** [`docs/00-master-prompt.md`](./00-master-prompt.md)
 
+## 0.71 One Catalogue for All Settings (2026-12-31)
+
+- **Catalogue (ADR-049; `infra/config/settings.yaml`):** Lists every setting that the code reads. `task gen` writes `.env.example`, `.env.production.example` and the tables of the [runbook](./runbooks/configuration.md) from it.
+- **Check (`tools/configure.py check`, `task settings:check`):** Names wrong, missing, misspelled and ineffective settings, settings that wait for SSRA, and the questions that keep production closed. It never prints a value.
+- **Secrets (`tools/configure.py secrets`):** Makes the random secrets of the production stack that are missing.
+- **Production stack:** Always runs in the sovereign mode with model downloads off. `LOG_FORMAT` and `LOG_LEVEL` now reach the services of the base and production stack.
+- **Not done:** The stacks were not started with a container engine. The page "Flags" of the staff console still shows samples (OQ-014).
+- **Threat-model delta:** A `.env` file can no longer switch the sovereign mode off in production. Cloud speech is off in the local template.
+
 ## 0.68 Orchestrated Changes (2026-12-31)
 
 - **Skill (ADR-046; `.agents/skills/orchestrate-changes`, `.claude/agents/change-*.md`):** `/orchestrate-changes <the change>` starts a planner on Fable 5.2 that hands the parts of a change to executors on Opus 5.6 and Sonnet 5.6, checks each result and commits on a branch.

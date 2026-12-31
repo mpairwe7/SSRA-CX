@@ -56,6 +56,7 @@ This file is the authoritative engineering and safety rulebook for all coding ag
   - `task test` — run Vitest, pytest, Hypothesis property tests, contract tests, and Playwright rendered-browser assurance
   - `task eval` — run deterministic and golden evaluation slices
   - `uv run python tools/run_call_receptionist_hf_regression.py` — run the Call Receptionist regression suite against `https://landwind22-ssra-assist.hf.space`; verifies primary CPU STT `Sunbird/faster-whisper-51-african-languages` int8 (ADR-033; `SSRA_ASR_CPU_THREADS=auto`, `SSRA_ASR_BEAM_SIZE=auto`, `without_timestamps=True`, `temperature=0.0`, `OMP_WAIT_POLICY=PASSIVE`) and primary CPU TTS `mradermacher/orpheus-3b-tts-multilingual-GGUF` `Q4_K_M` + SNAC 24 kHz ONNX (ADR-039; `127.0.0.1:8004` + `:8005` in `space-rd`), or pass `--allow-asr-fallback` / `--allow-tts-fallback` to check only the Cloudflare Workers AI / Gemini fallback chain. See `docs/product/call-receptionist-audit-2026-12.md`.
+  - `task settings:check -- --target production --env-file FILE` — check a settings file. A new setting needs an entry in `infra/config/settings.yaml`; `task gen` writes the `.env` templates and `docs/runbooks/configuration.md` from it (ADR-049)
   - `task gen` — regenerate Pydantic v2, TypeScript, Zod, OpenAPI client types, CycloneDX 1.6 SBOM/ML-BOM, SLSA v1.0 provenance, and OASIS SARIF v2.1.0 security telemetry from `packages/contracts` and `services/api`
 - **Definition of Done (every task):**
   1. Code, tests (unit, contract, property where relevant), and docs updated; strict types; lint clean.

@@ -4,8 +4,10 @@
 name: ssra-cx
 
 # Every secret that `assert_sovereign_and_production_readiness` demands, by file. Without any one of
-# them agentgateway and agent-runtime refuse to start.
+# them agentgateway and agent-runtime refuse to start. No .env file can switch the sovereign mode off.
 x-readiness-secret-files: &readiness-secret-files
+  SSRA_SOVEREIGN_MODE: "true"
+  HF_HUB_OFFLINE: "1"
   SSRA_CONFIRM_HMAC_SECRET_FILE: /run/secrets/confirm_hmac_secret
   SSRA_FLAG_HMAC_SECRET_FILE: /run/secrets/flag_hmac_secret
   SSRA_TOKEN_EXCHANGE_SECRET_FILE: /run/secrets/token_exchange_secret

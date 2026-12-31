@@ -1,0 +1,444 @@
+"""Set up and check the settings of SSRA Assist (ADR-049). `infra/config/settings.yaml` lists them.
+
+    python tools/configure.py init                     write .env with random local passwords
+    python tools/configure.py secrets DIR              write the missing production secrets as files
+    python tools/configure.py check --env-file FILE [--target local|production|space]
+    python tools/configure.py template space           lines for the dashboard of the public demo
+    python tools/configure.py generate                 renew the templates and the reference page
+
+No command prints the value of a secret. A check names the setting only.
+"""
+
+from __future__ import annotations
+
+import argparse
+import os
+import re
+import secrets
+import subprocess
+import sys
+from collections.abc import Mapping
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any, Literal, get_args
+from urllib.parse import urlparse
+
+import yaml
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric import rsa
+from ssra_security.readiness import evaluate_sovereign_and_production_readiness
+
+ROOT = Path(__file__).resolve().parents[1]
+CATALOGUE = ROOT / "infra" / "config" / "settings.yaml"
+REFERENCE_PAGE = ROOT / "docs" / "runbooks" / "configuration.md"
+QUESTIONS = ROOT / "docs" / "open-questions.md"
+COMPOSE = ROOT / "infra" / "compose"
+SECRETS_FOLDER = "/run/ssra-secrets"
+# Compose stops when these names are empty. The production stack then takes the password from the file.
+TEXT_FOR_COMPOSE = "the-password-is-in-the-file"
+TABLES_START = "<!-- settings: written by tools/configure.py -->"
+
+Target = Literal["local", "production", "space"]
+_SWITCH_VALUES = frozenset({"0", "1", "true", "false"})
+_READ_IN_CODE = re.compile(
+    r"""(?:getenv\(|environ\[|\.get\(|_env\w*\(|env_or_file\(\w+,|\benv_var=|process\.env\.|process\.env\[)\s*["']?"""
+    r"""([A-Z][A-Z0-9]*_[A-Z0-9_]+)\b"""
+)
+_READ_IN_SHELL = re.compile(r"\$\{([A-Z][A-Z0-9]*_[A-Z0-9_]+)")
+_FAMILY = re.compile(
+    r"^(SSRA|LLM|VLLM|OTEL|OPENBAO|KC|KEYCLOAK|INTERNAL|PUBLIC|NEXT|POSTGRES|SUNFLOWER|REASONER|ORPHEUS"
+    r"|SPEECHT5|WHISPER|HF|TRANSFORMERS|CLOUDFLARE|CF|STT|TTS|FLAG|GEMINI|LOG|STORE|WAL|APP|METRICS|SOVEREIGN)_"
+)
+
+
+@dataclass(frozen=True)
+class Setting:
+    """One entry of the catalogue."""
+
+    name: str
+    what: str
+    kind: str = "text"
+    values: tuple[str, ...] = ()
+    local: str | None = None
+    production: str | None = None
+    space: str | None = None
+    decision: str | None = None
+    danger: str | None = None
+    file: str | None = None
+    generate: bool | str = False
+
+    @property
+    def names(self) -> tuple[str, ...]:
+        return (self.name, self.file) if self.file else (self.name,)
+
+    @property
+    def file_name(self) -> str:
+        """Name of the secret in the folder that the production stack reads."""
+        return (self.file or self.name).removeprefix("SSRA_").removesuffix("_FILE").lower()
+
+    def for_target(self, target: Target) -> str | None:
+        return {"local": self.local, "production": self.production, "space": self.space}[target]
+
+
+@dataclass(frozen=True)
+class Group:
+    """Settings that belong together."""
+
+    title: str
+    settings: tuple[Setting, ...]
+    note: str = ""
+
+
+@dataclass(frozen=True)
+class Catalogue:
+    """All settings, and the names that the images set for themselves."""
+
+    groups: tuple[Group, ...]
+    set_by_the_images: frozenset[str]
+    production_waits_for: tuple[str, ...]
+    by_name: dict[str, Setting] = field(default_factory=dict[str, Setting])
+
+
+def _setting(name: str, entry: dict[str, Any]) -> Setting:
+    fields: dict[str, Any] = {**entry, "values": tuple(entry.get("values", ()))}
+    return Setting(name=name, **fields)
+
+
+def load_catalogue(path: Path = CATALOGUE) -> Catalogue:
+    raw: dict[str, Any] = yaml.safe_load(path.read_text(encoding="utf-8"))
+    groups = tuple(
+        Group(
+            title=group["title"],
+            note=group.get("note", ""),
+            settings=tuple(_setting(name, entry) for name, entry in group["settings"].items()),
+        )
+        for group in raw["groups"]
+    )
+    by_name = {name: s for group in groups for s in group.settings for name in s.names}
+    return Catalogue(
+        groups=groups,
+        set_by_the_images=frozenset(raw["set_by_the_images"]),
+        production_waits_for=tuple(raw["production_waits_for"]),
+        by_name=by_name,
+    )
+
+
+def names_read(root: Path = ROOT) -> set[str]:
+    """Return every setting that the services, start scripts and Compose files read."""
+    listed = subprocess.run(
+        ["git", "ls-files"],  # noqa: S607
+        cwd=root,
+        capture_output=True,
+        encoding="utf-8",
+        check=True,
+    ).stdout.splitlines()
+    found: set[str] = set()
+    for name in listed:
+        if not name.startswith(
+            ("services/", "libs/", "apps/", "mcp-servers/", "packages/", "infra/")
+        ):
+            continue
+        if "/tests/" in name or name.endswith((".test.ts", ".test.js")):
+            continue
+        if name.endswith((".py", ".js", ".ts", ".tsx")):
+            pattern = _READ_IN_CODE
+        elif name.endswith(".sh") or (name.startswith("infra/compose/") and name.endswith(".yml")):
+            pattern = _READ_IN_SHELL
+        else:
+            continue
+        found.update(pattern.findall((root / name).read_text(encoding="utf-8")))
+    return {name for name in found if _FAMILY.match(name)}
+
+
+def names_passed_on(*files: str) -> set[str]:
+    """Return the names that these Compose files take from a .env file."""
+    text = "\n".join((COMPOSE / name).read_text(encoding="utf-8") for name in files)
+    return set(_READ_IN_SHELL.findall(text))
+
+
+def names_that_need_text() -> set[str]:
+    """Return the names without which Docker Compose stops, also when production reads a file instead."""
+    text = (COMPOSE / "docker-compose.yml").read_text(encoding="utf-8")
+    return set(re.findall(r"\$\{([A-Z0-9_]+):\?", text))
+
+
+def open_questions() -> dict[str, str]:
+    """Return the title of every question in the table that is still open."""
+    row = re.compile(r"^\| \*\*(OQ-\d+)\*\* \| \*\*(.+?):?\*\*.*🔴 Open", re.M)
+    return dict(row.findall(QUESTIONS.read_text(encoding="utf-8")))
+
+
+def read_env_file(path: Path) -> dict[str, str]:
+    values: dict[str, str] = {}
+    for line in path.read_text(encoding="utf-8").splitlines():
+        match = re.match(r"\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*?)\s*$", line)
+        if match:
+            values[match[1]] = match[2].strip("\"'")
+    return values
+
+
+def _value_fault(setting: Setting, value: str) -> str | None:
+    if setting.danger is not None and value.lower() in {setting.danger, "1"}:
+        return "must stay off"
+    if value.startswith("replace_with"):
+        return "still holds the placeholder"
+    if setting.kind == "choice" and value not in setting.values:
+        return f"must be one of: {', '.join(setting.values)}"
+    if setting.kind == "switch" and value.lower() not in _SWITCH_VALUES:
+        return "must be true, false, 1 or 0"
+    if setting.kind == "integer" and not value.isdecimal():
+        return "must be a whole number"
+    if setting.kind == "number" and not re.fullmatch(r"\d+(\.\d+)?", value):
+        return "must be a number"
+    if setting.kind == "url" and not (urlparse(value).scheme and urlparse(value).netloc):
+        return "must be a full address, such as http://host:1234"
+    return None
+
+
+def find_faults(env: Mapping[str, str], target: Target, catalogue: Catalogue) -> list[str]:
+    """Return what is wrong with these settings. A line holds names and rules, never a value."""
+    faults: list[str] = []
+    reached = names_passed_on("docker-compose.yml", "docker-compose.prod.yml")
+    faulty: set[str] = set()
+    for name, value in env.items():
+        setting = catalogue.by_name.get(name)
+        if setting is None:
+            if name not in catalogue.set_by_the_images:
+                faults.append(f"{name}: no such setting. Is it misspelled?")
+            continue
+        fault = _value_fault(setting, value) if value and name == setting.name else None
+        if fault:
+            faults.append(f"{name}: {fault}")
+        if target != "production" or not value:
+            continue
+        if name == setting.name and setting.file in reached:
+            if value != TEXT_FOR_COMPOSE:
+                faults.append(
+                    f"{name}: give {setting.file} instead, so that the secret is not in this file"
+                )
+        elif name not in reached:
+            faults.append(
+                f"{name}: the production Compose files do not pass it on, so it does nothing"
+            )
+        elif name.endswith("_FILE") and not os.access(value, os.R_OK):
+            faults.append(f"{name}: there is no such file here, or it cannot be read")
+            faulty.update(setting.names)
+    for setting in catalogue.by_name.values():
+        wanted = setting.for_target(target)
+        by_file = setting.file if target == "production" else None
+        if wanted == "required" and not env.get(by_file or setting.name):
+            faults.append(f"{by_file or setting.name}: is missing")
+            faulty.update(setting.names)
+        elif (
+            target == "space"
+            and wanted not in (None, "optional")
+            and env.get(setting.name) != wanted
+        ):
+            faults.append(f"{setting.name}: must be {wanted}")
+    if target == "production":
+        faults += [
+            f"{name}: write any text, because Compose asks for it"
+            for name in sorted(names_that_need_text())
+            if not env.get(name)
+        ]
+        started = {
+            **env,
+            "SSRA_RUNTIME_MODE": "production",
+            "SSRA_SOVEREIGN_MODE": "true",
+            "HF_HUB_OFFLINE": "1",
+        }
+        for rule in evaluate_sovereign_and_production_readiness(started):
+            if not any(re.search(rf"\b{name}\b", rule) for name in faulty):
+                faults.append(rule)
+    return list(dict.fromkeys(faults))
+
+
+def undecided(env: Mapping[str, str], catalogue: Catalogue) -> list[str]:
+    """Return the settings that are switched on although SSRA has not decided about them."""
+    still_open = open_questions()
+    off = {"", "0", "false", "off"}
+    return [
+        f"{setting.name}: waits for {setting.decision} ({still_open[setting.decision]})"
+        for setting in catalogue.by_name.values()
+        if setting.decision in still_open
+        and setting.kind in {"switch", "choice"}
+        and env.get(setting.name, "").lower() not in off
+    ]
+
+
+def template(target: Target, catalogue: Catalogue) -> str:
+    """Return the lines of a .env file. A secret and a required value stay empty."""
+    needs_text = names_that_need_text()
+    lines = [
+        f"# SSRA Assist: settings for {target}. Written by tools/configure.py from settings.yaml."
+    ]
+    if target != "space":
+        lines.append("# Meaning of each line: docs/runbooks/configuration.md")
+    for group in catalogue.groups:
+        chosen = [s for s in group.settings if s.for_target(target) not in (None, "optional")]
+        if not chosen:
+            continue
+        lines += ["", f"# {group.title}"]
+        for s in chosen:
+            value = s.for_target(target)
+            if target == "production" and s.kind == "secret" and s.file:
+                lines.append(f"{s.file}={SECRETS_FOLDER}/{s.file_name}")
+                if s.name in needs_text:
+                    lines.append(f"{s.name}={TEXT_FOR_COMPOSE}")
+            else:
+                lines.append(
+                    f"{s.name}={'' if value == 'required' or s.kind == 'secret' else value}"
+                )
+    return "\n".join(lines) + "\n"
+
+
+def reference_tables(catalogue: Catalogue) -> str:
+    """Return the tables of the reference page."""
+    base = names_passed_on("docker-compose.yml", "docker-compose.prod.yml")
+    parts: list[str] = []
+    for group in catalogue.groups:
+        parts += [f"### {group.title}", ""]
+        if group.note:
+            parts += [group.note, ""]
+        parts += ["| Setting | What it does | Values | Works in |", "|---|---|---|---|"]
+        for s in group.settings:
+            values = ", ".join(f"`{v}`" for v in s.values) or {"text": "", "url": "address"}.get(
+                s.kind, s.kind
+            )
+            places = ["GPU stack"]
+            if base & set(s.names):
+                places.append("base and production stack")
+            if s.space:
+                places.append("Space dashboard")
+            names = " or ".join(f"`{n}`" for n in s.names)
+            waits = f" Production waits for {s.decision}." if s.decision else ""
+            parts.append(f"| {names} | {s.what}{waits} | {values} | {', '.join(places)} |")
+        parts.append("")
+    return "\n".join(parts)
+
+
+def _new_secret(setting: Setting) -> str:
+    if setting.generate != "pem":
+        return secrets.token_urlsafe(48)
+    key = rsa.generate_private_key(public_exponent=65537, key_size=3072)
+    return key.private_bytes(
+        serialization.Encoding.PEM,
+        serialization.PrivateFormat.PKCS8,
+        serialization.NoEncryption(),
+    ).decode()
+
+
+def _write_new(path: Path, text: str, mode: int) -> None:
+    """Create a file with these permissions. An existing file is never replaced."""
+    with os.fdopen(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w") as handle:
+        handle.write(text)
+        os.fchmod(handle.fileno(), mode)
+
+
+def write_secrets(folder: Path, catalogue: Catalogue) -> tuple[list[str], list[str]]:
+    """Write each missing secret under the name that the production stack expects.
+
+    Compose mounts a secret with the permissions that it has here, and the services run under other
+    user numbers. So the folder is closed to everybody else, and the files in it can be read.
+    """
+    folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+    folder.chmod(0o700)
+    made: list[str] = []
+    kept: list[str] = []
+    for setting in dict.fromkeys(catalogue.by_name.values()):
+        if not (setting.generate and setting.file):
+            continue
+        name = setting.file_name
+        if (folder / name).exists():
+            kept.append(name)
+            continue
+        _write_new(folder / name, _new_secret(setting), 0o444)
+        made.append(name)
+    return made, kept
+
+
+def write_local_env(path: Path, catalogue: Catalogue) -> None:
+    """Write a .env file for this computer, with random passwords."""
+    lines: list[str] = []
+    for line in template("local", catalogue).splitlines():
+        setting = catalogue.by_name.get(line.partition("=")[0])
+        make = setting is not None and setting.kind == "secret" and setting.generate is True
+        lines.append(line + _new_secret(setting) if setting and make else line)
+    _write_new(path, "\n".join(lines) + "\n", 0o600)
+
+
+def generated_files(catalogue: Catalogue) -> dict[Path, str]:
+    page = REFERENCE_PAGE.read_text(encoding="utf-8")
+    return {
+        ROOT / ".env.example": template("local", catalogue),
+        ROOT / ".env.production.example": template("production", catalogue),
+        REFERENCE_PAGE: page.partition(TABLES_START)[0]
+        + TABLES_START
+        + "\n\n"
+        + reference_tables(catalogue).rstrip()
+        + "\n",
+    }
+
+
+def _check(path: Path, target: Target, catalogue: Catalogue) -> int:
+    env = read_env_file(path)
+    faults = find_faults(env, target, catalogue)
+    for fault in faults:
+        print(f"WRONG    {fault}")
+    if target == "production":
+        waiting = undecided(env, catalogue)
+        for line in waiting:
+            print(f"DECIDE   {line}")
+        faults += waiting
+        still_open = open_questions()
+        closed = [n for n in catalogue.production_waits_for if n in still_open]
+        for number in closed:
+            print(f"CLOSED   {number}: {still_open[number]}")
+        if closed:
+            print(
+                "Right settings alone do not open production. It answers 503 until SSRA has answered "
+                "the questions above and approved the start (docs/runbooks/configuration.md)."
+            )
+    print(
+        f"{len(faults)} to correct in {path.name}" if faults else f"{path.name}: settings are right"
+    )
+    return 1 if faults else 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=(__doc__ or "").splitlines()[0])
+    commands = parser.add_subparsers(dest="command", required=True)
+    commands.add_parser("init").add_argument("--env-file", type=Path, default=ROOT / ".env")
+    commands.add_parser("secrets").add_argument("folder", type=Path)
+    commands.add_parser("template").add_argument("target", choices=get_args(Target))
+    check = commands.add_parser("check")
+    check.add_argument("--env-file", type=Path, default=ROOT / ".env")
+    check.add_argument("--target", choices=get_args(Target), default="local")
+    commands.add_parser("generate")
+    args = parser.parse_args(argv)
+    catalogue = load_catalogue()
+
+    if args.command == "check":
+        return _check(args.env_file, args.target, catalogue)
+    if args.command == "template":
+        print(template(args.target, catalogue), end="")
+    elif args.command == "init":
+        try:
+            write_local_env(args.env_file, catalogue)
+        except FileExistsError:
+            print(f"{args.env_file} exists already and was not changed")
+            return 1
+        print(f"{args.env_file} written, readable by you only")
+    elif args.command == "secrets":
+        made, kept = write_secrets(args.folder, catalogue)
+        print(f"written: {', '.join(made) or 'nothing'}")
+        print(f"already there and not changed: {', '.join(kept) or 'nothing'}")
+    else:
+        for path, text in generated_files(catalogue).items():
+            path.write_text(text, encoding="utf-8")
+            print(path.relative_to(ROOT))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
