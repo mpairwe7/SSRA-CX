@@ -2102,14 +2102,18 @@ function renderPwaShellHtml(locale, nonce) {
         );
       }
       function storableConversation(c) {
+        // A question is stored together with its answer. While the answer loads, only this tab has it,
+        // so another tab never sends the question back as one of its own turns.
+        const isPending = c.turns?.at(-1)?.meta?.kind === "pending";
+        const turns = isPending ? c.turns.slice(0, -2) : c.turns || [];
         return {
           id: c.id,
           title: scrubPiiForStorage(c.title),
           pinned: Boolean(c.pinned),
           isAuthenticated: false,
           updatedAtMs: Number.isFinite(c.updatedAtMs) ? c.updatedAtMs : null,
-          turns: (c.turns || [])
-            .filter((t) => (!t.meta?.tier || t.meta.tier === "T0") && t.meta?.kind !== "pending")
+          turns: turns
+            .filter((t) => !t.meta?.tier || t.meta.tier === "T0")
             .map((t) => {
               // retry_text is the question as typed; it stays in this tab's memory only.
               const { retry_text: _typed, ...meta } = t.meta || {};
@@ -2216,6 +2220,7 @@ function renderPwaShellHtml(locale, nonce) {
                 .sort((a, b) => (b.updatedAtMs || 0) - (a.updatedAtMs || 0))
                 .slice(0, 25)
                 .map(storableConversation)
+                .filter((c) => c.turns.length > 0)
             : [];
           const raw = JSON.stringify({
             locale: state.locale,
@@ -3922,6 +3927,8 @@ function renderPwaShellHtml(locale, nonce) {
               data = null;
             }
           }
+          // A deleted conversation's answer must not change the language, speak or show anything.
+          if (!isStillOpen()) return renderApp();
           const segments = Array.isArray(data?.answer?.segments) ? data.answer.segments : [];
           const replyText = segments.map((s) => (typeof s?.text === "string" ? s.text : "")).join(" ").trim();
           if (!res.ok) {
@@ -3950,7 +3957,6 @@ function renderPwaShellHtml(locale, nonce) {
               },
             };
             const isStaleVoiceTurn =
-              !isStillOpen() ||
               turnEpoch !== voiceTurnEpoch ||
               callStatusPillEl?.getAttribute("data-status") === "ended";
             if (

@@ -118,20 +118,31 @@ async def _decide_one(
         "state": {"question": question, "section": passage.text},
         "questions": _QUESTIONS,
     }
+    sent = json.dumps(body).encode()
+    # The vendor may bill a request whose reply is late, refused or unreadable. A token has at least
+    # one byte, so until the reply states its usage the request counts as this many.
+    tokens = len(sent)
     reply = b""
-    async with client.stream("POST", url, json=body) as resp:
-        if resp.status_code != 200:
-            raise ValueError(f"upstream status {resp.status_code}")
-        async for part in resp.aiter_bytes():
-            reply += part
-            if len(reply) > _MAX_REPLY_BYTES:
-                raise ValueError("upstream reply is too long")
-    payload = json.loads(reply)
-    tokens = payload["usage"]["input_tokens"]
-    if type(tokens) is not int or tokens < 0:
-        raise ValueError("usage is not a token count")
-    # The vendor bills this section whatever happens to its answer or to the other sections.
-    charge(tokens)
+    try:
+        async with client.stream(
+            "POST", url, content=sent, headers={"Content-Type": "application/json"}
+        ) as resp:
+            if resp.status_code != 200:
+                raise ValueError(f"upstream status {resp.status_code}")
+            async for part in resp.aiter_bytes():
+                reply += part
+                if len(reply) > _MAX_REPLY_BYTES:
+                    raise ValueError("upstream reply is too long")
+        payload = json.loads(reply)
+        stated = payload["usage"]["input_tokens"]
+        if type(stated) is not int or stated < 0:
+            raise ValueError("usage is not a token count")
+        tokens = stated
+    except (httpx.ConnectError, httpx.ConnectTimeout):
+        tokens = 0  # Nothing was sent.
+        raise
+    finally:
+        charge(tokens)
     if payload["model"] != model:
         raise ValueError("another model version answered")
     answers = payload["answers"]

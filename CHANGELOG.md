@@ -13,8 +13,8 @@
 - `.5 million SSP` is read as 500,000 SSP. An amount of more than 15 digits is asked again.
 - Only the exact name `TSA-ETAX-BANK` is confirmed as the official account. A longer name that contains it is not.
 - Refund, waiver and dispute requests go to a person. "Refund policy?" and "Refund form?" are answered as questions. Questions about another country's tax are refused as out of scope.
-- A conversation deleted in one browser tab stays deleted when an answer arrives in another tab, and that answer is not read aloud. When two tabs ask in the same conversation, both answers are kept. Signing out also clears a question typed in the call dialog.
-- A round amount of 9 to 12 digits beside a currency, such as `100000000 SSP`, is no longer masked as a TIN. Any other number of that length stays masked, and so is one that a TIN or identity label names. Write a large amount that is not round with commas: `123,456,789 SSP`.
+- A conversation deleted in one browser tab stays deleted when an answer arrives in another tab, and that answer is not read aloud and does not change the page language. When two tabs ask in the same conversation, both answers are kept. Signing out also clears a question typed in the call dialog.
+- A round amount of 9 to 12 digits beside a currency, such as `100000000 SSP`, is no longer masked as a TIN. Any other number of that length stays masked, and so is one that a TIN or identity label names. After a word such as account, permit or passport, only a round figure stays readable, also when it is shorter. Write a large amount that is not round with commas: `123,456,789 SSP`.
 - Text that is not valid Unicode is refused with a 4xx answer.
 - Messages longer than 4,096 characters are refused with 413.
 - `POST /v1/field-officer/assist` answers 403 until staff sign-in is approved (OQ-014), and `auth_level` was removed from its request.

@@ -44,6 +44,8 @@ To stop at once, set `SSRA_DECISION_MODE=off` and restart the runtime.
 | `SSRA_DECISION_UPSTREAM_API_KEY`, `SSRA_DECISION_UPSTREAM_API_KEY_FILE` | gateway | unset | Upstream key; use the file form. With a key, an upstream that is not `https` is refused with 403 |
 | `SSRA_DECISION_ALLOW_HOSTED` | gateway | unset | `1` allows the vendor's hosted API, in reference mode only |
 
+The hosted API counts toward the gateway's daily spend cap. A request whose reply is late, refused or unreadable counts as one token per byte sent. This is a cautious estimate, not the vendor's bill.
+
 Compose passes every setting except the upstream key. Its network has no way out, so a hosted upstream also needs an override file of your own that adds an outbound network and mounts the key file.
 
 ## Symptoms

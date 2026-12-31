@@ -307,6 +307,47 @@ def test_a_reply_from_another_model_version_is_refused_and_still_counted(
     assert gateway.get("/healthz").json()["daily_spend_usd"] == pytest.approx(0.000042)
 
 
+@pytest.mark.parametrize(
+    "reply",
+    [
+        lambda: httpx.Response(200, content=b" " * 70_000),
+        lambda: httpx.Response(200, content=b"not json"),
+        lambda: httpx.Response(529),
+        lambda: (_ for _ in ()).throw(httpx.ReadTimeout("late")),
+    ],
+    ids=["too-long", "not-json", "error-status", "late"],
+)
+def test_a_request_without_a_usable_reply_counts_as_a_cautious_estimate(
+    monkeypatch: pytest.MonkeyPatch, reply: Callable[[], httpx.Response]
+) -> None:
+    monkeypatch.setenv("SSRA_DECISION_UPSTREAM_URL", "https://api.typesafe.ai/v1")
+    monkeypatch.setenv("SSRA_DECISION_ALLOW_HOSTED", "1")
+    monkeypatch.setenv("SSRA_DECISION_UPSTREAM_API_KEY", "synthetic-key")
+    sent: list[int] = []
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        sent.append(len(request.content))
+        return reply()
+
+    gateway = TestClient(create_agentgateway_app(decision_transport=httpx.MockTransport(handle)))
+    assert gateway.post(ROUTE, json=_body("Section"), headers=T0).status_code == 502
+    spend = gateway.get("/healthz").json()["daily_spend_usd"]
+    assert spend == pytest.approx(sent[0] * 0.000042 / 1000, abs=1e-6)
+    assert spend > 0
+
+
+def test_a_request_that_was_never_sent_costs_nothing(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("SSRA_DECISION_UPSTREAM_URL", "https://api.typesafe.ai/v1")
+    monkeypatch.setenv("SSRA_DECISION_ALLOW_HOSTED", "1")
+
+    def refuse(_request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError("refused")
+
+    gateway = TestClient(create_agentgateway_app(decision_transport=httpx.MockTransport(refuse)))
+    assert gateway.post(ROUTE, json=_body("Section"), headers=T0).status_code == 502
+    assert gateway.get("/healthz").json()["daily_spend_usd"] == 0
+
+
 def test_a_key_is_never_sent_without_encryption(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("SSRA_DECISION_UPSTREAM_API_KEY", "synthetic-key")
     jev = FakeJev()

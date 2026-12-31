@@ -229,6 +229,36 @@ test("an answer to a conversation deleted in another tab is not read aloud", asy
   expect((await spoken()).length).toBe(before);
 });
 
+test("an answer to a conversation deleted in another tab does not change the page language", async ({ page, context }) => {
+  await page.goto("/en");
+  await ask(page, "Question to delete");
+  let answer = (): void => {};
+  const deleted = new Promise<void>((resolve) => {
+    answer = resolve;
+  });
+  await page.route("**/api/turns", async (route) => {
+    await deleted;
+    await route.fulfill({
+      json: { answer: { segments: [{ text: "Synthetic answer" }] }, locale: "ar", locale_source: "explicit_request" },
+    });
+  });
+  await composerOf(page).fill("Question in flight");
+  await composerOf(page).press("Enter");
+  await expect(pendingOf(page)).toBeVisible();
+  const other = await context.newPage();
+  await other.goto("/en");
+  await openPrivacySettings(other);
+  await other.locator("#purge-local-btn").click();
+  await other.locator("#confirm-modal-backdrop").getByRole("button", { name: /delete/i }).click();
+  await expect(pendingOf(page)).toHaveCount(0);
+  const answered = page.waitForResponse("**/api/turns");
+  answer();
+  await answered;
+  await nextTheme(page);
+  await expect(page.locator("html")).toHaveAttribute("lang", "en");
+  await expect(repliesOf(page)).toHaveCount(0);
+});
+
 test("two tabs asking in the same conversation keep both answers", async ({ page, context }) => {
   await page.goto("/en");
   await ask(page, "Shared question");
@@ -240,18 +270,26 @@ test("two tabs asking in the same conversation keep both answers", async ({ page
   await composerOf(page).fill("synthetic-scenario:slow");
   await composerOf(page).press("Enter");
   await expect(pendingOf(page)).toBeVisible();
+  // Saving while the answer loads must not make the other tab send the question back.
+  await nextTheme(page);
   await ask(other, "Quick question from the other tab");
   await expect(pendingOf(page)).toBeVisible();
 
   await expect(repliesOf(page)).toHaveCount(3, { timeout: 10_000 });
   await expect(repliesOf(other)).toHaveCount(3);
+  const questions = ["Shared question", "Quick question from the other tab", "synthetic-scenario:slow"];
   for (const tab of [page, other]) {
-    await expect(tab.locator("#main-content")).toContainText("Quick question from the other tab");
-    await expect(tab.locator("#main-content")).toContainText("synthetic-scenario:slow");
+    const asked = tab.locator("article.message-row-user").filter({ visible: true });
+    await expect(asked).toHaveCount(questions.length);
+    for (const [i, question] of questions.entries()) await expect(asked.nth(i)).toContainText(question);
   }
-  const { raw } = await stored(page);
-  expect(raw).toContain("Quick question from the other tab");
-  expect(raw).toContain("synthetic-scenario:slow");
+  const saved = await page.evaluate((key) => {
+    const store = JSON.parse(localStorage.getItem(key) ?? "{}") as {
+      conversations: { turns: { role: string; content: string }[] }[];
+    };
+    return store.conversations.flatMap((c) => c.turns.filter((t) => t.role === "user").map((t) => t.content));
+  }, STORE_KEY);
+  expect(saved).toEqual(questions);
 });
 
 test("signing out clears the chat, the draft, the files and the answer in flight", async ({ page }) => {

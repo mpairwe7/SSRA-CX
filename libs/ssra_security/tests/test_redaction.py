@@ -93,6 +93,9 @@ _MUST_MASK: list[tuple[str, str, str]] = [
     ("100\r\n234\r\n567 SSP is my TIN", "SSRA_TIN", "234"),
     ("account number is USD 123456000", "SSRA_TIN", "12345"),
     ("National ID SSP 123 456 000", "SSRA_TIN", "123 4"),
+    # Seven digits can be a passport number, so after a label only a round figure is an amount.
+    ("the work permit is USD 1 250 500", "SSRA_TIN", "1 250"),
+    ("the work permit is 1 250 500 SSP", "SSRA_TIN", "1 250"),
     ("verification code 482913", "OTP_SECRET", "482913"),
     ("رمز التحقق 482913", "OTP_SECRET", "482913"),
     ("رمز التحقق هو ٤٨٢٩١٣", "OTP_SECRET", "482913"),
