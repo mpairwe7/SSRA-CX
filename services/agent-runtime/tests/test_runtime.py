@@ -942,7 +942,9 @@ def test_ssra_agentic_cx_eq_language_state_goal_planner_and_4tier_memory() -> No
     assert "SSRA" in build_empathetic_preamble(frust_snap, locale_code="en")
     assert "SSRA" in build_empathetic_preamble(frust_snap, locale_code="ar")
     assert "SSRA" in build_empathetic_preamble(frust_snap, locale_code="pga")
-    assert "SSRA" in build_empathetic_preamble(frust_snap, locale_code="din")
+    # Dinka has no reviewed text.
+    in_dinka = build_empathetic_preamble(frust_snap, locale_code="din")
+    assert in_dinka == build_empathetic_preamble(frust_snap, locale_code="en")
 
     anx_snap = compute_affective_state("Urgent deadline today, truck waiting")
     assert anx_snap.primary_emotion == "anxious"
@@ -955,7 +957,8 @@ def test_ssra_agentic_cx_eq_language_state_goal_planner_and_4tier_memory() -> No
     assert build_empathetic_preamble(conf_snap, locale_code="en") != ""
     assert build_empathetic_preamble(conf_snap, locale_code="ar") != ""
     assert build_empathetic_preamble(conf_snap, locale_code="pga") != ""
-    assert build_empathetic_preamble(conf_snap, locale_code="din") != ""
+    in_dinka = build_empathetic_preamble(conf_snap, locale_code="din")
+    assert in_dinka == build_empathetic_preamble(conf_snap, locale_code="en") != ""
 
     # Termbase-driven Dinka (`din`) & Arabic (`ar`) English-Router normalization
     din_env = build_english_router_envelope(

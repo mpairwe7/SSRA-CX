@@ -5,6 +5,13 @@
 **Current Status:** Phases 0–4 contain reference implementations; Gates R0 and R1 are approved for non-production remediation. Production readiness remains blocked by provider, staff identity, analytics provenance, durable-state questions, artifact/model trust, and later phase gates. Local verification is separate from production approval.
 **Single Source of Truth:** [`docs/00-master-prompt.md`](./00-master-prompt.md)
 
+## 0.67 Gap Closure, Phase 4 — Preparing the Decision Trial & the Language Review (2026-12-31)
+
+- **Decision trial (ADR-041; `tools/eval_retrieval.py --decisions`):** Handles the labelled questions with and without the evidence decisions and prints `BETTER`, `NOT BETTER` or `INCOMPLETE`. Tested against simulated servers only. The check stays off, and OQ-004 and OQ-026 stay open.
+- **Language review sheet (`tools/build_language_review_sheet.py`):** 555 Arabic and Juba Arabic texts with their place in the code. Seven safety replies have no Juba Arabic. OQ-008 stays open.
+- **Dinka (`guardrails/eq_detector.py`):** Two unreviewed sentences held Kannada and Arabic letters. Dinka readers now get the English sentence, as for every language without a text of its own.
+- **Threat-model delta:** None. Neither tool runs in the service. The trial sends only synthetic questions, through agentgateway.
+
 ## 0.66 Gap Closure, Phase 3 — Dependency Update Flow & Branch Rules (2026-12-31)
 
 - **Dependabot (ADR-044; `.github/dependabot.yml`):** One pull request per base image and one for all CI actions. New Python minors and Node majors are left to a decision.
