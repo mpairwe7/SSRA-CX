@@ -149,6 +149,8 @@ def test_which_evidence_sentence_is_negated(evidence: str, reply: str, reason: s
         "etax-nra.net/pay",
         "etax.nra.gov.ss.evil.net",
         "etax.nra.gov.ss@evil.net",
+        "https://etax.nra.gov.ss:x@evil.net",
+        "https://evil.net#etax.nra.gov.ss",
         "https://etax.nra.gov.ss.evil.net",
         "nra.gov.ss",
     ],
@@ -160,7 +162,15 @@ def test_untraced_address_is_rejected(address: str) -> None:
 
 @pytest.mark.parametrize(
     "address",
-    ["etax.nra.gov.ss", "ETAX.NRA.GOV.SS", "etax.nra.gov.ss/pay", "customs.eservices.gov.ss"],
+    [
+        "etax.nra.gov.ss",
+        "ETAX.NRA.GOV.SS",
+        "etax.nra.gov.ss/pay",
+        "etax.nra.gov.ss#help",
+        "etax.nra.gov.ss?lang=en",
+        "https://etax.nra.gov.ss#help",
+        "customs.eservices.gov.ss",
+    ],
 )
 def test_bare_official_host_passes(address: str) -> None:
     reply = f"Payments go to the designated bank with a payment advice: {address}."
@@ -223,6 +233,17 @@ def test_arabic_faithful_rephrase_passes(reply: str) -> None:
 )
 def test_arabic_reversed_or_empty_reply_is_rejected(reply: str, reason: str) -> None:
     assert check_model_reply(reply, evidence=_EVIDENCE_AR, locale=LocaleCode.AR) == reason
+
+
+def test_an_arabic_no_is_kept_only_when_the_evidence_opens_the_same_way() -> None:
+    """Synthetic: "No, visitors register through the portal."."""
+    evidence = "لا، يسجل الزوار عبر البوابة."
+    assert check_model_reply(evidence, evidence=evidence, locale=LocaleCode.AR) is None
+    particle = "لا يسجل الزوار عبر البوابة."
+    assert (
+        check_model_reply(evidence, evidence=particle, locale=LocaleCode.AR)
+        == "UNSUPPORTED_ANSWER_WORD"
+    )
 
 
 def test_arabic_negation_joined_to_a_conjunction() -> None:

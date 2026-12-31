@@ -619,10 +619,10 @@ test("continuous voice conversation auto-advances across turns and filters speak
   await officerBtn.click();
   await expect(page.locator("#call-status-pill")).toHaveAttribute("data-status", "ended");
   await expect(officerBtn).toHaveAttribute("aria-label", "How to contact SSRA");
+  await expect(page.locator("#call-listen-btn")).toHaveAttribute("aria-pressed", "false");
 
   await page.locator("#call-hangup-btn").click();
   await expect(page.locator("#call-status-pill")).toHaveAttribute("data-status", "ended");
-  await expect(page.locator("#call-listen-btn")).toHaveAttribute("aria-pressed", "false");
   await expect(page.locator("article.message-row-assistant:not([aria-busy])")).toHaveCount(3);
   await expect(page.locator("article.message-row-user .msg-spoken-tag").first()).toContainText("Spoken");
   await page.locator("#close-call-btn").click();

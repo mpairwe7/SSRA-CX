@@ -56,6 +56,9 @@ STEP_UP_SHORT = "OTP verification is needed for this."
 NOT_RECEIVED_SHORT = "SSRA has not received this request."
 BLOCKED_SHORT = "I cannot follow this instruction."
 
+# Opens each request to confirm, so that a short SMS can cut only what follows.
+NOT_SENT_NOTICE = "SSRA does not get this yet."
+
 _REPLIES: dict[SafetyReply, dict[LocaleCode, str]] = {
     SafetyReply.OUT_OF_SCOPE: {
         LocaleCode.EN: (

@@ -992,8 +992,8 @@ def compose_node(state: ConversationGraphState) -> dict[str, Any]:
                 segments=[
                     AnswerSegment(
                         text=fit_officer_reply(
-                            f"Scam report {sc['report_id']} exists only in this assistant: "
-                            "SSRA has not received it. "
+                            f"Scam report {sc['report_id']} was not saved, and SSRA has not "
+                            "received it. "
                             f"{safety_reply(SafetyReply.OFFICER_NOTICE, LocaleCode.EN)}",
                             locale=LocaleCode.EN,
                             max_len=capabilities.max_len,

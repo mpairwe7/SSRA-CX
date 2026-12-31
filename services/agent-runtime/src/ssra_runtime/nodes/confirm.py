@@ -11,6 +11,7 @@ from ssra_core import (
     Answer,
     AnswerSegment,
     AuthLevel,
+    ChannelCapabilities,
     GenerativeUIComponent,
     GenerativeUIComponentName,
     McpErrorCode,
@@ -125,13 +126,17 @@ def confirm_or_execute_write_node(
     idem_in = state.get("idempotency_key_in")
     if not token_in or not idem_in:
         # Pause execution and return ConfirmActionSheet to the user
+        opening = f"Confirmation Required ({tier.value}): "
+        closing = " Please confirm to proceed."
+        max_len = state.get("capabilities", ChannelCapabilities()).max_len
+        room = max(1, max_len - len(opening) - len(closing))
+        summary = pending.summary_text
+        if len(summary) > room:
+            summary = f"{summary[: room - 1]}…"
         confirm_answer = Answer(
             segments=[
                 AnswerSegment(
-                    text=(
-                        f"Confirmation Required ({tier.value}): {pending.summary_text} "
-                        f"Please confirm to proceed."
-                    ),
+                    text=f"{opening}{summary}{closing}",
                     citation_ids=[],
                 )
             ],

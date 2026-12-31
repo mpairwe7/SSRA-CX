@@ -89,7 +89,17 @@ def test_official_number_does_not_hide_a_personal_one(text: str) -> None:
     assert (res.passed, res.reason) == (False, _PHONE_REASON)
 
 
-@pytest.mark.parametrize("text", ["TIN 918806493", "TIN 100-200-0918 806 493"])
+@pytest.mark.parametrize(
+    "text",
+    [
+        "TIN 918806493",
+        "TIN 100-200-0918 806 493",
+        "TIN 0918806493",
+        "TIN 211918806493",
+        "Your TIN is 0918 806 493",
+        "0918806493 is your TIN",
+    ],
+)
 def test_official_number_does_not_hide_a_tin(text: str) -> None:
     assert verify_no_cross_subject_or_unmasked_pii(text).passed is False
 

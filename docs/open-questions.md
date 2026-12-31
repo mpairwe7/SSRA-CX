@@ -190,7 +190,7 @@
 - **Specific Questions for SSRA Contact Centre:**
   1. What are the official contact-centre operating hours in `Africa/Juba` (`UTC+02:00`) and public holiday calendar?
   2. What specialist queues (e.g., Domestic Tax, Large Taxpayers, SME/PAYE, Customs, Technical e-Tax Support, Scam/Compliance) and SLA targets apply to `Handoff` and `Case` entities?
-- **Until then:** The texts say that an officer has to decide, that this assistant cannot pass the request on yet, and that SSRA can be reached through https://etax.nra.gov.ss/. They promise no transfer, callback or office hours. A scam report, an appointment and a case say that they exist in this assistant only and that SSRA has not received them ([ADR-047](./adr/0047-truthful-replies-and-a-readable-audit-log.md)).
+- **Until then:** The texts say that an officer has to decide, that this assistant cannot pass the request on yet, and that SSRA can be reached through https://etax.nra.gov.ss/. They promise no transfer, callback or office hours. An appointment and a case say that they exist in this assistant only, a scam report says that it was not saved, and all three say that SSRA has not received them ([ADR-047](./adr/0047-truthful-replies-and-a-readable-audit-log.md)).
 
 ### OQ-011 — Anti-Impersonation Official-Channel Registry
 - **Blocks:** Phase 1

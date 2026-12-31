@@ -446,7 +446,7 @@ def test_official_channels_report_illegal_checkpoint_t2_controls(
         arguments=full_args,
         bearer_token=f"Bearer {tok}",
     )
-    assert logged["structuredContent"]["status"] == "REFERENCE_RECORD_NOT_FORWARDED"
+    assert logged["structuredContent"]["status"] == "REFERENCE_NOT_SAVED_NOT_FORWARDED"
     assert logged["structuredContent"]["corridor"] == "JUBA_NIMULE"
     assert logged["provenance"]["degraded_mode"] == "REFERENCE_FIXTURE"
 

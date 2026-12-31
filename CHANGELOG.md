@@ -3,7 +3,7 @@
 ## 2026-12-31
 
 - The public demo shows passages from the cited sources word for word. The model is still loaded, but it no longer words the answers (ADR-047).
-- The assistant no longer offers an officer, a callback or office hours, because SSRA has no queue for them yet (OQ-010). It says that an officer has to decide, that it cannot pass the request on, and how to contact SSRA. A scam report, an appointment and a case say that SSRA has not received them. The new Arabic wording still needs a native speaker (OQ-008).
+- The assistant no longer offers an officer, a callback or office hours, because SSRA has no queue for them yet (OQ-010). It says that an officer has to decide, that it cannot pass the request on, and how to contact SSRA. A scam report, an appointment and a case say that SSRA has not received them, and a scam report also says that it was not saved. The new Arabic wording still needs a native speaker (OQ-008).
 - The audit log keeps what was decided, without message text: the guard that stopped a turn, the tools used, refused turns, deletions, and an event before and after each write. If the event before a write cannot be stored, the write does not happen.
 - Production needs `SSRA_AUDIT_LOG_PATH` and does not start without it. The Compose stacks keep the file on a named volume. An earlier version cannot read an audit log that this version wrote.
 - A conversation that is tied to a taxpayer opens only for a request that names that taxpayer. Any other request gets 403. An anonymous turn that still runs when a taxpayer ties the conversation gets 403 too and changes nothing.

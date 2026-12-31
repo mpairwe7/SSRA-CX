@@ -41,7 +41,7 @@ def build_official_channels_tools(adapter: MockOfficialChannelsAdapter) -> list[
         report_id = new_id("scam")
         return {
             "report_id": report_id,
-            "status": "RECORDED_NOT_FORWARDED",
+            "status": "NOT_SAVED_NOT_FORWARDED",
             "suspected_identifier": str(args["suspected_identifier"]),
             "record_id": report_id,
             "as_of": juba_today().isoformat(),
@@ -65,12 +65,12 @@ def build_official_channels_tools(adapter: MockOfficialChannelsAdapter) -> list[
         intake_id = new_id("chkpt")
         return {
             "intake_id": intake_id,
-            "status": "REFERENCE_RECORD_NOT_FORWARDED",
+            "status": "REFERENCE_NOT_SAVED_NOT_FORWARDED",
             "corridor": str(args["corridor"]),
             "location_detail": location_detail,
             "is_reference_fixture": True,
             "guidance": (
-                "This record exists only in this reference system: SSRA has not received it. "
+                "This report was not saved, and SSRA has not received it. "
                 "Under Presidential Order No. 35/2025, unauthorized roadblock or cash tax "
                 "collection is strictly prohibited; escalate live incidents to SSRA SecOps & "
                 "Internal Affairs."

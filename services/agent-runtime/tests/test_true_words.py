@@ -31,10 +31,11 @@ from ssra_runtime.guardrails.neutrality import NeutralityResult
 from ssra_runtime.main import create_runtime_app
 from ssra_runtime.nodes import guards
 from ssra_runtime.nodes.compose import compose_node
+from ssra_runtime.nodes.confirm import confirm_or_execute_write_node
 from ssra_runtime.nodes.guards import input_guard_node, output_guard_node
 from ssra_runtime.nodes.router import deterministic_router_node
 from ssra_runtime.safety_replies import SafetyReply, fit_officer_reply, safety_reply
-from ssra_runtime.schemas import RuntimeTurnResponse, ToolArtifact
+from ssra_runtime.schemas import PendingConfirmation, RuntimeTurnResponse, ToolArtifact
 from ssra_runtime.state import ConversationGraphState
 from ssra_testing import AsgiTestClient, make_conversation_event
 from ssra_voice import VoiceCallSession, clean_text_for_speech, fixed_voice_prompts
@@ -197,8 +198,8 @@ def test_the_composed_abstentions_say_how_to_reach_ssra(max_len: int) -> None:
     (
         (
             "report_scam",
-            {"report_id": "scam_1", "status": "RECORDED_NOT_FORWARDED"},
-            "Scam report scam_1 exists only in this assistant: SSRA has not received it.",
+            {"report_id": "scam_1", "status": "NOT_SAVED_NOT_FORWARDED"},
+            "Scam report scam_1 was not saved, and SSRA has not received it.",
         ),
         (
             "book_appointment",
@@ -238,12 +239,12 @@ def test_a_confirmed_write_says_that_ssra_has_not_received_it(
         (
             "report_scam",
             {"suspected_identifier": "unknown caller", "summary": "Asked for cash"},
-            "RECORDED_NOT_FORWARDED",
+            "NOT_SAVED_NOT_FORWARDED",
         ),
         (
             "report_illegal_checkpoint",
             {"corridor": "JUBA_NIMULE", "location_detail": "Nesitu", "summary": "Asked for cash"},
-            "REFERENCE_RECORD_NOT_FORWARDED",
+            "REFERENCE_NOT_SAVED_NOT_FORWARDED",
         ),
     ),
 )
@@ -270,9 +271,55 @@ def test_a_report_tool_does_not_say_that_ssra_has_the_report(
     assert result["status"] == status
     if "guidance" in result:
         assert result["guidance"].startswith(
-            "This record exists only in this reference system: SSRA has not received it. "
+            "This report was not saved, and SSRA has not received it. "
         )
         _assert_no_promise(result["guidance"])
+
+
+@pytest.mark.parametrize(
+    ("message", "detail"),
+    (
+        ("Report a scam: +211 999 000 111 asked me for cash", "a scam"),
+        ("Book an appointment at Juba HQ", "JUBA_HQ"),
+        ("Open a support case about my tax return", "INQUIRY"),
+    ),
+)
+def test_an_sms_shows_the_whole_request_to_confirm(message: str, detail: str) -> None:
+    turn = SSRAConversationRuntime().run_turn(
+        make_conversation_event(
+            message, thread_id="thr_sms_confirm", channel=ChannelName.SMS, max_len=160
+        ),
+        auth_level=AuthLevel.T1_TIN_BOUND,
+        subject_ref="sub_owner",
+    )
+    assert turn.pending_confirmation is not None
+    text = turn.answer.segments[0].text
+    assert detail in text
+    assert len(text) <= 160
+    assert "SSRA does not get this yet." in text
+    assert text.endswith("Please confirm to proceed.")
+    assert SmsChannelAdapter().format_outbound(turn.answer)["text"] == text
+
+
+def test_a_long_scam_address_does_not_push_out_the_notice_of_an_sms() -> None:
+    pending = PendingConfirmation(
+        token="t",
+        idempotency_key="i",
+        server="official-channels",
+        tool="report_scam",
+        arguments={},
+        action_digest="d",
+        summary_text="SSRA does not get this yet. Scam report on " + "x" * 300,
+    )
+    state: Any = {
+        "tier": RiskTier.T2,
+        "pending_confirmation": pending,
+        "capabilities": ChannelCapabilities(max_len=160),
+    }
+    text = _text(confirm_or_execute_write_node(state, SSRAConversationRuntime().gateway))
+    assert len(text) == 160
+    assert "SSRA does not get this yet. Scam report on xxx" in text
+    assert text.endswith("x… Please confirm to proceed.")
 
 
 def test_a_stalled_form_offers_no_officer() -> None:

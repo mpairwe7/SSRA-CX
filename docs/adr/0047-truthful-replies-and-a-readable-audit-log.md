@@ -66,7 +66,7 @@
 
 - The replies, the menus, the calls and the public page promise no transfer, no callback and no office hours. They say that an officer has to decide, that this assistant cannot pass the request on yet, and that SSRA can be reached through https://etax.nra.gov.ss/.
 - The rules for raising a handoff ticket did not change.
-- A scam report, an appointment and a case say that they exist in this assistant only, and that SSRA has not received them.
+- An appointment and a case say that they exist in this assistant only. A scam report says that it was not saved. All three say that SSRA has not received them, and the request to confirm says so first, so that an SMS never cuts that off.
 - `STOP` says that this chat sends no notifications. It says nothing about storage, because the channel gateway stores the wish of a sender by SMS or WhatsApp. A reply by SMS that speaks of an officer always keeps the contact sentence. "How to contact SSRA", which the page and the call button send, is answered with that sentence. USSD option 0 says how to contact SSRA. Option 9 shows the link and says that SMS is not available yet. A call says "To hear how to reach an SSRA officer, press 0." After that notice the caller can ask on, because nobody takes the call over. A spoken answer never cuts off the contact.
 - New Arabic and Juba Arabic wording waits for a native speaker (OQ-008). Dinka, Nuer, Bari, Zande and Shilluk show the English sentence instead of an unreviewed promise.
 

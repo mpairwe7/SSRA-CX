@@ -5976,15 +5976,26 @@ function renderPwaShellHtml(locale, nonce) {
         setSafeHtml(callOfficerBtn, ICONS.user);
       }
 
+      function endCall(statusText, caption) {
+        endVoiceTurn();
+        resetOfficerBtnUi();
+        document.getElementById("call-text-form")?.classList.add("is-hidden");
+        const toggleBtn = document.getElementById("call-type-toggle-btn");
+        toggleBtn?.classList.remove("is-active");
+        toggleBtn?.setAttribute("aria-expanded", "false");
+        if (callStatusPillEl) callStatusPillEl.setAttribute("data-status", "ended");
+        if (callStatusLabelEl) callStatusLabelEl.textContent = statusText;
+        appendCallCaption("system", caption);
+        syncVoiceModalButtons();
+        setVoiceStatus("Call ended. Tap Start voice conversation to begin a new session.");
+      }
+
       callOfficerBtn?.addEventListener("click", () => {
         const curStatus = callStatusPillEl?.getAttribute("data-status");
         if (curStatus === "transferring") {
           // CallScreen.tsx requestCallback parity: one button changes its job when the wait starts.
-          resetOfficerBtnUi();
-          if (callStatusPillEl) callStatusPillEl.setAttribute("data-status", "ended");
-          if (callStatusLabelEl) callStatusLabelEl.textContent = "Call ended · How to contact SSRA";
-          appendCallCaption(
-            "system",
+          endCall(
+            "Call ended · How to contact SSRA",
             "An SSRA officer has to handle this. This assistant cannot pass your request to an officer yet. Please contact SSRA yourself through https://etax.nra.gov.ss/.",
           );
           return;
@@ -6006,17 +6017,7 @@ function renderPwaShellHtml(locale, nonce) {
       });
 
       callHangupBtn?.addEventListener("click", () => {
-        endVoiceTurn();
-        resetOfficerBtnUi();
-        document.getElementById("call-text-form")?.classList.add("is-hidden");
-        const toggleBtn = document.getElementById("call-type-toggle-btn");
-        toggleBtn?.classList.remove("is-active");
-        toggleBtn?.setAttribute("aria-expanded", "false");
-        if (callStatusPillEl) callStatusPillEl.setAttribute("data-status", "ended");
-        if (callStatusLabelEl) callStatusLabelEl.textContent = "Call ended";
-        appendCallCaption("system", "Thank you for calling SSRA Assist.");
-        syncVoiceModalButtons();
-        setVoiceStatus("Call ended. Tap Start voice conversation to begin a new session.");
+        endCall("Call ended", "Thank you for calling SSRA Assist.");
       });
 
       const callRepeatBtn = document.getElementById("call-repeat-btn");

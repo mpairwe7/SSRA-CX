@@ -45,6 +45,7 @@ def test_a_personal_phone_number_is_masked(phone: str) -> None:
         "Call +211 912 388 318 or 0919 382 390.",
         "Call 0918.806.493",
         "Call 211.918.806.493",
+        "Call +211.٩١٨.٨٠٦.٤٩٣",
         "The score is 0.912345",
         "It took 211912.345678 s",
         "It took 211.912 345.678 ms",

@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
 
 from ssra_security import mask_tin, redact_pii
-from ssra_security.redaction import PHONE_RE, is_official_helpdesk
+from ssra_security.redaction import PHONE_RE, is_named_as_tin, is_official_helpdesk
 
 _UNMASKED_TIN_RE = re.compile(r"\b(?:[0-9]{9,12}|[0-9]{3}[-\s][0-9]{3}[-\s]?[0-9]{4})\b")
 _TIN_LABEL_PREFIX_RE = re.compile(
@@ -110,7 +110,10 @@ def _has_personal_phone(text: str, verified_vals: set[str]) -> bool:
             is_amount = number.startswith("211") and is_verified_currency_span(
                 text, match.start(), match.end(), number, verified_vals
             )
-            if not is_amount and not is_official_helpdesk(number):
+            is_published = is_official_helpdesk(number) and not is_named_as_tin(
+                text, match.start(), match.end()
+            )
+            if not is_amount and not is_published:
                 return True
     return False
 

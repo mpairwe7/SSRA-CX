@@ -82,6 +82,10 @@ _TIN_NAME_AFTER = (
     rf"(?:\w{{1,20}}\s{{1,3}})?{_TIN_NAME}(?![A-Za-z])"
 )
 _TIN_NAME_AFTER_RE = re.compile(_TIN_NAME_AFTER, flags=re.IGNORECASE)
+_TIN_NAME_BEFORE_RE = re.compile(
+    rf"(?<![A-Za-z0-9]){_TIN_NAME}[,،]?{_FILLER}\Z", flags=re.IGNORECASE
+)
+_MAX_TIN_LABEL_CHARS = 120
 
 # One left-to-right scan over number-like text. The first alternative that fits decides what it is.
 _NUMBER_RE = re.compile(
@@ -200,7 +204,15 @@ def mask_tin(raw_tin: str) -> str:
 
 def is_official_helpdesk(number: str) -> bool:
     """Tell a published SSRA helpdesk number, in any grouping of its digits, from a personal one."""
-    return "".join(filter(str.isdigit, number)) in _OFFICIAL_HELPDESK_DIGITS
+    digits = "".join(str(unicodedata.decimal(ch)) for ch in number if ch.isdecimal())
+    return digits in _OFFICIAL_HELPDESK_DIGITS
+
+
+def is_named_as_tin(text: str, start: int, end: int) -> bool:
+    """Tell whether the words around the number at *start* to *end* call it a TIN."""
+    # A label and its filler are short, so the text just before the number is enough.
+    before = text[max(0, start - _MAX_TIN_LABEL_CHARS) : start]
+    return bool(_TIN_NAME_BEFORE_RE.search(before) or _TIN_NAME_AFTER_RE.match(text, end))
 
 
 _THOUSANDS_RE = re.compile(r"\d{1,3}(?: \d{3})+")

@@ -44,6 +44,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from itertools import pairwise
 from typing import Any
+from urllib.parse import urlsplit
 
 from ssra_core import (
     ChannelCapabilities,
@@ -206,7 +207,12 @@ def _normalize_url(url: str) -> str:
 
 
 def _url_host(url: str) -> str:
-    return re.sub(r"^https?://", "", url, flags=re.IGNORECASE).split("/", 1)[0].lower()
+    """Return the host, with a user name or a port if the address has one, so neither can pass for it."""
+    has_scheme = re.match("https?://", url, flags=re.IGNORECASE)
+    try:
+        return urlsplit(url if has_scheme else f"//{url}").netloc.lower()
+    except ValueError:
+        return ""
 
 
 def _url_allowed(url: str, evidence: str) -> bool:
@@ -326,15 +332,15 @@ def _arabic_stems(text: str) -> set[str]:
 def _arabic_opens_with_unsupported_answer(reply: str, evidence: str) -> bool:
     """The opening rule for Arabic, where "لا" is both the answer "no" and a negation particle.
 
-    An opening "لا" is a particle only when the evidence has it before the same word, and no
-    punctuation follows it.
+    With punctuation after it, an opening "لا" is the answer. Without, it is a particle only when the
+    evidence has it before the same word.
     """
     word, punctuated = _opening(reply)
-    if word != _ARABIC_NO:
+    if word != _ARABIC_NO or punctuated:
         return _opens_with_unsupported_answer(reply, evidence)
     evidence_tokens = _arabic_tokens(evidence)
     phrase = tuple(_arabic_tokens(reply)[:2])
-    return punctuated or phrase not in set(pairwise(evidence_tokens))
+    return phrase not in set(pairwise(evidence_tokens))
 
 
 def claim_support_issue(reply: str, *, evidence: str) -> str | None:
