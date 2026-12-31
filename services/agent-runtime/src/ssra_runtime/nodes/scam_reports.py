@@ -183,17 +183,23 @@ _OWN_NEED_RE = re.compile(
 )
 
 
-# "Can the police arrest me if I do not pay?" asks what the law says. "You" in it is a pasted threat.
+# "Can the police arrest me if I do not pay?" asks what the law says. A pasted threat says "you", or
+# it is no question, so the sentence has to begin as one.
 _ASKS_THE_LAW_RE = re.compile(
-    r"\bwhat(?:\s+is|\s+are|['’]?s)\s+(?:the\s+)?(?:penalt\w+|fines?|punishments?|sentences?|laws?)\b"
-    r"|\b(?:can|could|will|would|may|what\s+happens)\b(?!.*\byour?\b).{0,80}?\bif\s+(?:i|an?\s+\w+|some(?:one|body))\b"
+    r"^\W*(?:(?:hi|hello|please|so|and|but|tell\s+me)\W+)*(?:"
+    r"what(?:\s+is|\s+are|['’]?s)\s+(?:the\s+)?(?:penalt\w+|fines?|punishments?|sentences?|laws?)\b"
+    r"|(?:can|could|will|would|may|what\s+happens)\b.{0,80}?\bif\s+(?:i|some(?:one|body)"
+    r"|an?\s+(?:person|trader|taxpayer|company|business|shop|firm|employer|importer))\b"
     r".{0,30}\b(?:not|never|late|fail\w*|refuse\w*|don['’]?t|didn['’]?t|can['’]?t)\b"
-    r"|(?<!\w)(?:ما|ايه|شنو)\s+(?:هي|هو)?\s*(?:ال)?(?:عقوب\w*|غرام\w*|جزاء)(?!\w)"
-    r"|(?<!\w)هل\s.{0,80}?(?:اذا|لو)\s+(?:لم\s+(?:ادفع|اسدد|اقدم)|ما\s+(?:دفعت|سددت|قدمت))(?!\w)"
-    r"|\b(?:kan|law|iza)\s+ana\s+(?:ma|mafi)\s+\w+"
+    r"|(?:ما|ايه|شنو)\s+(?:هي|هو)?\s*(?:ال)?(?:عقوب\w*|غرام\w*|جزاء)(?!\w)"
+    r"|هل\s.{0,80}?(?:اذا|لو)\s+(?:لم\s+(?:ادفع|اسدد|اقدم)|ما\s+(?:دفعت|سددت|قدمت))(?!\w)"
+    r"|(?:bolis|law|kan|iza|shunu)\b.{0,60}?\bana\s+(?:ma|mafi)\s+\w+)"
+)
+_SPEAKS_TO_THE_READER_RE = re.compile(
+    r"\b(?:you|yours?|ur|u|ita|taki|itakum|takum)\b|(?<!\w)(?:عليك|انت|حسابك|محلك|دكانك)(?!\w)"
 )
 _MAY_STAND_IN_A_LAW_QUESTION: tuple[set[str], ...] = ({"fraud_named"}, {"threat", "payment"})
-_SENTENCE_END_RE = re.compile(r"[.!?؟\n]+(?:\s+|$)")
+_SENTENCE_END_RE = re.compile(r"[.!?؟]+(?:\s+|$)|[\r\n]+")
 
 
 def _signs_in(folded: str) -> dict[str, int]:
@@ -203,18 +209,21 @@ def _signs_in(folded: str) -> dict[str, int]:
 
 def _is_a_law_question(sentence: str) -> bool:
     signs = _signs_in(sentence).keys() - {"asks_about_the_rules"}
-    return _ASKS_THE_LAW_RE.search(sentence) is not None and any(
-        signs <= allowed for allowed in _MAY_STAND_IN_A_LAW_QUESTION
+    return (
+        _ASKS_THE_LAW_RE.search(sentence) is not None
+        and _SPEAKS_TO_THE_READER_RE.search(sentence) is None
+        and any(signs <= allowed for allowed in _MAY_STAND_IN_A_LAW_QUESTION)
     )
 
 
 def scam_signs(text: str) -> dict[str, int]:
     """Return the signs found in *text* with their weights."""
-    folded = _PAYS_FOR_ME_RE.sub(" ", fold_amount_text(text[:_MAX_CHARS]))
-    sentences = _SENTENCE_END_RE.split(folded)
+    text = text[:_MAX_CHARS]
+    sentences = [fold_amount_text(sentence) for sentence in _SENTENCE_END_RE.split(text)]
     others = [sentence for sentence in sentences if not _is_a_law_question(sentence)]
     if len(others) < len(sentences) and not _signs_in(" . ".join(others)):
         return {}
+    folded = _PAYS_FOR_ME_RE.sub(" ", fold_amount_text(text))
     signs = _signs_in(folded)
     # Only when nothing else in the message points to a scam may the wording explain the sign away.
     if signs.keys() - {"asks_about_the_rules"} == {"secret_wanted"}:
