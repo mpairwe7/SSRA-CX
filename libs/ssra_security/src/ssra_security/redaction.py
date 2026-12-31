@@ -34,9 +34,12 @@ _SEP = r"[ \t\u2010-\u2015-]"
 _DOT_SEP = r"[ .\u2010-\u2015-]"
 _NO_WORD_BEFORE = r"(?<![0-9A-Za-z_])"
 _NO_WORD_AFTER = r"(?![0-9A-Za-z_])"
-_FILLER = r"[\s:=#_\"'()-]{0,8}(?:(?:is|was|no\.?|number|code|hu|bitai|هو|هي)[\s:=#\"'-]{1,8}){0,3}"
+_FILLER = (
+    r"[\s:=#_\"'()-]{0,8}(?:(?:is|was|no\.?|number|code|hu|bitai|رقم|هو|هي)[\s:=#\"'-]{1,8}){0,3}"
+)
 _TIN_NAME = (
     r"(?:TIN|T\.\s?I\.\s?N\.?|tax(?:\s?payer)?(?:'?s)?(?:\s{1,3}identification)?\s{1,3}(?:id|number|no\.?)"
+    r"|tax(?:\s?payer)?(?:'?s)?\s{1,3}identification"
     r"|(?:ال)?رقم(?:ي|ك|نا|ه|ها)?\s{1,3}(?:التعريف\s{1,3})?(?:ال)?ضريبي)"
 )
 
@@ -76,21 +79,23 @@ _CURRENCY_BEFORE_RE = re.compile(
     rf"(?<![0-9A-Za-z])(?<!\d[ ]){_CURRENCY}[ \t:=(\"']{{0,4}}$", flags=re.IGNORECASE
 )
 _CURRENCY_AFTER_RE = re.compile(
-    rf"(?:\.\d{{1,2}})?[ \t(\"'/=]{{0,3}}"
+    rf"(?:\.\d{{1,2}})?(?:/=)?[ \t(\"']{{0,3}}"
     rf"(?:(?:south[ ]sudan(?:ese)?|sudanese|us)[ ])?{_CURRENCY}(?![A-Za-z])",
     flags=re.IGNORECASE,
 )
 _NEXT_FIGURE_RE = re.compile(r"[ \t:=]{0,4}\d")
 # Words that say the number right after them is an account, a document or a phone, not an amount.
 _IDENTITY_BEFORE_RE = re.compile(
-    r"(?<![A-Za-z0-9])(?:account|acct|a/c|iban|id|identity|passport|licen[cs]e|permit|registration|phone"
+    r"(?<![A-Za-z0-9])(?:account|acct?|a/c|iban|id|identity|passport|licen[cs]e|permit|registration|phone"
     r"|telephone|tel|cell|mobile|whatsapp|wallet|hisab|hawiya|jinsiya|talifun|telefon"
-    r"|(?:ال|ب|ل)?(?:حساب|هاتف|موبايل|تلفون|جوال|محفظة|هوية|جنسية|جواز)(?:ي|تي|نا|ه)?"
+    r"|(?:رقم\s{1,3})?(?:ال|ب|ل)?(?:حساب|هاتف|موبايل|تلفون|جوال|محفظة|هوية|جنسية|جواز)(?:ي|تي|نا|ه)?(?:\s{1,3}(?:ال)?(?:بنكي|مصرفي))?"
     r"|(?:ال)?(?:هويتي|جنسيتي|محفظتي)"
     r"|رقم(?:(?:ي|نا)|\s{1,3}(?:ال)?(?:وطني|قومي|بنكي|مصرفي)))"
     rf"{_FILLER}$",
     flags=re.IGNORECASE,
 )
+# "رقم الحساب بالجنيه ..." names a number a few words before its digits.
+_ARABIC_NUMBER_BEFORE_RE = re.compile(r"رقم[^\d.؟?!\n]{0,40}$")
 _SAYS_NUMBER_RE = re.compile(r"number|\bno\b|رقم", flags=re.IGNORECASE)
 _NEIGHBOUR_CHARS = 96
 
@@ -175,14 +180,26 @@ def _is_money(text: str, start: int, end: int) -> bool:
     label = _IDENTITY_BEFORE_RE.search(before)
     after = _CURRENCY_AFTER_RE.match(text, end)
     is_beside_currency = after is not None or _CURRENCY_BEFORE_RE.search(before) is not None
+    is_round = number.endswith("000")
+    if label:
+        # "Into my account 2 500 000 SSP" states an amount. "Phone 921234000 SSP" does not.
+        return (
+            is_beside_currency
+            and is_round
+            and " " in number
+            and _SAYS_NUMBER_RE.search(label[0]) is None
+        )
     has_cents = after is not None and after[0].startswith(".")
-    if is_beside_currency and (has_cents or number.endswith("000")):
-        return label is None or _SAYS_NUMBER_RE.search(label[0]) is None
-    if label or " " not in number:
-        return False
-    return _is_spaced_thousands(number) or (
-        is_beside_currency and not (after and _NEXT_FIGURE_RE.match(text, after.end()))
-    )
+    follows_number_word = _ARABIC_NUMBER_BEFORE_RE.search(before) is not None
+    if " " not in number:
+        return is_beside_currency and (has_cents or is_round) and not follows_number_word
+    if is_beside_currency:
+        return (
+            is_round
+            or _is_spaced_thousands(number)
+            or not (after and _NEXT_FIGURE_RE.match(text, after.end()))
+        )
+    return _is_spaced_thousands(number) and not follows_number_word
 
 
 def redact_pii(text: str) -> RedactionResult:

@@ -229,23 +229,23 @@ _FOREIGN_TAX_AUTHORITY_RE = re.compile(
 _OTHER_COUNTRY = (
     r"(?:kenya|uganda|tanzania|rwanda|burundi|ethiopia|eritrea|somalia|egypt|nigeria|congo"
     r"|canada|australia|germany|france|turkey|libya|djibouti|ghana|lebanon|south\s+africa|saudi\s+arabia"
-    r"|north(?:ern)?\s+sudan|the\s+(?:us|usa|uk|uae|united\s+\w+)|america|england|dubai|china|india)"
+    r"|north(?:ern)?\s+sudan|the\s+(?:us|usa|uk|uae|united\s+(?!nations)\w+)|america|england|dubai|china|india)"
 )
 _OTHER_COUNTRY_TAX_RE = re.compile(
     r"\b(?:(?:import|export|customs|excise|income|withholding)\s+)?"
     r"(?:tax(?:es)?|vat|paye|excise|duty|duties|customs|rates?|returns?|tin|tcc)(?:\s+(?:brackets?|bands?|rates?|rules?))?"
     rf"(?:\s+(?:is\s+charged\s+)?(?:on|for)\s+(?:(?:an?|the)\s+)?\w+)?\s+in\s+{_OTHER_COUNTRY}\b"
     rf"|\btax(?:es)?\b[^,.;?!]{{0,40}}\bpay\s+in\s+{_OTHER_COUNTRY}\b"
-    rf"|\b{_OTHER_COUNTRY}(?:['’]s)?\s+(?:income\s+|sales\s+|corporate\s+)?(?:tax(?:es)?|vat|paye|dut(?:y|ies))\b"
+    rf"|(?<!from )\b{_OTHER_COUNTRY}(?:['’]s)?\s+(?:income\s+|sales\s+|corporate\s+)?(?:tax(?:es)?|vat|paye|dut(?:y|ies))\b"
     r"|\b(?:kenyan|ugandan|tanzanian|rwandan|ethiopian|egyptian)\s+(?:\w+\s+)?(?:tax(?:es)?|vat|paye)\b"
     r"|(?:ضريب|ضرائب|الضرائب|الجمارك|جمارك|رسوم)\S*(?:\s+\S+){0,3}\s+في\s+"
     r"(?:كينيا|[أا]وغندا|مصر|تنزانيا|رواندا|[إا]ثيوبيا|السودان\s+الشمالي|شمال\s+السودان)"
-    rf"|\b(?:dariba|gamarik)\b.{{0,20}}\b(?:fi|ta)\s+{_OTHER_COUNTRY}\b"
+    rf"|\b(?:dariba\b.{{0,20}}\b(?:fi|ta)|gamarik\b.{{0,20}}\bfi)\s+{_OTHER_COUNTRY}\b"
 )
 _HAS_A_SOUTH_SUDAN_SIDE_RE = re.compile(
-    r"\bsouth\s+sudan|\bssra\b|\bnra\b|\bjuba\b|\bhere\b|\b(?:im|ex)port|\bcustoms\b|\bgoods\b"
-    r"|\bcredit\b|\bdeduct|\bwithh[eo]ld|\btreat(?:y|ies)\b|\bdouble\b|\bpaid\b|\bhini\b"
-    r"|جنوب\s+السودان|جوبا|استيراد|هنا"
+    r"\bsouth\s+sudan|\bssra\b|\bnra\b|\b(?:juba|nimule|kaya|yei|wau|malakal|bor|torit|yambio|rumbek|aweil|bentiu|kuajok|renk)\b|\bborder\b|\bhere\b(?!\s+in\b)|\b(?:im|ex)port|\bcustoms\b|\bgoods\b"
+    r"|\bcredit\b|\b(?:i|we)\s+(?:deduct|withhold)\b|\bwithheld\b|\btreat(?:y|ies)\b|\bdouble\b|\bpaid\b|\bhini\b"
+    r"|جنوب\s+السودان|جوبا|نيمولي|كايا|واو|ملكال|ياي|استيراد|هنا"
 )
 # An unexpected message that offers a prize, or asks for a code or money, is checked as a scam.
 _SUSPICIOUS_MESSAGE_RE = re.compile(
@@ -255,21 +255,25 @@ _SUSPICIOUS_MESSAGE_RE = re.compile(
 )
 # The person's own request for a new code. Words that report what somebody else said keep the warning.
 _CODE_NEVER_CAME_RE = re.compile(
-    r"^(?:(?:hello|hi|please|sorry)[\s,.!]+)?(?:i|(?:(?:my|the)\s+)?(?:otp|code|sms|message))\b[^:]{0,30}"
-    r"\b(?:not|never|\w+n't)\s+(?:yet\s+)?(?:get|got|receiv\w+|arriv\w+|come|came)\b"
-    r"(?!.*(?::|\b(?:sa(?:y|ys|id|ying)|tells?|told|ask(?:s|ed|ing)?|wants?|call(?:s|ed|er)?|texted|from"
+    r"^(?:(?:hello|hi|please|sorry)[\s,.!]+)?"
+    r"(?:i\b[^:]{0,30}\b(?:not|never|\w+n't)\s+(?:yet\s+)?(?:get|got|receiv\w+)\s+(?:\w+\s+){0,2}?(?:otp|code|sms|message)\b"
+    r"|(?:(?:my|the)\s+)?(?:otp|code|sms|message)\b[^:]{0,30}"
+    r"\b(?:not|never|\w+n't)\s+(?:yet\s+)?(?:get|got|receiv\w+|arriv\w+|come|came)\b)"
+    r"(?!.*(?::|\b(?:sa(?:y|ys|id|ying)|tells?|told|ask(?:s|ed|ing)?|wants?|needs|call(?:s|ed|er)?|texted|from"
     r"|us|your)\b))"
 )
 # "My shop is called Prize Traders", "I emailed my return" and "where do I click" are the person's
 # own words about themselves, not about a message they received.
 _NOT_A_RECEIVED_MESSAGE_RE = re.compile(
     r"\b(?:compan(?:y|ies)|shop|store|business|firm|lottery|enterprise|organi[sz]ation|ngo|hotel"
-    r"|school|restaurant|app|website)\s+(?:is\s+|was\s+)?called\b"
-    r"|\bi\s+(?:have\s+)?(?:texted|emailed)\b(?!.*\b(?:they|he|she|someone|ask\w*|wants?)\b)|\bwhere\s+(?:do|can|should)\s+i\s+click\b"
+    r"|school|restaurant|app|website)\s+(?:is|was)\s+called\b"
+    r"|\b(?:my|our)\s+(?:company|shop|store|business|firm|enterprise|organi[sz]ation|ngo|hotel|school|restaurant)"
+    r"\s+called\b"
+    r"|\bi\s+(?:have\s+)?emailed\s+my\b"
 )
 # "What is the official SSRA phone number?" wants the contact details, not a check of a sender.
 _ASKS_FOR_A_CONTACT_RE = re.compile(
-    r"^\W*(?:what|which|where|how|is\s+there|do\s+you\s+have|give\s+me|tell\s+me)\b(?!.*\b(?:this|that)\b)"
+    r"^\W*(?:what|which|where|how|is\s+there|do\s+you\s+have|give\s+me|tell\s+me)\b(?!.*\b(?:this|that|man|woman|person|someone|somebody|people|officers?|collectors?|agents?|callers?)\b)"
 )
 _SCAM_REPORT_PHRASES: tuple[str, ...] = (
     "report a scam",
@@ -942,19 +946,12 @@ _TOPICS_OUTSIDE_CUSTOMS_RE = re.compile(
 _HS_CODE_TOPIC_RE = re.compile(rf"{_CUSTOMS_TOPIC}|{_EXCISE_TOPIC}", re.IGNORECASE)
 # A figure belongs to the last calculator when it stands alone or beside a word for the same thing.
 _PAYE_FIGURE_RE = re.compile(
-    rf"{_PAYE_TOPIC}|\b(?:earn\w*|employee\w*|employer|income|gross|net|pay(?:s|ing)?\s+me|(?:am|get|gets)\s+paid)\b"
+    rf"{_PAYE_TOPIC}|\b(?:earn\w*|employee\w*|employer|gross|net|(?:am|get|gets)\s+paid)\b"
     r"|موظف|مرتب|دخلي|أجري|[أا]تقاضى",
     re.IGNORECASE,
 )
 _WHT_FIGURE_RE = re.compile(
     rf"{_WHT_TOPIC}|\b(?:payments?|invoices?|contracts?|contractors?|suppliers?)\b",
-    re.IGNORECASE,
-)
-# "What about my wife, she makes 800,000" compares another salary with the last one.
-_OTHER_SALARY_RE = re.compile(
-    r"\b(?:what|how)\s+(?:if|about)\b.*\b(?:he|she|they|wife|husband|brother|sister|son|daughter|friend"
-    r"|colleague|boss|manager|teacher|nurse|doctor|driver|guard|cleaner|cook|officer|raise|promotion)\b"
-    r"|ماذا\s+(?:لو|عن).*(?:زميل|زوج|أخ|صديق|مدير|معلم)",
     re.IGNORECASE,
 )
 _WORD_RE = re.compile(r"[^\W\d_]+(?:['’][^\W\d_]+)?")
@@ -976,8 +973,9 @@ _WORDS_AROUND_A_FIGURE = frozenset(
 )
 # Each calculator also accepts the words that people put beside its own figure.
 _SALARY_WORDS = frozenset(
-    "after basic before get gets got makes paid pay paying pays receive receives staff tax taxes worker "
-    "workers akhud gi istalim ligo murattab ratib أستلم استلم".split()
+    "after basic before income he she they wife husband brother sister son daughter friend colleague boss manager "
+    "teacher nurse doctor driver guard cleaner cook officer raise promotion get gets got makes paid pay paying pays receive receives staff tax taxes worker "
+    "workers akhud gi istalim ligo murattab ratib أستلم استلم زميلي لزميلي زميلتي لزميلتي زوجتي زوجي أخي أختي صديقي مديري".split()
 )
 _PAYMENT_WORDS = frozenset(
     "bill charge charged cost costs fee goods paid pay paying pays price rent services worth "
@@ -1135,11 +1133,7 @@ def _resolve_multiturn_followup(
     if (
         (asked_for or prior_intent) in ("PAYE", IntentName.CALCULATE_PAYE.value)
         and reading.mentions_money
-        and (
-            _is_only_a_figure(own_words, _SALARY_WORDS)
-            or _PAYE_FIGURE_RE.search(lower)
-            or _OTHER_SALARY_RE.search(lower)
-        )
+        and (_is_only_a_figure(own_words, _SALARY_WORDS) or _PAYE_FIGURE_RE.search(lower))
         and not has_wht_cat
         and not _TOPICS_OUTSIDE_PAYE_RE.search(lower)
     ):

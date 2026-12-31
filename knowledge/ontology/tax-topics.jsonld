@@ -323,7 +323,12 @@
       },
       "evidencedBy": [
         "Part-I-Sec-2-Official-Support-And-Verification-Tools"
-      ]
+      ],
+      "specificLabel": {
+        "en": [
+          "verify supplier registered"
+        ]
+      }
     },
     {
       "id": "ssra:return-filing",
@@ -404,7 +409,8 @@
         "en": [
           "cash-free collection",
           "SSRA block account",
-          "Treasury Single Account"
+          "Treasury Single Account",
+          "official payment portal"
         ]
       },
       "hiddenLabel": {

@@ -1,8 +1,8 @@
 {
   "approval_state": "PUBLISHED",
   "approved_by": "SSRA Legal & Policy Directorate (Seed Baseline \u2014 Subject to OQ-009 Sign-off)",
-  "attestation_hmac_sha256": "307ddadfa69aec4e887ffbdc7ba160fa8d28731b4f1649cbf3fd07266ff599db",
-  "checksum_sha256": "1de058a96f20479dbb70e00bc496fc9952ad1d6bee6206353f3fb0e0ef485dcc",
+  "attestation_hmac_sha256": "48933e6c410da9154773b4d487189dde6892de07dfe4e625d61459008b3e6cca",
+  "checksum_sha256": "5acb5f862fde1b378bf4b1425546490bf7d932eb11821c25a9189a612ac782d9",
   "counts": {
     "chunks": 35,
     "official_pdfs": 40,
@@ -23,7 +23,7 @@
   "files_sha256": {
     "ai/termbase/glossary.yaml": "39e744103e353398834c462e0d3e7a6cafb99292d88e388ab674e8c2a0909ee8",
     "knowledge/corpus/seed-documents.json": "db0df765912a03900bdc0f31a3b50c522775c110328d9302c30f6de0d0e4093c",
-    "knowledge/ontology/tax-topics.jsonld": "4f955a9b311d83ac64f7cdb5c47fabdb9495fad87eb656be87e874962b086d76",
+    "knowledge/ontology/tax-topics.jsonld": "39f67523db9059543a31a2ee8090bd5c87caf92c194630f9a4db9eb51816abb5",
     "knowledge/sources.yaml": "5c4ff999488ca434b436fa38f4d741acfa2a110efced17283dba00c0b6fbee12"
   },
   "locales_covered": [

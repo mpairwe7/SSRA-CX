@@ -54,7 +54,7 @@ _ACCOUNT_ID_RE = re.compile(
 _RECEIVED_FROM = r"\b(?:sms|texts?|messages?|msg|whatsapp|calls?|emails?|notifications?)(?:\s+\w+){0,3}?\s+from\b"
 # Any word for a message or a call. Its sender name and number can be forged.
 _RECEIVED_RE = re.compile(
-    r"\b(?:sms|text(?:s|ed)?|messag(?:es?|ed)|msg|whatsapp|call(?:s|ed|er)?|phoned|emails?|emailed"
+    r"\b(?:sms|text(?:s|ed)?|messag(?:es?|ed)|msg|whatsapp|call(?:s|ed|er)?|phoned|rang|emails?|emailed"
     r"|letters?|notifications?|received|got|contacted|click|risala)\b|رسال[ةه]|اتصل|اتصال|مكالمة",
     re.IGNORECASE,
 )
@@ -63,6 +63,9 @@ _OFFICIAL_CONTACT_RE = re.compile(
     r"\bofficial\s+(?:(?:ssra|nra)\s+)?(?:e-?mail|phone|call\s+cent(?:re|er)|whatsapp|sms|text)"
     r"(?:\s+(?:address|number|line|id|sender))?\b(?!\s+from\b)",
     re.IGNORECASE,
+)
+_REPORTS_A_MESSAGE_RE = re.compile(
+    r"\b(?:this|from|sent|came|told|tells?|sa(?:y|ys|id|ying)|ask\w*|wants?|me|my)\b", re.IGNORECASE
 )
 _SENDER_CUE_RE = re.compile(
     rf"(?:\bsender\b(?:\s+(?:id|name|number)\b)*|{_RECEIVED_FROM})"
@@ -174,7 +177,9 @@ def find_channel_candidates(text: str) -> ChannelCandidates:
     has_contact |= take(_PHONE_OR_ACCOUNT_RE)
     take(_ACCOUNT_ID_RE)
 
-    if _RECEIVED_RE.search(_OFFICIAL_CONTACT_RE.sub(" ", remaining)):
+    if not _REPORTS_A_MESSAGE_RE.search(remaining):
+        remaining = _OFFICIAL_CONTACT_RE.sub(" ; ", remaining)
+    if _RECEIVED_RE.search(remaining):
         has_contact = True
         found.append(UNVERIFIED_CONTACT)
     names = _sender_names(remaining)
