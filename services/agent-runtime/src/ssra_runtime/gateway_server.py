@@ -136,7 +136,7 @@ def _json_object(parent: dict[str, Any], field: str) -> dict[str, Any]:
 def _is_internal_gateway_authorized(authorization: str | None) -> bool:
     expected = _read_env_or_file("SSRA_GATEWAY_INTERNAL_TOKEN", "SSRA_GATEWAY_INTERNAL_TOKEN_FILE")
     if not expected:
-        return is_reference_mode()
+        return not identity_tokens_required()
     raw_auth = (authorization or "").strip()
     provided = raw_auth[7:].strip() if raw_auth.lower().startswith("bearer ") else ""
     return bool(provided) and hmac.compare_digest(

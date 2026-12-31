@@ -55,7 +55,7 @@ No other option is on record.
 - Outside reference mode, only the gateway signs tokens for tools. The runtime does not start with tools in its own process, and it does not get the signing secret.
 - For each tool call, the runtime shows the gateway two proofs: the internal token, which says that the runtime calls, and the identity token of the taxpayer in `X-SSRA-Identity-Token`. The gateway checks the identity token again with its own copy of the public keys. Then it signs a token for this one tool (RFC 8693). The token names the taxpayer in `sub` and the runtime in `act`.
 - The gateway refuses a call that states a level or a taxpayer in a header. Without an identity token the call is anonymous.
-- A call without the internal token gets 401, also for a public tool.
+- A call without the internal token gets 401, also for a public tool and also when the gateway itself has no internal token set.
 - In production, the gateway answers only over TLS 1.3 and only to a client with a certificate of the internal authority. The runtime, Prometheus and the health check have one. The certificates last 24 hours. The runtime uses a replaced certificate for its next new connection. The gateway notices it at a new connection and shows it from the one after. A replaced authority is taken over in the same way, without a restart.
 - The gateway still runs the tool servers itself. Which gateway product SSRA uses is `OQ-021`.
 - Reference mode without a key file still runs the tools inside the runtime.

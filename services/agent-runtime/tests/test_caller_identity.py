@@ -224,7 +224,7 @@ def test_outside_reference_mode_nobody_is_known_without_a_key_file() -> None:
                 subject_ref=subject,
                 header_subject=None,
             )
-        assert refused.value.reason_code == "NO_TOKEN" if subject else "NO_VERIFIER"
+        assert refused.value.reason_code == ("NO_TOKEN" if subject else "NO_VERIFIER")
 
 
 def test_only_reference_mode_without_a_key_file_trusts_the_request(

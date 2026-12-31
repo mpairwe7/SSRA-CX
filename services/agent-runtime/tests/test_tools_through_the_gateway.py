@@ -251,3 +251,17 @@ def test_the_gateway_process_does_not_start_the_runtime_app() -> None:
         [sys.executable, "-c", code], capture_output=True, text=True, check=True
     )
     assert run.stdout.strip().splitlines()[-1] == "False"
+
+
+@pytest.mark.parametrize("is_signed_in", [False, True])
+def test_a_gateway_that_knows_no_service_serves_nobody(
+    issuer: SyntheticIssuer,
+    link: _ToGateway,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    is_signed_in: bool,
+) -> None:
+    monkeypatch.delenv("SSRA_GATEWAY_INTERNAL_TOKEN")
+    proof = {"X-SSRA-Identity-Token": issuer.token(sub=OWNER)} if is_signed_in else {}
+    assert _call(link, proof).status_code == 401
+    assert [(e.payload or {})["reason_code"] for e in refusals(tmp_path)] == ["UNKNOWN_SERVICE"]

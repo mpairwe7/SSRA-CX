@@ -27,6 +27,19 @@ from ssra_runtime.gateway_tls import server_config, server_context
 from ssra_runtime.tools import GovernedMcpGatewayClient
 from ssra_runtime.tools.llm_client import GovernedLlmClient
 
+# Python 3.13 and later refuse a certificate that does not say what its key is for.
+_KEY_USAGES = (
+    "digital_signature",
+    "content_commitment",
+    "key_encipherment",
+    "data_encipherment",
+    "key_agreement",
+    "key_cert_sign",
+    "crl_sign",
+    "encipher_only",
+    "decipher_only",
+)
+
 
 class Authority:
     """A certificate authority that exists only in this test."""
@@ -40,6 +53,10 @@ class Authority:
         self, subject: x509.Name, key: ec.EllipticCurvePrivateKey, *, is_ca: bool
     ) -> x509.Certificate:
         now = utc_now()
+        usage = dict.fromkeys(_KEY_USAGES, False) | (
+            {"key_cert_sign": True, "crl_sign": True} if is_ca else {"digital_signature": True}
+        )
+        issuer = x509.AuthorityKeyIdentifier.from_issuer_public_key(self._key.public_key())
         return (
             x509.CertificateBuilder()
             .subject_name(subject)
@@ -50,6 +67,9 @@ class Authority:
             .not_valid_after(now + timedelta(hours=1))
             .add_extension(x509.SubjectAlternativeName([x509.DNSName("localhost")]), critical=False)
             .add_extension(x509.BasicConstraints(ca=is_ca, path_length=None), critical=True)
+            .add_extension(x509.KeyUsage(**usage), critical=True)
+            .add_extension(x509.SubjectKeyIdentifier.from_public_key(key.public_key()), False)
+            .add_extension(issuer, critical=False)
             .sign(self._key, hashes.SHA256())
         )
 
