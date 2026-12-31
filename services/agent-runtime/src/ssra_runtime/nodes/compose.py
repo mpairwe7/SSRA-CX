@@ -82,12 +82,8 @@ def _ask_for_amount(slots: dict[str, Any], capabilities: ChannelCapabilities) ->
         ],
         citations=[],
         numbers=[],
-        ui_component=GenerativeUIComponent(
-            name=GenerativeUIComponentName.CALCULATOR_FORM,
-            props={"calculator_type": calculator},
-        )
-        if capabilities.rich_ui
-        else None,
+        # The calculator card shows a result. No registered card asks for an amount.
+        ui_component=None,
         is_estimate=False,
         abstained=True,
     )

@@ -518,6 +518,22 @@ def test_a_flood_of_new_senders_does_not_reset_a_blocked_one(
     assert _inbound(client, "b9", "hello", "blocked").status_code == 429
 
 
+def test_when_every_tracked_sender_is_blocked_a_new_one_waits(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr("ssra_channel_gateway.main.MAX_TRACKED_SENDERS", 2)
+    client = AsgiTestClient(
+        create_channel_gateway_app(max_requests_per_sender=1, rate_limit_window_seconds=1.0)
+    )
+    assert _inbound(client, "a1", "hello", "first").status_code == 200
+    assert _inbound(client, "b1", "hello", "second").status_code == 200
+    assert _inbound(client, "c1", "hello", "third").status_code == 429
+    assert _inbound(client, "a2", "hello", "first").status_code == 429
+    assert _inbound(client, "c2", "STOP", "third").json()["consent_action"] == "OPTED_OUT"
+    time.sleep(1.05)
+    assert _inbound(client, "d1", "hello", "fourth").status_code == 200
+
+
 def test_half_a_surrogate_pair_is_a_client_error() -> None:
     client = AsgiTestClient(create_channel_gateway_app())
     body = {"message_id": "s1", "channel": "sms", "sender_ref": "\ud83d", "text": "hello"}

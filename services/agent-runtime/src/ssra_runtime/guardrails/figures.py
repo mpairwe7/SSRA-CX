@@ -9,7 +9,7 @@ from __future__ import annotations
 import re
 import unicodedata
 
-_SEPARATORS = str.maketrans("٠١٢٣٤٥٦٧٨٩٬٫", "0123456789,.")
+_SEPARATORS = str.maketrans("٬٫", ",.")
 
 _ENGLISH_NUMBER_WORDS = (
     "zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen"
@@ -73,9 +73,8 @@ def _unit_name(written: str) -> str:
 def _value(match: re.Match[str]) -> str:
     if match["word"]:
         return match["word"]
-    numeral = match["numeral"].replace(",", "")
-    if "." in numeral:
-        numeral = numeral.rstrip("0").rstrip(".")
+    whole, dot, fraction = match["numeral"].replace(",", "").partition(".")
+    numeral = (whole.lstrip("0") or "0") + (dot + fraction).rstrip("0").rstrip(".")
     return f"{numeral} {match['scale']}" if match["scale"] else numeral
 
 
@@ -83,6 +82,7 @@ def figures_in(text: str) -> list[tuple[str, str | None]]:
     """Return each figure as (value, unit), where the unit is PERCENT, SSP, USD, DAY, MONTH or None."""
     visible = "".join(ch for ch in text if unicodedata.category(ch) != "Cf")
     clean = unicodedata.normalize("NFKC", visible.translate(_SEPARATORS)).lower()
+    clean = "".join(str(unicodedata.decimal(ch)) if ch.isdecimal() else ch for ch in clean)
     found: list[tuple[str, str | None]] = []
     for match in _FIGURE_RE.finditer(clean):
         written = match["unit"]

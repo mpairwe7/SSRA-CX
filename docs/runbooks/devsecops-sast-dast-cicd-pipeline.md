@@ -32,7 +32,7 @@ Execute and verify the 6-stage DevSecOps CI/CD security pipeline locally and in 
 
 ## Verifying a Published Image Signature (issue #211, interim for OQ-018)
 
-`docker-publish` signs every pushed digest keylessly. To check one by hand (cosign `v2.6.6`):
+`docker-publish` signs every pushed digest keylessly. It runs only in `mpairwe7/SSRA-CX`, which is the signing identity below. In the `landwind22` copy only its pull-request builds run. To check one by hand (cosign `v2.6.6`):
 
 ```bash
 cosign verify "docker.io/<user>/ssra-cx@sha256:<digest>" \

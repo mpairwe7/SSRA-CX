@@ -279,6 +279,23 @@ def test_hosted_model_is_used_and_charged_when_the_operator_opts_in(
     assert gateway.get("/healthz").json()["daily_spend_usd"] == pytest.approx(0.000042)
 
 
+def test_a_failed_section_does_not_hide_what_the_others_cost(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("SSRA_DECISION_UPSTREAM_URL", "https://api.typesafe.ai/v1")
+    monkeypatch.setenv("SSRA_DECISION_ALLOW_HOSTED", "1")
+    monkeypatch.setenv("SSRA_DECISION_UPSTREAM_API_KEY", "synthetic-key")
+
+    def judge(section: str) -> Answers:
+        # The vendor bills this reply too, although it cannot be used.
+        return {"relevant": 0.9} if section == "Broken" else _yes(section)
+
+    gateway = _gateway(FakeJev(judge))
+    resp = gateway.post(ROUTE, json=_body("Broken", "Section", "Section"), headers=T0)
+    assert resp.status_code == 502
+    assert gateway.get("/healthz").json()["daily_spend_usd"] == pytest.approx(3 * 0.000042)
+
+
 @pytest.mark.parametrize(
     "jev",
     [
@@ -476,6 +493,26 @@ def test_only_anonymous_english_questions_are_sent(monkeypatch: pytest.MonkeyPat
     assert jev.requests
 
 
+def test_a_thread_that_was_ever_bound_stays_out_after_its_binding_is_evicted(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr("ssra_runtime.graphs.conversation.MAX_TRACKED_RUNTIME_THREADS", 1)
+    jev = FakeJev()
+    _client_through(_gateway(jev), monkeypatch, "enforce")
+    runtime = SSRAConversationRuntime()
+    bound = make_conversation_event(QUESTION)
+    for event in (bound, make_conversation_event(QUESTION)):
+        runtime.run_turn(
+            event, auth_level=AuthLevel.T1_TIN_BOUND, subject_ref=f"sub_taxpayer_{event.id}"
+        )
+    runtime.run_turn(bound)
+    assert jev.requests == []
+
+    # Another question, because the answer to the first one is now in the public cache.
+    runtime.run_turn(make_conversation_event("How do I register for a TIN?"))
+    assert jev.requests
+
+
 @pytest.mark.parametrize("mode", ["shadow", "enforce"])
 def test_the_runtime_keeps_a_question_with_a_long_number(
     monkeypatch: pytest.MonkeyPatch, mode: str
@@ -524,6 +561,26 @@ def test_verdict_removes_and_promotes_but_never_adds() -> None:
         ),
     )
     assert [c["id"] for c in result.chunks] == ["b", "a"]
+
+
+def test_an_answering_section_is_promoted_from_below_the_cut() -> None:
+    chunks = [
+        _chunk("a", "PAYE filing deadline overview for PAYE filing"),
+        _chunk("b", "PAYE filing deadline notes for employers"),
+        _chunk("c", "PAYE filing deadline details on forms"),
+        _chunk("d", "Employers send the monthly return by day 15"),
+    ]
+
+    def ids(verdict: ed.EvidenceVerdict) -> list[str]:
+        result = postprocess_retrieved_chunks_with_diagnostics(
+            chunks, query="PAYE filing deadline", locale="en", top_k=3, judge=lambda _q, _c: verdict
+        )
+        return [c["id"] for c in result.chunks]
+
+    before = ids(ed.EvidenceVerdict())
+    assert len(before) == 3
+    assert "d" not in before
+    assert ids(ed.EvidenceVerdict(answering=frozenset({"d"}))) == ["d", *before[:2]]
 
 
 def test_the_judge_sees_only_sections_that_passed_the_fixed_filters() -> None:

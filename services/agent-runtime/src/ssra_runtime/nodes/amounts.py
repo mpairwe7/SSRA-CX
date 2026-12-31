@@ -56,7 +56,9 @@ _CIF_AFTER_RE = re.compile(r"\s*(?:\(\s*)?cif\b")
 # A number is either 3-digit groups split by single spaces, or one unbroken run of digits and
 # the punctuation people join digits with.
 _NUMBER_RE = re.compile(
-    r"\d{1,3}(?: \d{3})+(?:\.\d+)?(?![\d,'’/:]|\.\d| \d)|\d(?:[\d.,'’_،⁄/:+–—-]*\d)?"
+    r"\d{1,3}(?: \d{3})+(?:\.\d+)?(?![\d,'’/:]|\.\d| \d)"
+    # ".5 million" starts with its decimal point. In "SSP.500" and "sec.5" the point is punctuation.
+    r"|(?:(?<![\w.)])\.(?=\d))?\d(?:[\d.,'’_،⁄/:+–—-]*\d)?"
 )
 _EXACT_RE = re.compile(
     r"(?:(?:0|[1-9]\d*)|[1-9]\d{0,2}(?:,\d{3})+|[1-9]\d{0,2}(?: \d{3})+)(?:\.\d+)?"
@@ -165,7 +167,8 @@ def _currency_in(match: re.Match[str] | None) -> Currency | None:
 
 def _to_decimal_string(token: str, scale: int) -> str | None:
     """Return the exact value of a well-formed number, or None when it cannot be read exactly."""
-    if _EXACT_RE.fullmatch(token) is None or len(token) > _MAX_DIGITS * 2:
+    token = f"0{token}" if token.startswith(".") else token
+    if _EXACT_RE.fullmatch(token) is None or sum(map(str.isdigit, token)) > _MAX_DIGITS:
         return None
     fraction = token.partition(".")[2]
     # "250.000" is 250 to some writers and 250000 to others. Money has at most two decimals.
@@ -258,8 +261,11 @@ def _read_number(text: str, match: re.Match[str], currency_free_from: int) -> _N
     )
 
 
-def _is_not_money(number: _Number, before: str, after: str) -> bool:
-    """Tell years, dates, reference numbers and small counts from an amount with no currency."""
+def _is_not_money(number: _Number, before: str, after: str, *, answers_request: bool) -> bool:
+    """Tell years, dates, reference numbers and small counts from an amount with no currency.
+
+    In a bare reply to our own request for an amount, "500" and "2000" are amounts.
+    """
     digits = sum(ch.isdigit() for ch in number.token)
     well_formed = _to_decimal_string(number.token, 1) is not None
     whole_digits = sum(ch.isdigit() for ch in number.token.partition(".")[0])
@@ -269,8 +275,13 @@ def _is_not_money(number: _Number, before: str, after: str) -> bool:
         or (before[-1:] == "+" and digits >= 9)
         or _REFERENCE_BEFORE_RE.search(before) is not None
         or _DATE_OR_TIME_RE.fullmatch(number.token) is not None
-        or _YEAR_RE.fullmatch(number.token) is not None
-        or (whole_digits < 4 if well_formed else digits < 5)
+        or (
+            not answers_request
+            and (
+                _YEAR_RE.fullmatch(number.token) is not None
+                or (whole_digits < 4 if well_formed else digits < 5)
+            )
+        )
     ) and not (_ARITHMETIC_AFTER_RE.match(after) or _EXPONENT_RE.match(after))
 
 
@@ -298,8 +309,11 @@ def _is_ambiguous(number: _Number, text: str, before: str, after: str) -> bool:
     )
 
 
-def read_amounts(raw_text: str) -> AmountReading:
-    """Read every money amount stated in *raw_text*."""
+def read_amounts(raw_text: str, *, answers_request: bool = False) -> AmountReading:
+    """Read every money amount stated in *raw_text*.
+
+    Set *answers_request* when the text is only a figure that we asked for in the turn before.
+    """
     text = fold_amount_text(raw_text)
     if len(text) > _MAX_TEXT_CHARS or len(_NUMBER_RE.findall(text)) > _MAX_NUMBERS:
         return AmountReading(unreadable=True)
@@ -327,7 +341,9 @@ def read_amounts(raw_text: str) -> AmountReading:
         span_end = number.span[1]
         is_cif = bool(_CIF_BEFORE_RE.search(before) or _CIF_AFTER_RE.match(text, span_end))
         is_labelled = number.currency is not None or is_cif or number.scale_match is not None
-        if not is_labelled and _is_not_money(number, before, after):
+        if not is_labelled and _is_not_money(
+            number, before, after, answers_request=answers_request
+        ):
             continue
 
         currency_free_from = span_end

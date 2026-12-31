@@ -165,6 +165,30 @@ test("a tab with an answer in flight keeps it when another tab saves", async ({ 
   expect((await stored(page)).titles).toEqual(["synthetic-scenario:slow", "Question from the other tab"]);
 });
 
+test("a conversation deleted in one tab stays deleted when another tab's answer arrives", async ({ page, context }) => {
+  await page.goto("/en");
+  await ask(page, "Question to delete");
+  const other = await context.newPage();
+  await other.goto("/en");
+  await expect(railOf(other)).toContainText("Question to delete");
+  await composerOf(page).fill("synthetic-scenario:slow");
+  await composerOf(page).press("Enter");
+  await expect(pendingOf(page)).toBeVisible();
+  const answered = page.waitForResponse("**/api/turns");
+
+  await openPrivacySettings(other);
+  await other.locator("#purge-local-btn").click();
+  await other.locator("#confirm-modal-backdrop").getByRole("button", { name: /delete/i }).click();
+  await expect(railOf(other)).not.toContainText("Question to delete");
+  await expect(pendingOf(page)).toHaveCount(0);
+
+  await answered;
+  await nextTheme(page);
+  await nextTheme(other);
+  await expect(railOf(other)).not.toContainText("Question to delete");
+  expect((await stored(page)).titles).toEqual([]);
+});
+
 test("signing out clears the chat, the draft, the files and the answer in flight", async ({ page }) => {
   await registerAndOpenChat(page);
   await ask(page, "Private question one");

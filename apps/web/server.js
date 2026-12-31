@@ -2127,9 +2127,10 @@ function renderPwaShellHtml(locale, nonce) {
         try {
           saved = JSON.parse(raw || "null");
         } catch {}
-        if (!saved || !Array.isArray(saved.conversations)) return { saveHistory: null, conversations: [] };
+        if (!saved || !Array.isArray(saved.conversations)) return { saveHistory: null, conversations: [], deletedIds: [] };
         return {
           saveHistory: saved.saveHistory !== false,
+          deletedIds: Array.isArray(saved.deletedIds) ? saved.deletedIds.filter((id) => typeof id === "string") : [],
           conversations: saved.conversations.filter((c) => c?.id && !c.isAuthenticated).map(storableConversation),
         };
       }
@@ -2137,6 +2138,14 @@ function renderPwaShellHtml(locale, nonce) {
       let syncedRaw;
       let syncedSaveHistory = state.saveHistory;
       let syncedVersions = new Map();
+      // The random ids of deleted conversations, oldest first. An answer that is still loading in
+      // another tab must not bring its conversation back.
+      const MAX_DELETED_IDS = 200;
+      const deletedIds = new Set();
+      function deleteConversations(ids) {
+        for (const id of ids) deletedIds.add(id);
+        state.conversations = state.conversations.filter((c) => !deletedIds.has(c.id));
+      }
       function rememberStoredChats(raw, { saveHistory, conversations }) {
         syncedRaw = raw;
         syncedSaveHistory = saveHistory ?? syncedSaveHistory;
@@ -2155,10 +2164,12 @@ function renderPwaShellHtml(locale, nonce) {
         if (stored.saveHistory !== null && stored.saveHistory !== syncedSaveHistory) {
           state.saveHistory = stored.saveHistory;
         }
-        const unseen = new Map(stored.conversations.map((c) => [c.id, c]));
+        for (const id of stored.deletedIds) deletedIds.add(id);
+        const unseen = new Map(stored.conversations.filter((c) => !deletedIds.has(c.id)).map((c) => [c.id, c]));
         const kept = state.conversations.filter((mine) => {
           const theirs = unseen.get(mine.id);
           unseen.delete(mine.id);
+          if (deletedIds.has(mine.id)) return false;
           if ((mine.turns || []).some((t) => t.meta?.kind === "pending")) return true;
           if (!theirs) {
             // With saving off the store is empty, which says nothing about deletions.
@@ -2203,6 +2214,7 @@ function renderPwaShellHtml(locale, nonce) {
             autoNarrate: state.autoNarrate,
             saveHistory,
             conversations,
+            deletedIds: [...deletedIds].slice(-MAX_DELETED_IDS),
           });
           localStorage.setItem(STORAGE_KEY, raw);
           rememberStoredChats(raw, { saveHistory, conversations });
@@ -2212,7 +2224,7 @@ function renderPwaShellHtml(locale, nonce) {
       function forgetConversations() {
         // Learn every stored id first, so that none of them returns as another tab's new conversation.
         mergeStoredChats({ saving: false });
-        state.conversations = [];
+        deleteConversations(state.conversations.map((c) => c.id));
         state.activeId = null;
       }
       window.addEventListener("storage", (e) => {
@@ -2292,8 +2304,7 @@ function renderPwaShellHtml(locale, nonce) {
             if (prevText) btn.textContent = prevText;
           }
           const errMsg = "Server sign-out did not complete. Please select Sign out again to retry.";
-          const announcer = document.getElementById("chat-announcer");
-          if (announcer) announcer.textContent = errMsg;
+          announce(errMsg);
           if (hintEl) hintEl.textContent = errMsg;
           return false;
         }
@@ -2313,8 +2324,7 @@ function renderPwaShellHtml(locale, nonce) {
         }
         syncRailAuthButtons();
         const okMsg = "Signed out cleanly. Close this browser tab if you are on a shared device.";
-        const announcer = document.getElementById("chat-announcer");
-        if (announcer) announcer.textContent = okMsg;
+        announce(okMsg);
         if (hintEl) hintEl.textContent = okMsg;
         return true;
       }
@@ -2346,8 +2356,7 @@ function renderPwaShellHtml(locale, nonce) {
           closeAllModals();
           clearSignedInWork();
           const msg = "Your session ended in another browser tab.";
-          const announcer = document.getElementById("chat-announcer");
-          if (announcer) announcer.textContent = msg;
+          announce(msg);
           if (hintEl) hintEl.textContent = msg;
         }
       }
@@ -4103,7 +4112,7 @@ function renderPwaShellHtml(locale, nonce) {
             destructive: true,
           }).then((confirmed) => {
             if (confirmed !== true) return;
-            state.conversations = state.conversations.filter((x) => x.id !== cid);
+            deleteConversations([cid]);
             if (state.activeId === cid) state.activeId = state.conversations[0]?.id || null;
             saveState();
             renderApp();
@@ -4550,7 +4559,7 @@ function renderPwaShellHtml(locale, nonce) {
           destructive: true,
         }).then((confirmed) => {
           if (confirmed !== true) return;
-          state.conversations = state.conversations.filter((x) => x.id !== state.activeId);
+          deleteConversations([state.activeId]);
           state.activeId = null;
           saveState();
           renderApp();
@@ -4589,11 +4598,7 @@ function renderPwaShellHtml(locale, nonce) {
             : "";
         txt.textContent = statusMsg;
         if (prevNetConnectionState !== null && prevNetConnectionState !== nextState) {
-          const announcer = document.getElementById("chat-announcer");
-          if (announcer) {
-            announcer.textContent =
-              statusMsg || dict.netStatusOnline || "Online";
-          }
+          announce(statusMsg || dict.netStatusOnline, uiLoc);
         }
         prevNetConnectionState = nextState;
       }

@@ -2,6 +2,8 @@
 # Supply-chain rule: every action is pinned by 40-char commit SHA; images are pushed with
 # BuildKit SLSA provenance (mode=max) and an SPDX SBOM attestation. Pull requests build only:
 # no registry login, no push, and no repository secrets are exposed to PR code.
+# Only `mpairwe7/SSRA-CX` publishes, signs and deploys. In the `landwind22` copy a push to main skips
+# every job here, because that copy has no publishing secrets and is not the signing identity.
 #
 # Required repository secrets: DOCKERHUB_USERNAME, DOCKERHUB_TOKEN (a Docker Hub access token
 # with Read & Write scope). HF_TOKEN (write access to the Space) deploys the selected signed
@@ -74,7 +76,9 @@ concurrency:
 jobs:
   image:
     name: Build ${{ matrix.name }}${{ matrix.suffix }}
-    if: github.event_name != 'workflow_dispatch' || (!inputs.revoke_gguf_artifacts && inputs.space_image != 'weightless')
+    if: >-
+      (github.event_name == 'pull_request' || github.repository == 'mpairwe7/SSRA-CX')
+      && (github.event_name != 'workflow_dispatch' || (!inputs.revoke_gguf_artifacts && inputs.space_image != 'weightless'))
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     permissions:
@@ -212,7 +216,7 @@ jobs:
   sign:
     name: Scan, sign and verify ${{ matrix.name }}
     needs: image
-    if: always() && !cancelled() && github.event_name != 'pull_request' && !(github.event_name == 'workflow_dispatch' && (inputs.revoke_gguf_artifacts || inputs.space_image == 'weightless'))
+    if: always() && !cancelled() && github.repository == 'mpairwe7/SSRA-CX' && github.event_name != 'pull_request' && !(github.event_name == 'workflow_dispatch' && (inputs.revoke_gguf_artifacts || inputs.space_image == 'weightless'))
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
@@ -300,7 +304,7 @@ jobs:
 
   revoke-gguf-artifacts:
     name: Revoke public GGUF image and cache artifacts
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.revoke_gguf_artifacts
+    if: github.repository == 'mpairwe7/SSRA-CX' && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.revoke_gguf_artifacts
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions: {}
@@ -443,7 +447,8 @@ jobs:
     name: Deploy selected reference image to the Hugging Face Space
     needs: [image, sign]
     if: >-
-      always() && !cancelled() && github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+      always() && !cancelled() && github.repository == 'mpairwe7/SSRA-CX'
+      && github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
       && !(github.event_name == 'workflow_dispatch' && inputs.revoke_gguf_artifacts)
       && ((github.event_name == 'workflow_dispatch' && inputs.space_image == 'weightless')
           || (needs.image.result == 'success' && needs.sign.result == 'success'))

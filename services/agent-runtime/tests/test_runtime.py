@@ -1789,8 +1789,7 @@ def test_october_2026_south_sudan_business_flows_wht_customs_verify_and_guided_i
     wht_without_amount = rt.run_turn(make_conversation_event("Please calculate withholding tax"))
     assert wht_without_amount.artifacts == []
     assert wht_without_amount.answer.abstained is True
-    assert wht_without_amount.answer.ui_component is not None
-    assert wht_without_amount.answer.ui_component.props == {"calculator_type": "WHT"}
+    assert wht_without_amount.answer.ui_component is None
 
     fallback_verify_turn = rt.run_turn(make_conversation_event("Cash collector demanded money"))
     assert fallback_verify_turn.artifacts[0].tool == "verify_payment_account"

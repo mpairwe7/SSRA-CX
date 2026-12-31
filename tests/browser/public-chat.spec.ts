@@ -262,6 +262,8 @@ test("Arabic direction, low-data mode, and offline fallback remain explicit", as
     await expect(lowDataToggle).toBeVisible();
     await lowDataToggle.click();
     await expect(page.locator("#net-status-text")).toContainText("Low-data mode");
+    await expect(page.locator("#chat-announcer")).toContainText("وضع توفير البيانات");
+    await expect(page.locator("#chat-announcer")).toHaveAttribute("lang", "ar");
     await page.keyboard.press("Escape");
     await page.keyboard.press("Escape");
 

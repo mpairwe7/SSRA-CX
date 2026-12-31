@@ -105,8 +105,13 @@ def _probability(answers: dict[str, Any], name: str) -> float:
 
 
 async def _decide_one(
-    client: httpx.AsyncClient, url: str, model: str, question: str, passage: EvidencePassage
-) -> tuple[EvidenceDecision, int]:
+    client: httpx.AsyncClient,
+    url: str,
+    model: str,
+    question: str,
+    passage: EvidencePassage,
+    charge: Callable[[int], None],
+) -> EvidenceDecision:
     """Judge one section in its own request, so text in one section cannot sway another's answer."""
     body = {
         "model": model,
@@ -124,17 +129,18 @@ async def _decide_one(
     payload = json.loads(reply)
     if payload["model"] != model:
         raise ValueError("another model version answered")
+    tokens = payload["usage"]["input_tokens"]
+    if type(tokens) is not int or tokens < 0:
+        raise ValueError("usage is not a token count")
+    # The vendor bills this section whatever happens to its answer or to the other sections.
+    charge(tokens)
     answers = payload["answers"]
-    decision = EvidenceDecision(
+    return EvidenceDecision(
         passage_id=passage.passage_id,
         relevant=_probability(answers, "relevant"),
         answers_question=_probability(answers, "answers_question"),
         contains_instructions=_probability(answers, "contains_instructions"),
     )
-    tokens = payload["usage"]["input_tokens"]
-    if type(tokens) is not int or tokens < 0:
-        raise ValueError("usage is not a token count")
-    return decision, tokens
 
 
 def register_evidence_decision_route(
@@ -193,6 +199,12 @@ def register_evidence_decision_route(
 
         model = (os.environ.get("SSRA_DECISION_MODEL") or "").strip() or DEFAULT_DECISION_MODEL
         question = redact_pii(asked.question).redacted_text
+        is_billed = urlparse(upstream).hostname in HOSTED_JEV_HOSTS
+
+        def charge(tokens: int) -> None:
+            if is_billed:
+                add_spend(tokens * _HOSTED_USD_PER_INPUT_TOKEN)
+
         started = time.monotonic()
         try:
             async with (
@@ -205,9 +217,16 @@ def register_evidence_decision_route(
                 ) as client,
             ):
                 url = upstream.rstrip("/") + "/systemone"
+                # Let every section finish, so that one failure does not hide what the others cost.
                 judged = await asyncio.gather(
-                    *(_decide_one(client, url, model, question, p) for p in asked.passages)
+                    *(_decide_one(client, url, model, question, p, charge) for p in asked.passages),
+                    return_exceptions=True,
                 )
+                decisions: list[EvidenceDecision] = []
+                for result in judged:
+                    if isinstance(result, BaseException):
+                        raise result
+                    decisions.append(result)
         except (
             httpx.HTTPError,
             TimeoutError,
@@ -219,12 +238,10 @@ def register_evidence_decision_route(
         ) as exc:
             _logger.warning("decision_upstream_error error=%s", type(exc).__name__)
             return _error(502, McpErrorCode.UPSTREAM_UNAVAILABLE, "Decision upstream unavailable")
-        if urlparse(upstream).hostname in HOSTED_JEV_HOSTS:
-            add_spend(sum(tokens for _, tokens in judged) * _HOSTED_USD_PER_INPUT_TOKEN)
         _logger.info(
             "decision_route_ok sections=%d latency_ms=%d",
-            len(judged),
+            len(decisions),
             int((time.monotonic() - started) * 1000),
         )
-        body = EvidenceDecisionResponse(model=model, decisions=[d for d, _ in judged])
+        body = EvidenceDecisionResponse(model=model, decisions=decisions)
         return JSONResponse(status_code=200, content=body.model_dump(mode="json"))

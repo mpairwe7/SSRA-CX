@@ -71,12 +71,19 @@ class _SenderRateLimiter:
         if len(recent) >= self._limit:
             return False
         if sender_ref not in self._accepted and len(self._accepted) >= MAX_TRACKED_SENDERS:
-            # Prefer to forget a sender who is under the limit, so a flood cannot reset a block.
-            evicted = next(
-                (ref for ref, times in self._accepted.items() if len(times) < self._limit),
-                next(iter(self._accepted)),
+            # Forget a sender who is not blocked. When all are, refuse this one: a flood of new
+            # senders must not reset a block.
+            unblocked = next(
+                (
+                    ref
+                    for ref, times in self._accepted.items()
+                    if len(times) < self._limit or times[0] <= cutoff
+                ),
+                None,
             )
-            del self._accepted[evicted]
+            if unblocked is None:
+                return False
+            del self._accepted[unblocked]
         self._accepted.pop(sender_ref, None)
         self._accepted[sender_ref] = [*recent, now]
         return True

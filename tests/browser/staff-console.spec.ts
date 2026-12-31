@@ -277,10 +277,13 @@ test("an administrator on a phone can see and tap every kill switch", async ({ p
       const box = el.getBoundingClientRect();
       return [0.1, 0.5, 0.9].some((part) => {
         const top = document.elementFromPoint(box.left + box.width * part, box.top + box.height / 2);
-        return top !== null && top !== el && !el.contains(top);
+        // Null means that this part of the switch is off the screen.
+        return top === null || (top !== el && !el.contains(top));
       });
     });
     expect(covered).toBe(false);
+    const box = await toggle.boundingBox();
+    expect((box?.x ?? 0) + (box?.width ?? 0)).toBeLessThanOrEqual(page.viewportSize()?.width ?? 0);
     // The row still says which switch this is.
     const flagName = await toggle.locator("xpath=ancestor::tr/td[1]").boundingBox();
     expect(flagName?.x).toBeGreaterThanOrEqual(0);

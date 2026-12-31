@@ -198,8 +198,16 @@ def postprocess_retrieved_chunks_with_diagnostics(
         )
 
     # Stage 4: Cross-lingual termbase-enriched hybrid rerank with MMR diversity selection
-    ranked = rerank_chunks(safe_chunks, query=query, locale=locale, top_k=top_k, use_mmr=True)
+    # An answering section moves to the front before the list is cut, so it needs the whole ranking.
+    ranked = rerank_chunks(
+        safe_chunks,
+        query=query,
+        locale=locale,
+        top_k=len(safe_chunks) if verdict.answering else top_k,
+        use_mmr=True,
+    )
     ranked.sort(key=lambda chk: str(chk.get("id")) not in verdict.answering)
+    ranked = ranked[: max(1, top_k)]
 
     # Stage 5: Corrective RAG (CRAG) sufficiency grading, conformal margin & CQC-RAG consistency
     # Exclude the language-preference bonus from CRAG sufficiency so locale match alone never clears the gate.

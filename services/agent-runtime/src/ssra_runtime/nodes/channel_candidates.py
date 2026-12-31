@@ -38,7 +38,12 @@ _DOMAIN_RE = re.compile(
     r"(?<![\w@/.-])((?:[^\s/$.?#()\[\]<>\"'“”,;:]{1,63}\.){1,126}[a-z\u0400-\u04ff]{2,}(?::[0-9A-Za-z]+)?(?:/\S*)?)",
     re.IGNORECASE,
 )
-_TSA_ACCOUNT_RE = re.compile(r"\bTSA-ETAX-BANK\b(?!-)", re.IGNORECASE)
+# Only the whole name is official: "EVIL-TSA-ETAX-BANK" is somebody else's. So these list what may
+# stand beside it, and anything else makes it part of a longer name.
+_TSA_ACCOUNT_RE = re.compile(
+    r"(?<![^\s\"'“”‘’(\[,،])TSA-ETAX-BANK(?![^\s\"'“”‘’)\].,;:?!،؛؟]|\.\w)", re.IGNORECASE
+)
+_NAME_WITH_TSA_ACCOUNT_RE = re.compile(r"\S{0,64}TSA-ETAX-BANK\S{0,64}", re.IGNORECASE)
 _NOT_AN_ACCOUNT_RE = re.compile(
     r"\b(?:ssp|usd)\s*[\d,.]+|\$\s*[\d,.]+"
     r"|\b\d[\d,.]*\s*(?:ssp\b|usd\b|pounds?\b|dollars?\b|thousand\b|million\b|k\b|جنيه|دولار)"
@@ -175,6 +180,7 @@ def find_channel_candidates(text: str) -> ChannelCandidates:
     has_contact |= take(_MASKED_NUMBER_RE, UNVERIFIED_ACCOUNT)
     take(_DOMAIN_RE)
     take(_TSA_ACCOUNT_RE)
+    take(_NAME_WITH_TSA_ACCOUNT_RE)
     remaining = _NOT_AN_ACCOUNT_RE.sub(" ; ", remaining)
     has_contact |= take(_PHONE_OR_ACCOUNT_RE)
     take(_ACCOUNT_ID_RE)

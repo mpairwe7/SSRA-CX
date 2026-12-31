@@ -148,19 +148,76 @@ def _extract_scam_suspected_identifier(text: str) -> str:
     return "+211-UNVERIFIED-COLLECTOR"
 
 
-def _read_message_amounts(text: str, *, without_hs_codes: bool) -> AmountReading:
+def _read_message_amounts(
+    text: str, *, without_hs_codes: bool, answers_request: bool = False
+) -> AmountReading:
     """Read the stated amounts. An HS code such as 8703.23 is not one of them."""
     digits_text = collapse_spaced_tax_acronyms(text.translate(_ARABIC_DIGIT_TRANS))
-    return read_amounts(_HS_CODE_RE.sub(" ", digits_text) if without_hs_codes else digits_text)
+    return read_amounts(
+        _HS_CODE_RE.sub(" ", digits_text) if without_hs_codes else digits_text,
+        answers_request=answers_request,
+    )
+
+
+# The slots of one calculation request. They lapse when a turn does not use them.
+CALCULATION_SLOT_KEYS = frozenset(
+    {
+        "amount_ssp",
+        "amount_ssp_needed",
+        "amount_needed_for",
+        "cif_value_usd",
+        "cif_value_usd_needed",
+        "compound_wht",
+        "hs_code",
+        "wht_amount_ssp",
+        "wht_amount_ssp_needed",
+        "wht_category",
+    }
+)
 
 
 def _calculator_slots(
     chosen: CalculatorInput, *, calculator: CalculatorType, slot: str
 ) -> dict[str, str | int | float | bool]:
-    """Fill the tool argument, or record what to ask for so that no tool runs."""
+    """Fill the tool argument, or record what to ask for so that no tool runs.
+
+    A request for several calculations can lack several amounts. `amount_needed` is the one to ask
+    for now, and `<slot>_needed` keeps each of them until it is answered.
+    """
     if chosen.value is not None:
         return {slot: chosen.value}
-    return {"amount_needed": chosen.needed or "AMOUNT", "amount_needed_for": calculator}
+    needed = chosen.needed or "AMOUNT"
+    return {f"{slot}_needed": needed, "amount_needed": needed, "amount_needed_for": calculator}
+
+
+def _resume_request(reply: Intent, *, prior_intent: str, prior_slots: dict[str, Any]) -> Intent:
+    """Put the amount from *reply* into the request it belongs to, with its other calculations."""
+    asked_for = prior_slots.get("amount_needed_for")
+    is_paye = prior_intent == IntentName.CALCULATE_PAYE.value
+    has_second_calculation = "compound_wht" in prior_slots or "hs_code" in prior_slots
+    if (
+        asked_for is None
+        or not has_second_calculation
+        or not (is_paye or prior_intent == IntentName.CALCULATE_WITHHOLDING.value)
+    ):
+        return reply
+    first_calculator = "PAYE" if is_paye else "WHT"
+    slot_of = {"CUSTOMS_DUTY": "cif_value_usd", "WHT": "wht_amount_ssp"}
+    slot_of[first_calculator] = "amount_ssp"
+    answered = slot_of[asked_for]
+    given = "cif_value_usd" if asked_for == "CUSTOMS_DUTY" else "amount_ssp"
+    dropped = {"amount_needed", "amount_needed_for", f"{answered}_needed"}
+    slots = {k: v for k, v in prior_slots.items() if k in CALCULATION_SLOT_KEYS - dropped}
+    for suffix in ("", "_needed"):
+        if given + suffix in reply.slots:
+            slots[answered + suffix] = reply.slots[given + suffix]
+    if "wht_category" in reply.slots:
+        slots["wht_category"] = reply.slots["wht_category"]
+    for calculator in ("CUSTOMS_DUTY", "WHT", "PAYE"):
+        needed = slots.get(f"{slot_of.get(calculator)}_needed")
+        if needed is not None:
+            slots.update(amount_needed=needed, amount_needed_for=calculator)
+    return reply.model_copy(update={"intent": IntentName(prior_intent), "slots": slots})
 
 
 _WHT_NON_RESIDENT_RE = re.compile(
@@ -1032,6 +1089,9 @@ _IMPORT_WORDS = frozenset(
 )
 
 
+_WORDS_BESIDE = {"PAYE": _SALARY_WORDS, "WHT": _PAYMENT_WORDS, "CUSTOMS_DUTY": _IMPORT_WORDS}
+
+
 def _is_only_a_figure(text: str, beside: frozenset[str]) -> bool:
     """Tell "it is about 500,000 SSP" from a new message that happens to state an amount."""
     words = (word.partition("'")[0] for word in _WORD_RE.findall(text.lower().replace("’", "'")))
@@ -1096,6 +1156,12 @@ def _resolve_multiturn_followup(
     reading = _read_message_amounts(own_words, without_hs_codes=True)
     is_anaphoric = _ANAPHORIC_FOLLOWUP_RE.search(lower) is not None
     asked_for = prior_slots.get("amount_needed_for")
+    if (
+        asked_for is not None
+        and not reading.mentions_money
+        and _is_only_a_figure(own_words, _WORDS_BESIDE[asked_for])
+    ):
+        reading = _read_message_amounts(own_words, without_hs_codes=True, answers_request=True)
     is_reply_to_request = asked_for is not None and reading.mentions_money
     is_import_value = "hs_code" in prior_slots and _is_only_a_figure(own_words, _IMPORT_WORDS)
     if not (
@@ -1119,9 +1185,11 @@ def _resolve_multiturn_followup(
         )
         and not _TOPICS_OUTSIDE_WHT_RE.search(_WHT_FEE_PHRASE_RE.sub(" ", lower))
     ):
-        keeps_prior_amount = not reading.mentions_money and "amount_ssp" in prior_slots
+        # In a request for both, `amount_ssp` is the salary.
+        prior_amount = "wht_amount_ssp" if "compound_wht" in prior_slots else "amount_ssp"
+        keeps_prior_amount = not reading.mentions_money and prior_amount in prior_slots
         chosen = (
-            CalculatorInput(value=str(prior_slots["amount_ssp"]))
+            CalculatorInput(value=str(prior_slots[prior_amount]))
             if keeps_prior_amount
             else ssp_input(reading.amounts, unreadable=reading.unreadable, monthly=False)
         )
@@ -1130,16 +1198,17 @@ def _resolve_multiturn_followup(
             if has_wht_cat
             else str(prior_slots.get("wht_category", "goods_and_services"))
         )
+        reply = Intent(
+            intent=IntentName.CALCULATE_WITHHOLDING,
+            slots={
+                "wht_category": category,
+                **_calculator_slots(chosen, calculator="WHT", slot="amount_ssp"),
+            },
+            language=intent_obj.language,
+            confidence=0.95,
+        )
         return (
-            Intent(
-                intent=IntentName.CALCULATE_WITHHOLDING,
-                slots={
-                    "wht_category": category,
-                    **_calculator_slots(chosen, calculator="WHT", slot="amount_ssp"),
-                },
-                language=intent_obj.language,
-                confidence=0.95,
-            ),
+            _resume_request(reply, prior_intent=prior_intent, prior_slots=prior_slots),
             updated_stack,
         )
     if intent_obj.intent != IntentName.KNOWLEDGE_QA or "hs_code" in intent_obj.slots:
@@ -1162,16 +1231,19 @@ def _resolve_multiturn_followup(
                 if customs is not None
                 else {}
             )
-            return (
-                intent_obj.model_copy(
-                    update={
-                        "slots": {
-                            **intent_obj.slots,
-                            "hs_code": str(prior_slots["hs_code"]),
-                            **carried,
-                        }
+            reply = intent_obj.model_copy(
+                update={
+                    "slots": {
+                        **intent_obj.slots,
+                        "hs_code": str(prior_slots["hs_code"]),
+                        **carried,
                     }
-                ),
+                }
+            )
+            return (
+                _resume_request(reply, prior_intent=prior_intent, prior_slots=prior_slots)
+                if carried
+                else reply,
                 updated_stack,
             )
 
@@ -1184,13 +1256,14 @@ def _resolve_multiturn_followup(
         and not _TOPICS_OUTSIDE_PAYE_RE.search(lower)
     ):
         chosen = ssp_input(reading.amounts, unreadable=reading.unreadable, monthly=True)
+        reply = Intent(
+            intent=IntentName.CALCULATE_PAYE,
+            slots=_calculator_slots(chosen, calculator="PAYE", slot="amount_ssp"),
+            language=intent_obj.language,
+            confidence=0.96,
+        )
         return (
-            Intent(
-                intent=IntentName.CALCULATE_PAYE,
-                slots=_calculator_slots(chosen, calculator="PAYE", slot="amount_ssp"),
-                language=intent_obj.language,
-                confidence=0.96,
-            ),
+            _resume_request(reply, prior_intent=prior_intent, prior_slots=prior_slots),
             updated_stack,
         )
 

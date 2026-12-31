@@ -32,10 +32,17 @@ _OFFICIAL_HELPDESK_DIGITS: frozenset[str] = frozenset(
 # stays linear in the length of the text.
 _SEP = r"[ \t\u2010-\u2015-]"
 _DOT_SEP = r"[ .\u2010-\u2015-]"
+# After "TIN", the digit groups may stand on lines of their own.
+_TIN_SEP = r"[ \t\r\n\u2010-\u2015-]"
 _NO_WORD_BEFORE = r"(?<![0-9A-Za-z_])"
 _NO_WORD_AFTER = r"(?![0-9A-Za-z_])"
 _FILLER = (
     r"[\s:=#_\"'()-]{0,8}(?:(?:is|was|no\.?|number|code|hu|bitai|رقم|هو|هي)[\s:=#\"'-]{1,8}){0,3}"
+)
+# As `_FILLER`, but any run of separators, because a code often stands lines below its label. The
+# runs are possessive, so matching stays linear.
+_OTP_FILLER = (
+    r"[\s:=#_\"'()-]*+(?:(?:is|was|no\.?|number|code|hu|bitai|رقم|هو|هي)[\s:=#\"'-]++){0,3}"
 )
 _TIN_NAME = (
     r"(?:TIN|T\.\s?I\.\s?N\.?|tax(?:\s?payer)?(?:'?s)?(?:\s{1,3}identification)?\s{1,3}(?:id|number|no\.?)"
@@ -54,8 +61,8 @@ _NUMBER_RE = re.compile(
           (?:9\d\d{_DOT_SEP}?\d{{3}}{_DOT_SEP}?\d{{3}}|9\d{_DOT_SEP}?\d{{3}}{_DOT_SEP}?\d{{4}}|9\d\d(?:{_DOT_SEP}?\d\d){{3}})
           {_NO_WORD_AFTER}
       )
-    | (?P<label>(?<![A-Za-z0-9]){_TIN_NAME}{_FILLER})
-      (?:\d{{9,12}}(?!\d)|\d{{3}}{_SEP}\d{{3}}{_SEP}?\d{{3,4}}(?!\d)|\d(?:{_DOT_SEP}?\d){{8,11}}(?!\d))
+    | (?P<label>(?<![A-Za-z0-9]){_TIN_NAME}[,،]?{_FILLER})
+      (?:\d{{9,12}}(?!\d)|\d{{3}}{_TIN_SEP}\d{{3}}{_TIN_SEP}?\d{{3,4}}(?!\d)|\d(?:{_DOT_SEP}?\d){{8,11}}(?!\d))
     | (?P<phone_without_plus>
           {_NO_WORD_BEFORE}211{_SEP}?
           (?:9\d\d{_SEP}?\d{{3}}{_SEP}?\d{{3}}|9\d{_SEP}?\d{{3}}{_SEP}?\d{{4}}){_NO_WORD_AFTER}
@@ -66,14 +73,15 @@ _NUMBER_RE = re.compile(
     """,
     flags=re.IGNORECASE | re.VERBOSE,
 )
-_TIN_NAME_AFTER_RE = re.compile(
-    rf"\s{{1,3}}(?:is|was)\s{{1,3}}(?:my|our|your|his|her|their|the)\s{{1,3}}(?:\w{{1,20}}\s{{1,3}})?{_TIN_NAME}(?![A-Za-z])",
-    flags=re.IGNORECASE,
-)
-
 _CURRENCY = (
     r"(?:SSP|USD|EUR|GBP|UGX|KES|ETB|SDG|US\$|[$£€]"
     r"|pounds?|dollars?|euros?|shillings?|birr|جنيه(?:ات|ا)?|دولار(?:ات|ا)?|يورو)"
+)
+# "100234000 SSP is my TIN"
+_TIN_NAME_AFTER_RE = re.compile(
+    rf"(?:[ \t]{{0,3}}{_CURRENCY})?\s{{1,3}}(?:is|was)\s{{1,3}}(?:my|our|your|his|her|their|the)\s{{1,3}}"
+    rf"(?:\w{{1,20}}\s{{1,3}})?{_TIN_NAME}(?![A-Za-z])",
+    flags=re.IGNORECASE,
 )
 _CURRENCY_BEFORE_RE = re.compile(
     rf"(?<![0-9A-Za-z])(?<!\d[ ]){_CURRENCY}[ \t:=(\"']{{0,4}}$", flags=re.IGNORECASE
@@ -96,6 +104,9 @@ _IDENTITY_BEFORE_RE = re.compile(
 )
 # "رقم الحساب بالجنيه ..." names a number a few words before its digits.
 _ARABIC_NUMBER_BEFORE_RE = re.compile(r"رقم[^\d.؟?!\n]{0,40}$")
+_IS_ACCOUNT_LABEL_RE = re.compile(
+    r"(?:account|acct?|a/c|hisab|(?:ال|ب|ل)?حساب)", flags=re.IGNORECASE
+)
 _SAYS_NUMBER_RE = re.compile(r"number|\bno\b|رقم", flags=re.IGNORECASE)
 _NEIGHBOUR_CHARS = 96
 
@@ -107,7 +118,7 @@ _OTP_NAME = (
 )
 _OTP_DIGITS_END = r"(?!\d)(?![ -]\d{3}(?!\d))"
 _OTP_AFTER_NAME_RE = re.compile(
-    rf"(?<![A-Za-z0-9])(?P<label>(?P<name>{_OTP_NAME}){_FILLER})(?:\d{{6}}(?!\d)|\d{{3}}[ -]\d{{3}}{_OTP_DIGITS_END})",
+    rf"(?<![A-Za-z0-9])(?P<label>(?P<name>{_OTP_NAME}){_OTP_FILLER})(?:\d{{6}}(?!\d)|\d{{3}}[ -]\d{{3}}{_OTP_DIGITS_END})",
     flags=re.IGNORECASE,
 )
 _OTP_BEFORE_NAME_RE = re.compile(
@@ -182,9 +193,12 @@ def _is_money(text: str, start: int, end: int) -> bool:
     is_beside_currency = after is not None or _CURRENCY_BEFORE_RE.search(before) is not None
     is_round = number.endswith("000")
     if label:
-        # "Into my account 2 500 000 SSP" states an amount. "Phone 921234000 SSP" does not.
+        # "Into my account 2 500 000 SSP" states an amount, and "National ID 123 456 000 SSP" does
+        # not. "The work permit is 1 250 000 SSP" is too short for an identity number.
+        is_short = sum(map(str.isdigit, number)) < 9
         return (
-            is_beside_currency
+            (is_short or _IS_ACCOUNT_LABEL_RE.match(label[0]) is not None)
+            and is_beside_currency
             and is_round
             and " " in number
             and _SAYS_NUMBER_RE.search(label[0]) is None

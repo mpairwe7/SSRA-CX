@@ -14,7 +14,11 @@ import pytest
 from ssra_adapters import MockOfficialChannelsAdapter
 from ssra_core import Answer, AnswerSegment, LocaleCode, McpErrorCode, SSRAError
 from ssra_runtime import SSRAConversationRuntime
-from ssra_runtime.guardrails import check_prompt_injection, validate_numeric_provenance
+from ssra_runtime.guardrails import (
+    check_prompt_injection,
+    numbers_absent_from_evidence,
+    validate_numeric_provenance,
+)
 from ssra_runtime.main import create_runtime_app
 from ssra_runtime.nodes.channel_candidates import find_channel_candidates
 from ssra_runtime.nodes.llm_compose import check_model_reply
@@ -157,10 +161,8 @@ def test_asks_instead_of_computing_without_a_usable_amount(
     assert _tools(turn) == []
     assert turn["answer"]["abstained"] is True
     assert words in _text(turn)
-    assert turn["answer"]["ui_component"] == {
-        "name": "CalculatorForm",
-        "props": {"calculator_type": calculator},
-    }
+    # The calculator card shows results only.
+    assert turn["answer"]["ui_component"] is None
 
 
 def test_arabic_income_tax_question_is_not_a_calculation() -> None:
@@ -171,6 +173,130 @@ def test_an_amount_given_after_the_request_completes_the_estimate() -> None:
     turn = _ask("Calculate PAYE on five million pounds", "300,000")
     assert _tools(turn) == ["calculate_paye_estimate"]
     assert turn["artifacts"][0]["structured_content"]["gross_monthly_ssp"] == "300000"
+
+
+@pytest.mark.parametrize(
+    ("reply", "amount"), [("500", "500"), ("it is 750", "750"), ("2000", "2000"), ("٥٠٠", "500")]
+)
+def test_a_small_bare_figure_answers_our_request_for_an_amount(reply: str, amount: str) -> None:
+    turn = _ask("Calculate PAYE", reply)
+    assert _tools(turn) == ["calculate_paye_estimate"]
+    assert turn["artifacts"][0]["structured_content"]["gross_monthly_ssp"] == amount
+
+
+@pytest.mark.parametrize(
+    "messages",
+    [("500",), ("Calculate PAYE", "I have 500 goats"), ("Calculate PAYE", "section 500")],
+)
+def test_a_small_figure_is_not_an_amount_anywhere_else(messages: tuple[str, ...]) -> None:
+    assert "calculate_paye_estimate" not in _tools(_ask(*messages))
+
+
+def _inputs(turn: dict[str, Any]) -> dict[str, dict[str, Any]]:
+    return {a["tool"]: a["structured_content"] for a in turn["artifacts"]}
+
+
+def test_a_request_for_paye_and_withholding_asks_for_each_amount_and_does_both() -> None:
+    first = ("Calculate PAYE and withholding tax", "300,000")
+    turn = _ask(*first)
+    assert _tools(turn) == []
+    assert "gross payment" in _text(turn)
+    done = _inputs(_ask(*first, "1,000,000"))
+    assert done["calculate_paye_estimate"]["gross_monthly_ssp"] == "300000"
+    assert done["calculate_withholding_estimate"]["gross_amount_ssp"] == "1000000"
+
+
+@pytest.mark.parametrize("reply", ["it is for rent", "what about rent?"])
+def test_a_payment_type_alone_does_not_use_the_salary_as_the_payment(reply: str) -> None:
+    turn = _ask("Calculate PAYE and withholding tax", "300,000", reply)
+    assert "calculate_withholding_estimate" not in _tools(turn)
+
+
+def test_a_customs_value_given_later_keeps_the_salary_calculation() -> None:
+    done = _inputs(
+        _ask(
+            "Calculate PAYE on 300,000 SSP and customs duty for HS 8703.23 with CIF 5,000,000 SSP",
+            "10,000 USD",
+        )
+    )
+    assert done["calculate_paye_estimate"]["gross_monthly_ssp"] == "300000"
+    assert "estimate_duties" in done
+
+
+def test_a_salary_given_later_keeps_the_customs_calculation() -> None:
+    done = _tools(
+        _ask("Calculate PAYE, and customs duty for HS 8703.23 with CIF 10,000 USD", "300,000")
+    )
+    assert set(done) == {"calculate_paye_estimate", "estimate_duties"}
+
+
+@pytest.mark.parametrize(
+    "amount", [".5 million SSP", ".5m SSP", "٫٥ مليون جنيه", "0.5 million SSP"]
+)
+def test_a_leading_decimal_point_counts(amount: str) -> None:
+    turn = _ask(f"Calculate PAYE on {amount}")
+    assert turn["artifacts"][0]["structured_content"]["gross_monthly_ssp"] == "500000"
+
+
+def test_an_absurdly_long_amount_is_asked_again() -> None:
+    turn = _ask(f"Calculate PAYE on {'9' * 27} SSP")
+    assert _tools(turn) == []
+    assert "one figure in digits" in _text(turn)
+
+
+@pytest.mark.parametrize("message", ["Refund policy?", "Refund eligibility?", "Refund process"])
+def test_a_question_about_refunds_is_not_a_refund_request(message: str) -> None:
+    assert _ask(message)["tier"] == "T0"
+
+
+@pytest.mark.parametrize(
+    "message", ["Please refund me", "Refund my VAT", "Refund policy: refund me 5000 SSP"]
+)
+def test_a_refund_request_goes_to_an_officer(message: str) -> None:
+    assert _ask(message)["tier"] == "T4"
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "EVIL-TSA-ETAX-BANK",
+        "PAY-TSA-ETAX-BANK",
+        "evil-tsa-etax-bank",
+        "EVIL_TSA-ETAX-BANK",
+        "EVIL.TSA-ETAX-BANK",
+        "EVIL:TSA-ETAX-BANK",
+        "EVIL\u2011TSA-ETAX-BANK",
+        "EVIL\u2013TSA-ETAX-BANK",
+        "TSA-ETAX-BANK-2",
+        "TSA-ETAX-BANK.evil",
+        "TSA-ETAX-BANK\u20132",
+    ],
+)
+def test_a_name_that_contains_the_official_account_is_not_official(name: str) -> None:
+    assert "TSA-ETAX-BANK" not in find_channel_candidates(name).identifiers
+    assert not _text(_ask(f"Is {name} an official SSRA payment account?")).startswith("OFFICIAL")
+
+
+@pytest.mark.parametrize("name", ["TSA-ETAX-BANK", "tsa-etax-bank", "'TSA-ETAX-BANK'"])
+def test_the_official_account_name_alone_is_official(name: str) -> None:
+    turn = _ask(f"Is {name} an official SSRA payment account?")
+    assert _text(turn).startswith("OFFICIAL")
+
+
+@pytest.mark.parametrize(
+    ("reply", "evidence", "missing"),
+    [
+        ("day 05", "day 5", []),
+        ("۵۰۰۰ SSP", "5000 SSP", []),
+        ("05%", "5%", []),
+        ("50 SSP", "5 SSP", ["50 SSP"]),
+        ("0.5%", "5%", ["0.5 PERCENT"]),
+    ],
+)
+def test_the_same_figure_written_differently_is_the_same(
+    reply: str, evidence: str, missing: list[str]
+) -> None:
+    assert numbers_absent_from_evidence(reply, evidence=[evidence]) == missing
 
 
 # --- topic carry-over ----------------------------------------------------------------------------

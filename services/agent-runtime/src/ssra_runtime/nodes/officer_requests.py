@@ -28,13 +28,19 @@ _REMOVED = (
     r"|cleared|lifted|overturned|reversed|scrapped|changed|corrected)"
 )
 _DECISION = rf"(?:{_CHARGE}|audit|tax(?:es)?|decisions?|valuations?|notices?|dut(?:y|ies)|rulings?)"
+# "Refund policy?" asks how refunds work.
+_NOT_A_REFUND_TOPIC = (
+    r"(?!\s+(?:polic(?:y|ies)|eligibility|process|procedures?|rules?|requirements?|criteria"
+    r"|conditions?|guidelines?|timelines?|laws?|regulations?)\b)"
+)
 _WANT = r"(?:want|need|like|request(?:ing)?|demand|claim|apply(?:ing)?|give|grant|approve|get|send|issue|release|process|ask(?:ing)?\s+for)"
 _ENGLISH_REQUESTS = re.compile(
     rf"\b{_REMOVE}\b.{{0,40}}\b{_CHARGE}\b"
     rf"|\b(?:want|need|like|get|have)\b.{{0,30}}\b{_CHARGE}\b.{{0,20}}\b{_REMOVED}\b"
     rf"|\b(?:give|grant|get|want|need|request|approve|apply\s+for)\b.{{0,30}}\b{_CHARGE}\s+(?:waiver|remission|relief)\b"
     rf"|\b{_WANT}\b.{{0,40}}\brefund(?:ed)?\b"
-    r"|(?:^|\bplease\s+|\byou\s+)refund\b|\brefund\s+(?:me|us|my|our)\b|\b(?:my|our)\s+(?:\w+\s+){0,2}refund\b"
+    rf"|(?:^|\bplease\s+|\byou\s+)refund\b{_NOT_A_REFUND_TOPIC}"
+    r"|\brefund\s+(?:me|us|my|our)\b|\b(?:my|our)\s+(?:\w+\s+){0,2}refund\b"
     r"|\b(?:want|give|pay|send|get|return)\b.{0,30}\b(?:tax|money|overpa\w+)\b.{0,20}\bback\b"
     r"|\b(?:return|reimburse)\b.{0,20}\b(?:overpa\w+|(?:tax|money)\s+i\s+(?:over)?paid)\b"
     rf"|\b(?:i|we|my|our|to|please|formally)\b.{{0,20}}\b(?:appeal|object|dispute|contest|challenge|disagree)\b.{{0,40}}\b{_DECISION}\b"
