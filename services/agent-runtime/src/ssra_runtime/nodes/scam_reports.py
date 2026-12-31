@@ -193,13 +193,14 @@ _ASKS_THE_LAW_RE = re.compile(
     r".{0,30}\b(?:not|never|late|fail\w*|refuse\w*|don['’]?t|didn['’]?t|can['’]?t)\b"
     r"|(?:ما|ايه|شنو)\s+(?:هي|هو)?\s*(?:ال)?(?:عقوب\w*|غرام\w*|جزاء)(?!\w)"
     r"|هل\s.{0,80}?(?:اذا|لو)\s+(?:لم\s+(?:ادفع|اسدد|اقدم)|ما\s+(?:دفعت|سددت|قدمت))(?!\w)"
-    r"|(?:bolis|law|kan|iza|shunu)\b.{0,60}?\bana\s+(?:ma|mafi)\s+\w+)"
+    # Juba Arabic asks with the question mark alone, and "gal" reports what somebody said.
+    r"|(?!.*\bgal)(?:(?:bolis|shunu)\b.{0,60}?\b)?(?:kan|law|iza)\s+ana\s+(?:ma|mafi)\s+\w+.*\?$)"
 )
 _SPEAKS_TO_THE_READER_RE = re.compile(
     r"\b(?:you|yours?|ur|u|ita|taki|itakum|takum)\b|(?<!\w)(?:عليك|انت|حسابك|محلك|دكانك)(?!\w)"
 )
 _MAY_STAND_IN_A_LAW_QUESTION: tuple[set[str], ...] = ({"fraud_named"}, {"threat", "payment"})
-_SENTENCE_END_RE = re.compile(r"[.!?؟]+(?:\s+|$)|[\r\n]+")
+_SENTENCE_END_RE = re.compile(r"(?<=[.!?؟])\s+|[\r\n]+")
 
 
 def _signs_in(folded: str) -> dict[str, int]:
