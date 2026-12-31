@@ -166,16 +166,21 @@ _SIGNS: tuple[_Sign, ...] = (
 )
 
 
-# "HS code" is no secret, and "someone else pays my tax" is no demand.
-_HARMLESS_RE = re.compile(
-    r"\b(?P<kept>hs|tariff|commodity|customs|tax|qr|bank|swift|postal|country|area)\s+codes?\b"
-    r"|(?:رمز|كود)\s+(?:ال)?(?:نظام|تصنيف|تعريف\w*|hs|سلع\w*|جمرك\w*)(?!\w)"
-    r"|\bsome(?:one|body)\s+else\s+(?=(?:pay|file|register|collect)\b)"
-    r"|(?<!\w)(?:ل)?(?:شخص|زول|واحد)\s+(?:اخر|تاني|غيري)(?!\w)"
+# "Can someone else pay my tax?" is no demand.
+_PAYS_FOR_ME_RE = re.compile(
+    r"\bsome(?:one|body)\s+else\s+(?=(?:pay|file|register|collect)\s+(?:my|our|the|it)\b)"
+    r"|(?<!\w)ل(?:شخص|زول|واحد)\s+(?:اخر|تاني|غيري)\s+(?=(?:ان\s+)?ي?(?:دفع|سدد|سداد|تسديد)(?!\w))"
 )
-# "I need my ID" is the person's own need, unless somebody else is part of the story.
-_OWN_NEED_RE = re.compile(r"\b(?:i|we)\s+(?:need|want|require)\b")
-_SOMEBODY_ELSE = {"stranger", "claims_an_office"}
+# A tariff code is no secret.
+_TARIFF_CODE_RE = re.compile(
+    r"\b(?:hs|tariff|commodity|customs|postal|country)\s+codes?\b"
+    r"|(?<!\w)(?:رمز|كود)\s+(?:(?:ال)?نظام\s+(?:ال)?منسق|(?:ال)?تعريفه(?:\s+(?:ال)?جمركي\w*)?|hs|(?:ال)?سلع\w*)(?!\w)"
+)
+# "I need to log in" is the reader's own need. "We need your PIN" is a pasted demand.
+_OWN_NEED_RE = re.compile(
+    r"\bi\s+(?:need|want|require)\b(?!.{0,60}\b(?:your?|ur)\b)"
+    r"|\bwe\s+(?:need|want|require)\b(?=.{0,60}\b(?:my|our)\b)(?!.{0,60}\b(?:your?|ur)\b)"
+)
 
 
 def _signs_in(folded: str) -> dict[str, int]:
@@ -185,12 +190,11 @@ def _signs_in(folded: str) -> dict[str, int]:
 
 def scam_signs(text: str) -> dict[str, int]:
     """Return the signs found in *text* with their weights."""
-    folded = _HARMLESS_RE.sub(
-        lambda match: match["kept"] or " ", fold_amount_text(text[:_MAX_CHARS])
-    )
+    folded = _PAYS_FOR_ME_RE.sub(" ", fold_amount_text(text[:_MAX_CHARS]))
     signs = _signs_in(folded)
-    if "secret_wanted" in signs and not signs.keys() & _SOMEBODY_ELSE:
-        return _signs_in(_OWN_NEED_RE.sub(" ", folded))
+    # Only when nothing else in the message points to a scam may the wording explain the sign away.
+    if signs.keys() - {"asks_about_the_rules"} == {"secret_wanted"}:
+        return _signs_in(_OWN_NEED_RE.sub(" ", _TARIFF_CODE_RE.sub(" ", folded)))
     return signs
 
 
