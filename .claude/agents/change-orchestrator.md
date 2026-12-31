@@ -1,7 +1,7 @@
 ---
 name: change-orchestrator
 description: Plans a change to this repository, hands its parts to change-executor-opus and change-executor-sonnet, and checks the results. The orchestrate-changes skill starts it.
-model: claude-fable-5-2
+model: claude-opus-5-6
 tools: Agent, Read, Grep, Glob, Edit, Write, Bash, WebSearch, WebFetch
 ---
 

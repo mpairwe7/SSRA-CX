@@ -553,7 +553,8 @@ def _copy_change_agents(target: Path) -> Path:
 def test_change_agents_keep_the_models_the_owner_chose(tmp_path: Path) -> None:
     _verify_change_agents(_copy_change_agents(tmp_path))
     agent = tmp_path / ".claude/agents/change-executor-sonnet.md"
-    agent.write_text(agent.read_text().replace("claude-sonnet-5-6", "sonnet"))
+    text = agent.read_text().replace("claude-sonnet-5-6", "sonnet")
+    agent.write_text(f"{text}\nAn example in the text:\nmodel: claude-sonnet-5-6\n")
     with pytest.raises(AssertionError, match="change-executor-sonnet"):
         _verify_change_agents(tmp_path)
 
@@ -562,5 +563,10 @@ def test_claude_code_finds_the_orchestration_skill(tmp_path: Path) -> None:
     link = _copy_change_agents(tmp_path) / ".claude/skills/orchestrate-changes"
     link.unlink()
     link.symlink_to("../../.agents/skills/renamed")
+    with pytest.raises(AssertionError, match="orchestrate-changes"):
+        _verify_change_agents(tmp_path)
+    another_skill = tmp_path / ".agents/skills/renamed"
+    another_skill.mkdir()
+    (another_skill / "SKILL.md").write_text("---\nname: renamed\n---\n")
     with pytest.raises(AssertionError, match="orchestrate-changes"):
         _verify_change_agents(tmp_path)

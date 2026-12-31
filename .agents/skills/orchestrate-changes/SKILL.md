@@ -20,6 +20,7 @@ You plan the change, hand every part to an executor, and check what comes back. 
    git worktree add ../ssra-cx-<slug> -b feat/<slug> <main>
    cd ../ssra-cx-<slug> && uv sync --frozen && pnpm install --frozen-lockfile
    ```
+   The next command starts in the old folder again. Begin every later command with `cd <absolute path of the new folder> &&`, also the checks and the commit.
 3. Compare the change with "Stop and Ask a Human Before" in `AGENTS.md`. Keep a part that needs a decision out of the plan, together with whatever depends on it. It goes into the report. Carry on with the rest.
 
 ## 2. Plan

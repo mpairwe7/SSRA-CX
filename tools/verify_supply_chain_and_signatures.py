@@ -35,7 +35,7 @@ _UV_VERSION = "0.13.7"
 _UV_ARCHIVE_SHA256 = "c5221ff41b7892bfc223543883600125f6a47fe845093e0f5bdff4f359196d83"
 _CERTIFI_MIN_VERSION = (2026, 10, 19)
 _CHANGE_AGENT_MODELS = {
-    "change-orchestrator": "claude-fable-5-2",
+    "change-orchestrator": "claude-opus-5-6",
     "change-executor-opus": "claude-opus-5-6",
     "change-executor-sonnet": "claude-sonnet-5-6",
 }
@@ -498,13 +498,14 @@ def verify_change_agents(repo_root: Path) -> None:
     """Keep the models of ADR-046 and the link through which Claude Code finds the skill."""
     for name, model in _CHANGE_AGENT_MODELS.items():
         agent = repo_root / ".claude" / "agents" / f"{name}.md"
-        assert f"\nmodel: {model}\n" in agent.read_text(encoding="utf-8"), (
+        header = yaml.safe_load(agent.read_text(encoding="utf-8").split("---\n")[1])
+        assert header["model"] == model, (
             f"{agent.relative_to(repo_root)} must set 'model: {model}' (ADR-046)"
         )
     skill = Path("skills") / "orchestrate-changes" / "SKILL.md"
-    assert (repo_root / ".claude" / skill).is_file(), (
-        f".claude/{skill} must link to .agents/{skill}, because Claude Code reads only .claude"
-    )
+    assert (repo_root / ".claude" / skill).resolve() == (repo_root / ".agents" / skill).resolve(
+        strict=True
+    ), f".claude/{skill} must link to .agents/{skill}, because Claude Code reads only .claude"
 
 
 def verify_keycloak_prod_entrypoint(entrypoint: object, tmpfs: object) -> None:
