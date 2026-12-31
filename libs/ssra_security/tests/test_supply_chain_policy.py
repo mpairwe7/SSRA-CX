@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import importlib.util
+import shutil
 from collections.abc import Callable
 from pathlib import Path
 from typing import cast
@@ -533,3 +534,33 @@ def test_keycloak_entrypoint_and_tofu_encryption_verifiers_reject_regressions() 
     assert bad_state != good_tofu
     with pytest.raises(AssertionError, match="'state' block must set enforced = true"):
         check_tofu(bad_state)
+
+
+def _verify_change_agents(repo_root: Path) -> None:
+    spec = importlib.util.spec_from_file_location("supply_chain_verifier", VERIFY_SUPPLY_CHAIN_PATH)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    cast(Callable[[Path], None], module.__dict__["verify_change_agents"])(repo_root)
+
+
+def _copy_change_agents(target: Path) -> Path:
+    for folder in (".agents/skills/orchestrate-changes", ".claude"):
+        shutil.copytree(REPOSITORY_ROOT / folder, target / folder, symlinks=True)
+    return target
+
+
+def test_change_agents_keep_the_models_the_owner_chose(tmp_path: Path) -> None:
+    _verify_change_agents(_copy_change_agents(tmp_path))
+    agent = tmp_path / ".claude/agents/change-executor-sonnet.md"
+    agent.write_text(agent.read_text().replace("claude-sonnet-5-6", "sonnet"))
+    with pytest.raises(AssertionError, match="change-executor-sonnet"):
+        _verify_change_agents(tmp_path)
+
+
+def test_claude_code_finds_the_orchestration_skill(tmp_path: Path) -> None:
+    link = _copy_change_agents(tmp_path) / ".claude/skills/orchestrate-changes"
+    link.unlink()
+    link.symlink_to("../../.agents/skills/renamed")
+    with pytest.raises(AssertionError, match="orchestrate-changes"):
+        _verify_change_agents(tmp_path)

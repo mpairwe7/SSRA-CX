@@ -53,3 +53,4 @@ Every architectural decision with a real reversal cost is recorded here before i
 | **[ADR-043](./0043-deleting-conversations-and-masking-names.md)** | Deleting a Conversation Everywhere & Masking Names in Logs | What does the server delete when a person deletes a chat, and where are personal names masked? | Accepted | Low |
 | **[ADR-044](./0044-dependency-update-flow-and-branch-rules.md)** | Dependency Update Flow & Branch Rules | How do dependency updates arrive in a number that people can review, and what protects `main`? | Accepted | Low |
 | **[ADR-045](./0045-landwind22-publishes-and-deploys.md)** | `landwind22` Publishes and Deploys | Which repository builds, signs and deploys the images, and what happens to older signatures? | Accepted | Low |
+| **[ADR-046](./0046-orchestrated-changes-with-three-models.md)** | Orchestrated Changes with Three Models | Who plans a change with several parts, who builds them, and on which model? | Accepted | Low |
