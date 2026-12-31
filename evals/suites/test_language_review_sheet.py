@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
+import os
+import subprocess
 import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools"))
+TOOL = Path(__file__).resolve().parents[2] / "tools" / "build_language_review_sheet.py"
+sys.path.insert(0, str(TOOL.parent))
 
 from build_language_review_sheet import (  # pyright: ignore[reportMissingImports]
     review_rows,
@@ -36,3 +39,13 @@ def test_the_web_page_and_the_tax_terms_are_listed() -> None:
     kinds = {(row.language, row.kind) for row in review_rows() if row.text and row.english}
     for language in ("Arabic", "Juba Arabic"):
         assert {(language, "web page"), (language, "tax term")} <= kinds
+
+
+def test_the_sheet_does_not_depend_on_the_language_of_the_computer(tmp_path: Path) -> None:
+    sheet = tmp_path / "sheet.csv"
+    subprocess.run(  # noqa: S603
+        [sys.executable, str(TOOL), str(sheet)],
+        env={**os.environ, "LC_ALL": "C", "PYTHONUTF8": "0", "PYTHONCOERCECLOCALE": "0"},
+        check=True,
+    )
+    assert "Anina fahim mawdu taki" in sheet.read_text(encoding="utf-8")

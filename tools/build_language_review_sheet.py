@@ -127,10 +127,11 @@ def _web_page() -> Iterator[Row]:
     # Our own source, evaluated as the page would: the tables are JavaScript, not JSON.
     literal = ",".join(f"{name}:{table}" for name, table in tables)
     printed = subprocess.run(  # noqa: S603
-        ["node", "-e", f"process.stdout.write(JSON.stringify({{{literal}}}))"],  # noqa: S607
+        ["node", "-"],  # noqa: S607
+        input=f"process.stdout.write(JSON.stringify({{{literal}}}))",
         capture_output=True,
         check=True,
-        text=True,
+        encoding="utf-8",
         timeout=30,
     ).stdout
     for table_name, by_locale in json.loads(printed).items():
