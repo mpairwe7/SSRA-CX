@@ -51,9 +51,10 @@ _OFFICER_NOTICE: dict[LocaleCode, str] = {
 }
 
 # Short first sentences for `fit_officer_reply`, at most 38 characters (58 in Arabic), so that an SMS
-# holds the sentence and CONTACT_SSRA. These three shorten texts that exist in English only.
+# holds the sentence and CONTACT_SSRA. These four shorten texts that exist in English only.
 STEP_UP_SHORT = "OTP verification is needed for this."
 NOT_RECEIVED_SHORT = "SSRA has not received this request."
+NOT_SAVED_SHORT = "Not saved. SSRA has not received it."
 BLOCKED_SHORT = "I cannot follow this instruction."
 
 # Opens each request to confirm, so that a short SMS can cut only what follows.

@@ -21,6 +21,7 @@ from ssra_core import (
     IntentName,
     LocaleCode,
     RiskTier,
+    count_sms_segments,
 )
 from ssra_mcp_official_channels import create_official_channels_mcp_server
 from ssra_runtime import SSRAConversationRuntime
@@ -301,7 +302,8 @@ def test_an_sms_shows_the_whole_request_to_confirm(message: str, detail: str) ->
     assert SmsChannelAdapter().format_outbound(turn.answer)["text"] == text
 
 
-def test_a_long_scam_address_does_not_push_out_the_notice_of_an_sms() -> None:
+@pytest.mark.parametrize("address", ("x" * 300, "https://a.example/" + "~[x]" * 60))
+def test_a_long_scam_address_does_not_push_out_the_notice_of_an_sms(address: str) -> None:
     pending = PendingConfirmation(
         token="t",
         idempotency_key="i",
@@ -309,7 +311,7 @@ def test_a_long_scam_address_does_not_push_out_the_notice_of_an_sms() -> None:
         tool="report_scam",
         arguments={},
         action_digest="d",
-        summary_text="SSRA does not get this yet. Scam report on " + "x" * 300,
+        summary_text="SSRA does not get this yet. Scam report on " + address,
     )
     state: Any = {
         "tier": RiskTier.T2,
@@ -317,9 +319,9 @@ def test_a_long_scam_address_does_not_push_out_the_notice_of_an_sms() -> None:
         "capabilities": ChannelCapabilities(max_len=160),
     }
     text = _text(confirm_or_execute_write_node(state, SSRAConversationRuntime().gateway))
-    assert len(text) == 160
-    assert "SSRA does not get this yet. Scam report on xxx" in text
-    assert text.endswith("x… Please confirm to proceed.")
+    assert count_sms_segments(text) == 1
+    assert f"SSRA does not get this yet. Scam report on {address[:20]}" in text
+    assert text.endswith("... Please confirm to proceed.")
 
 
 def test_a_stalled_form_offers_no_officer() -> None:
@@ -380,6 +382,7 @@ _OFFICER_FIRST = {
     _AR: "يجب أن ينظر في هذا الأمر موظف من هيئة الإيرادات (SSRA).",
 }
 _NOT_RECEIVED_FIRST = "SSRA has not received this request."
+_NOT_SAVED_FIRST = "Not saved. SSRA has not received it."
 
 
 def _sms_turn(
@@ -534,15 +537,15 @@ def test_an_sms_after_two_failed_checks_keeps_how_to_reach_ssra(
 
 @pytest.mark.parametrize("locale", LOCALES)
 @pytest.mark.parametrize(
-    ("message", "tool"),
+    ("message", "tool", "first"),
     (
-        ("Report a scam caller demanding cash", "report_scam"),
-        ("Book an appointment at Juba HQ", "book_appointment"),
-        ("Please open a support case for my eTax receipt", "create_case"),
+        ("Report a scam caller demanding cash", "report_scam", _NOT_SAVED_FIRST),
+        ("Book an appointment at Juba HQ", "book_appointment", _NOT_RECEIVED_FIRST),
+        ("Please open a support case for my eTax receipt", "create_case", _NOT_RECEIVED_FIRST),
     ),
 )
 def test_an_sms_about_a_confirmed_write_keeps_how_to_reach_ssra(
-    message: str, tool: str, locale: LocaleCode
+    message: str, tool: str, first: str, locale: LocaleCode
 ) -> None:
     """These results exist in English only, so an Arabic session gets them in English (OQ-008)."""
     runtime = SSRAConversationRuntime()
@@ -559,7 +562,7 @@ def test_an_sms_about_a_confirmed_write_keeps_how_to_reach_ssra(
     )
     assert [artifact.tool for artifact in turn.artifacts] == [tool]
     assert turn.handoff_ticket is None
-    _assert_sms(turn, _NOT_RECEIVED_FIRST, _EN)
+    _assert_sms(turn, first, _EN)
 
 
 @pytest.mark.parametrize("locale", LOCALES)

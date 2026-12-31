@@ -17,7 +17,9 @@ from ssra_core import (
     McpErrorCode,
     RiskTier,
     SSRAError,
+    compute_sms_segments,
 )
+from ssra_core.channel_text import OMISSION_MARKER
 from ssra_security import AuditEvent, HashChainedAuditLedger
 
 from ssra_runtime.schemas import PendingConfirmation, ToolArtifact
@@ -105,6 +107,25 @@ class _WriteAudit:
             )
 
 
+def _confirmation_text(tier: RiskTier, summary: str, *, max_len: int) -> str:
+    """Ask for the confirmation. When that is too long, cut only the end of *summary*.
+
+    The length counts as in an SMS, where a character such as "~" takes the room of two.
+    """
+    opening = f"Confirmation Required ({tier.value}): "
+    closing = " Please confirm to proceed."
+
+    def fits(text: str) -> bool:
+        return int(compute_sms_segments(text)["septet_or_code_unit_count"]) <= max_len
+
+    text = f"{opening}{summary}{closing}"
+    kept = min(len(summary), max_len)
+    while kept > 0 and not fits(text):
+        kept -= 1
+        text = f"{opening}{summary[:kept]}{OMISSION_MARKER}{closing}"
+    return text
+
+
 def confirm_or_execute_write_node(
     state: ConversationGraphState,
     gateway: GovernedMcpGatewayClient,
@@ -126,17 +147,14 @@ def confirm_or_execute_write_node(
     idem_in = state.get("idempotency_key_in")
     if not token_in or not idem_in:
         # Pause execution and return ConfirmActionSheet to the user
-        opening = f"Confirmation Required ({tier.value}): "
-        closing = " Please confirm to proceed."
-        max_len = state.get("capabilities", ChannelCapabilities()).max_len
-        room = max(1, max_len - len(opening) - len(closing))
-        summary = pending.summary_text
-        if len(summary) > room:
-            summary = f"{summary[: room - 1]}…"
         confirm_answer = Answer(
             segments=[
                 AnswerSegment(
-                    text=f"{opening}{summary}{closing}",
+                    text=_confirmation_text(
+                        tier,
+                        pending.summary_text,
+                        max_len=state.get("capabilities", ChannelCapabilities()).max_len,
+                    ),
                     citation_ids=[],
                 )
             ],

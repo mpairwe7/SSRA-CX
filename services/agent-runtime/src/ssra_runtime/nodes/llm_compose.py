@@ -254,6 +254,24 @@ def _opens_with_unsupported_answer(reply: str, evidence: str) -> bool:
     return opening[0] in _ANSWER_WORDS and opening != _opening(evidence)
 
 
+def _after_answer_word(sentence: str) -> str | None:
+    """Return what follows an opening "No," or "Yes,", or None when *sentence* has no such opening."""
+    normalized = normalize_arabic_text(sentence).lower()
+    match = _OPENING_RE.match(normalized)
+    if match is None or not match[2] or match[1] not in _ANSWER_WORDS:
+        return None
+    return normalized[match.end() :]
+
+
+def _without_answer_words(text: str) -> str:
+    """Remove each opening "No," or "Yes,": it answers a question and negates no sentence."""
+    sentences: list[str] = []
+    for sentence in _EVIDENCE_SENTENCE_RE.split(text):
+        body = _after_answer_word(sentence)
+        sentences.append(sentence if body is None else body)
+    return "\n".join(sentences)
+
+
 def _evidence_sentences(text: str, is_negated: Callable[[str], bool]) -> list[str]:
     """Split evidence into sentences and list items; a negated list heading keeps its items."""
     out: list[str] = []
@@ -281,17 +299,27 @@ def _drops_negation(
     evidence only in negated sentences, or when a negated sentence has at least
     `_MIN_NEGATED_OVERLAP` of its content words. The second rule does not apply when one evidence
     sentence without a negation has all of its content words.
+
+    A reply sentence that opens with "No," is compared without that word, and so is the evidence.
     """
     reply = _NUMBER_ABBREVIATION_RE.sub(" ", reply)
     evidence = _NUMBER_ABBREVIATION_RE.sub(" ", _URL_RE.sub(" ", evidence))
-    negated: list[set[str]] = []
-    plain: list[set[str]] = []
-    for sentence in _evidence_sentences(evidence, is_negated):
-        (negated if is_negated(sentence) else plain).append(stems(sentence))
-    only_negated = set[str]().union(*negated) - set[str]().union(*plain)
+
+    def split_by_negation(text: str) -> tuple[list[set[str]], list[set[str]], set[str]]:
+        negated: list[set[str]] = []
+        plain: list[set[str]] = []
+        for sentence in _evidence_sentences(text, is_negated):
+            (negated if is_negated(sentence) else plain).append(stems(sentence))
+        return negated, plain, set[str]().union(*negated) - set[str]().union(*plain)
+
+    whole = split_by_negation(evidence)
+    without_answers = split_by_negation(_without_answer_words(evidence))
     for sentence in _REPLY_SENTENCE_RE.split(reply):
-        content = stems(sentence)
-        if not content or is_negated(sentence):
+        body = _after_answer_word(sentence)
+        claim = sentence if body is None else body
+        negated, plain, only_negated = whole if body is None else without_answers
+        content = stems(claim)
+        if not content or is_negated(claim):
             continue
         if content & only_negated:
             return True
@@ -338,7 +366,7 @@ def _arabic_opens_with_unsupported_answer(reply: str, evidence: str) -> bool:
     word, punctuated = _opening(reply)
     if word != _ARABIC_NO or punctuated:
         return _opens_with_unsupported_answer(reply, evidence)
-    evidence_tokens = _arabic_tokens(evidence)
+    evidence_tokens = _arabic_tokens(_without_answer_words(evidence))
     phrase = tuple(_arabic_tokens(reply)[:2])
     return phrase not in set(pairwise(evidence_tokens))
 
@@ -356,6 +384,9 @@ def claim_support_issue(reply: str, *, evidence: str) -> str | None:
         return "UNSUPPORTED_NEGATION"
     if _opens_with_unsupported_answer(reply, evidence):
         return "UNSUPPORTED_ANSWER_WORD"
+    claimed = _NEGATIONS.intersection(_words(_without_answer_words(reply)))
+    if not claimed.issubset(_words(_without_answer_words(evidence))):
+        return "UNSUPPORTED_NEGATION"
     if not _english_stems(reply):
         return "NO_CONTENT_WORDS"
     ignored = _STOPWORDS | _SHORT_FUNCTION_WORDS
@@ -395,6 +426,9 @@ def arabic_claim_support_issue(reply: str, *, evidence: str) -> str | None:
         return "UNSUPPORTED_NEGATION"
     if _arabic_opens_with_unsupported_answer(reply_ar, ev_ar):
         return "UNSUPPORTED_ANSWER_WORD"
+    claimed = _ARABIC_NEGATIONS.intersection(_arabic_tokens(_without_answer_words(reply_ar)))
+    if not claimed.issubset(_arabic_tokens(_without_answer_words(ev_ar))):
+        return "UNSUPPORTED_NEGATION"
     if not _arabic_stems(reply_ar):
         return "NO_CONTENT_WORDS"
     content = [t for t in tokenize_for_retrieval(reply_ar, drop_stopwords=True) if len(t) >= 3]

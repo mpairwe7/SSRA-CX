@@ -246,6 +246,59 @@ def test_an_arabic_no_is_kept_only_when_the_evidence_opens_the_same_way() -> Non
     )
 
 
+@pytest.mark.parametrize(
+    ("evidence", "faithful", "reversed_reply"),
+    [
+        (
+            "No, you must not pay cash to the collector.",
+            "No, you must not pay cash to the collector.",
+            "No, you must pay cash to the collector.",
+        ),
+        (
+            "Use the bank. No, you must not pay cash to the collector.",
+            "Use the bank. No, you must not pay cash to the collector.",
+            "Use the bank. No, you must pay cash to the collector.",
+        ),
+        (
+            "No, visitors register through the portal.",
+            "No, visitors register through the portal.",
+            "No, no visitors register through the portal.",
+        ),
+        (
+            "لا، لا يجوز دفع النقود للمحصل.",
+            "لا، لا يجوز دفع النقود للمحصل.",
+            "لا، يجوز دفع النقود للمحصل.",
+        ),
+        ("لا، لا يجوز دفع النقود للمحصل.", "لا يجوز دفع النقود للمحصل.", "يجوز دفع النقود للمحصل."),
+        (
+            "لا، يسجل الزوار عبر البوابة.",
+            "لا، يسجل الزوار عبر البوابة.",
+            "لا يسجل الزوار عبر البوابة.",
+        ),
+        (
+            "لا، يسجل الزوار عبر البوابة.",
+            "لا، يسجل الزوار عبر البوابة.",
+            "لا، لا يسجل الزوار عبر البوابة.",
+        ),
+        (
+            "لا، يسجل الزوار عبر البوابة. لا يجوز دفع النقود للمحصل.",
+            "لا يجوز دفع النقود للمحصل.",
+            "لا يسجل الزوار عبر البوابة.",
+        ),
+    ],
+)
+def test_the_answer_no_does_not_count_as_the_negation_of_the_sentence(
+    evidence: str, faithful: str, reversed_reply: str
+) -> None:
+    locale = LocaleCode.EN if evidence.isascii() else LocaleCode.AR
+    assert check_model_reply(faithful, evidence=evidence, locale=locale) is None
+    assert check_model_reply(reversed_reply, evidence=evidence, locale=locale) in {
+        "DROPPED_NEGATION",
+        "UNSUPPORTED_NEGATION",
+        "UNSUPPORTED_ANSWER_WORD",
+    }
+
+
 def test_arabic_negation_joined_to_a_conjunction() -> None:
     """Synthetic: "The number is issued free and it is not permitted to share it with others."."""
     evidence = "يصدر الرقم مجانا ولا يجوز مشاركة الرقم مع الآخرين."

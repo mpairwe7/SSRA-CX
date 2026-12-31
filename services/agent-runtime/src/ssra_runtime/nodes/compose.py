@@ -25,6 +25,7 @@ from ssra_runtime.guardrails.eq_detector import build_empathetic_preamble
 from ssra_runtime.nodes.llm_compose import compose_with_llm
 from ssra_runtime.safety_replies import (
     NOT_RECEIVED_SHORT,
+    NOT_SAVED_SHORT,
     SafetyReply,
     channel_guidance,
     fit_officer_reply,
@@ -997,7 +998,7 @@ def compose_node(state: ConversationGraphState) -> dict[str, Any]:
                             f"{safety_reply(SafetyReply.OFFICER_NOTICE, LocaleCode.EN)}",
                             locale=LocaleCode.EN,
                             max_len=capabilities.max_len,
-                            short=NOT_RECEIVED_SHORT,
+                            short=NOT_SAVED_SHORT,
                         ),
                         citation_ids=[cit.id],
                     )

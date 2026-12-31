@@ -42,7 +42,7 @@
 - `SSRA_LLM_COMPOSE_MODE` is `off` in every image, template and Compose default. This includes the `space-rd` image. The public demo shows passages from the cited sources word for word.
 - Everything else in that image stays. It loads and serves the Sunflower GGUF model, and it runs the speech models.
 - `tools/verify_supply_chain_and_signatures.py` fails when an image target sets another value.
-- An operator can still switch the mode on. `nodes/llm_compose.py` then checks the wording of a model. In English and Arabic it now also rejects a reply that drops a negation of the source (`DROPPED_NEGATION`), opens with a yes or no that the source does not give (`UNSUPPORTED_ANSWER_WORD`), or has no content words (`NO_CONTENT_WORDS`). It rejects a web address without `http` that is neither in the source nor on an official host (`UNTRACED_URL`).
+- An operator can still switch the mode on. `nodes/llm_compose.py` then checks the wording of a model. In English and Arabic it now also rejects a reply that drops a negation of the source (`DROPPED_NEGATION`), opens with a yes or no that the source does not give (`UNSUPPORTED_ANSWER_WORD`), or has no content words (`NO_CONTENT_WORDS`). It rejects a web address without `http` that is neither in the source nor on an official host (`UNTRACED_URL`). An opening "No," counts as the answer to a question, never as the negation of its sentence.
 - These are checks of words. They do not replace the decision to keep the mode off.
 
 ### 3.2 Audit log
