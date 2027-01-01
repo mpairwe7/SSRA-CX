@@ -158,10 +158,6 @@ services:
     read_only: true
     tmpfs:
       - /tmp:rw,noexec,nosuid,size=64m
-    security_opt:
-      - no-new-privileges:true
-    cap_drop:
-      - ALL
     restart: on-failure:3
     environment:
       SUNFLOWER_MODEL: ssra-sovereign/sunflower-qwen3.5-9b

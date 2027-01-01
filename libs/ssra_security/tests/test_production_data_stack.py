@@ -214,6 +214,17 @@ def test_the_drill_starts_the_production_services_and_opens_no_port(stack: dict[
     assert "${" not in yaml.safe_dump(stack).replace("$${", "")
 
 
+def test_no_security_option_is_in_both_files() -> None:
+    """Docker Compose 2 refuses the two files if an option of a service is in both."""
+    base, overlay = (
+        yaml.safe_load((ROOT / "infra/compose" / name).read_text(encoding="utf-8"))["services"]
+        for name in tool.FILES
+    )
+    for name in base.keys() & overlay.keys():
+        options = [s.get("security_opt", []) for s in (base[name], overlay[name])]
+        assert not set(options[0]) & set(options[1]), name
+
+
 def test_two_files_are_joined_as_compose_joins_them() -> None:
     base = {
         "command": ["a"],
