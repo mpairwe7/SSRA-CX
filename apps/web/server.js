@@ -7538,10 +7538,17 @@ function renderPwaShellHtml(locale, nonce, { attachmentsOn = true } = {}) {
 
       async function takeReaderAnswer() {
         let answer = null;
+        // The others wait for this question, so a connection that hangs must not hold it forever.
+        const stop = new AbortController();
+        const deadline = setTimeout(() => stop.abort(), 15_000);
         try {
-          const resp = await fetch("/api/documents/capability", { headers: { Accept: "application/json" } });
+          const resp = await fetch("/api/documents/capability", {
+            headers: { Accept: "application/json" },
+            signal: stop.signal,
+          });
           answer = await resp.json();
         } catch {}
+        clearTimeout(deadline);
         if (answer?.attachments === false) {
           if (attachmentsOn) switchOffAttachments();
           return;

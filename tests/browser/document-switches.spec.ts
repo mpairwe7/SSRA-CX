@@ -161,16 +161,27 @@ test("a file is not added for the next person when the session ends during the q
 
 test("the chat asks one question at a time, so that no older answer comes late", async ({ page }) => {
   let attachments = false;
-  let openNow = 0;
-  let mostAtOnce = 0;
   let hold = Promise.resolve();
   await page.route("**/api/documents/capability", async (route) => {
     const json = { available: false, closed_because: "off", attachments };
-    openNow += 1;
-    mostAtOnce = Math.max(mostAtOnce, openNow);
     await hold;
     await route.fulfill({ json });
-    openNow -= 1;
+  });
+  // Counted in the page, because a second question may reach the route only after the first ended.
+  await page.addInitScript(() => {
+    const count = { now: 0, most: 0 };
+    Object.assign(window, { questions: count });
+    const realFetch = window.fetch;
+    window.fetch = async (...args) => {
+      if (!String(args[0]).endsWith("/api/documents/capability")) return realFetch(...args);
+      count.now += 1;
+      count.most = Math.max(count.most, count.now);
+      try {
+        return await realFetch(...args);
+      } finally {
+        count.now -= 1;
+      }
+    };
   });
   await page.goto("/en");
   const add = page.getByTestId("composer-add-btn");
@@ -198,5 +209,30 @@ test("the chat asks one question at a time, so that no older answer comes late",
   }).toPass();
   await input.setInputFiles(file);
   await expect(page.locator("#composer-attachments")).toContainText("notice.pdf");
-  expect(mostAtOnce).toBe(1);
+  const most = await page.evaluate(
+    () => (window as unknown as { questions: { most: number } }).questions.most,
+  );
+  expect(most).toBe(1);
+});
+
+test("a question that gets no answer does not hold up the next one for ever", async ({ page }) => {
+  await page.clock.install();
+  const answers = [{ attachments: false }, null, { attachments: true }];
+  await page.route("**/api/documents/capability", async (route) => {
+    const answer = answers.shift();
+    if (answer) await route.fulfill({ json: { available: false, closed_because: "off", ...answer } });
+  });
+  await page.goto("/en");
+  const add = page.getByTestId("composer-add-btn");
+  const file = { name: "notice.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.4") };
+  await page.locator("#composer-file-input").setInputFiles(file);
+  await expect(add).toBeHidden();
+
+  const returnToPage = () => page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  const gaveUp = page.waitForEvent("requestfailed");
+  await returnToPage();
+  await page.clock.fastForward(15_000);
+  expect((await gaveUp).url()).toContain("/api/documents/capability");
+  await returnToPage();
+  await expect(add).toBeVisible();
 });
