@@ -762,18 +762,18 @@ def test_a_message_over_4096_characters_is_refused(path: str) -> None:
     ],
 )
 def test_a_hostile_message_costs_no_more_than_its_length(unit: str) -> None:
-    def fastest(scan: Callable[[str], object], length: int) -> float:
+    def seconds(scan: Callable[[str], object], length: int) -> float:
         text = (unit * length)[:length]
-        times: list[float] = []
-        for _ in range(8):
-            started = time.process_time()
-            scan(text)
-            times.append(time.process_time() - started)
-        return min(times)
+        started = time.process_time()
+        scan(text)
+        return time.process_time() - started
 
     for scan in (check_prompt_injection, find_channel_candidates):
+        # In turns, so that a computer that is slow for a moment is slow for both lengths.
+        pairs = [(seconds(scan, 1024), seconds(scan, 4096)) for _ in range(8)]
+        short, long = (min(times) for times in zip(*pairs, strict=True))
         # Four times the text takes about 4 times as long. With a quadratic pattern it takes 16.
-        assert fastest(scan, 4096) < 9 * fastest(scan, 1024) + 0.002
+        assert long < 9 * short + 0.002
 
 
 @pytest.mark.parametrize(
