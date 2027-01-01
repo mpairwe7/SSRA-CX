@@ -233,6 +233,7 @@ erDiagram
 - `sla_due` is computed in `Africa/Juba` business hours. Temporal monitoring is the target workflow; Temporal is not deployed in the documented Compose profiles.
 
 ### 3.6 `consents`
+- The `notifications` tool asks `NotificationConsentPort` for the consent of the taxpayer in its token, by channel and purpose. Only a synthetic adapter exists, and it answers 503 outside reference mode (`OQ-009`, [ADR-052](../adr/0052-confirmations-that-show-everything.md)).
 - Checked deterministically before `mcp-servers/notifications` or `services/channel-gateway` sends any outbound template message. Inbound `STOP` keywords immediately set `revoked_at = NOW()`.
 
 ### 3.7 `knowledge_snapshots`, `knowledge_documents`, & `knowledge_chunks`

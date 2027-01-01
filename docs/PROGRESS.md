@@ -5,6 +5,17 @@
 **Current Status:** Phases 0–4 contain reference implementations; Gates R0 and R1 are approved for non-production remediation. Production readiness remains blocked by provider, staff identity, analytics provenance, durable-state questions, artifact/model trust, and later phase gates. Local verification is separate from production approval.
 **Single Source of Truth:** [`docs/00-master-prompt.md`](./00-master-prompt.md)
 
+## 0.74 Confirmations That Show Everything & Records With an Owner (2027-01-01)
+
+- **Confirmations (ADR-052; `services/agent-runtime/src/ssra_runtime/nodes/action_summary.py`, `graphs/self_service.py`):** The card is written from the arguments of the tool and names each of them. The token for the tool carries the conversation, and the tool refuses a confirmation from another one.
+- **Consent (`mcp-servers/notifications`, `libs/ssra_adapters/src/ssra_adapters/consent.py`):** The tool looks the consent up instead of asking the caller. Outside reference mode it answers 503 (OQ-009).
+- **Receipts (`mcp-servers/payments-info`):** Only the taxpayer who paid sees a receipt. Everybody else gets the answer for an unknown number.
+- **Core API (`services/api/src/ssra_api/taxpayer_check.py`):** The routes that change a consent or a preference need an identity token of the same taxpayer, for the audience `ssra-core-api`.
+- **Tool lock (`infra/gateway/mcp-tool-hashes.lock.json`):** Also holds the data class and the hints of each tool.
+- **Measured:** The second voice of the demo needs 25 to 33 s for 340 characters since 0.72, with a limit of 34 s ([ADR-050](./adr/0050-uncompressed-decoder-for-the-second-voice.md)).
+- **Not done:** The Core API still answers 503 outside reference mode. It has no key file and no lasting audit log in the production stack. No dependency from outside was added.
+- **Threat-model delta:** ASI02, ASI04 and ASI09 name the new checks.
+
 ## 0.73 Signed Identity for Taxpayer Requests (2027-01-01)
 
 - **Identity (ADR-051; `libs/ssra_security/src/ssra_security/identity.py`, `services/agent-runtime/src/ssra_runtime/caller_identity.py`):** A request acts for a taxpayer only with a signed identity token for that conversation. A claim in the body or in a header alone gets 401. The memory routes and the record of a conversation follow the same rule. Each refusal leaves an audit event with a code. Reference mode without a key file works as before.

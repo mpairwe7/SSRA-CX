@@ -44,6 +44,7 @@ class SubjectTokenClaims(BaseModel):
     act: ActorClaim
     auth_level: AuthLevel = AuthLevel.ANONYMOUS
     step_up_verified_at: datetime | None = None
+    conversation_id: str | None = None  # A confirmation counts only in this conversation
     cnf_jkt: str | None = None  # RFC 9449 DPoP JWK SHA-256 thumbprint binding (ASVS 5.0 V10.3.5 L3)
     iat: datetime | None = None  # Always minted; verification refuses a token without it
     exp: datetime
@@ -427,6 +428,7 @@ class TokenExchangeService:
         scope: str | None = None,
         actor: str = "ssra-agent-runtime",
         step_up_verified_at: datetime | None = None,
+        conversation_id: str | None = None,
         cnf_jkt: str | None = None,
         ttl_seconds: int = MAX_EXCHANGED_TOKEN_TTL_SECONDS,
     ) -> str:
@@ -456,6 +458,7 @@ class TokenExchangeService:
             act=ActorClaim(sub=actor),
             auth_level=auth_level,
             step_up_verified_at=step_up_verified_at,
+            conversation_id=conversation_id,
             cnf_jkt=cnf_jkt,
             iat=now,
             exp=now + timedelta(seconds=ttl_seconds),

@@ -429,7 +429,7 @@ def test_remaining_mcp_catalog_tools_and_hybrid_retrieval_postprocessing() -> No
         auth_level=AuthLevel.T1_TIN_BOUND,
         subject_ref="sub_taxpayer_amina_01",
     )
-    ntf_args = {"template_id": "ssra_filing_reminder_v1", "consent_verified": True}
+    ntf_args = {"template_id": "ssra_filing_reminder_v1", "channel": "whatsapp"}
     cfm_ntf = ntf.confirmation_manager.issue_token(
         conversation_id="thr_n1",
         tool_name="send_template_message",
@@ -680,7 +680,7 @@ def test_mcp_october_2026_qa_audit_hardening_all_phases() -> None:
         subject_ref="sub_taxpayer_amina_01",
         actor="untrusted-public-client",
     )
-    ntf_args = {"template_id": "ssra_filing_reminder_v1", "consent_verified": True}
+    ntf_args = {"template_id": "ssra_filing_reminder_v1", "channel": "whatsapp"}
     cfm_wl = ntf.confirmation_manager.issue_token(
         conversation_id="thr_wl",
         tool_name="send_template_message",
@@ -704,7 +704,7 @@ def test_mcp_october_2026_qa_audit_hardening_all_phases() -> None:
         auth_level=AuthLevel.T1_TIN_BOUND,
         subject_ref="sub_taxpayer_amina_01",
     )
-    no_consent_args = {"template_id": "ssra_filing_reminder_v1", "consent_verified": False}
+    no_consent_args = {"template_id": "ssra_filing_reminder_v1", "channel": "sms"}
     cfm_no_consent = ntf.confirmation_manager.issue_token(
         conversation_id="thr_nc",
         tool_name="send_template_message",

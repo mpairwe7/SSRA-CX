@@ -7,6 +7,7 @@ from ssra_adapters.conformance import (
     verify_etax_port_conformance,
     verify_tax_admin_30_port_conformance,
 )
+from ssra_adapters.consent import MockNotificationConsentAdapter, NotificationConsentPort
 from ssra_adapters.fde_ports import (
     B2BEInvoiceValidationRequest,
     B2BEInvoiceValidationResult,
@@ -23,6 +24,7 @@ from ssra_adapters.fde_ports import (
     MockTaxAdmin30Adapter,
     TaxAdmin30InteroperabilityPort,
     evaluate_fde_deployment_readiness,
+    unknown_receipt,
 )
 from ssra_adapters.ports import (
     BoSSOfficialFxRate,
@@ -61,12 +63,15 @@ __all__ = [
     "MockEBorderAndExemptionAdapter",
     "MockECustomsAdapter",
     "MockETaxAdapter",
+    "MockNotificationConsentAdapter",
     "MockOfficialChannelsAdapter",
     "MockTaxAdmin30Adapter",
+    "NotificationConsentPort",
     "OfficialChannelEntry",
     "TaxAdmin30InteroperabilityPort",
     "TaxpayerProfileMasked",
     "evaluate_fde_deployment_readiness",
+    "unknown_receipt",
     "verify_bank_reconciliation_port_conformance",
     "verify_eborder_exemption_port_conformance",
     "verify_ecustoms_port_conformance",

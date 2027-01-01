@@ -42,6 +42,7 @@ from ssra_security.governance import (
     evaluate_iso42001_nist_ai600_compliance,
 )
 from ssra_security.identity import (
+    CORE_API_AUDIENCE,
     RUNTIME_AUDIENCE,
     IdentityRefusedError,
     IdentityTokenVerifier,
@@ -83,6 +84,7 @@ from ssra_security.redaction import (
     redact_for_logs_and_models,
     redact_pii,
 )
+from ssra_security.refusals import record_refusal
 from ssra_security.replay_store import (
     DEFAULT_MAX_IN_MEMORY_ENTRIES,
     InMemorySecurityReplayStore,
@@ -124,6 +126,7 @@ __all__ = [
     "ALLOWED_WEBAUTHN_ALGORITHMS",
     "AUDIT_OMITTED_MARK",
     "COMMERCIAL_CLOUD_KEY_ENV_VARS",
+    "CORE_API_AUDIENCE",
     "DEFAULT_MAX_IN_MEMORY_ENTRIES",
     "DEV_RUNTIME_ENVS",
     "GENESIS_HASH",
@@ -193,6 +196,7 @@ __all__ = [
     "mask_tin",
     "metrics_scrape_token",
     "read_secret_file",
+    "record_refusal",
     "redact_audit_payload",
     "redact_for_logs_and_models",
     "redact_pii",

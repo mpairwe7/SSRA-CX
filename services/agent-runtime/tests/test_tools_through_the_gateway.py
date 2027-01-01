@@ -265,3 +265,32 @@ def test_a_gateway_that_knows_no_service_serves_nobody(
     proof = {"X-SSRA-Identity-Token": issuer.token(sub=OWNER)} if is_signed_in else {}
     assert _call(link, proof).status_code == 401
     assert [(e.payload or {})["reason_code"] for e in refusals(tmp_path)] == ["UNKNOWN_SERVICE"]
+
+
+def test_a_confirmation_counts_only_in_the_conversation_of_the_identity_token(
+    issuer: SyntheticIssuer, tools: GovernedMcpGatewayClient
+) -> None:
+    arguments = {"case_type": "INQUIRY", "summary": "Where is my certificate?"}
+
+    def confirm(conversation_id: str) -> Any:
+        confirmation = tools.confirmation_manager.issue_token(
+            conversation_id=conversation_id,
+            tool_name="create_case",
+            arguments=arguments,
+            subject_ref=OWNER,
+        )
+        return tools.invoke_tool(
+            server_name="cases",
+            tool_name="create_case",
+            arguments={
+                **arguments,
+                "confirmation_token": confirmation.token,
+                "idempotency_key": confirmation.idempotency_key,
+            },
+        )
+
+    with acting_with(issuer.token(sub=OWNER, thread_id=THREAD)):
+        with pytest.raises(SSRAError) as refused:
+            confirm("thr_other")
+        assert refused.value.status_code == 403
+        assert confirm(THREAD).structured_content["record_id"]

@@ -226,6 +226,7 @@ def confirm_or_execute_write_node(
             step_up_verified_at=(
                 datetime.fromtimestamp(step_up_time, UTC) if step_up_time else None
             ),
+            conversation_id=thread_id,
             budget=budget,
         )
     except Exception as exc:

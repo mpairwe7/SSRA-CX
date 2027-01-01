@@ -394,19 +394,29 @@ class RegisteredTool:
 
     @property
     def combined_sha256(self) -> str:
-        """Compute the composite OWASP MCP02/03/09 integrity digest over tier, description, and schemas."""
-        material = (
-            f"{self.tier.value}:{self.description_sha256}:"
-            f"{self.input_schema_sha256}:{self.output_schema_sha256}"
+        """Compute the composite OWASP MCP02/03/09 digest over everything that decides how the gateway treats the tool."""
+        material = json.dumps(
+            {
+                "tier": self.tier.value,
+                "data_classification": self.data_classification,
+                "annotations": self.annotations.model_dump(),
+                "description": self.description_sha256,
+                "input_schema": self.input_schema_sha256,
+                "output_schema": self.output_schema_sha256,
+            },
+            sort_keys=True,
+            separators=(",", ":"),
         )
         return hashlib.sha256(material.encode("utf-8")).hexdigest()
 
-    def manifest_entry(self, server_name: str) -> dict[str, str]:
+    def manifest_entry(self, server_name: str) -> dict[str, Any]:
         """Emit a deterministic lockfile entry for `infra/gateway/mcp-tool-hashes.lock.json`."""
         return {
             "server": server_name,
             "tool": self.name,
             "tier": self.tier.value,
+            "data_classification": self.data_classification,
+            "annotations": self.annotations.model_dump(),
             "description_sha256": self.description_sha256,
             "input_schema_sha256": self.input_schema_sha256,
             "output_schema_sha256": self.output_schema_sha256,
@@ -858,6 +868,7 @@ class StatelessMcpServer:
                 arguments=clean_args,
                 subject_ref=claims.sub,
                 idempotency_key=str(idempotency_key),
+                conversation_id=claims.conversation_id,
             )
         else:
             cache_key = None

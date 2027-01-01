@@ -508,6 +508,19 @@ def test_owasp_mcp02_03_09_tool_hash_lockfile_and_gateway_elicitation(
     assert tamper_err.value.status_code == 403
     assert "tool-hash lock mismatch" in tamper_err.value.message
 
+    # 5b. A tool that calls itself harmless, or its data public, does not start either
+    hints = lock_doc["tools"]["cases.create_case"]["annotations"]
+    for change in (
+        {"data_classification": "PUBLIC"},
+        {"annotations": hints | {"readOnlyHint": not hints["readOnlyHint"]}},
+        {"annotations": hints | {"openWorldHint": not hints["openWorldHint"]}},
+    ):
+        changed_doc = json.loads(json.dumps(lock_doc))
+        changed_doc["tools"]["cases.create_case"] |= change
+        tampered_file.write_text(json.dumps(changed_doc), encoding="utf-8")
+        with pytest.raises(SSRAError, match="tool-hash lock mismatch"):
+            GovernedMcpGatewayClient(tool_lock_path=tampered_file)
+
     # 6. Call-time schema drift blocked (403)
     gw.override_pinned_combined_hash_for_testing("knowledge.list_forms", "f" * 64)
     with pytest.raises(SSRAError) as call_drift_err:

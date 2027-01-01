@@ -105,7 +105,7 @@ def _load_canonical_tool_tiers() -> dict[str, str]:
     return {str(k): str(v) for k, v in raw.get("tool_tiers", {}).items()}
 
 
-def load_mcp_tool_hash_lock(lock_path: Path = _TOOL_LOCK_FILE) -> dict[str, dict[str, str]]:
+def load_mcp_tool_hash_lock(lock_path: Path = _TOOL_LOCK_FILE) -> dict[str, dict[str, Any]]:
     """Load the OWASP MCP02/03/09 tool-hash supply-chain lockfile or fail closed (403)."""
     if not lock_path.is_file():
         raise SSRAError(
@@ -128,11 +128,7 @@ def load_mcp_tool_hash_lock(lock_path: Path = _TOOL_LOCK_FILE) -> dict[str, dict
             f"Invalid MCP tool-hash lockfile schema at '{lock_path}'",
             status_code=403,
         )
-    return {
-        str(k): {str(ek): str(ev) for ek, ev in v.items()}
-        for k, v in tools_raw.items()
-        if isinstance(v, dict)
-    }
+    return {str(k): v for k, v in tools_raw.items() if isinstance(v, dict)}
 
 
 class GovernedMcpGatewayClient:
@@ -499,10 +495,14 @@ class GovernedMcpGatewayClient:
         auth_level: AuthLevel = AuthLevel.ANONYMOUS,
         subject_ref: str | None = None,
         step_up_verified_at: datetime | None = None,
+        conversation_id: str | None = None,
         traceparent: str | None = None,
         budget: TurnBudget | None = None,
     ) -> ToolArtifact:
-        """Invoke an MCP tool through agentgateway policy, token exchange, and circuit-breaker guards."""
+        """Invoke an MCP tool through agentgateway policy, token exchange, and circuit-breaker guards.
+
+        `conversation_id` limits a confirmation to its own conversation.
+        """
         if budget is not None:
             if budget.tool_calls_used >= budget.max_tool_calls:
                 raise SSRAError(
@@ -585,6 +585,7 @@ class GovernedMcpGatewayClient:
                 auth_level=auth_level,
                 subject_ref=subject_ref,
                 step_up_verified_at=step_up_verified_at,
+                conversation_id=conversation_id,
                 scope=least_priv_scope,
             )
             credentials = {

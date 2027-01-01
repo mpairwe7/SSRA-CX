@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
-from typing import Literal
+from typing import Annotated, Literal
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Depends
 from pydantic import BaseModel, ConfigDict
 from ssra_core import RequestModel
 
@@ -13,6 +13,9 @@ from ssra_api.consent.application import (
     record_consent_use_case,
     upsert_subject_preferences_use_case,
 )
+from ssra_api.taxpayer_check import RequestingTaxpayer
+
+type _Taxpayer = Annotated[RequestingTaxpayer, Depends()]
 
 router = APIRouter(prefix="/v1/consent", tags=["consent"])
 
@@ -64,7 +67,8 @@ class DeletePreferencesResponse(BaseModel):
 
 
 @router.post("", response_model=ConsentResponse)
-async def update_consent(body: UpdateConsentRequest) -> ConsentResponse:
+async def update_consent(body: UpdateConsentRequest, taxpayer: _Taxpayer) -> ConsentResponse:
+    taxpayer.must_be(body.subject_ref)
     rec = record_consent_use_case(
         subject_ref=body.subject_ref,
         channel=body.channel,
@@ -81,8 +85,9 @@ async def update_consent(body: UpdateConsentRequest) -> ConsentResponse:
 
 @router.put("/preferences/{subject_ref}", response_model=PreferencesResponse)
 async def upsert_preferences(
-    subject_ref: str, body: UpsertPreferencesRequest
+    subject_ref: str, body: UpsertPreferencesRequest, taxpayer: _Taxpayer
 ) -> PreferencesResponse:
+    taxpayer.must_be(subject_ref)
     pref = upsert_subject_preferences_use_case(
         subject_ref=subject_ref,
         preferred_locale=body.preferred_locale,
@@ -100,6 +105,7 @@ async def upsert_preferences(
 
 
 @router.delete("/preferences/{subject_ref}", response_model=DeletePreferencesResponse)
-async def delete_preferences(subject_ref: str) -> DeletePreferencesResponse:
+async def delete_preferences(subject_ref: str, taxpayer: _Taxpayer) -> DeletePreferencesResponse:
+    taxpayer.must_be(subject_ref)
     deleted = delete_subject_preferences_use_case(subject_ref)
     return DeletePreferencesResponse(subject_ref=subject_ref, deleted=deleted)

@@ -7,6 +7,9 @@
 - An address of the gateway in a production `.env` file has to start with `https://`.
 - A step-up action needs a sign-in of the last 5 minutes. Before, the age of the sign-in was not known.
 - Production needs `SSRA_VALKEY_URL` and does not start without it.
+- The card for a confirmation names everything that will be sent (ADR-052). A confirmation counts only in the conversation in which it was given, also for the tool itself.
+- `notifications.send_template_message` takes `channel` and no longer takes `consent_verified`. It looks the consent up itself and answers 503 in production until SSRA has a record of consents (OQ-009).
+- A payment receipt is shown only to the taxpayer who paid. The consent and preference routes of the Core API need an identity token of the same taxpayer when a key file is set.
 
 ## 2026-12-31
 

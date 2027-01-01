@@ -30,6 +30,7 @@ from ssra_api.conversations.api import router as conversations_router
 from ssra_api.identity_link.api import router as identity_link_router
 from ssra_api.knowledge_admin.api import router as knowledge_admin_router
 from ssra_api.middleware import SECURITY_HEADERS, install_api_conventions_middleware
+from ssra_api.taxpayer_check import TaxpayerCheck
 
 
 def create_api_app() -> FastAPI:
@@ -41,6 +42,7 @@ def create_api_app() -> FastAPI:
     )
     app.openapi_version = "3.1.0"
     install_api_conventions_middleware(app)
+    app.state.taxpayer_check = TaxpayerCheck()
 
     @app.middleware("http")
     async def reference_runtime_guard(

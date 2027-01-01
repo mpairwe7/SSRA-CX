@@ -73,10 +73,10 @@ from ssra_security import (
     is_allowed_sovereign_host,
     metrics_scrape_token,
     read_secret_file,
+    record_refusal,
 )
 
 from ssra_runtime.decision_route import register_evidence_decision_route
-from ssra_runtime.refusals import record_refusal
 from ssra_runtime.tools import GovernedMcpGatewayClient
 from ssra_runtime.tools.gateway_link import IDENTITY_TOKEN_HEADER
 
@@ -472,6 +472,7 @@ def create_agentgateway_app(
             verified_raw_tok: str | None = None
             verified_claims: SubjectTokenClaims | None = None
             step_up_verified_at: datetime | None = None
+            conversation_id: str | None = None
             is_proven = False
             if identity_exchange is not None:
                 proven = await asyncio.to_thread(
@@ -486,6 +487,7 @@ def create_agentgateway_app(
                     resolved_auth_level = proven.auth_level
                     resolved_subject_ref = proven.subject_ref
                     step_up_verified_at = proven.step_up_verified_at
+                    conversation_id = proven.thread_id
                     is_proven = True
             elif authorization:
                 auth_scheme, raw_tok = _parse_mcp_authorization(authorization)
@@ -532,6 +534,7 @@ def create_agentgateway_app(
                 resolved_auth_level = claims.auth_level
                 resolved_subject_ref = claims.sub
                 step_up_verified_at = claims.step_up_verified_at
+                conversation_id = claims.conversation_id
                 verified_raw_tok = raw_tok
                 verified_claims = claims
                 is_proven = True
@@ -671,6 +674,7 @@ def create_agentgateway_app(
                 auth_level=resolved_auth_level,
                 subject_ref=resolved_subject_ref,
                 step_up_verified_at=step_up_verified_at,
+                conversation_id=conversation_id,
                 traceparent=traceparent,
             )
             return JSONResponse(
