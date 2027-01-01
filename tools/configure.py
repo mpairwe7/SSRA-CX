@@ -12,6 +12,7 @@ No command prints the value of a secret. A check names the setting only.
 from __future__ import annotations
 
 import argparse
+import ipaddress
 import os
 import posixpath
 import re
@@ -19,7 +20,7 @@ import secrets
 import stat
 import subprocess
 import sys
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
 from typing import Any, Literal, get_args
@@ -37,6 +38,9 @@ REFERENCE_PAGE = ROOT / "docs" / "runbooks" / "configuration.md"
 QUESTIONS = ROOT / "docs" / "open-questions.md"
 COMPOSE = ROOT / "infra" / "compose"
 SECRETS_FOLDER = "/run/ssra-secrets"
+# The folders that the production stack mounts when a setting is empty.
+FOLDERS = {"SSRA_PKI_DIR": "/run/ssra-pki", "SSRA_EDGE_TLS_DIR": "/run/ssra-edge-tls"}
+EDGE_TLS = ROOT / "infra" / "edge" / "tls.conf"
 # Compose stops when these names are empty. The production stack then takes the password from the file.
 TEXT_FOR_COMPOSE = "the-password-is-in-the-file"
 CODE_FOLDERS = ("services/", "libs/", "apps/", "mcp-servers/", "packages/", "infra/")
@@ -235,21 +239,22 @@ def _mount_faults(env: Mapping[str, str], faulty: set[str]) -> list[str]:
     """Return the files that a service cannot use. Docker keeps the owner and the mode of a file."""
     faults: list[str] = []
     for setting, folder, user, groups in readers():
-        value = env.get(setting) or ("/run/ssra-pki" if folder else "")
+        value = env.get(setting) or FOLDERS.get(setting, "")
         path = COMPOSE / value / folder
         if not value or setting in faulty:
             continue
+        is_folder = setting in FOLDERS
         try:
-            if not may(path.stat(), user, groups, 5 if folder else 4):
+            if not may(path.stat(), user, groups, 5 if is_folder else 4):
                 faults.append(f"{setting}: user {user} of a service cannot read {folder or 'it'}")
-            files = sorted(path.iterdir()) if folder else []
+            files = sorted(path.iterdir()) if is_folder else []
         except (FileNotFoundError, NotADirectoryError):
             continue  # Another check names what is missing.
         except OSError as problem:
             faults.append(f"{setting}: cannot look at {folder or 'it'} ({problem.strerror})")
             continue
         for file in files:
-            name = f"{folder}/{file.name}"
+            name = f"{folder}/{file.name}" if folder else file.name
             try:
                 info = file.stat()
             except OSError as problem:
@@ -268,9 +273,9 @@ def _mount_faults(env: Mapping[str, str], faulty: set[str]) -> list[str]:
     return faults
 
 
-def _is_absent(folder: Path) -> bool:
+def _is_absent(path: Path, is_kind: Callable[[int], bool] = stat.S_ISDIR) -> bool:
     try:
-        return not stat.S_ISDIR(folder.stat().st_mode)
+        return not is_kind(path.stat().st_mode)
     except (FileNotFoundError, NotADirectoryError):
         return True
     except OSError:
@@ -283,6 +288,51 @@ def _has_a_root(file: Path) -> bool:
     except (OSError, ValueError):
         return False
     return any(certificate.subject == certificate.issuer for certificate in found)
+
+
+def _entrance_faults(env: Mapping[str, str], faulty: set[str]) -> list[str]:
+    """Return why the entrance of the production stack would not start or would believe anybody."""
+    folder = COMPOSE / (env.get("SSRA_EDGE_TLS_DIR") or FOLDERS["SSRA_EDGE_TLS_DIR"])
+    needed = re.findall(r"^ssl_certificate\S*\s+.*/([\w.]+);", EDGE_TLS.read_text("utf-8"), re.M)
+    faults = [
+        f"SSRA_EDGE_TLS_DIR: has no file {name}, and the entrance does not start without it"
+        for name in needed
+        if _is_absent(folder / name, stat.S_ISREG)
+    ]
+    if (env.get("SSRA_EDGE_PORT") or "8088") == (env.get("SSRA_EDGE_TLS_PORT") or "8443"):
+        faults.append(
+            "SSRA_EDGE_PORT: is also the port for TLS (SSRA_EDGE_TLS_PORT). Use 8088 for plain HTTP"
+        )
+    name = "SSRA_EDGE_TRUSTED_PROXIES_FILE"
+    if env.get(name) and name not in faulty:
+        lines = (COMPOSE / env[name]).read_text(encoding="utf-8").splitlines()
+        for number, line in enumerate(lines, start=1):
+            text = line.partition("#")[0].strip()
+            match = re.fullmatch(r"set_real_ip_from\s+(\S+);", text)
+            try:
+                trusted = ipaddress.ip_network(match[1], strict=False) if match else None
+            except ValueError:
+                trusted = None
+            if trusted is not None and trusted.prefixlen == 0:
+                faults.append(f"{name}: line {number} names every computer")
+            elif text and trusted is None:
+                faults.append(f"{name}: line {number} is not `set_real_ip_from ADDRESS;`")
+    return faults
+
+
+def _models_out_of_reach(env: Mapping[str, str], faulty: set[str]) -> list[str]:
+    """Return the addresses of models that the gateway cannot reach: its networks are internal."""
+    inside = {
+        name
+        for file in ("docker-compose.yml", "docker-compose.prod.yml")
+        for name, service in _compose_file(file)["services"].items()
+        if "ai_net" in service.get("networks", [])
+    }
+    return [
+        f"{name}: the gateway has no way out, so it reaches only a model in the stack"
+        for name in ("SSRA_LLM_UPSTREAM_URL", "SSRA_DECISION_UPSTREAM_URL")
+        if env.get(name) and name not in faulty and urlparse(env[name]).hostname not in inside
+    ]
 
 
 def audit_folders() -> set[str]:
@@ -421,8 +471,10 @@ def find_faults(env: Mapping[str, str], target: Target, catalogue: Catalogue) ->
         faults += [
             f"SSRA_PKI_DIR: has no folder {name} with the certificates of that service"
             for name in certificate_folders()
-            if _is_absent(COMPOSE / (env.get("SSRA_PKI_DIR") or "/run/ssra-pki") / name)
+            if _is_absent(COMPOSE / (env.get("SSRA_PKI_DIR") or FOLDERS["SSRA_PKI_DIR"]) / name)
         ]
+        faults += _entrance_faults(env, faulty)
+        faults += _models_out_of_reach(env, faulty)
         faults += _mount_faults(env, faulty)
         started = {
             **{

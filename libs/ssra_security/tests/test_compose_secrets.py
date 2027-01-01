@@ -198,6 +198,10 @@ def test_base_stack_declares_reference_mode(service: str) -> None:
 )
 def test_every_published_port_listens_on_loopback_only(name: str) -> None:
     doc = yaml.safe_load((_COMPOSE_DIR / name).read_text(encoding="utf-8"))
+    # The operator of the production stack chooses the address of this one port. It speaks TLS only.
+    tls_of_the_entrance = "${SSRA_EDGE_TLS_ADDRESS:-127.0.0.1}:${SSRA_EDGE_TLS_PORT:-8443}:8443"
+    if name == "docker-compose.prod.yml":
+        doc["services"]["edge-gateway"]["ports"].remove(tls_of_the_entrance)
     reachable_from_outside = {
         f"{service} {port}"
         for service, cfg in doc["services"].items()
@@ -235,7 +239,6 @@ def test_base_stack_passes_the_operators_gateway_token_to_both_ends() -> None:
         (
             "frontend",
             {
-                "SSRA_TRUSTED_PROXY_HOPS",
                 "SSRA_LIMIT_CONCURRENT_CALLS",
                 "SSRA_LIMIT_CONCURRENT_CALLS_PER_CLIENT",
                 "SSRA_LIMIT_TURNS_BURST",
@@ -254,7 +257,7 @@ def test_base_stack_passes_the_operators_gateway_token_to_both_ends() -> None:
 def test_the_limits_of_the_operator_reach_the_service_that_applies_them(
     service: str, names: set[str], files: tuple[str, ...]
 ) -> None:
-    """An empty value means the default of the code, and for the proxy hops that nobody set them."""
+    """An empty value means the default of the code."""
     env: dict[str, str] = {}
     for name in files:
         doc = yaml.safe_load((_COMPOSE_DIR / name).read_text(encoding="utf-8"))

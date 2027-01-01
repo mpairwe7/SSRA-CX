@@ -1,0 +1,200 @@
+# Every port that a Compose file publishes or exposes, and who uses it (ADR-057).
+#
+# `tools/verify_supply_chain_and_signatures.py` fails when a Compose file opens a port that is not here,
+# when a port here is in no Compose file, and when a service is on a network without a connection there.
+# A change of this file needs the same review as a firewall rule.
+#
+#   published  Where this computer listens, as the Compose file writes it. 127.0.0.1 everywhere, but for
+#              the TLS port of the entrance. Docker opens it only for a service on `edge_net`, because
+#              the other networks are internal. Podman opens all of them.
+#   from       The networks on which somebody uses the port, and who. An empty list of users means that
+#              the service stands on that network, but nobody uses it yet.
+#   why        What the port is for.
+
+docker-compose.yml:
+  edge-gateway:
+    "8080":
+      published: ["127.0.0.1:${SSRA_EDGE_PORT:-8088}"]
+      from: {}
+      why: Plain HTTP for this computer and for the health check.
+  frontend:
+    "3000":
+      published: ["127.0.0.1:3033"]
+      from: {edge_net: [edge-gateway], app_net: [blackbox-exporter]}
+      why: The public pages and the routes behind them.
+  console:
+    "3001":
+      published: ["127.0.0.1:3034"]
+      from: {edge_net: [edge-gateway]}
+      why: The staff console.
+  channel-gateway:
+    "8002":
+      published: ["127.0.0.1:8002"]
+      from: {edge_net: [edge-gateway]}
+      why: Messages of the channel providers and USSD.
+  keycloak:
+    "8080":
+      published: ["127.0.0.1:8080"]
+      from: {auth_net: [edge-gateway]}
+      why: The sign-in pages. The entrance passes on the realm `ssra` only.
+    "9000":
+      published: ["127.0.0.1:9000"]
+      from: {}
+      why: Health and metrics. Only the health check in the container reads them.
+  api:
+    "8000":
+      published: ["127.0.0.1:8000"]
+      from: {app_net: [frontend, blackbox-exporter], ops_net: [prometheus]}
+      why: The core API, for two routes of the web server. Health and metrics.
+  agent-runtime:
+    "8001":
+      from: {app_net: [frontend, blackbox-exporter], ops_net: [prometheus]}
+      why: Questions and calls of visitors. Health and metrics.
+  agentgateway:
+    "8090":
+      from: {ai_net: [agent-runtime], ops_net: [prometheus]}
+      why: Model calls and tool calls. Metrics.
+  sunflower-llm:
+    "8001":
+      from: {ai_net: [agentgateway]}
+      why: The text model, in the profile `llm` only.
+  postgres:
+    "5432":
+      published: ["127.0.0.1:5432"]
+      from: {data_net: [keycloak, postgres-wal-archiver]}
+      why: The accounts of the sign-in service, and the log for the archive.
+  valkey:
+    "6379":
+      published: ["127.0.0.1:6379"]
+      from: {data_net: [agentgateway, agent-runtime, switches]}
+      why: Single use of tokens, stop switches and shared limits.
+  nats:
+    "4222":
+      published: ["127.0.0.1:4222"]
+      from: {data_net: []}
+      why: Events. No service sends any yet.
+    "8222":
+      from: {}
+      why: The health check in the container.
+  prometheus:
+    "9090":
+      published: ["127.0.0.1:9090"]
+      from: {}
+      why: The operator at this computer looks at metrics and alerts.
+  alertmanager:
+    "9093":
+      from: {ops_net: [prometheus]}
+      why: Alerts on their way to the operator. Metrics.
+  blackbox-exporter:
+    "9115":
+      from: {ops_net: [prometheus]}
+      why: Asks the three services on `app_net` whether they are well.
+  otel-collector:
+    "4317":
+      from: {}
+      why: Traces over gRPC. No service sends them this way.
+    "4318":
+      from: {ops_net: [agent-runtime]}
+      why: Traces and events over HTTP.
+    "8888":
+      from: {ops_net: [prometheus]}
+      why: Metrics of the collector itself.
+    "8889":
+      from: {ops_net: [prometheus]}
+      why: Metrics that the collector has received.
+    "13133":
+      from: {}
+      why: Health of the collector.
+  tempo:
+    "3200":
+      from: {}
+      why: Queries for traces. Nobody in the stack asks.
+    "4317":
+      from: {ops_net: [otel-collector]}
+      why: Traces from the collector.
+  loki:
+    "3100":
+      from: {ops_net: [otel-collector]}
+      why: Logs from the collector.
+
+# Added by the production stack to the list above.
+docker-compose.prod.yml:
+  edge-gateway:
+    "8443":
+      published: ["${SSRA_EDGE_TLS_ADDRESS:-127.0.0.1}:${SSRA_EDGE_TLS_PORT:-8443}"]
+      from: {}
+      why: TLS for visitors. The operator chooses the address, and it is the only one that may be open to others.
+  sunflower-llm:
+    "8001":
+      from: {ai_net: [agentgateway]}
+      why: The text model. It is not in the profile `prod` (OQ-018).
+  vllm-sovereign:
+    "8001":
+      from: {ai_net: [agentgateway]}
+      why: The text model on a graphics card, in the profile `vllm-fp8` only.
+
+# The stack for developers with graphics cards. It has one network and no tiers.
+docker-compose.gpu.yml:
+  ssra-sunflower-llm:
+    "8001":
+      published: ["127.0.0.1:${SSRA_SUNFLOWER_PORT:-8011}"]
+      from: {ssra_sovereign_net: [ssra-agentgateway]}
+      why: The text model.
+  ssra-vllm-sunflower-fp8:
+    "8001":
+      published: ["127.0.0.1:${SSRA_SUNFLOWER_FP8_PORT:-8013}"]
+      from: {ssra_sovereign_net: [ssra-agentgateway]}
+      why: The text model on a graphics card, in the profile `vllm-fp8` only.
+  ssra-vllm-reasoner:
+    "8001":
+      published: ["127.0.0.1:${SSRA_REASONER_PORT:-8012}"]
+      from: {ssra_sovereign_net: []}
+      why: The second text model, for trials. No service asks it.
+  ssra-orpheus-tts:
+    "8100":
+      published: ["127.0.0.1:${SSRA_ORPHEUS_PORT:-18100}"]
+      from: {ssra_sovereign_net: [ssra-agent-runtime]}
+      why: Speech output.
+  ssra-postgres:
+    "5432":
+      published: ["127.0.0.1:${POSTGRES_PORT:-25432}"]
+      from: {ssra_sovereign_net: []}
+      why: The database. No service connects to it yet.
+  ssra-valkey:
+    "6379":
+      published: ["127.0.0.1:${SSRA_VALKEY_HOST_PORT:-26379}"]
+      from: {ssra_sovereign_net: [ssra-agentgateway, ssra-agent-runtime]}
+      why: Single use of tokens, stop switches and shared limits.
+  ssra-qdrant:
+    "6333":
+      published: ["127.0.0.1:${SSRA_QDRANT_HOST_PORT:-26333}"]
+      from: {ssra_sovereign_net: [ssra-agent-runtime]}
+      why: Vectors of the memory.
+  ssra-api:
+    "8000":
+      published:
+        - "127.0.0.1:${SSRA_API_PUBLIC_PORT:-8083}"
+        - "127.0.0.1:${SSRA_API_PORT:-18000}"
+      from: {ssra_sovereign_net: [ssra-frontend]}
+      why: The core API.
+  ssra-agentgateway:
+    "8090":
+      from: {ssra_sovereign_net: [ssra-agent-runtime]}
+      why: Model calls.
+  ssra-agent-runtime:
+    "8001":
+      published: ["127.0.0.1:${SSRA_RUNTIME_PORT:-18001}"]
+      from: {ssra_sovereign_net: [ssra-frontend]}
+      why: Questions and calls of visitors.
+  ssra-frontend:
+    "3000":
+      published:
+        - "127.0.0.1:${SSRA_NGROK_PORT:-3032}"
+        - "127.0.0.1:${SSRA_WEB_PORT:-3033}"
+      from: {}
+      why: The public pages. The first address is for a tunnel.
+  ssra-console:
+    "3001":
+      published: ["127.0.0.1:${SSRA_CONSOLE_PORT:-3034}"]
+      from: {ssra_sovereign_net: []}
+      why: The staff console.

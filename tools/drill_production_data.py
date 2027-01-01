@@ -26,7 +26,7 @@ import subprocess
 import sys
 import tempfile
 import time
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from pathlib import Path
 from typing import Any, NamedTuple
 
@@ -40,13 +40,18 @@ ROOT = Path(__file__).resolve().parents[1]
 COMPOSE = ROOT / "infra" / "compose"
 FILES = ("docker-compose.yml", "docker-compose.prod.yml")
 AGENT = ROOT / "infra" / "openbao" / "openbao-agent.hcl"
+LISTENERS = ROOT / "infra" / "security" / "listeners.yaml"
 STORE = ROOT / "libs" / "ssra_security" / "src" / "ssra_security" / "replay_store.py"
 PROJECT = "ssra-drill"
 SERVICES = ("postgres", "postgres-wal-archiver", "valkey", "nats", "keycloak")
 KEYCLOAK_MEMORY = "1300M"
 START_SECONDS = 300
 # The states that the conditions of `depends_on` ask for.
-READY = {"service_healthy": "running healthy", "service_completed_successfully": "exited 0"}
+READY = {
+    "service_started": "running",
+    "service_healthy": "running healthy",
+    "service_completed_successfully": "exited 0",
+}
 # Compose replaces these lists. It joins all others.
 REPLACED_LISTS = frozenset({"command", "entrypoint", "test"})
 # Lists with one entry for each folder of the container, and the part of the entry that names it.
@@ -105,40 +110,60 @@ def with_values(part: Any, env: Mapping[str, str]) -> Any:
     return part
 
 
+def production() -> dict[str, Any]:
+    """Return the two files of the production stack as one, with the variables still in it."""
+    base, overlay = (yaml.safe_load((COMPOSE / name).read_text(encoding="utf-8")) for name in FILES)
+    return merged(base, overlay)
+
+
 def resolved(env: Mapping[str, str]) -> dict[str, Any]:
     """Return one Compose file with the data services and whatever they wait for.
 
-    Changed for the drill: no published ports, no fixed names of network bridges, no limit for
-    processors (a small computer has fewer) and less memory for Keycloak.
+    Changed for the drill: what `prepared` says, and less memory for Keycloak.
     """
-    base, overlay = (yaml.safe_load((COMPOSE / name).read_text(encoding="utf-8")) for name in FILES)
-    stack = merged(base, overlay)
+    stack = production()
     wanted = list(SERVICES)
     for name in wanted:
         wanted += [d for d in stack["services"][name].get("depends_on", {}) if d not in wanted]
-    services: dict[str, Any] = {}
-    for name in wanted:
-        service = {
-            k: with_values(v, env)
-            for k, v in stack["services"][name].items()
-            if k not in {"ports", "profiles"}
-        }
-        service["container_name"] = f"{PROJECT}-{name}"
-        service.get("deploy", {}).get("resources", {}).get("limits", {}).pop("cpus", None)
-        service["volumes"] = [_from_here(volume) for volume in service.get("volumes", [])]
-        service["security_opt"] = [
-            f"seccomp:{_from_here(rule.removeprefix('seccomp:'))}" if "seccomp:" in rule else rule
-            for rule in service["security_opt"]
-        ]
-        if "build" in service:
-            service["image"] = f"localhost/{PROJECT}-{name}"
-            service["build"]["context"] = str((COMPOSE / service["build"]["context"]).resolve())
-        services[name] = service
+    services = {name: prepared(stack, name, env, PROJECT) for name in wanted}
     services["keycloak"]["deploy"]["resources"]["limits"]["memory"] = KEYCLOAK_MEMORY
+    return compose_file(stack, services, env, PROJECT)
+
+
+def prepared(
+    stack: dict[str, Any], name: str, env: Mapping[str, str], project: str
+) -> dict[str, Any]:
+    """Return a service for a drill.
+
+    It has no published ports and no limit for processors, because a small computer has fewer.
+    """
+    service = {
+        k: with_values(v, env)
+        for k, v in stack["services"][name].items()
+        if k not in {"ports", "profiles"}
+    }
+    service["container_name"] = f"{project}-{name}"
+    service.get("deploy", {}).get("resources", {}).get("limits", {}).pop("cpus", None)
+    service["volumes"] = [_from_here(volume) for volume in service.get("volumes", [])]
+    service["security_opt"] = [
+        f"seccomp:{_from_here(rule.removeprefix('seccomp:'))}" if "seccomp:" in rule else rule
+        for rule in service["security_opt"]
+    ]
+    if "build" in service:
+        service["image"] = f"localhost/{project}-{name}"
+        service["build"]["context"] = str((COMPOSE / service["build"]["context"]).resolve())
+    return service
+
+
+def compose_file(
+    stack: dict[str, Any], services: dict[str, Any], env: Mapping[str, str], project: str
+) -> dict[str, Any]:
+    """Return a Compose file with these services and with what they use. The networks are those of
+    the production stack, without the fixed names of their bridges."""
     used = {net for service in services.values() for net in service.get("networks", [])}
     files_used = {name for service in services.values() for name in service.get("secrets", [])}
     return {
-        "name": PROJECT,
+        "name": project,
         "services": services,
         "networks": {
             net: {k: v for k, v in stack["networks"][net].items() if k != "driver_opts"}
@@ -285,14 +310,15 @@ def agent_files(text: str, authority: Authority, passwords: Mapping[str, str]) -
 class Engine:
     """Docker with its Compose plugin, or Podman with podman-compose."""
 
-    def __init__(self, file: Path) -> None:
+    def __init__(self, file: Path, project: str = PROJECT) -> None:
+        self.project = project
         self.is_docker = (
             shutil.which("docker") is not None
             and not _run(["docker", "compose", "version"]).returncode
         )
         self.name = "docker" if self.is_docker else "podman"
         command = ["docker", "compose"] if self.is_docker else ["podman-compose"]
-        self._compose = [*command, "-p", PROJECT, "-f", str(file)]
+        self._compose = [*command, "-p", project, "-f", str(file)]
 
     def compose(self, *args: str, seconds: int = START_SECONDS + 60) -> None:
         """Run a command of Compose. podman-compose waits for ever for a service that has ended."""
@@ -315,7 +341,7 @@ class Engine:
     def inside(self, service: str, script: str, **env: str) -> subprocess.CompletedProcess[str]:
         """Run a shell line in the container of a service."""
         variables = [part for k, v in env.items() for part in ("--env", f"{k}={v}")]
-        return self("exec", *variables, f"{PROJECT}-{service}", "sh", "-c", script)
+        return self("exec", *variables, f"{self.project}-{service}", "sh", "-c", script)
 
     def state(self, service: str) -> str:
         """Return for example `running healthy` or `exited 0`."""
@@ -323,7 +349,12 @@ class Engine:
             '{{.State.Status}} {{if eq .State.Status "exited"}}{{.State.ExitCode}}'
             "{{else if .State.Health}}{{.State.Health.Status}}{{end}}"
         )
-        return self("inspect", "--format", text, f"{PROJECT}-{service}").stdout.strip()
+        return self.inspect(text, service)
+
+    def inspect(self, form: str, service: str) -> str:
+        """Return what the engine knows about a container. Podman may print a warning before it."""
+        shown = self("inspect", "--format", form, f"{self.project}-{service}").stdout.strip()
+        return shown.rpartition("\n")[2]
 
     def start(self, services: Mapping[str, Any]) -> None:
         """Start every service when the ones that it waits for are ready."""
@@ -338,7 +369,7 @@ class Engine:
             for name, service in list(waiting.items()):
                 needs = service.get("depends_on", {}).items()
                 if all(self.state(other) == READY[need["condition"]] for other, need in needs):
-                    self.must("start", f"{PROJECT}-{name}")
+                    self.must("start", f"{self.project}-{name}")
                     del waiting[name]
             return not waiting
 
@@ -376,11 +407,12 @@ def write_files(engine: Engine, folder: Path, files: list[File], image: str) -> 
     for file in files:
         path = folder / file.path.removeprefix("/run/")
         path.parent.mkdir(parents=True, exist_ok=True)
+        path.unlink(missing_ok=True)
         path.write_text(file.text, encoding="utf-8")
         inside = shlex.quote(f"/work/{path.relative_to(folder)}")
         lines.append(f"chown {file.owner}:{file.group} {inside}; chmod {file.mode} {inside}")
     engine.must(
-        "run", "--rm", "--name", f"{PROJECT}-files", "--network", "none", "--user", "0:0",
+        "run", "--rm", "--name", f"{engine.project}-files", "--network", "none", "--user", "0:0",
         "--volume", f"{folder}:/work", "--entrypoint", "sh", image, "-c", "\n".join(lines),
     )  # fmt: skip
 
@@ -515,27 +547,51 @@ def check_healthy(engine: Engine) -> None:
     check(f"{', '.join(SERVICES)} run and are healthy", True)
 
 
+def listening(table: str) -> set[int]:
+    """Return the ports that listen for others, from `/proc/net/tcp` and `/proc/net/tcp6`."""
+    found: set[int] = set()
+    for line in table.splitlines():
+        words = line.split()
+        if len(words) > 3 and words[3] == "0A":
+            address, port = words[1].split(":")
+            # The bytes of each part are in reverse: 127.0.0.1 is 0100007F.
+            if not address.endswith("7F") and address != f"{'0' * 24}01000000":
+                found.add(int(port, 16))
+    return found
+
+
+def check_listeners(engine: Engine, services: Iterable[str]) -> None:
+    """Compare the ports that a service really opens with the list that somebody approved."""
+    listed = yaml.safe_load(LISTENERS.read_text(encoding="utf-8"))
+    for name in services:
+        approved = {int(port) for file in FILES for port in listed[file].get(name, {})}
+        found = listening(engine.inside(name, "cat /proc/net/tcp /proc/net/tcp6").stdout)
+        shown = ", ".join(map(str, sorted(found))) or "no port"
+        check(f"{name} listens on {shown}, as the list says", found == approved, str(approved))
+
+
 def show_logs(engine: Engine, services: list[str]) -> None:
     for name in services:
         print(f"--- {name}: {engine.state(name)}", flush=True)
-        print(engine("logs", "--tail", "40", f"{PROJECT}-{name}").stdout[-6000:], flush=True)
+        print(engine("logs", "--tail", "40", f"{engine.project}-{name}").stdout[-6000:], flush=True)
 
 
 def remove(engine: Engine, stack: dict[str, Any]) -> None:
     """Remove what has the name of the drill, also what an earlier run has left."""
-    names = [f"{PROJECT}-{name}" for name in (*stack["services"], "files", "first")]
+    names = [f"{engine.project}-{name}" for name in (*stack["services"], "files", "first")]
     # An image can bring a volume of its own. Its name is a number, so only the container knows it.
     mounts = '{{range .Mounts}}{{if eq .Type "volume"}}{{.Name}} {{end}}{{end}}'
     seen = [engine("inspect", "--type", "container", "--format", mounts, name) for name in names]
     volumes = {volume for done in seen if not done.returncode for volume in done.stdout.split()}
     engine("rm", "--force", "--volumes", *names)
     engine.compose("down", "--volumes", "--remove-orphans")
-    engine("volume", "rm", *volumes, *(f"{PROJECT}_{name}" for name in stack["volumes"]))
-    engine("rmi", stack["services"]["keycloak"]["image"])
+    engine("volume", "rm", *volumes, *(f"{engine.project}_{name}" for name in stack["volumes"]))
+    if built := [service["image"] for service in stack["services"].values() if "build" in service]:
+        engine("rmi", *built)
     found = engine("ps", "--all", "--format", "{{.Names}}").stdout.split()
     for kind in ("volume", "network"):
         found += engine(kind, "ls", "--format", "{{.Name}}").stdout.split()
-    if left := [name for name in found if name.startswith(PROJECT) or name in volumes]:
+    if left := [name for name in found if name.startswith(engine.project) or name in volumes]:
         raise DrillError(f"these could not be removed: {', '.join(left)}")
 
 
@@ -585,6 +641,7 @@ def drill(folder: Path, *, volumes_of_root: bool) -> None:
         engine.compose("build", "keycloak", seconds=900)
         engine.start(stack["services"])
         check_healthy(engine)
+        check_listeners(engine, SERVICES)
         check_postgres(engine, passwords["postgres"])
         check_valkey(engine, passwords["valkey"], operator_password)
         check_keycloak(engine)
@@ -608,12 +665,17 @@ def main() -> int:
         help="give every volume to root first. Docker does that on its own, Podman does not",
     )
     args = parser.parse_args()
+    return run(PROJECT, lambda folder: drill(folder, volumes_of_root=args.volumes_of_root))
+
+
+def run(project: str, drill_in: Callable[[Path], None]) -> int:
+    """Run a drill in a folder that is gone afterwards."""
     signal.signal(signal.SIGTERM, _stop)
     os.umask(0o022)
     began = time.monotonic()
-    with tempfile.TemporaryDirectory(prefix=f"{PROJECT}-") as name:
+    with tempfile.TemporaryDirectory(prefix=f"{project}-") as name:
         try:
-            drill(Path(name), volumes_of_root=args.volumes_of_root)
+            drill_in(Path(name))
         except DrillError as error:
             print(f"FAILED {error}")
             return 1

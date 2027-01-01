@@ -97,7 +97,9 @@ The web server limits requests for each client. `SSRA_TRUSTED_PROXY_HOPS` (0 to 
 | 0 | The socket address (no proxy) |
 | Not set | The socket address. A request with `X-Forwarded-For` meets the total limits only, and all such visitors share one larger limit for sign-in |
 
-To find the number:
+The production stack always sets the number to 1, because its nginx sends one address. There, name the proxies in front of nginx instead ([how](./configuration.md#let-visitors-in)).
+
+To find the number elsewhere:
 
 1. Read in the configuration of the deployment which proxies stand in front of the web server.
 2. Leave the variable unset and restart the web server at a time when nobody else uses it. Only the first forwarded request of a process is logged, so any other visitor can be the one that is counted.

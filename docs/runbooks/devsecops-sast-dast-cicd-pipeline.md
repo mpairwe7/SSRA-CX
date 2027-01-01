@@ -15,7 +15,7 @@ Execute and verify the 7-stage DevSecOps CI/CD security pipeline locally and in 
 4. **Polyglot SAST & Live In-Process ASGI + Node BFF DAST (`sast-dast`):** Ruff Bandit (`S`) rules, strict `basedpyright`, `import-linter`, import-aware Python AST security & Agentic MCP tool schema SAST (`SAST-PY-01`..`05`), Frontend/BFF SAST (`SAST-FE-01`..`05`), and 10 live ASGI & Node BFF DAST probe suites (`DAST-01`..`10`), emitting deterministic OASIS SARIF v2.1.0 Errata 01 telemetry (`infra/observability/sast-dast-sarif-v2.1.0.json`).
 5. **Frontend Security, Accessibility & Rendered Browser Assurance (`frontend-security`):** `corepack pnpm audit --audit-level=high`, Biome lint, TypeScript `tsc`, `tools/verify_frontend_budgets_and_a11y.py`, and Playwright Chromium rendered-browser tests.
 6. **Canonical Polyglot Verification (`verify`):** `task gen`, `git diff --exit-code`, `task lint`, `task test:code`, and `task eval`. The browser tests run in `frontend-security`, and the coverage gate runs the Python tests, so no test runs twice.
-7. **Production Data Services (`production-data`):** `tools/drill_production_data.py` starts PostgreSQL, its log archiver, Valkey, NATS and Keycloak from the production Compose files with Docker, with synthetic certificates and secrets, and checks them (ADR-054).
+7. **Production Data Services (`production-data`):** `tools/drill_production_data.py` starts PostgreSQL, its log archiver, Valkey, NATS and Keycloak from the production Compose files with Docker, with synthetic certificates and secrets, and checks them (ADR-054). `tools/drill_edge.py` does the same with the entrance, its limits and the networks (ADR-057).
 
 ## Local Execution Commands
 

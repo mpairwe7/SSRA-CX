@@ -30,7 +30,7 @@ services:
     volumes:
       - pgdata:/var/lib/postgresql:rw
     networks:
-      - sovereign_internal_net
+      - data_net
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ssra -d ssra_cx"]
       interval: 5s
@@ -48,7 +48,7 @@ services:
     ports:
       - "127.0.0.1:6379:6379"
     networks:
-      - sovereign_internal_net
+      - data_net
     healthcheck:
       test: ["CMD", "valkey-cli", "ping"]
       interval: 5s
@@ -64,8 +64,10 @@ services:
     command: ["-js", "-m", "8222"]
     ports:
       - "127.0.0.1:4222:4222"
+    expose:
+      - "8222"
     networks:
-      - sovereign_internal_net
+      - data_net
     healthcheck:
       test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8222/healthz"]
       interval: 5s
@@ -104,7 +106,8 @@ services:
       KC_HTTP_ENABLED: "true"
       KC_HTTP_MANAGEMENT_PORT: "9000"
       KC_HTTP_MAX_QUEUED_REQUESTS: "256"
-      KC_CACHE: ispn
+      # One Keycloak, so no cluster. `ispn` would open 7800 and 57800 on every network for others.
+      KC_CACHE: local
       KC_PROXY_HEADERS: xforwarded
       KC_HOSTNAME_STRICT: "false"
       KC_FEATURES: passkeys,token-exchange-standard:v2,dpop
@@ -114,8 +117,8 @@ services:
       - "127.0.0.1:8080:8080"
       - "127.0.0.1:9000:9000"
     networks:
-      - edge_net
-      - sovereign_internal_net
+      - auth_net
+      - data_net
     depends_on:
       postgres:
         condition: service_healthy
@@ -146,8 +149,10 @@ services:
     ports:
       - "127.0.0.1:8000:8000"
     networks:
-      edge_net: {}
-      sovereign_internal_net:
+      app_net:
+        aliases:
+          - ssra-api
+      ops_net:
         aliases:
           - ssra-api
     depends_on:
@@ -206,7 +211,9 @@ services:
       # ADR-0032/034: SSRA_GATEWAY_ROUTES_FILE selects the route set; the FP8 vLLM profile uses routes.vllm-fp8.yaml.
       - ${SSRA_GATEWAY_ROUTES_FILE:-../gateway/routes.yaml}:/etc/agentgateway/routes.yaml:ro
     networks:
-      - sovereign_internal_net
+      - ai_net
+      - data_net
+      - ops_net
     depends_on:
       valkey:
         condition: service_healthy
@@ -247,11 +254,16 @@ services:
       - agent_runtime_audit_log:/var/lib/ssra-audit:rw
     expose:
       - "8001"
-    # Principle 8: Attached only to internal network; zero direct host port exposure or outbound internet access
+    # Principle 8: Attached only to internal networks; zero direct host port exposure or outbound internet access
     networks:
-      sovereign_internal_net:
+      app_net:
         aliases:
           - ssra-agent-runtime
+      ops_net:
+        aliases:
+          - ssra-agent-runtime
+      ai_net: {}
+      data_net: {}
     depends_on:
       api:
         condition: service_healthy
@@ -283,7 +295,6 @@ services:
       - "127.0.0.1:8002:8002"
     networks:
       - edge_net
-      - sovereign_internal_net
     depends_on:
       api:
         condition: service_healthy
@@ -327,7 +338,7 @@ services:
       - "127.0.0.1:3033:3000"
     networks:
       edge_net: {}
-      sovereign_internal_net:
+      app_net:
         aliases:
           - ssra-frontend
     depends_on:
@@ -355,7 +366,6 @@ services:
       - "127.0.0.1:3034:3001"
     networks:
       - edge_net
-      - sovereign_internal_net
     depends_on:
       api:
         condition: service_healthy
@@ -376,10 +386,10 @@ services:
     volumes:
       - ../edge/nginx.conf:/etc/nginx/nginx.conf:ro
     ports:
-      - "127.0.0.1:${SSRA_EDGE_PORT:-8443}:8080"
+      - "127.0.0.1:${SSRA_EDGE_PORT:-8088}:8080"
     networks:
       - edge_net
-      - sovereign_internal_net
+      - auth_net
     depends_on:
       frontend:
         condition: service_started
@@ -425,7 +435,7 @@ services:
     expose:
       - "8001"
     networks:
-      - sovereign_internal_net
+      - ai_net
     healthcheck:
       test: ["CMD", "python", "-c", "import sys,urllib.request;sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8001/health', timeout=4).status == 200 else 1)"]
       interval: 15s
@@ -459,7 +469,7 @@ services:
       - "3200"
       - "4317"
     networks:
-      - sovereign_internal_net
+      - ops_net
 
   otel-collector:
     <<: *hardened-defaults
@@ -477,7 +487,7 @@ services:
       - "8889"
       - "13133"
     networks:
-      - sovereign_internal_net
+      - ops_net
     depends_on:
       - tempo
       - loki
@@ -499,7 +509,7 @@ services:
     ports:
       - "127.0.0.1:9090:9090"
     networks:
-      - sovereign_internal_net
+      - ops_net
 
   alertmanager:
     <<: *hardened-defaults
@@ -515,7 +525,7 @@ services:
     expose:
       - "9093"
     networks:
-      - sovereign_internal_net
+      - ops_net
 
   loki:
     <<: *hardened-defaults
@@ -531,7 +541,7 @@ services:
     expose:
       - "3100"
     networks:
-      - sovereign_internal_net
+      - ops_net
 
   blackbox-exporter:
     <<: *hardened-defaults
@@ -544,12 +554,34 @@ services:
     expose:
       - "9115"
     networks:
-      - sovereign_internal_net
+      - app_net
+      - ops_net
 
+# The tiers (ADR-057). A service is on a network only if it talks to something there.
+# infra/security/listeners.yaml names every connection, and `task lint` compares the two.
+# An internal network has no way out, and Docker opens no published port on it. Podman does.
 networks:
+  # What visitors reach. The only network with a way out.
   edge_net:
     driver: bridge
-  sovereign_internal_net:
+  # Sign-in, behind the entrance.
+  auth_net:
+    driver: bridge
+    internal: true
+  # The web server, the core API and the runtime.
+  app_net:
+    driver: bridge
+    internal: true
+  # The runtime, the gateway and the models.
+  ai_net:
+    driver: bridge
+    internal: true
+  # The data services and those that ask them.
+  data_net:
+    driver: bridge
+    internal: true
+  # Metrics, logs, traces and alerts, and the services that are measured.
+  ops_net:
     driver: bridge
     internal: true
 

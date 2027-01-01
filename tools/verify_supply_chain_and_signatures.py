@@ -9,6 +9,8 @@ Verifies:
 3. The deployed frontend is the explicit Node BFF runtime, without stale Next.js configuration.
 4. `ai/routing/model-routing.yaml` keeps `external_providers.enabled: false` by default (`OQ-004`).
 5. `infra/edge/nginx.conf` limits every turn route and passes on only the public routes.
+6. `infra/security/listeners.yaml` lists every port that a Compose file publishes or exposes. A service
+   is on a network only for a connection of that list, and the firewall rules let only those through.
 """
 
 from __future__ import annotations
@@ -17,7 +19,7 @@ import json
 import re
 import tomllib
 from pathlib import Path
-from typing import NamedTuple, cast
+from typing import Any, NamedTuple, cast
 
 import yaml
 
@@ -743,6 +745,143 @@ def verify_edge_routes(conf_text: str) -> None:
         )
 
 
+_LISTENERS = "infra/security/listeners.yaml"
+# The only port that may be open to other computers.
+_EDGE_TLS = ("docker-compose.prod.yml", "edge-gateway 8443")
+# The stacks that have tiers, as the files that Compose joins.
+_TIERED_STACKS = (("docker-compose.yml",), ("docker-compose.yml", "docker-compose.prod.yml"))
+
+
+def _open_ports(name: str, service: dict[str, Any]) -> dict[str, set[str]]:
+    """Return the ports of a service, each with the places where this computer publishes it."""
+    assert service.get("network_mode", "none") == "none", (
+        f"{name}: network_mode would give the service the ports of another network"
+    )
+    found: dict[str, set[str]] = {str(port): set() for port in service.get("expose", [])}
+    for entry in service.get("ports", []):
+        assert isinstance(entry, str), f"{name}: write a port as text, such as 127.0.0.1:1234:80"
+        place, _, port = entry.rpartition(":")
+        found.setdefault(port, set()).add(place)
+    return found
+
+
+def verify_listeners(listed: dict[str, Any], files: dict[str, Any]) -> None:
+    """Compare the list of listeners with the ports of every Compose file, in both directions."""
+    assert set(listed) == set(files), (
+        f"{_LISTENERS} needs one part for each Compose file: {sorted(set(listed) ^ set(files))}"
+    )
+    for file, document in files.items():
+        found = {
+            f"{name} {port}": places
+            for name, service in document["services"].items()
+            for port, places in _open_ports(name, service).items()
+        }
+        entries = {
+            f"{name} {port}": entry
+            for name, ports in listed[file].items()
+            for port, entry in ports.items()
+        }
+        for listener, places in found.items():
+            assert listener in entries, f"{file}: {listener} is not in {_LISTENERS}"
+            assert places == set(entries[listener].get("published", [])), (
+                f"{file}: {listener} is published at {sorted(places)}. {_LISTENERS} says otherwise"
+            )
+            assert (file, listener) == _EDGE_TLS or all(
+                place.startswith("127.0.0.1:") for place in places
+            ), f"{file}: {listener} must be published at 127.0.0.1"
+        for listener, entry in entries.items():
+            assert listener in found, f"{_LISTENERS}: no stack has {listener} ({file})"
+            assert str(entry.get("why") or "").strip(), f"{_LISTENERS}: {listener} needs a reason"
+
+
+def verify_tiers(listed: dict[str, Any], files: dict[str, Any], firewall: str) -> None:
+    """Verify that each service is on a network only for a connection that the list names.
+
+    Only `edge_net` has a way out. The firewall rules are compared with the last stack.
+    """
+    everybody = {
+        name for stack in _TIERED_STACKS for file in stack for name in files[file]["services"]
+    }
+    networks: dict[str, dict[str, Any]] = {}
+    used_ports: dict[str, set[int]] = {}
+    for stack in _TIERED_STACKS:
+        networks, used_ports = {}, {}
+        places: dict[str, set[str]] = {}
+        reasons: set[tuple[str, str]] = set()
+        for file in stack:
+            for network, settings in files[file]["networks"].items():
+                networks[network] = networks.get(network, {}) | (settings or {})
+            for name, service in files[file]["services"].items():
+                places.setdefault(name, set()).update(service.get("networks", []))
+                if "network_mode" in service:
+                    continue
+                assert places[name], f"{name} names no network, so Compose makes one with a way out"
+        ways_out = {name for name, settings in networks.items() if not settings.get("internal")}
+        assert ways_out == {"edge_net"}, f"only edge_net may have a way out, not {sorted(ways_out)}"
+
+        entries = [
+            (name, int(port), entry["from"])
+            for file in stack
+            for name, ports in listed[file].items()
+            for port, entry in ports.items()
+        ]
+        for name, port, users in entries:
+            for network, clients in users.items():
+                assert network in places[name], f"{name} is not on {network}, unlike {_LISTENERS}"
+                reasons.add((name, network))
+                for client in clients:
+                    assert client in everybody, f"{_LISTENERS}: no stack has the client {client}"
+                    if client not in places:
+                        continue
+                    assert network in places[client], (
+                        f"{client} cannot reach {name}: both have to be on {network}"
+                    )
+                    reasons.add((client, network))
+                    # A name leads to any network that both are on.
+                    for shared in places[client] & places[name]:
+                        used_ports.setdefault(shared, set()).add(port)
+        for name, own in places.items():
+            assert not {"edge_net", "data_net"} <= own, f"{name} joins the edge and the data tier"
+            for network in own:
+                assert (name, network) in reasons, (
+                    f"{name} is on {network}, but the list names no connection there"
+                )
+
+    bridges = {
+        network: f'"{settings["driver_opts"]["com.docker.network.bridge.name"]}"'
+        for network, settings in networks.items()
+    }
+    every_bridge = f"{{ {', '.join(bridges.values())} }}"
+    table = "table inet ssra_sovereign_segmentation"
+    rules = [
+        table,
+        f"flush {table}",
+        f"{table} {{",
+        "chain docker_user_forward {",
+        "type filter hook forward priority -10; policy accept;",
+        f"iifname {every_bridge} jump ssra_tier_isolation",
+        f"oifname {every_bridge} jump ssra_tier_isolation",
+        "}",
+        "chain ssra_tier_isolation {",
+        "ct state established,related accept",
+        "ct state invalid drop",
+        f"iifname != {every_bridge} oifname {bridges['edge_net']} tcp dport 8443 accept",
+        *(
+            f"iifname {bridge} oifname {bridge} tcp dport "
+            f"{{ {', '.join(map(str, sorted(used_ports[network])))} }} accept"
+            for network, bridge in bridges.items()
+        ),
+        'log prefix "ssra-seg-drop: " flags all counter drop',
+        "}",
+        "}",
+    ]
+    lines = (line.strip() for line in firewall.splitlines())
+    written = [line for line in lines if line and not line.startswith("#")]
+    assert written == rules, (
+        "infra/edge/nftables-sovereign.conf must read, without its comments:\n" + "\n".join(rules)
+    )
+
+
 def main() -> None:
     """Verify CI action SHA pinning, 7-day cooldowns, contract SHA parity, and Docker Compose hardening."""
     # 1. Verify GitHub Actions integrity, explicit token scopes, scanners, and workflow ownership.
@@ -853,14 +992,22 @@ def main() -> None:
     prod_compose = yaml.safe_load(
         (ROOT / "infra" / "compose" / "docker-compose.prod.yml").read_text(encoding="utf-8")
     )
-    assert (
-        base_compose.get("networks", {}).get("sovereign_internal_net", {}).get("internal") is True
-    ), "docker-compose.yml must define sovereign_internal_net with internal: true"
+    listeners = yaml.safe_load((ROOT / _LISTENERS).read_text(encoding="utf-8"))
+    compose_files = {
+        path.name: yaml.safe_load(path.read_text(encoding="utf-8"))
+        for path in sorted((ROOT / "infra" / "compose").glob("*.y*ml"))
+    }
+    verify_listeners(listeners, compose_files)
+    verify_tiers(
+        listeners,
+        compose_files,
+        (ROOT / "infra" / "edge" / "nftables-sovereign.conf").read_text(encoding="utf-8"),
+    )
     assert "ports" not in base_compose.get("services", {}).get("agent-runtime", {}), (
-        "agent-runtime on sovereign_internal_net must not publish host ports"
+        "agent-runtime must not publish host ports"
     )
     assert "agentgateway" in base_compose.get("services", {}), (
-        "docker-compose.yml must define governed agentgateway service on sovereign_internal_net"
+        "docker-compose.yml must define the governed agentgateway service"
     )
     assert (
         base_compose.get("services", {})
@@ -1042,10 +1189,10 @@ def main() -> None:
     assert "secrets" in prod_compose, (
         "docker-compose.prod.yml must define top-level file-based secrets"
     )
-    prod_networks = prod_compose.get("networks", {})
-    for seg_net in ("data_net", "auth_net", "ai_net"):
-        assert prod_networks.get(seg_net, {}).get("internal") is True, (
-            f"docker-compose.prod.yml must micro-segment internal network '{seg_net}' with internal: true"
+    base_networks = base_compose.get("networks", {})
+    for seg_net in ("auth_net", "app_net", "ai_net", "data_net", "ops_net"):
+        assert base_networks.get(seg_net, {}).get("internal") is True, (
+            f"docker-compose.yml must micro-segment internal network '{seg_net}' with internal: true"
         )
     kc_prod = prod_compose.get("services", {}).get("keycloak", {})
     verify_keycloak_prod_entrypoint(kc_prod.get("entrypoint", []), kc_prod.get("tmpfs", []))

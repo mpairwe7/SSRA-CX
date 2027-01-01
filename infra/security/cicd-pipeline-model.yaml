@@ -85,7 +85,7 @@ stages:
       - "trivy sbom --severity HIGH,CRITICAL --skip-version-check --exit-code 1 infra/observability/cyclonedx-sbom.json"
 
   production-data:
-    title: "Production Data Services Started With Synthetic Certificates & Secrets (Docker Compose Drill)"
+    title: "Production Data Services & Entrance Started With Synthetic Certificates & Secrets (Docker Compose Drills)"
     ssdf_practices: ["PW.8", "PW.9"]
     owasp_cicd_risks: ["CICD-SEC-07"]
     permissions:
@@ -94,6 +94,7 @@ stages:
     blocking: true
     verifiers:
       - "uv run python tools/drill_production_data.py"
+      - "uv run python tools/drill_edge.py"
 
   sast-dast:
     title: "Polyglot AST/Agentic SAST, Live In-Process ASGI DAST & SARIF v2.1.0 Gate"

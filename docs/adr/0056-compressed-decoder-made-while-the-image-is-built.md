@@ -68,7 +68,7 @@ About 4 to 7 s of each reply go to the vocoder, which did not change.
 
 ## 4. Consequences
 
-- The demo needed 25 to 33 s for 340 characters. If it gains as much as the laptop, it needs about 16 to 22 s. Only the check after the deployment can show that.
+- The demo needed 25 to 33 s for 340 characters. **Measured on the demo after the deployment (2027-01-01):** the same text took 12.4 to 16.3 s in ten requests, one after the other. With the way there and back it was 14.8 to 19.7 s.
 - The image gets 161 MB smaller. The voice needs about 440 MB of memory instead of 740 MB.
 - The image build needs the package index of Python for one more stage.
 - A new version of ONNX Runtime can write another file. Then the build stops until somebody compares the voice again and changes the hash.

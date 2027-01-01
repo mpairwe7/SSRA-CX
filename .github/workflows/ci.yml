@@ -150,7 +150,7 @@ jobs:
           trivy sbom --severity HIGH,CRITICAL --skip-version-check --exit-code 1 infra/observability/cyclonedx-sbom.json
 
   production-data:
-    name: Production data services with certificates (Docker Compose drill)
+    name: Production data services and entrance with certificates (Docker Compose drills)
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:
@@ -173,6 +173,9 @@ jobs:
 
       - name: Start the data services of the production stack with synthetic certificates and check them
         run: uv run python tools/drill_production_data.py
+
+      - name: Start the entrance of the production stack with a synthetic certificate and check it
+        run: uv run python tools/drill_edge.py
 
   sast-dast:
     name: Polyglot AST/Agentic SAST, Live ASGI DAST & SARIF v2.1.0 Gate
