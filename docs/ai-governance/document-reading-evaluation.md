@@ -38,6 +38,21 @@ A **number** is each number in the text. A **value** is what a visitor sees: an 
 - A number or a value counts as right when the page states it at the same place, so two swapped rates are two mistakes, also on one line where another number is wrong or missing. A piece of a longer number does not count. Four times the tool itself was wrong. It had joined two columns of a table to one number, it had expected an amount before its label because the PDF stores them so, it had cut the key where the reader's box cut a number, and it had left out a minus that stood just before the box. All are corrected, and tests check them.
 - The key for the scanned table was typed from the picture by the coding agent. Nobody at SSRA has checked it.
 
+## Questions about a file
+
+`evals/suites/test_document_questions.py` asks 165 questions about 16 made-up papers, in English, Arabic and Juba Arabic ([ADR-061](../adr/0061-questions-about-attached-files.md)). Measured on 2027-01-01:
+
+| | Questions | Right kind of answer | Right about whom to ask | All wanted rows quoted | All of it |
+|---|---|---|---|---|---|
+| `dev`, used to write the rules | 81 | 81 | 81 | 69 of 69 | 81 |
+| `test`, where only the counts were looked at | 84 | 78 | 79 | 63 of 70 | 76 |
+
+In no case did an answer quote a row that the file does not have, mix up two files, show a misread number without its doubt, or say yes or no to "is this real?". In 52 test answers, 20 other rows were quoted beside the wanted ones.
+
+These are the numbers after the changes that followed the independent review of 2027-01-01. Before them, 80 test questions were right about whom to ask, and 77 in all. Since then a question that names a tax always goes to SSRA too, and one test question was written for the earlier rule. Its expected answer was left as it was. The rules changed once more after the code review of 2027-01-02, and the numbers stayed the same.
+
+One author wrote the rules, the papers and the questions. So real questions will do worse. The wordings in Arabic and Juba Arabic have not been checked by a speaker (`OQ-008`).
+
 ## What this does not show
 
 - **Real documents of visitors.** Receipts, stamps, creases, shadows and handwriting were not tested (`OQ-029`).

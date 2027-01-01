@@ -10,7 +10,7 @@ Visitors can have a document checked only while this is on. By default it is off
 ## Try it in the R&D demo
 
 1. Open [the demo](https://landwind22-ssra-assist.hf.space), choose `+` beside the question, and add a PDF or a photo. Use SSRA's published PDFs or a made-up paper. Never use a real paper of a taxpayer: the demo is public and has no malware scanner.
-2. Open the file in the list and choose **Read this document**. Up to two pages are read, unless `SSRA_DOCUMENT_MAX_PAGES` in the settings of the Space says otherwise. A page takes some seconds, and a dense scan much longer.
+2. Type a question about the file and send it, for example "What is in this file?", "How much is it?" or "Should I pay?". Ask again, or attach up to three files and compare them. To see all fields of one file, open it in the list and choose **Read this document**. Up to two pages are read, unless `SSRA_DOCUMENT_MAX_PAGES` in the settings of the Space says otherwise. A page takes some seconds, and a dense scan much longer.
 3. Compare each value and each doubt with the paper. What was read is not kept, so write down what was wrong, and how the paper looked.
 
 **Switch it off and on:** sign in as an admin and open `/admin` or `/admin/flags`. The panel **Documents** has two switches:
@@ -180,25 +180,38 @@ Each gateway obeys within about 2 seconds. To open it again, use the same comman
 | `daily_limit_reached` | Fewer pages are left of `SSRA_DOCUMENT_PAGES_PER_DAY` than the document may need. A shorter one may still pass | Find out why before you raise it |
 | `document_malware_found` in the security events | A document had malware. It was not read | Follow the [incident runbook](./security-incident-and-cra-reporting.md) if it repeats |
 
-The counter `ssra_document_readings_total` of the gateway has the results `ok`, `refused`, `busy`, `failed`, `stopped` and `over_budget`. Two alerts use it: `SsraDocumentReaderFailing` and `SsraDocumentPagesUsedUp`. The gateway also measures the time of each reading in `ssra_document_reading_seconds`. The counter `ssra_document_checks_total` of the core API has the result `ok` or one of the reasons [below](#words-in-an-answer). No log line has text of a document.
+The counter `ssra_document_readings_total` of the gateway has the results `ok`, `refused`, `busy`, `failed`, `stopped` and `over_budget`. Two alerts use it: `SsraDocumentReaderFailing` and `SsraDocumentPagesUsedUp`. The gateway also measures the time of each reading in `ssra_document_reading_seconds`. The counter `ssra_document_checks_total` of the core API has the result `ok` or one of the reasons [below](#words-in-an-answer). `ssra_document_questions_total` counts answered questions by `kind` and `about`. No log line has text of a document.
 
 The image of the reader sets four values itself: `SSRA_DOCUMENT_MODELS_DIR` and `SSRA_DOCUMENT_MODELS_LOCK` (the models and the list of their digests), `SSRA_DOCUMENT_READER_HOST` and `SSRA_DOCUMENT_READER_PORT`. The Compose file for production sets `SSRA_DOCUMENT_READER_PKI_DIR`. Change them only to run the reader without its container.
 
 ## Words in an answer
 
-`GET /v1/documents/capability` says whether documents are read. `POST /v1/documents/check?language=en` takes the file itself as the body, with its `Content-Type`, and answers with the values or with a reason.
+`GET /v1/documents/capability` says whether documents are read. `POST /v1/documents/check?language=en` takes the file itself as the body, with its `Content-Type`, and answers with the values or with a reason. `POST /v1/documents/ask` takes a question with the `sealed_text` of one to three checked files as JSON, and answers with rows of the files. A file that could not be read has `null` in its place, so the numbers of the others stay the same.
 
 **Why a file was refused (`reason`):**
 
 | Word | Status | Meaning |
 |---|---|---|
-| `too_large` | 413 | More than 10 MiB |
+| `too_large` | 413 | A file of more than 10 MiB, or a question whose whole body, with the sealed texts, is more than 1 MiB. The words of a question may have 4,096 characters. More than that is a 422 without `reason` |
 | `unsupported_kind`, `kind_differs_from_content_type` | 415 | Not PDF, JPEG, PNG, WebP or TIFF, or not what the header says |
 | `malware_found` | 422 | The scanner found malware |
 | `encrypted_or_damaged_pdf`, `no_pages`, `empty_page`, `unreadable_image`, `image_too_large`, `too_large_to_open`, `unreadable_document` | 422 | The reader could not open it safely, or could not read a page in full. A picture that is more than ten times as long as wide is `image_too_large` |
 | `time_limit_exceeded` | 504 | It took longer than `SSRA_DOCUMENT_TIMEOUT_SECONDS`, which is at most 90. The core API adds 30 seconds for the scan and 20 for the way, the web server waits 150 and the entrance 160 |
 | `busy`, `daily_limit_reached`, `scan_unavailable`, `reading_unavailable` | 503 | See the table above |
 | `idempotency_key_not_supported` | 400 | No answer is kept, so none can be repeated |
+| `sealed_text_unknown` | 409 | Only for a question: the sealed text is older than 60 minutes, was altered, or was made by another process, for example before a restart. The document has to be read again |
+
+**What a question gets (`kind`):**
+
+| Word | Meaning |
+|---|---|
+| `found` | The rows that answer it |
+| `overview` | The most important rows, for "what is this?" |
+| `compared` | The rows of two or three files side by side |
+| `genuine` | For "is this real?" and "should I pay?": the rows that a person can check. It never says yes or no |
+| `not_found` | No row answers it. The rules know English, Arabic and Juba Arabic only |
+
+`about` says who should answer: `paper`, `ssra` or `both`. `warnings` can have `do_not_pay` (a row that is shown says where money should go: an account, or a long number with a bank or a transfer), `asks_for_cash` (cash, mobile money or a transfer to a person) and `names_a_phone` (a mobile number of South Sudan or a neighbour, a number with `+`, or one that is called a phone). The rules compare words and can miss one. `sealed_text` is `null` if a file has no readable text, more than 200,000 letters, 3,000 values or 3,000 rows. Then no question about it is possible.
 
 **Why a value is doubted (`doubts`):**
 

@@ -1,6 +1,6 @@
 # ADR-059: Documents Are Read in the R&D Demo, and the Dashboard Has Real Switches
 
-- **Status:** Accepted for the public R&D demo only. Production stays closed (`OQ-012`, `OQ-017`, `OQ-018`).
+- **Status:** Accepted for the public R&D demo only. Production stays closed (`OQ-012`, `OQ-017`, `OQ-018`). The switch for reading also covers questions about a file since [ADR-061](./0061-questions-about-attached-files.md).
 - **Date:** 2027-01-01
 - **Deciders:** Product owner (reading on in the demo, switches on the admin dashboard); SSRA Assist engineering (how)
 - **Reversal Cost:** Low. `SSRA_DOCUMENT_READING=off` in the settings of the Space closes it.
