@@ -226,6 +226,7 @@ def test_a_short_token_opens_nothing_outside_reference_mode(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     gateway = _gateway(FakeReader())
+    monkeypatch.setenv("SSRA_DOCUMENT_READER_URL", "https://document-reader:8004")
     monkeypatch.setenv("SSRA_DOCUMENT_READER_TOKEN", "r" * 32)
     monkeypatch.setenv("SSRA_RUNTIME_MODE", "production")
     for length, status in ((31, 401), (32, 200)):
@@ -384,11 +385,32 @@ def test_a_reader_outside_the_local_network_is_refused_in_every_mode(
     assert reader.requests == []
 
 
+def test_outside_reference_mode_a_document_travels_only_encrypted(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    reader = FakeReader()
+    gateway = _gateway(reader)
+    monkeypatch.setenv("SSRA_RUNTIME_MODE", "production")
+    monkeypatch.setenv("SSRA_DOCUMENT_READER_TOKEN", "r" * 32)
+    resp = _ask(gateway)
+    assert resp.status_code == 503
+    assert "https://" in resp.json()["error"]["message"]
+    monkeypatch.setenv("SSRA_DOCUMENT_READER_URL", "https://document-reader:8004")
+    assert _ask(gateway).status_code == 200
+    reader.requests.clear()
+    monkeypatch.setenv("SSRA_GATEWAY_PKI_DIR", str(tmp_path))
+    resp = _ask(gateway)
+    assert resp.status_code == 503
+    assert "certificate" in resp.json()["error"]["message"]
+    assert reader.requests == []
+
+
 def test_outside_reference_mode_the_reader_must_have_a_token(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     reader = FakeReader()
     gateway = _gateway(reader)
+    monkeypatch.setenv("SSRA_DOCUMENT_READER_URL", "https://document-reader:8004")
     assert _ask(gateway).status_code == 200
     assert "authorization" not in reader.requests.pop().headers
     monkeypatch.setenv("SSRA_RUNTIME_MODE", "production")
@@ -772,7 +794,7 @@ def test_a_reader_that_never_answers_is_given_up(monkeypatch: pytest.MonkeyPatch
         raise AssertionError("the gateway waited for the reader")
 
     gateway = AsgiTestClient(create_agentgateway_app(document_transport=httpx.MockTransport(hang)))
-    assert _ask(gateway).status_code == 502
+    assert _ask(gateway).status_code == 504
 
 
 def test_the_log_names_the_reading_and_nothing_from_the_document(

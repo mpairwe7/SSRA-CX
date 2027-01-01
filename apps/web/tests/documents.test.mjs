@@ -174,22 +174,36 @@ test("a document that may not be sent is refused here and takes no token", async
 });
 
 test("the size is counted while a body without a stated length arrives", async (t) => {
-  const { base, calls } = await startWeb(t);
+  const { base, calls } = await startWeb(t, { onCall: (_req, res) => answer(res, 200, READING) });
   let sent = 0;
-  const endless = new ReadableStream({
-    pull(controller) {
-      sent += 1024 * 1024;
-      controller.enqueue(new Uint8Array(1024 * 1024));
-    },
-  });
-  const ended = check(base, { body: endless, duplex: "half", signal: AbortSignal.timeout(10_000) });
-  const status = await ended.then(
+  const megabytes = (most) =>
+    new ReadableStream({
+      pull(controller) {
+        if (sent >= most) return controller.close();
+        sent += 1;
+        controller.enqueue(new Uint8Array(1024 * 1024));
+      },
+    });
+  const upload = (most) => {
+    sent = 0;
+    return check(base, {
+      body: megabytes(most),
+      duplex: "half",
+      signal: AbortSignal.timeout(10_000),
+    });
+  };
+  assert.equal((await upload(2)).status, 200, "a small body without a stated length is taken");
+  assert.equal(calls.length, 1);
+
+  // The server answers and closes while the client still sends, so the client may see only the end.
+  const status = await upload(Number.POSITIVE_INFINITY).then(
     (resp) => resp.status,
-    () => "connection closed",
+    (error) => error.cause?.code ?? error.name,
   );
-  assert.ok([413, "connection closed"].includes(status), String(status));
-  assert.ok(sent < 40 * 1024 * 1024, `${sent} bytes were taken`);
-  assert.deepEqual(calls, []);
+  assert.ok([413, "ECONNRESET", "EPIPE", "UND_ERR_SOCKET"].includes(status), String(status));
+  assert.ok(sent > MAX_BYTES / 1024 / 1024 && sent < 40, `${sent} megabytes were taken`);
+  assert.equal(calls.length, 1);
+  assert.equal((await upload(2)).status, 200, "the server still works");
 });
 
 test("an error passes on a known word and never the text of the service", async (t) => {

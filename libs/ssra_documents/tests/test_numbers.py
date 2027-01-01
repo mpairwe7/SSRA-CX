@@ -62,6 +62,36 @@ def test_a_different_second_reading_is_doubted() -> None:
     assert doubts_about_numbers("SSP 1,000", "SSP 1,000") == set()
 
 
+def test_numbers_that_changed_places_are_doubted() -> None:
+    line, swapped = "Resident 10 Non-resident 15", "Resident 15 Non-resident 10"
+    assert doubts_about_numbers(line, swapped) == {Doubt.SECOND_READING_DIFFERS}
+    assert page_is_unreliable([(line, swapped)] * 3)
+
+
+@pytest.mark.parametrize(
+    ("first", "second"),
+    [
+        ("Balance -5,000 SSP", "Balance 5,000 SSP"),
+        ("Balance -SSP 5,000", "Balance SSP 5,000"),
+        ("Change of \u22122.5%", "Change of 2.5%"),
+    ],
+)
+def test_a_lost_minus_is_doubted(first: str, second: str) -> None:
+    assert doubts_about_numbers(first, second) == {Doubt.SECOND_READING_DIFFERS}
+
+
+@pytest.mark.parametrize(
+    ("first", "second"),
+    [
+        ("the year 2023-2024", "the year 2023 2024"),
+        ("2023 - 2024", "2023 \u2013 2024"),
+        ("Form J-11", "Form J 11"),
+    ],
+)
+def test_a_line_between_two_numbers_is_no_minus(first: str, second: str) -> None:
+    assert doubts_about_numbers(first, second) == set()
+
+
 def test_a_number_without_a_second_reading_is_doubted() -> None:
     assert doubts_about_numbers("٢٠٢٤", None) == {Doubt.NO_SECOND_READING}
 

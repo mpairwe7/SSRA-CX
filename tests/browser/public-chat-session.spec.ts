@@ -451,6 +451,34 @@ test("signing out clears the chat, the draft, the files and the answer in flight
   await expect(composerOf(page)).toHaveValue("");
 });
 
+test("a file that is still being checked at the sign-out is not added afterwards", async ({ page }) => {
+  await page.addInitScript(() => {
+    const read = File.prototype.arrayBuffer;
+    const waiting = new Promise<void>((resolve) => {
+      (window as unknown as { goOn: () => void }).goOn = resolve;
+    });
+    File.prototype.arrayBuffer = async function () {
+      const bytes = await read.call(this);
+      await waiting;
+      return bytes;
+    };
+  });
+  await registerAndOpenChat(page);
+  const file = {
+    buffer: Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]),
+    mimeType: "image/png",
+    name: "private.png",
+  };
+  await page.locator("#composer-file-input").setInputFiles(file);
+  await page.getByRole("button", { name: /sign out/i }).click();
+  await expect(hintOf(page)).toContainText("Signed out cleanly.");
+  await page.evaluate(() => (window as unknown as { goOn: () => void }).goOn());
+  // The same way for a file of the next person, which is the sign that the first one is done.
+  await page.locator("#composer-file-input").setInputFiles({ ...file, name: "next.png" });
+  await expect(page.getByTestId("attachment-chip")).toHaveCount(1);
+  await expect(page.getByTestId("attachment-chip")).toContainText("next.png");
+});
+
 test("signing out deletes the server's copy of every saved chat", async ({ page, context, request }) => {
   await registerAndOpenChat(page);
   await ask(page, "Private question one");

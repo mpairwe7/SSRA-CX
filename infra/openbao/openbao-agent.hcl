@@ -157,6 +157,13 @@ template {
   contents    = "{{ with pkiCert \"pki_int/issue/ssra-internal-24h\" \"common_name=switches\" \"ttl=24h\" }}{{ .Cert }}\n{{ .CA }}{{ .Key | writeToFile \"/run/ssra-pki/switches/client.key\" \"10001\" \"10001\" \"0400\" }}{{ .CA | writeToFile \"/run/ssra-pki/switches/ca.crt\" \"\" \"\" \"0444\" }}{{ end }}"
 }
 
+# Used when documents are read (docs/runbooks/document-reading.md).
+template {
+  destination = "/run/ssra-pki/document-reader/client.crt"
+  perms       = "0444"
+  contents    = "{{ with pkiCert \"pki_int/issue/ssra-internal-24h\" \"common_name=document-reader\" \"ttl=24h\" }}{{ .Cert }}\n{{ .CA }}{{ .Key | writeToFile \"/run/ssra-pki/document-reader/client.key\" \"10001\" \"10001\" \"0400\" }}{{ .CA | writeToFile \"/run/ssra-pki/document-reader/ca.crt\" \"\" \"\" \"0444\" }}{{ end }}"
+}
+
 template {
   destination = "/run/ssra-pki/wal-archiver/wal-archiver.crt"
   perms       = "0444"

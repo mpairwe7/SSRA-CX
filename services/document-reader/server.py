@@ -7,6 +7,8 @@ outcomes, never text.
 Settings (environment):
     SSRA_DOCUMENT_READER_TOKEN[_FILE]  the gateway shows it. Without it the service starts only with
                                        SSRA_RUNTIME_MODE=reference
+    SSRA_DOCUMENT_READER_PKI_DIR       folder with the certificates of this service. Without it the
+                                       service starts only with SSRA_RUNTIME_MODE=reference
     SSRA_DOCUMENT_MODELS_DIR           folder with the model files (default /models). Each file must
                                        have the SHA-256 that models.lock.json states
     SSRA_DOCUMENT_MODELS_LOCK          that list (default: next to this file)
@@ -28,17 +30,19 @@ import hmac
 import json
 import logging
 import os
+import ssl
 import subprocess
 import sys
 import threading
 import time
 import uuid
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler
 from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, urlparse
 
 import numpy as np
+from link import Server, pki_folder, tls
 from reader.assemble import UnreadablePageError, read_page
 from reader.engine import Engine, ModelRefusedError
 
@@ -275,6 +279,16 @@ def main() -> None:
             f"SSRA_DOCUMENT_READER_TOKEN needs at least {SHORTEST_TOKEN} characters outside "
             "reference mode"
         )
+    pki = pki_folder()
+    if pki is None and not is_reference:
+        raise SystemExit("SSRA_DOCUMENT_READER_PKI_DIR is needed outside reference mode")
+    if pki is not None:
+        try:
+            tls(pki, ssl.Purpose.CLIENT_AUTH)
+        except OSError as exc:
+            raise SystemExit(
+                f"The certificates of the document reader cannot be loaded: {type(exc).__name__}"
+            ) from exc
     try:
         engine = Engine(
             Path(os.environ.get("SSRA_DOCUMENT_MODELS_DIR") or "/models"),
@@ -288,7 +302,7 @@ def main() -> None:
     host = os.environ.get("SSRA_DOCUMENT_READER_HOST") or "127.0.0.1"
     port = int(os.environ.get("SSRA_DOCUMENT_READER_PORT") or "8004")
     log.info("ready on port %d, version %s", port, READER_VERSION)
-    ThreadingHTTPServer((host, port), Handler).serve_forever()
+    Server((host, port), Handler, pki).serve_forever()
 
 
 if __name__ == "__main__":

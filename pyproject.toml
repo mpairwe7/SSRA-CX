@@ -65,6 +65,15 @@ dev = [
 # 0.13.7 and fails every Python update on any other exact pin, so move the pin with it.
 required-version = "==0.13.7"
 exclude-newer = "1 week"
+# What builds the packages of this workspace. uv.lock holds only what they need to run.
+build-constraint-dependencies = [
+    "hatchling==1.33.0",
+    "packaging==26.4",
+    "pathspec==1.1.1",
+    "pluggy==1.7.0",
+    "tomlkit==0.15.3",
+    "trove-classifiers==2026.9.21.13",
+]
 
 [tool.uv.workspace]
 members = [

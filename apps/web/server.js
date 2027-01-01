@@ -1907,7 +1907,7 @@ function renderPwaShellHtml(locale, nonce) {
             probably: "Probably:",
             doNotPay: "Do not pay into an account because a paper names it. Ask in the chat how to check the official payment channels of SSRA.",
             notSent: "The file was not sent to the SSRA Assist service. It was not read and not checked for malware.",
-            sentNotRead: "Sending the file to the SSRA Assist service was started, but it was not read.",
+            sentNoResult: "Sending the file to the SSRA Assist service was started, but no result came back. The service may have read it.",
             attachNote: "Attached files stay on this device. One is sent to the SSRA Assist service only if you open it here and press “Read this document”. Do not attach confidential taxpayer records in public chat.",
             noFigures: "SSRA Assist does not compare tax figures in a document and does not calculate tax from them (OQ-017).",
             legibility: {
@@ -1965,9 +1965,9 @@ function renderPwaShellHtml(locale, nonce) {
               scan_unavailable: "The malware scan is not working at the moment, so nothing was read. Try again later.",
               daily_limit_reached: "No more pages can be read today. Try again tomorrow, or type your question in the chat.",
               reading_unavailable: "Documents cannot be read at the moment. Try again later, or type your question in the chat.",
-              offline: "The connection was lost before the document was read. Check your connection and try again.",
-              stopped: "You stopped the reading. The document was not read.",
-              other: "Something went wrong and the document was not read. Try again in a few minutes.",
+              offline: "The connection was lost before a result came back. Check your connection and try again.",
+              stopped: "You stopped the reading, so there is no result.",
+              other: "Something went wrong, and there is no result. Try again in a few minutes.",
             },
           },
           chipTexts: [
@@ -2041,7 +2041,7 @@ function renderPwaShellHtml(locale, nonce) {
             probably: "Yimkin:",
             doNotPay: "Ma dafa fi hisab ashan waraga bes katibu. As’al fi wanasa keif tashuf mahal rasmi ta dafa le SSRA.",
             notSent: "Malaf de ma rasil le khidma ta SSRA Assist. Ma gara wa ma fatish virus.",
-            sentNotRead: "Bada rasil malaf le khidma ta SSRA Assist, lakin ma gara.",
+            sentNoResult: "Bada rasil malaf le khidma ta SSRA Assist, lakin natija ma ja. Yimkin khidma gara malaf.",
             attachNote: "Malafat al-inta khutu bi kun fi jihaz de bes. Malaf bi rasil le khidma ta SSRA Assist bes kan inta aftah hina wa dus “Agra waraga de”. Ma khutu sijillat sirri ta dariba fi wanasa al-amm.",
             noFigures: "SSRA Assist ma bi garin nimar ta dariba fi waraga, wa ma bi ahsib dariba minnu (OQ-017).",
             legibility: {
@@ -2099,9 +2099,9 @@ function renderPwaShellHtml(locale, nonce) {
               scan_unavailable: "Taftish ta virus ma shagal hassa, ashan kida ma gara haja. Jarrib ba'den.",
               daily_limit_reached: "Al-yom ma mumkin agra safhat tani. Jarrib bukra, aw aktib su'al taki fi wanasa.",
               reading_unavailable: "Hassa ma mumkin agra warag. Jarrib ba'den, aw aktib su'al taki fi wanasa.",
-              offline: "Shabaka gata gabli gira'a khalas. Shuf shabaka wa jarrib tani.",
-              stopped: "Inta wagif gira'a. Waraga ma gara.",
-              other: "Fi haja galat, waraga ma gara. Jarrib tani ba'd dagayig.",
+              offline: "Shabaka gata gabli natija ja. Shuf shabaka wa jarrib tani.",
+              stopped: "Inta wagif gira'a, ashan kida natija mafi.",
+              other: "Fi haja galat, natija mafi. Jarrib tani ba'd dagayig.",
             },
           },
           chipTexts: [
@@ -2175,7 +2175,7 @@ function renderPwaShellHtml(locale, nonce) {
             probably: "على الأرجح:",
             doNotPay: "لا تدفع إلى حساب لمجرد أن ورقة تذكره. اسأل في المحادثة كيف تتحقق من قنوات الدفع الرسمية لهيئة الإيرادات (SSRA).",
             notSent: "لم يُرسَل الملف إلى خدمة SSRA Assist، ولم يُقرأ ولم يُفحص بحثاً عن البرامج الضارة.",
-            sentNotRead: "بدأ إرسال الملف إلى خدمة SSRA Assist، لكنه لم يُقرأ.",
+            sentNoResult: "بدأ إرسال الملف إلى خدمة SSRA Assist، لكن لم تصل أي نتيجة. وربما قرأت الخدمة الملف.",
             attachNote: "تبقى الملفات المرفقة على هذا الجهاز. ولا يُرسَل ملف إلى خدمة SSRA Assist إلا إذا فتحته هنا وضغطت على «اقرأ هذا المستند». لا ترفق سجلات ضريبية سرية في المحادثة العامة.",
             noFigures: "لا يقارن SSRA Assist الأرقام الضريبية في المستند ولا يحسب الضريبة منها (OQ-017).",
             legibility: {
@@ -2233,9 +2233,9 @@ function renderPwaShellHtml(locale, nonce) {
               scan_unavailable: "فحص البرامج الضارة لا يعمل حالياً، لذلك لم يُقرأ شيء. حاول لاحقاً.",
               daily_limit_reached: "لا يمكن قراءة مزيد من الصفحات اليوم. حاول غداً، أو اكتب سؤالك في المحادثة.",
               reading_unavailable: "لا يمكن قراءة المستندات حالياً. حاول لاحقاً، أو اكتب سؤالك في المحادثة.",
-              offline: "انقطع الاتصال قبل قراءة المستند. تحقق من الاتصال وحاول مرة أخرى.",
-              stopped: "أوقفت القراءة. لم يُقرأ المستند.",
-              other: "حدث خطأ ولم يُقرأ المستند. حاول مرة أخرى بعد بضع دقائق.",
+              offline: "انقطع الاتصال قبل وصول النتيجة. تحقق من الاتصال وحاول مرة أخرى.",
+              stopped: "أوقفت القراءة، لذلك لا توجد نتيجة.",
+              other: "حدث خطأ ولا توجد نتيجة. حاول مرة أخرى بعد بضع دقائق.",
             },
           },
           chipTexts: [
@@ -2731,6 +2731,8 @@ function renderPwaShellHtml(locale, nonce) {
         if (callDraft) callDraft.value = "";
         lastHeardVoiceTranscript = "";
         lastSpokenAssistantText = "";
+        if (inspectingAttachmentId) closeAllModals();
+        attachmentsOwner = Symbol("owner");
         pendingAttachments = [];
         renderComposerAttachments();
         callThreadEl?.querySelectorAll(":scope > :not(:first-child)").forEach((row) => row.remove());
@@ -7045,6 +7047,8 @@ function renderPwaShellHtml(locale, nonce) {
       const docModalPromptsEl = document.getElementById("doc-modal-prompts");
       const docModalReportBtn = document.getElementById("doc-modal-report-btn");
       let pendingAttachments = [];
+      // Changes when somebody signs out, so that a file that is still being checked is not added then.
+      let attachmentsOwner = Symbol("owner");
       let inspectingAttachmentId = null;
 
       function sanitizeAttachmentName(rawName) {
@@ -7191,13 +7195,15 @@ function renderPwaShellHtml(locale, nonce) {
         const decoder = new TextDecoder("latin1");
         const found = new Set();
         for (let start = 0; start < uint8.byteLength; start += PDF_SCAN_CHUNK_BYTES) {
+          const end = start + PDF_SCAN_CHUNK_BYTES + PDF_SCAN_OVERLAP_BYTES;
           const text = decoder
-            .decode(uint8.subarray(start, start + PDF_SCAN_CHUNK_BYTES + PDF_SCAN_OVERLAP_BYTES))
+            .decode(uint8.subarray(start, end))
             .replace(/#([0-9A-Fa-f]{2})/g, (_, hex) => String.fromCharCode(Number.parseInt(hex, 16)));
-          for (const [name] of text.matchAll(
+          const known = end < uint8.byteLength ? text.length - 3 : text.length;
+          for (const { 0: name, index } of text.matchAll(
             /\\/(?:JavaScript|Launch|SubmitForm|ImportData|GoToR|RichMedia|EmbeddedFiles|XFA|Encrypt)\\b/g,
           )) {
-            found.add(name);
+            if (index + name.length <= known) found.add(name);
           }
           for (const { index } of text.matchAll(/\\/JS[\\0\\t\\n\\f\\r (<%]/g)) {
             if (/^[\\t\\n\\f\\r -~]{4}$/.test(text.slice(Math.max(0, index - 4), index))) found.add("/JS");
@@ -7299,6 +7305,7 @@ function renderPwaShellHtml(locale, nonce) {
       async function handleAttachFiles(fileList) {
         if (!fileList || !fileList.length) return;
         const files = Array.from(fileList);
+        const owner = attachmentsOwner;
         const alreadyListed = new Set(pendingAttachments.map((att) => att.id));
         let limitNote = "";
         for (const f of files) {
@@ -7420,6 +7427,7 @@ function renderPwaShellHtml(locale, nonce) {
           } catch {
             findings = ["Could not read file bytes for local preflight."];
           }
+          if (owner !== attachmentsOwner) return;
           const cls = classifyAttachmentName(safeName);
           pendingAttachments.push({
             id: attId,
@@ -7692,7 +7700,7 @@ function renderPwaShellHtml(locale, nonce) {
 
       async function readDocument(att) {
         const stop = new AbortController();
-        att.read = { stop };
+        att.read = { stop, wasSent: att.read?.wasSent };
         showDocRead(att);
         docReadCancelBtn.focus();
         let outcome;
@@ -7711,7 +7719,7 @@ function renderPwaShellHtml(locale, nonce) {
       function readingReceiptLines(att) {
         const t = docReadTexts();
         const read = att.read || {};
-        if (!read.reading) return [read.wasSent ? t.sentNotRead : t.notSent];
+        if (!read.reading) return [read.wasSent ? t.sentNoResult : t.notSent];
         return [
           t.done + " " + t.notKept,
           "Reading ID        : " + read.reading.reading_id,

@@ -67,8 +67,9 @@ def slant_degrees(page: np.ndarray) -> float:
 
 
 def rotate(page: np.ndarray, degrees: float) -> np.ndarray:
+    """Turn the page on a sheet that is large enough, so that nothing at an edge is cut off."""
     turned = Image.fromarray(page).rotate(
-        degrees, Image.Resampling.BICUBIC, fillcolor=(255, 255, 255)
+        degrees, Image.Resampling.BICUBIC, expand=True, fillcolor=(255, 255, 255)
     )
     return np.asarray(turned)
 
@@ -197,6 +198,12 @@ def split_at_cells(boxes: list[Box], grids: list[Grid]) -> list[Box]:
                     parts.append((max(left, x1), top, min(right, x2), bottom))
         if len(parts) > 1:
             result.extend(parts)
+            # What stands beside the table on the same line is a piece of its own.
+            end = left
+            for start, stop in [*sorted((p[0], p[2]) for p in parts), (right, right)]:
+                if start - end > 0.3 * (bottom - top):
+                    result.append((end, top, start, bottom))
+                end = max(end, stop)
         else:
             result.append(box)
     return result

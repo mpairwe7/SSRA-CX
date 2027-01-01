@@ -1,9 +1,9 @@
 # Reading of documents on SSRA's own computers (ADR-058). Off unless this file is added:
 #
-#   podman compose -f docker-compose.yml -f docker-compose.documents.yml up -d                  (local)
-#   ... -f docker-compose.yml -f docker-compose.prod.yml -f docker-compose.documents.yml ...    (production)
+#   podman compose -f docker-compose.yml -f docker-compose.documents.yml up -d
 #
-# Production needs SSRA's approval and a malware scanner first (OQ-017, docs/runbooks/document-reading.md).
+# In production, docker-compose.documents.prod.yml follows as the last file. Production also needs
+# SSRA's approval and a malware scanner first (OQ-017, docs/runbooks/document-reading.md).
 # The reader stands on a network of its own with the gateway only, and has no way out. The core API
 # reaches the gateway here with a token that opens the document route and nothing else.
 
@@ -25,6 +25,7 @@ services:
     pids_limit: 128
     restart: on-failure:5
     environment:
+      SSRA_RUNTIME_MODE: reference
       SSRA_DOCUMENT_READER_TOKEN_FILE: /run/secrets/document_reader_token
       SSRA_DOCUMENT_READER_THREADS: ${SSRA_DOCUMENT_READER_THREADS:-2}
     secrets:
@@ -33,8 +34,7 @@ services:
       # Filled by `python tools/fetch_document_models.py DIR`. The reader checks every file.
       - ${SSRA_DOCUMENT_MODELS_HOST_DIR:-../../.cache/document-models}:/models:ro
     healthcheck:
-      # One line for a shell, because podman-compose 1.3.0 loses the quotes of a list.
-      test: ["CMD-SHELL", "/opt/venv/bin/python -c 'import urllib.request as u; u.urlopen(\"http://127.0.0.1:8004/healthz\", timeout=4)'"]
+      test: ["CMD", "/opt/venv/bin/python", "/srv/link.py", "health"]
       interval: 15s
       timeout: 5s
       start_period: 30s

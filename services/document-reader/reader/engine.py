@@ -36,7 +36,9 @@ _STD = np.array([0.229, 0.224, 0.225], np.float32)
 _ARABIC_RE = re.compile(r"[\u0600-\u06ff]")
 # Runs that are written from left to right inside an Arabic line: Latin words, numbers, addresses.
 _LEFT_TO_RIGHT_RE = re.compile(
-    r"[0-9A-Za-z\u0660-\u0669](?:[0-9A-Za-z\u0660-\u0669.,:/%+\-@_&=?#' ]*[0-9A-Za-z\u0660-\u0669/%])?"
+    r"[0-9A-Za-z\u0660-\u0669]"
+    # With the Arabic point and comma for numbers, U+066B and U+066C.
+    r"(?:[0-9A-Za-z\u0660-\u0669\u066b\u066c.,:/%+\-@_&=?#' ]*[0-9A-Za-z\u0660-\u0669/%])?"
 )
 _MIRRORED = str.maketrans("()[]{}<>«»", ")(][}{><»«")
 

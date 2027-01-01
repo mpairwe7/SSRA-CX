@@ -68,7 +68,7 @@ A refused request has the event `conversation.turn.refused` or `identity.access.
 
 ## Certificates between the gateway and its callers
 
-In production, `agentgateway` answers only over TLS 1.3 to a client with a certificate of the internal authority. The OpenBao agent writes `ca.crt`, `client.crt` and `client.key` into the folders `agentgateway`, `agent-runtime` and `prometheus` of `SSRA_PKI_DIR`, and renews them every day. A renewed certificate, or a new authority, counts after one or two new connections. If the new files do not fit together, the old certificate stays in use for tool calls until they do. A text model gets no request in that time, and answers show the cited passages.
+In production, `agentgateway` answers only over TLS 1.3 to a client with a certificate of the internal authority. The OpenBao agent writes `ca.crt`, `client.crt` and `client.key` into the folders `agentgateway`, `agent-runtime` and `prometheus` of `SSRA_PKI_DIR`, and renews them every day. Where documents are read, the document reader has such a folder too, and answers only the gateway ([ADR-058](../adr/0058-documents-read-on-our-own-computers.md)). A renewed certificate, or a new authority, counts after one or two new connections. If the new files do not fit together, the old certificate stays in use for tool calls until they do. A text model gets no request in that time, and answers show the cited passages.
 
 If an authority was replaced because its key leaked, restart both services. Until then they also trust the old one.
 

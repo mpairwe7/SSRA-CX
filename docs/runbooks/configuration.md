@@ -196,7 +196,7 @@ Never commit these. `python tools/configure.py secrets DIR` makes the random one
 | `SSRA_AUDIT_HMAC_KEY` | Signs the digests of turns in the log. | secret | GPU stack |
 | `SSRA_VOICE_CARRYOVER_HMAC_KEY` | Signs the link that continues a call as text. Without it that link is off. | secret | GPU stack |
 | `OPENBAO_ADDR` | Address of the OpenBao server. | address | GPU stack, production stack |
-| `SSRA_PKI_DIR` | Folder with the certificates of the internal services. |  | production stack |
+| `SSRA_PKI_DIR` | Folder with the certificates of the internal services. |  | production stack, documents overlay |
 
 ### Answers and the text model
 
@@ -236,7 +236,7 @@ Read `docs/runbooks/tax-ontology-and-evidence-decisions.md` first.
 
 ### Reading of documents (ADR-058)
 
-Used only with the overlay `infra/compose/docker-compose.documents.yml`. Production also needs the approval of SSRA and a malware scanner. Steps: [document reading](./document-reading.md).
+Used only with the overlay `infra/compose/docker-compose.documents.yml`, and in production also with `infra/compose/docker-compose.documents.prod.yml`. Production also needs the approval of SSRA and a malware scanner. Steps: [document reading](./document-reading.md).
 
 | Setting | What it does | Values | Works in |
 |---|---|---|---|
@@ -247,7 +247,7 @@ Used only with the overlay `infra/compose/docker-compose.documents.yml`. Product
 | `SSRA_DOCUMENT_GATEWAY_URL` | Address of the gateway for the core API. | address | GPU stack, documents overlay |
 | `SSRA_DOCUMENT_GATEWAY_TOKEN` or `SSRA_DOCUMENT_GATEWAY_TOKEN_FILE` | The core API shows it to the gateway. It opens the document route only. | secret | GPU stack, documents overlay |
 | `SSRA_DOCUMENT_READER_TOKEN` or `SSRA_DOCUMENT_READER_TOKEN_FILE` | The gateway shows it to the document reader. | secret | documents overlay |
-| `SSRA_DOCUMENT_READER_URL` | Where the gateway finds the document reader. Only addresses of the local network are accepted. In the overlay the default is its own reader. | address | GPU stack, documents overlay |
+| `SSRA_DOCUMENT_READER_URL` | Where the gateway finds the document reader. Only addresses of the local network are accepted. In the overlay the default is its own reader. Outside reference mode the address has to start with https://. | address | GPU stack, documents overlay |
 | `SSRA_DOCUMENT_MAX_PAGES` | Pages that are read of one document, at most 20. Default 5. | integer | GPU stack, documents overlay |
 | `SSRA_DOCUMENT_PAGES_PER_DAY` | Pages that all visitors together may have read in a day. Default 2000. | integer | GPU stack, documents overlay |
 | `SSRA_DOCUMENT_CONCURRENCY` | Documents that one gateway process passes on at the same time. Default 2. One reader reads one document at a time. | integer | GPU stack, documents overlay |

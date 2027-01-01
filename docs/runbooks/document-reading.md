@@ -72,6 +72,8 @@ export SSRA_DOCUMENT_GATEWAY_TOKEN_FILE="$secrets/document_gateway_token"
 export SSRA_DOCUMENT_READER_TOKEN_FILE="$secrets/document_reader_token"
 ```
 
+In production the reader also needs its own certificate, in the folder `document-reader` of `SSRA_PKI_DIR`. The OpenBao agent writes `ca.crt`, `client.crt` and `client.key` there and replaces them every day, as for the other services.
+
 ### 3. Prepare the scanner (production)
 
 - Put `clamd` on the network `documents_net`, or on a computer that only the core API can reach.
@@ -99,12 +101,16 @@ SSRA_DOCUMENT_MODELS_HOST_DIR=/srv/ssra/document-models
 ### 5. Start
 
 ```bash
-# local
+# local: the folder of step 1, and the reading switched on
+export SSRA_DOCUMENT_READING=on SSRA_DOCUMENT_MODELS_HOST_DIR=/srv/ssra/document-models
 docker compose -f infra/compose/docker-compose.yml -f infra/compose/docker-compose.documents.yml up -d --build --wait
 # production
 docker compose --env-file .env.production -f infra/compose/docker-compose.yml \
-  -f infra/compose/docker-compose.prod.yml -f infra/compose/docker-compose.documents.yml --profile prod up -d --wait
+  -f infra/compose/docker-compose.prod.yml -f infra/compose/docker-compose.documents.yml \
+  -f infra/compose/docker-compose.documents.prod.yml --profile prod up -d --wait
 ```
+
+The last file makes the gateway and the reader talk over TLS. Without it the gateway refuses the reader.
 
 In production this command ends with an error while `OQ-015` is open, because the core API never becomes healthy. The reading works all the same. Check it as follows.
 
@@ -126,25 +132,35 @@ If it says `"available": false`, `closed_because` has the reason:
 ## Stop it
 
 ```bash
+# local
 task switches -- off model document-reader --by NAME --reason TEXT
+# production, where only the operator's account can stop something
+docker compose --env-file .env.production -f infra/compose/docker-compose.yml \
+  -f infra/compose/docker-compose.prod.yml --profile operator run --rm switches \
+  off model document-reader --by NAME --reason TEXT
 ```
 
-Each gateway obeys within about 2 seconds. To open it again, use `task switches -- on model document-reader`. To remove it for longer, set `SSRA_DOCUMENT_READING=off` and start the core API again. Nothing has to be deleted, because no document was kept.
+Each gateway obeys within about 2 seconds. To open it again, use the same command with `on model document-reader`. To remove it for longer, set `SSRA_DOCUMENT_READING=off` and start the core API again. Nothing has to be deleted, because no document was kept.
 
 ## When something is wrong
 
 | What you see | What it means | What to do |
 |---|---|---|
 | `scan_unavailable` | The scanner is silent, its list is too old, or it gave an unknown answer | Look at `document_scan_failed cause=` in the log of the core API |
-| `reading_unavailable` | The gateway gave no usable reading | Look at `document_reader_failed failure=` in the log of the gateway. After a new installation, or when Valkey has lost its data, the reading is stopped until `task switches -- confirm --by NAME` |
+| `reading_unavailable` | The gateway gave no usable reading | Look at `document_reader_failed failure=` in the log of the gateway. After a new installation, or when Valkey has lost its data, the reading is stopped until the operator runs the command of [Stop it](#stop-it) with `confirm --by NAME` |
 | `document_token_refused cause=` in the log of the gateway | `too_short`: the token needs 32 characters. `same_as_internal_token`: each token must be its own. `unreadable_file`: the file is missing or not readable | Make a new secret and start the gateway and the core API again |
+| `failure=certificate`, or `failure=ConnectError` or `ReadError` although the reader runs | The certificate of the gateway or of the reader is missing or has run out, or they are of different authorities | Look for `connection_failed error=` and `certificate_not_loaded` in the log of the reader, and at the dates of both `client.crt` files. New files count at once |
+| `failure=address_without_tls` | `SSRA_DOCUMENT_READER_URL` begins with `http://` outside reference mode | Add `docker-compose.documents.prod.yml` to the command, or correct the address |
+| The reader does not start and names `SSRA_DOCUMENT_READER_PKI_DIR` or the certificates | The folder `document-reader` of `SSRA_PKI_DIR` is missing or incomplete, or the file `docker-compose.documents.prod.yml` was left out | See steps 2 and 5 |
 | `failure=other_models` | The reader has other model files than this version expects | Compare the versions of both images |
-| The reader does not start: `ModelRefusedError` | A model file is missing or has another digest | Run `tools/fetch_document_models.py DIR --check-only` |
+| The reader does not start: `ModelRefusedError` | A model file is missing or has another digest | Run `uv run python tools/fetch_document_models.py DIR --check-only` |
 | `busy`, or status 429 from the entrance | Another document is being read, or 16 documents are on their way in | Normal. If it stays so, add `--scale document-reader=2` to the start command (not tried yet), or let `SSRA_DOCUMENT_READER_URL` name a faster computer |
-| `daily_limit_reached` | `SSRA_DOCUMENT_PAGES_PER_DAY` is used up | Find out why before you raise it |
+| `daily_limit_reached` | Fewer pages are left of `SSRA_DOCUMENT_PAGES_PER_DAY` than the document may need. A shorter one may still pass | Find out why before you raise it |
 | `document_malware_found` in the security events | A document had malware. It was not read | Follow the [incident runbook](./security-incident-and-cra-reporting.md) if it repeats |
 
-The counter `ssra_document_readings_total` of the gateway has the results `ok`, `refused`, `busy`, `failed`, `stopped` and `over_budget`. Two alerts use it: `SsraDocumentReaderFailing` and `SsraDocumentPagesUsedUp`. No log line has text of a document.
+The counter `ssra_document_readings_total` of the gateway has the results `ok`, `refused`, `busy`, `failed`, `stopped` and `over_budget`. Two alerts use it: `SsraDocumentReaderFailing` and `SsraDocumentPagesUsedUp`. The gateway also measures the time of each reading in `ssra_document_reading_seconds`. The counter `ssra_document_checks_total` of the core API has the result `ok` or one of the reasons [below](#words-in-an-answer). No log line has text of a document.
+
+The image of the reader sets four values itself: `SSRA_DOCUMENT_MODELS_DIR` and `SSRA_DOCUMENT_MODELS_LOCK` (the models and the list of their digests), `SSRA_DOCUMENT_READER_HOST` and `SSRA_DOCUMENT_READER_PORT`. The Compose file for production sets `SSRA_DOCUMENT_READER_PKI_DIR`. Change them only to run the reader without its container.
 
 ## Words in an answer
 
@@ -205,6 +221,7 @@ uv run python tools/draft_from_readings.py act.json --title "Financial Act 2024/
 1. Put the new revision, size and digest into `libs/ssra_documents/src/ssra_documents/models.lock.json`.
 2. Measure: `services/document-reader/measure.py` ([how](../ai-governance/document-reading-evaluation.md#measure-again)). It fails when a limit is passed.
 3. Raise `READER_VERSION` in `services/document-reader/server.py`.
-4. Build both images and start them together. The gateway refuses a reader with other models.
+4. Put the new files into a folder of their own, such as `/srv/ssra/document-models-2`, and name it in `SSRA_DOCUMENT_MODELS_HOST_DIR`. Keep the old folder.
+5. Build both images and start them together. The gateway refuses a reader with other models.
 
-To go back, start the images of the version before. Old readings keep the name of the models that made them.
+To go back, start the images of the version before and name the old folder again. The reader refuses files that are not its own. Old readings keep the name of the models that made them.

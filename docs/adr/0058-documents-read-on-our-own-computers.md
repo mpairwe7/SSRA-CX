@@ -64,7 +64,9 @@ flowchart LR
 **The reader (`services/document-reader`)**
 
 - A separate child process opens the file, with limits for memory, time and open files. The time limit of a document also holds inside a page, and a strip more than ten times as long as wide is refused, because the models would blow it up until the memory is full. The process with the models sees only pixels and text.
-- Each page is judged by itself. Text that the PDF states is used as it is, unless a picture fills the page or the page is turned. Text under such a picture is the guess of another machine: in the signed Taxation Amendment Act 2012 it says `l0%` where the page shows 10%.
+- Each page is judged by itself. Text that the PDF states is used where the page shows the same: the same numbers in the same order, with sign and separators, and the same words apart from one misread letter of a longer word. Elsewhere what the page shows counts, and the difference is a doubt. So an added "not" or two swapped rates never pass as the text of the page.
+- Text under a picture that fills the page is the guess of another machine: in the signed Taxation Amendment Act 2012 it says `l0%` where the page shows 10%. It does not count, and neither does the text of a turned page.
+- What somebody typed into a PDF form is drawn before the page is read, because the file keeps it apart from the page.
 - Text that a person cannot see is counted and dropped. The result says that it was there.
 - The models are files that an operator puts in place. Each must have the SHA-256 in `libs/ssra_documents/src/ssra_documents/models.lock.json`, or the reader does not start. The image has no weights (`OQ-018`).
 - ONNX Runtime reports its use to Microsoft by default. It is switched off in the program and in every image that has it, and `task lint` checks the images.
@@ -72,7 +74,7 @@ flowchart LR
 **The contract (`libs/ssra_documents`)**
 
 - A reading names the digest of the document, the version of the reader, and the name and digest of each model. Each line has its box, its confidence, its source and the second reading.
-- In a document with Arabic text no number has a second reading, because both models for Latin print take the digit `٥` (5) for a 0.
+- In a document with Arabic text no number that was read from a picture has a second reading, because both models for Latin print take the digit `٥` (5) for a 0.
 - A value also gets a doubt when the number on the page goes on beside it, when the calendar lacks the date, or when the second reading has other letters, such as `USD` for `SSP`.
 - A page that cannot be read in full is refused. An answer with more values than it shows says so.
 - A field is never `auto_use`. A taxpayer number and an account number are always `review_required`. Every other field is at best `use_with_warning`.
@@ -85,6 +87,7 @@ flowchart LR
 - The address of the reader must be local or private in every mode. No setting allows a hosted service.
 - It limits the pages of a day for all visitors together, and obeys the stop switch `document-reader` (ADR-055).
 - It checks the reply: the digest of the document, the approved models and the number of pages.
+- Outside reference mode it reaches the reader only over TLS 1.3, with a certificate of the internal authority on both sides (ADR-051). The reader loads its certificate for each connection, because it is replaced every day. Without one it does not start. The file `infra/compose/docker-compose.documents.prod.yml` sets this up.
 
 **The core API (`/v1/documents/capability` and `/v1/documents/check`)**
 
@@ -97,7 +100,7 @@ flowchart LR
 
 - A visitor sees what was read, what is doubted and why, and that it is no decision of SSRA.
 - A decision of an officer about a field keeps what the machine had read, who decided and when. The viewer for officers still has no page, because staff cannot sign in yet (`OQ-014`).
-- `tools/draft_from_readings.py` makes a draft for the knowledge base. Every doubted number has a mark. No part of the system reads a draft. Only text that a person has compared with the page goes into a snapshot.
+- `tools/draft_from_readings.py` makes a draft for the knowledge base. Every doubted number has a mark, and so has a line in which the two readings have other words. No part of the system reads a draft. Only text that a person has compared with the page goes into a snapshot.
 
 ## 4. Consequences
 
@@ -113,5 +116,5 @@ flowchart LR
 - `services/document-reader/measure.py` with `evals/datasets/document-reading-key.json`. Its limits stop a worse model: on clean pages at most 0.5 % of the numbers may be wrong without a doubt, on bad photos at most 1 %. The results are in the [measurements](../ai-governance/document-reading-evaluation.md).
 - `services/document-reader/tests`, `libs/ssra_documents/tests`, `services/agent-runtime/tests/test_document_route.py`, `services/api/tests/test_documents.py`, `apps/web/tests/documents.test.mjs`.
 - `libs/ssra_security/tests/test_supply_chain_policy.py`: an image with ONNX Runtime must switch its reports off.
-- `tools/drill_documents.py` (CI job `document-reader`) starts reader, gateway and core API with the production files. Only the gateway reaches the reader, the reader reaches nothing, malware is refused, nothing is read without the scanner, and no log has a word of the page.
+- `tools/drill_documents.py` (CI job `document-reader`) starts reader, gateway and core API with the production files. Only the gateway reaches the reader, and only with a certificate, the reader reaches nothing, malware is refused, nothing is read without the scanner, and no log has a word of the page.
 - The image was started on 2027-01-01 with Podman 5.4.2, read-only, without rights and on a network without a way out. It read a PDF and a photo and refused a picture that is made to fill the memory.

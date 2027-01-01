@@ -332,6 +332,6 @@ groups:
           severity: warning
           team: security
         annotations:
-          summary: "The pages that may be read today are used up"
-          description: "Nobody can have a document checked until midnight in Juba. Find out whether one sender used them."
+          summary: "Too few pages are left today for a document"
+          description: "A document was refused because it may need more pages than are left. Shorter ones may still pass. The count starts again at midnight in Juba. Find out whether one sender used the pages."
           runbook_url: "https://github.com/mpairwe7/SSRA-CX/blob/main/docs/runbooks/document-reading.md#when-something-is-wrong"

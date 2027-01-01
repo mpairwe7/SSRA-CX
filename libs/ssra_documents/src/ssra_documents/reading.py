@@ -170,6 +170,14 @@ class DocumentReading(_Strict):
     models: dict[str, ModelVersion]
     pages: Annotated[list[PageReading], Field(min_length=1, max_length=MAX_PAGES)]
 
+    @property
+    def has_arabic_text(self) -> bool:
+        """Both models for Latin print take the Arabic digit five for a zero, and agree about it.
+
+        So in such a document no number has a second reading, also on a page that has only numbers.
+        """
+        return any(line.script is Script.ARABIC for page in self.pages for line in page.lines)
+
 
 @cache
 def _locked_models() -> dict[str, Any]:

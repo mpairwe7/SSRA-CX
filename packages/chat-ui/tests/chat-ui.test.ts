@@ -1467,6 +1467,16 @@ describe("the format check of a PDF looks at the whole file", () => {
     }
   });
 
+  it("does not take the start of a longer name for a name where a part ends", () => {
+    // The first part has 64 bytes more than a mebibyte.
+    for (const text of ["/Encrypted 5", "/Launchpad 5", "/Encrypt#65d 5"]) {
+      for (let before = 0; before <= text.length; before += 1) {
+        const result = inspectPdfBytesClientPreflight(pdfWith(text, MIB + 64 - before, 2 * MIB));
+        expect(result.findings, `${text} at -${before}`).toEqual([]);
+      }
+    }
+  });
+
   it("reads a name that is written with #xx", () => {
     for (const [text, name] of [
       ["/J#61vaScript (1)", "/JavaScript"],

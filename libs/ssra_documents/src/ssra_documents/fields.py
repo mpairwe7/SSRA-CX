@@ -9,8 +9,10 @@ from __future__ import annotations
 
 import datetime
 import re
+from collections.abc import Iterator
 from enum import StrEnum
-from typing import Annotated
+from itertools import islice
+from typing import Annotated, NamedTuple
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -24,7 +26,6 @@ from ssra_documents.reading import (
     Box,
     DocumentReading,
     PageReading,
-    Script,
     TextLine,
     TextSource,
 )
@@ -158,6 +159,8 @@ def _is_no_date(value: str) -> bool:
     """Tell whether the calendar lacks this date. SSRA writes the day before the month."""
     numbers = [int(number) for number in re.findall(r"\d+", western_digits(value))]
     month = next((i for i, name in enumerate(_MONTHS, 1) if name in value.lower()), None)
+    if len(numbers) != (3 if month is None else 2):
+        return True
     try:
         if month is not None:
             day, year = numbers
@@ -170,8 +173,44 @@ def _is_no_date(value: str) -> bool:
         return True
 
 
+class _Value(NamedTuple):
+    """A value as it stands in a text."""
+
+    name: FieldName
+    text: str
+    is_part: bool
+
+    def is_like(self, other: _Value) -> bool:
+        return (self.name, _plain(self.text), self.is_part) == (
+            other.name,
+            _plain(other.text),
+            other.is_part,
+        )
+
+
 def _plain(text: str) -> str:
     return "".join(western_digits(text).split()).casefold()
+
+
+def _values_in(text: str) -> Iterator[_Value]:
+    left = text
+    for name, pattern in _PATTERNS:
+        while match := pattern.search(left):
+            start, end = match.span("value")
+            # A value belongs to one field. In "TIN 123 SSP 50", 123 is no amount.
+            left = left[:start] + "\u00b7" * (end - start) + left[end:]
+            value = match.group("value").strip()
+            yield _Value(name, value, _is_part_of_number(name, value, left[:start], left[end:]))
+
+
+def _values_with_second(line: TextLine) -> Iterator[tuple[_Value, bool]]:
+    """Return each value of a line, and whether the second reading has the same one at its place.
+
+    In "tax SSP 100, penalty SSP 200" the second reading may have the two amounts the other way round.
+    """
+    second = list(islice(_values_in(line.second_text or ""), MAX_FIELDS))
+    for place, value in enumerate(_values_in(line.text)):
+        yield value, place < len(second) and value.is_like(second[place])
 
 
 def _status(name: FieldName, doubts: set[Doubt]) -> FieldStatus:
@@ -181,11 +220,15 @@ def _status(name: FieldName, doubts: set[Doubt]) -> FieldStatus:
 
 
 def _doubts(
-    name: FieldName, value: str, line: TextLine, page: PageReading, language: str
+    found: _Value, is_confirmed: bool, line: TextLine, page: PageReading, language: str
 ) -> set[Doubt]:
+    """Return the doubts that come from the value and its line. Others concern the whole page."""
+    name, value, is_part = found
     doubts = doubts_about_numbers(value, line.second_text, is_value=True)
-    if line.second_text is not None and _plain(value) not in _plain(line.second_text):
+    if line.second_text is not None and not is_confirmed:
         doubts.add(Doubt.SECOND_READING_DIFFERS)
+    if is_part:
+        doubts.add(Doubt.PART_OF_NUMBER)
     if name is FieldName.DATE and Doubt.LOOKALIKE not in doubts and _is_no_date(value):
         doubts.add(Doubt.NO_SUCH_DATE)
     if name in {FieldName.DATE, FieldName.DOCUMENT_REFERENCE, FieldName.TIN}:
@@ -200,8 +243,6 @@ def _doubts(
         doubts.add(Doubt.IRREGULAR_TABLE)
     if page.hidden_words:
         doubts.add(Doubt.HIDDEN_TEXT)
-    if page.has_unreliable_numbers:
-        doubts.add(Doubt.UNRELIABLE_PAGE)
     return doubts
 
 
@@ -215,37 +256,30 @@ def _suggestion(value: str) -> str | None:
 def extract_fields(reading: DocumentReading, *, language: str) -> tuple[list[ExtractedField], bool]:
     """Return the values that a person may want to use, and whether the document has more of them."""
     fields: list[ExtractedField] = []
-    has_arabic = any(line.script is Script.ARABIC for page in reading.pages for line in page.lines)
+    has_arabic = reading.has_arabic_text
     for page in reading.pages:
+        is_unreliable = page.has_unreliable_numbers
         for line in page.lines:
-            left = line.text
-            for name, pattern in _PATTERNS:
-                while match := pattern.search(left):
-                    if len(fields) == MAX_FIELDS:
-                        return fields, True
-                    start, end = match.span("value")
-                    # A value belongs to one field. In "TIN 123 SSP 50", 123 is no amount.
-                    left = left[:start] + "\u00b7" * (end - start) + left[end:]
-                    value = match.group("value").strip()
-                    doubts = _doubts(name, value, line, page, language)
-                    if has_arabic and line.source is TextSource.OCR:
-                        # Both models for Latin print take the Arabic digit five for a zero, also on
-                        # a page of this document that has only numbers.
-                        doubts.add(Doubt.NO_SECOND_READING)
-                    if _is_part_of_number(name, value, left[:start], left[end:]):
-                        doubts.add(Doubt.PART_OF_NUMBER)
-                    fields.append(
-                        ExtractedField(
-                            id=f"p{page.page}-f{len(fields) + 1}",
-                            name=name,
-                            value=value,
-                            confidence=line.confidence,
-                            source=line.source,
-                            status=_status(name, doubts),
-                            page=page.page,
-                            bbox=line.box,
-                            doubts=sorted(doubts),
-                            suggestion=_suggestion(value),
-                        )
+            for found, is_confirmed in _values_with_second(line):
+                if len(fields) == MAX_FIELDS:
+                    return fields, True
+                doubts = _doubts(found, is_confirmed, line, page, language)
+                if is_unreliable:
+                    doubts.add(Doubt.UNRELIABLE_PAGE)
+                if has_arabic and line.source is TextSource.OCR:
+                    doubts.add(Doubt.NO_SECOND_READING)
+                fields.append(
+                    ExtractedField(
+                        id=f"p{page.page}-f{len(fields) + 1}",
+                        name=found.name,
+                        value=found.text,
+                        confidence=line.confidence,
+                        source=line.source,
+                        status=_status(found.name, doubts),
+                        page=page.page,
+                        bbox=line.box,
+                        doubts=sorted(doubts),
+                        suggestion=_suggestion(found.text),
                     )
+                )
     return fields, False

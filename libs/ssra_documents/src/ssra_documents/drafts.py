@@ -14,10 +14,26 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from ssra_documents.numbers import Doubt, doubts_about_numbers, lookalike_words, numbers_in
-from ssra_documents.reading import Box, DocumentReading, ModelVersion, PageReading, Sha256, TextLine
+from ssra_documents.numbers import (
+    Doubt,
+    doubts_about_numbers,
+    is_same_text,
+    numbers_in,
+    with_likely_numbers,
+)
+from ssra_documents.reading import (
+    Box,
+    DocumentReading,
+    ModelVersion,
+    PageReading,
+    Sha256,
+    TextLine,
+    TextSource,
+)
 
 _MARKDOWN_SIGNS = re.compile(r"([\\`*_<>\[\]|])")
+# A minus would become a bullet, and `4.` the item of a list, which Markdown numbers by itself.
+_LINE_START = re.compile(r"\A(\d{1,9}(?=[.)])|(?=[#+~\-]))")
 
 
 class Passage(BaseModel):
@@ -109,6 +125,15 @@ def _cells(lines: Sequence[TextLine], page: PageReading) -> list[str]:
     return texts
 
 
+def _doubts(line: TextLine, *, has_arabic: bool) -> set[Doubt]:
+    doubts = doubts_about_numbers(line.text, line.second_text)
+    if line.second_text is not None and not is_same_text(line.text, line.second_text):
+        doubts.add(Doubt.SECOND_READING_DIFFERS)  # A lost "not" changes a rule as a number does.
+    if has_arabic and line.source is TextSource.OCR and numbers_in(line.text):
+        doubts.add(Doubt.NO_SECOND_READING)
+    return doubts
+
+
 def make_draft(readings: Sequence[DocumentReading], *, title: str) -> KnowledgeDraft:
     """Join the readings of one document. Raises ValueError if they do not belong together."""
     first = readings[0]
@@ -124,14 +149,14 @@ def make_draft(readings: Sequence[DocumentReading], *, title: str) -> KnowledgeD
     if len(set(numbers)) != len(numbers):
         raise ValueError("a page was read twice")
     passages: list[Passage] = []
+    has_arabic = any(reading.has_arabic_text for reading in readings)
     for page in pages:
+        has_unreliable_numbers = page.has_unreliable_numbers
         for index, (table_row, lines) in enumerate(_blocks(page), start=1):
-            doubts = {
-                d for line in lines for d in doubts_about_numbers(line.text, line.second_text)
-            }
+            doubts = {d for line in lines for d in _doubts(line, has_arabic=has_arabic)}
             if page.hidden_words:
                 doubts.add(Doubt.HIDDEN_TEXT)
-            if page.has_unreliable_numbers and any(numbers_in(line.text) for line in lines):
+            if has_unreliable_numbers and any(numbers_in(line.text) for line in lines):
                 doubts.add(Doubt.UNRELIABLE_PAGE)
             if table_row is not None and not page.tables[lines[0].table or 0].is_regular:
                 doubts.add(Doubt.IRREGULAR_TABLE)
@@ -164,9 +189,7 @@ def make_draft(readings: Sequence[DocumentReading], *, title: str) -> KnowledgeD
 
 def _shown(text: str) -> str:
     """Escape what Markdown would act on, and put the likely number beside each misread one."""
-    for word, number in lookalike_words(text):
-        text = text.replace(word, f"{word} (probably {number})", 1)
-    return _MARKDOWN_SIGNS.sub(r"\\\1", text)
+    return _MARKDOWN_SIGNS.sub(r"\\\1", with_likely_numbers(text))
 
 
 def _ranges(pages: Sequence[int]) -> str:
@@ -201,13 +224,14 @@ def draft_as_markdown(draft: KnowledgeDraft) -> str:
             in_table = False
         mark = " (!)" if passage.doubts else ""
         if passage.cells is None:
-            out += ["", _shown(passage.text).lstrip("#-+ ") + mark]
+            out += ["", _LINE_START.sub(r"\1\\", _shown(passage.text).lstrip()) + mark]
             in_table = False
             continue
-        cells = [_shown(cell) for cell in passage.cells]
+        # Markdown drops what stands behind the last bar, so the mark goes into the last cell.
+        row = "| " + " | ".join(_shown(cell) for cell in passage.cells) + f"{mark} |"
         if not in_table or passage.table_row == 0:
-            out += ["", "| " + " | ".join(cells) + f" |{mark}", "|" + " --- |" * len(cells)]
+            out += ["", row, "|" + " --- |" * len(passage.cells)]
             in_table = True
         else:
-            out.append("| " + " | ".join(cells) + f" |{mark}")
+            out.append(row)
     return "\n".join(out) + "\n"

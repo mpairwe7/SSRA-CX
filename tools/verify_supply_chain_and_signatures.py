@@ -782,7 +782,12 @@ _TIERED_STACKS = (
     ("docker-compose.yml",),
     ("docker-compose.yml", "docker-compose.documents.yml"),
     ("docker-compose.yml", "docker-compose.prod.yml"),
-    ("docker-compose.yml", "docker-compose.prod.yml", "docker-compose.documents.yml"),
+    (
+        "docker-compose.yml",
+        "docker-compose.prod.yml",
+        "docker-compose.documents.yml",
+        "docker-compose.documents.prod.yml",
+    ),
 )
 
 
@@ -843,7 +848,7 @@ def verify_tiers(listed: dict[str, Any], files: dict[str, Any], firewall: str) -
         places: dict[str, set[str]] = {}
         reasons: set[tuple[str, str]] = set()
         for file in stack:
-            for network, settings in files[file]["networks"].items():
+            for network, settings in files[file].get("networks", {}).items():
                 networks[network] = networks.get(network, {}) | (settings or {})
             for name, service in files[file]["services"].items():
                 places.setdefault(name, set()).update(service.get("networks", []))

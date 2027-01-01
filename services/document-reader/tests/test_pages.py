@@ -9,17 +9,18 @@ import sys
 from pathlib import Path
 from typing import Any
 
+import numpy as np
 import pypdfium2 as pdfium
 import pytest
 from PIL import Image
 
-from conftest import pdf_with, text_at
+from conftest import form_with, pdf_with, text_at
 
 OPENER = Path(__file__).resolve().parents[1] / "open_pages.py"
 
 
-def opened(data: bytes, kind: str = "pdf", pages: int = 5) -> list[dict[str, Any]]:
-    """Return the headers that the opener writes."""
+def written(data: bytes, kind: str, pages: int) -> io.BytesIO:
+    """Return what the opener writes: for each page a line of JSON and the pixels."""
     done = subprocess.run(  # noqa: S603 - our own program
         [sys.executable, "-I", str(OPENER), kind, str(pages), "20"],
         input=data,
@@ -27,7 +28,19 @@ def opened(data: bytes, kind: str = "pdf", pages: int = 5) -> list[dict[str, Any
         timeout=40,
         check=False,
     )
-    out, headers = io.BytesIO(done.stdout), []
+    return io.BytesIO(done.stdout)
+
+
+def pixels_of(data: bytes, kind: str) -> np.ndarray:
+    out = written(data, kind, 1)
+    header = json.loads(out.readline())
+    shape = (header["height"], header["width"], 3)
+    return np.frombuffer(out.read(), np.uint8).reshape(shape)
+
+
+def opened(data: bytes, kind: str = "pdf", pages: int = 5) -> list[dict[str, Any]]:
+    """Return the headers that the opener writes."""
+    out, headers = written(data, kind, pages), []
     while line := out.readline():
         header = json.loads(line)
         headers.append(header)
@@ -50,16 +63,32 @@ def test_a_page_comes_with_the_text_that_the_file_states() -> None:
 
 
 def test_text_under_a_picture_that_fills_the_page_does_not_count() -> None:
-    pdf = pdfium.PdfDocument.new()
-    page = pdf.new_page(595, 842)
-    image = pdfium.PdfImage.new(pdf)
-    image.load_jpeg(io.BytesIO(picture(kind="JPEG")), inline=True)
-    image.set_matrix(pdfium.PdfMatrix().scale(595, 842))
-    page.insert_obj(image)
-    page.gen_content()
-    scan = io.BytesIO()
-    pdf.save(scan)
-    assert opened(scan.getvalue())[0]["native_lines"] == []
+    fills = b"q 595 0 0 842 0 0 cm BI /W 1 /H 1 /CS /G /BPC 8 ID \xff EI Q\n"
+    scan = pdf_with(text_at(60, 760, "Payment notice") + fills)
+    stated = pdfium.PdfDocument(scan)[0].get_textpage().get_text_bounded()
+    assert stated.strip() == "Payment notice"
+    assert opened(scan)[0]["native_lines"] == []
+
+
+def test_what_was_typed_into_a_form_is_seen() -> None:
+    """The file keeps it apart from the page, as a drawing or only as a value."""
+    empty = pixels_of(form_with(""), "pdf")
+    assert (pixels_of(form_with("SSP 5,000"), "pdf") < 100).sum() > (empty < 100).sum() + 500
+
+
+@pytest.mark.parametrize("mode", ["RGBA", "LA", "P"])
+def test_what_is_transparent_in_a_picture_is_not_seen(mode: str) -> None:
+    image = Image.new("RGBA", (200, 100), (255, 255, 255, 255))
+    image.paste((0, 0, 0, 0), (20, 20, 80, 80))
+    image.paste((0, 0, 0, 255), (120, 20, 180, 80))
+    if mode == "P":
+        image = image.quantize(4)
+        assert image.has_transparency_data
+    out = io.BytesIO()
+    image.convert(mode).save(out, "PNG")
+    pixels = pixels_of(out.getvalue(), "png")
+    assert pixels[50, 50].tolist() == [255, 255, 255]
+    assert pixels[50, 150].tolist() == [0, 0, 0]
 
 
 def test_a_turned_page_is_read_like_a_scan() -> None:

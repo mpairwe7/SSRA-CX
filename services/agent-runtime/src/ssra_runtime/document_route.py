@@ -18,6 +18,7 @@ import hmac
 import json
 import logging
 import os
+import ssl
 import time
 from collections.abc import AsyncIterable, Awaitable, Callable
 from enum import StrEnum
@@ -44,6 +45,7 @@ from ssra_llm import RISK_TIER_HEADER
 from ssra_security import SharedState, is_allowed_sovereign_host, read_secret_file
 
 from ssra_runtime.spending import juba_date
+from ssra_runtime.tools.gateway_link import client_tls
 
 _logger = logging.getLogger("ssra_runtime.agentgateway")
 
@@ -117,6 +119,11 @@ def _unusable(failure: str) -> _EndedError:
     return _unavailable("The document reader gave no usable reading", status=502)
 
 
+def _too_slow() -> _EndedError:
+    _logger.warning("document_reader_failed failure=time_limit")
+    return _unavailable("The document took too long to read", status=504)
+
+
 def _error(exc: SSRAError) -> JSONResponse:
     error = {"code": exc.code.value, "message": exc.message}
     headers: dict[str, str] = {}
@@ -185,6 +192,9 @@ def _reader_address() -> httpx.URL:
     except httpx.InvalidURL:
         url = None
     if url and url.scheme in {"http", "https"} and is_allowed_sovereign_host(url.host):
+        if url.scheme == "http" and not is_reference_mode():
+            _logger.warning("document_reader_failed failure=address_without_tls")
+            raise _unavailable("The address of the document reader must start with https://")
         return url
     raise _EndedError(
         403,
@@ -192,6 +202,16 @@ def _reader_address() -> httpx.URL:
         Result.FAILED,
         code=McpErrorCode.NOT_AUTHORIZED,
     )
+
+
+def _reader_tls() -> ssl.SSLContext | bool:
+    """Load the certificate for each reading, because it is replaced every day (ADR-051)."""
+    try:
+        link = client_tls()
+    except OSError as exc:
+        _logger.warning("document_reader_failed failure=certificate")
+        raise _unavailable("The certificate of the gateway is unavailable") from exc
+    return link.context if link else True
 
 
 def _reader_headers(media_type: str) -> dict[str, str]:
@@ -293,8 +313,7 @@ def _explained(status: int, word: str) -> _EndedError:
     if _is_busy(status, word):
         return _unavailable("The document reader is busy", Result.BUSY)
     if status == 504:
-        _logger.warning("document_reader_failed failure=time_limit")
-        return _unavailable("The document took too long to read", status=504)
+        return _too_slow()
     return _unusable(f"status_{status}")
 
 
@@ -308,13 +327,17 @@ async def _ask_reader(
     *,
     headers: dict[str, str],
     limits: dict[str, int],
+    verify: ssl.SSLContext | bool,
     transport: httpx.AsyncBaseTransport | None,
 ) -> tuple[int, bytes]:
     """Send the document and return the status and the body of the reply."""
     async with (
         # The caller limits the whole time. A model may be silent for long before it answers.
         httpx.AsyncClient(
-            timeout=httpx.Timeout(None, connect=5.0), trust_env=False, transport=transport
+            timeout=httpx.Timeout(None, connect=5.0),
+            trust_env=False,
+            transport=transport,
+            verify=verify,
         ) as client,
         client.stream("POST", url, params=limits, content=document, headers=headers) as reply,
     ):
@@ -347,6 +370,7 @@ def register_document_route(
             "SSRA_DOCUMENT_TIMEOUT_SECONDS", DEFAULT_TIMEOUT_SECONDS, most=LONGEST_SECONDS
         )
         headers = _reader_headers(MEDIA_TYPES[kind])
+        verify = _reader_tls()
         async with asyncio.timeout(seconds + TRAVEL_SECONDS):
             document = await _all_within(request.stream(), MAX_DOCUMENT_BYTES)
             if document is None:
@@ -361,6 +385,7 @@ def register_document_route(
                     document,
                     headers=headers,
                     limits={"max_pages": pages, "timeout_seconds": seconds},
+                    verify=verify,
                     transport=transport,
                 )
                 if status == 200:
@@ -420,7 +445,9 @@ def register_document_route(
             running += 1
             try:
                 reading, raw = await read(request, url=url, kind=kind, pages=pages)
-            except (httpx.HTTPError, TimeoutError) as exc:
+            except TimeoutError:
+                raise _too_slow() from None
+            except httpx.HTTPError as exc:
                 raise _unusable(type(exc).__name__) from None
             finally:
                 running -= 1

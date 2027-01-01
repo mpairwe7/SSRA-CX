@@ -23,14 +23,21 @@ import re
 import sys
 import time
 from collections import Counter
+from difflib import SequenceMatcher
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 
 import numpy as np
 import pypdfium2 as pdfium
 import pypdfium2.raw as pdfium_c
 from PIL import Image, ImageEnhance, ImageFilter
-from ssra_documents import DocumentReading, FieldStatus, approved_model_versions, extract_fields
+from ssra_documents import (
+    DocumentReading,
+    ExtractedField,
+    FieldStatus,
+    approved_model_versions,
+    extract_fields,
+)
 from ssra_documents.numbers import (
     Doubt,
     doubts_about_numbers,
@@ -51,6 +58,9 @@ CORPUS = ROOT / "knowledge/corpus/pdfs"
 KEY = ROOT / "evals/datasets/document-reading-key.json"
 LOCK = ROOT / "libs/ssra_documents/src/ssra_documents/models.lock.json"
 
+_SCALE = 200 / 72
+_POOR_SCALE = 0.75
+
 # What a release must reach. `silent_wrong` is a share of all numbers that were read.
 GATES = {
     "clean": {"word_recall": 0.97, "silent_wrong_share": 0.005, "silent_wrong_values_share": 0.005},
@@ -62,7 +72,7 @@ def poor_photo(page: np.ndarray, seed: int) -> np.ndarray:
     """Make a page look like a bad phone photo: small, slanted, blurred, pale, noisy, compressed."""
     dice = random.Random(seed)  # noqa: S311 - repeatable noise, no secret
     image = Image.fromarray(page).convert("L")
-    image = image.resize((round(image.width * 0.75), round(image.height * 0.75)))
+    image = image.resize((round(image.width * _POOR_SCALE), round(image.height * _POOR_SCALE)))
     image = image.rotate(dice.uniform(-1.3, 1.3), fillcolor=245)
     image = ImageEnhance.Contrast(image.filter(ImageFilter.GaussianBlur(0.7))).enhance(0.7)
     noise = np.random.default_rng(seed).normal(0, 11, (image.height, image.width))
@@ -72,32 +82,73 @@ def poor_photo(page: np.ndarray, seed: int) -> np.ndarray:
     return np.asarray(Image.open(packed).convert("RGB"))
 
 
+class Key(NamedTuple):
+    """What a page states, and where each letter stands: its distance from the middle, in pixels.
+
+    The reader turns a slanted picture about its middle, so the distances stay the same.
+    """
+
+    text: str
+    places: list[tuple[float, float] | None]
+
+    def at(self, box: dict[str, float], reading: dict[str, Any], scale: float) -> str:
+        """Return the text that stands in a box of a reading, from left to right.
+
+        A file can store an amount before the label that stands to its left. So each piece that
+        begins anew is sorted by its place, and a tab stands between two pieces.
+        """
+        spare = 0.25 * (box["y2"] - box["y1"])
+        x, y = reading["width"] / 2, reading["height"] / 2
+        pieces: list[tuple[float, str]] = []
+        last: float | None = None  # The place of the letter before, if it stands in the box.
+        for letter, place in zip(self.text, self.places, strict=True):
+            if place is None:
+                if last is not None:
+                    pieces[-1] = (pieces[-1][0], pieces[-1][1] + letter)
+                continue
+            inside = (
+                box["x1"] - spare <= x + place[0] * scale <= box["x2"] + spare
+                and box["y1"] - spare <= y + place[1] * scale <= box["y2"] + spare
+            )
+            if not inside:
+                last = None
+                continue
+            if last is None or place[0] < last:
+                pieces.append((place[0], ""))
+            pieces[-1] = (pieces[-1][0], pieces[-1][1] + letter)
+            last = place[0]
+        return "\t".join(text.strip() for _, text in sorted(pieces))
+
+
 def _words(text: str) -> Counter[str]:
     return Counter(re.findall(r"[^\W\d_]{2,}", text.lower()))
 
 
-def compare(stated: str, reading: dict[str, Any]) -> tuple[Counter[str], list[str]]:
-    """Count what was read rightly, and list each wrong number that no rule doubts."""
+def compare(key: Key, reading: dict[str, Any], scale: float) -> tuple[Counter[str], list[str]]:
+    """Count what was read rightly, and list each wrong number that no rule doubts.
+
+    A number is right if the page states it at the same place. Two swapped rates are two mistakes.
+    """
     count: Counter[str] = Counter()
     silent: list[str] = []
     lines = reading["lines"]
-    words, read_words = _words(stated), _words("\n".join(line["text"] for line in lines))
+    words, read_words = _words(key.text), _words("\n".join(line["text"] for line in lines))
     count["words"] = words.total()
     count["words_read"] = (words & read_words).total()
-    left = Counter(numbers_in(stated))
-    count["numbers"] = left.total()
+    count["numbers"] = len(numbers_in(key.text))
     is_unreliable = page_is_unreliable((line["text"], line["second_text"]) for line in lines)
     count["unreliable_pages"] = int(is_unreliable)
     for line in lines:
-        text = line["text"]
+        text, here = line["text"], numbers_in(key.at(line["box"], reading, scale))
         for word, suggestion in lookalike_words(text):
             count["lookalikes"] += 1
-            count["lookalikes_suggested_rightly"] += left[suggestion] > 0
-            left[suggestion] -= 1
+            count["lookalikes_suggested_rightly"] += suggestion in here
             text = text.replace(word, " ", 1)
-        for number in numbers_in(text):
-            is_right = left[number] > 0
-            left[number] -= 1
+        numbers = numbers_in(text)
+        blocks = SequenceMatcher(None, here, numbers, autojunk=False).get_matching_blocks()
+        right = {i for block in blocks for i in range(block.b, block.b + block.size)}
+        for index, number in enumerate(numbers):
+            is_right = index in right
             doubts = doubts_about_numbers(number, line["second_text"], is_value=True)
             # A number in running text may be a section such as 4.1.2, unlike an amount.
             doubts.discard(Doubt.GROUPING)
@@ -112,8 +163,8 @@ def compare(stated: str, reading: dict[str, Any]) -> tuple[Counter[str], list[st
     return count, silent
 
 
-def _values(page: dict[str, Any]) -> list[tuple[str, str, bool]]:
-    """Return name, text and "no doubt" of each value on a page, as the public check finds them."""
+def _values(page: dict[str, Any]) -> list[ExtractedField]:
+    """Return the values of a page, as the public check finds them."""
     reading = DocumentReading.model_validate(
         {
             "reading_id": "rdg_" + "0" * 32,
@@ -125,10 +176,7 @@ def _values(page: dict[str, Any]) -> list[tuple[str, str, bool]]:
             "pages": [page],
         }
     )
-    return [
-        (f.name.value, f.value, f.status is FieldStatus.USE_WITH_WARNING)
-        for f in extract_fields(reading, language="en")[0]
-    ]
+    return list(extract_fields(reading, language="en")[0])
 
 
 _DASHES = str.maketrans("–−‐‑", "----")
@@ -143,37 +191,48 @@ def stands_in(value: str, stated: str) -> bool:
 
     A space can stand inside a number. A tab in `stated` is the gap between two columns.
     """
-    letters = [re.escape(c) for c in _plain_value(value)]
+    plain = _plain_value(value)
+    letters = "".join(
+        # Two digits with a tab between them stand in two columns.
+        re.escape(c) + (r"[ ]*" if c.isdigit() and after[:1].isdigit() else r"\s*")
+        for c, after in zip(plain, [*plain[1:], ""], strict=True)
+    ).removesuffix(r"\s*")
     before = r"(?<!\d)(?<!\d[.,/])(?<!\d[.,/] )" if value[0].isdigit() else ""
+    if plain[0] != "-":
+        before += "(?<!-)"  # An amount without its minus is another amount.
     after = r"(?! ?[.,/]?\d)" if value[-1].isdigit() else ""
     text = western_digits(stated).translate(_DASHES).casefold()
-    return re.search(before + r"\s*".join(letters) + after, text) is not None
+    return re.search(before + letters + after, text) is not None
 
 
-def compare_values(stated: str, reading: dict[str, Any]) -> tuple[Counter[str], list[str]]:
-    """Count the values that were found, and list each wrong one that has no doubt."""
+def compare_values(
+    key: Key, reading: dict[str, Any], scale: float
+) -> tuple[Counter[str], list[str]]:
+    """Count the values that were found at their places, and list each wrong one without a doubt."""
     count: Counter[str] = Counter()
     silent: list[str] = []
     line = {"confidence": 1, "source": "vector_glyph", "script": "latin", "box": _NO_BOX}
-    key = [
+    stated = [
         {**line, "row": row, "text": text[:2000], "second_text": text[:2000]}
-        for row, text in enumerate(filter(str.strip, stated.splitlines()))
+        for row, text in enumerate(filter(str.strip, key.text.splitlines()))
     ]
     expected = Counter(
-        (name, _plain_value(value))
-        for name, value, _ in _values({**reading, "lines": key, "tables": [], "hidden_words": 0})
+        (value.name, _plain_value(value.value))
+        for value in _values({**reading, "lines": stated, "tables": [], "hidden_words": 0})
     )
     count["values_on_page"] = expected.total()
-    found = _values(reading)
-    count["values_found"] = (expected & Counter((n, _plain_value(v)) for n, v, _ in found)).total()
-    for name, value, has_no_doubt in found:
-        is_right = stands_in(value, stated)
+    found: Counter[tuple[str, str]] = Counter()
+    for value in _values(reading):
+        is_right = stands_in(value.value, key.at(value.bbox.model_dump(), reading, scale))
+        has_no_doubt = value.status is FieldStatus.USE_WITH_WARNING
+        found[value.name, _plain_value(value.value)] += is_right
         count["values_read"] += 1
         count["values_right"] += is_right
         count["right_values_but_doubted"] += is_right and not has_no_doubt
         if has_no_doubt and not is_right:
             count["silent_wrong_values"] += 1
-            silent.append(f"{name} {value!r}")
+            silent.append(f"{value.name.value} {value.value!r}")
+    count["values_found"] = (expected & found).total()
     return count, silent
 
 
@@ -199,49 +258,66 @@ def check_table(reading: dict[str, Any], rows: list[list[str]]) -> tuple[int, li
         # Commas and points count inside numbers only. A scan has specks between its words.
         return re.sub(r"(?<!\d)[.,]|[.,](?!\d)|[^\w%.,]+", "", text)
 
-    by_row: dict[tuple[int, int], list[str]] = {}
-    for (table, row, _), text in sorted(table_cells(reading).items()):
+    by_row: dict[tuple[int, int], dict[int, str]] = {}
+    for (table, row, column), text in table_cells(reading).items():
         if text:
-            by_row.setdefault((table, row), []).append(text)
-    found = {"|".join(plain(t) for t in cells): cells for cells in by_row.values()}
-    wrong = [" | ".join(row) for row in rows if "|".join(plain(t) for t in row) not in found]
+            by_row.setdefault((table, row), {})[column] = plain(text)
+    found = list(by_row.values())
+    wrong = [
+        " | ".join(row)
+        for row in rows
+        if {column: plain(text) for column, text in enumerate(row) if text} not in found
+    ]
     return len(rows) - len(wrong), wrong
 
 
-def _stated_text(sheet: pdfium.PdfPage) -> str:
+def _stated_text(sheet: pdfium.PdfPage) -> Key:
     """Return the text that the page shows, with a tab where a gap is wider than the letters are high."""
     left, bottom, right, top = sheet.get_bbox()
     text_page = sheet.get_textpage()
     letters: list[str] = []
+    places: list[tuple[float, float] | None] = []
     last: tuple[float, float, float, float] | None = None
     for index in range(text_page.count_chars()):
         letter = chr(pdfium_c.FPDFText_GetUnicode(text_page, index))
+        if letter in "\u00ad\ufffe":
+            continue
         if letter.isspace():
             letters.append(letter)
+            places.append(None)
             last = None if letter in "\r\n" else last
             continue
         box = text_page.get_charbox(index, loose=True)
-        if not (left <= (box[0] + box[2]) / 2 <= right and bottom <= (box[1] + box[3]) / 2 <= top):
+        x, y = (box[0] + box[2]) / 2, (box[1] + box[3]) / 2
+        if not (left <= x <= right and bottom <= y <= top):
             continue
         if last and letters[-1] == " " and box[0] - last[2] > last[3] - last[1]:
             letters[-1] = "\t"
         letters.append(letter)
+        places.append(((x - (left + right) / 2) * _SCALE, ((bottom + top) / 2 - y) * _SCALE))
         last = box
-    return "".join(letters)
+    return Key("".join(letters), places)
 
 
-def render(path: Path, page: int) -> tuple[np.ndarray, str]:
+def render(path: Path, page: int) -> tuple[np.ndarray, Key]:
     pdf = pdfium.PdfDocument(path)
     sheet = pdf[page - 1]
-    stated = _stated_text(sheet).replace("\u00ad", "").replace("\ufffe", "")
-    return sheet.render(scale=200 / 72, rev_byteorder=True).to_numpy()[:, :, :3].copy(), stated
+    picture = sheet.render(scale=_SCALE, rev_byteorder=True).to_numpy()[:, :, :3].copy()
+    return picture, _stated_text(sheet)
 
 
 def measure(models: Path, page_set: str, part: int, parts: int, threads: int) -> dict[str, Any]:
     engine = Engine(models, LOCK, threads=threads)
     key = json.loads(KEY.read_text(encoding="utf-8"))
     pages = [(name, page) for name, numbers in key[page_set].items() for page in numbers]
-    result: dict[str, Any] = {"models": engine.versions, "conditions": {}, "pages": len(pages)}
+    result: dict[str, Any] = {
+        "models": engine.versions,
+        "conditions": {},
+        "pages": len(pages),
+        "page_set": page_set,
+        "part": part,
+        "parts": parts,
+    }
     for condition in ("clean", "poor"):
         total: Counter[str] = Counter()
         silent: list[str] = []
@@ -255,7 +331,7 @@ def measure(models: Path, page_set: str, part: int, parts: int, threads: int) ->
             seconds.append(round(time.perf_counter() - started, 2))
             total["pages_with_arabic"] += any(x["script"] == "arabic" for x in reading["lines"])
             for check in (compare, compare_values):
-                count, missed = check(stated, reading)
+                count, missed = check(stated, reading, _POOR_SCALE if condition == "poor" else 1)
                 total += count
                 silent += [f"{name} p. {number}: {item}" for item in missed]
         result["conditions"][condition] = {
@@ -273,7 +349,14 @@ def measure(models: Path, page_set: str, part: int, parts: int, threads: int) ->
 
 
 def merge(parts: list[dict[str, Any]]) -> dict[str, Any]:
-    whole: dict[str, Any] = {"models": parts[0]["models"], "pages": parts[0]["pages"]}
+    """Add up all parts of one measurement. Raises ValueError if one is missing or does not belong."""
+    first = parts[0]
+    same = ("models", "pages", "page_set", "parts")
+    if any(part[name] != first[name] for part in parts for name in same):
+        raise ValueError("the parts are of different measurements")
+    if sorted(part["part"] for part in parts) != list(range(first["parts"])):
+        raise ValueError(f"each of the {first['parts']} parts is needed once")
+    whole: dict[str, Any] = {name: first[name] for name in ("page_set", "models", "pages")}
     whole["scan_table"] = next(p["scan_table"] for p in parts if "scan_table" in p)
     is_good = whole["scan_table"]["right"] == whole["scan_table"]["rows"]
     for condition, gate in GATES.items():
@@ -281,9 +364,9 @@ def merge(parts: list[dict[str, Any]]) -> dict[str, Any]:
         for part in parts:
             counts.update(part["conditions"][condition]["counts"])
         seconds = sorted(s for p in parts for s in p["conditions"][condition]["seconds"])
-        recall = round(counts["words_read"] / counts["words"], 4)
-        share = round(counts["silent_wrong"] / counts["numbers_read"], 4)
-        values_share = round(counts["silent_wrong_values"] / max(1, counts["values_read"]), 4)
+        recall = counts["words_read"] / counts["words"]
+        share = counts["silent_wrong"] / counts["numbers_read"]
+        values_share = counts["silent_wrong_values"] / max(1, counts["values_read"])
         passes = (
             recall >= gate["word_recall"]
             and share <= gate["silent_wrong_share"]
@@ -292,9 +375,9 @@ def merge(parts: list[dict[str, Any]]) -> dict[str, Any]:
         is_good = is_good and passes
         whole[condition] = {
             "pages_read": len(seconds),
-            "word_recall": recall,
-            "silent_wrong_share": share,
-            "silent_wrong_values_share": values_share,
+            "word_recall": round(recall, 4),
+            "silent_wrong_share": round(share, 4),
+            "silent_wrong_values_share": round(values_share, 4),
             "gate": gate,
             "passes": passes,
             "counts": dict(counts),

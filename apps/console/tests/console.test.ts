@@ -1384,11 +1384,8 @@ describe("a decision about a read value keeps what the machine had read", () => 
         decision: "override_value",
         reviewer_ref: "stf_01",
         decided_at: "2026-12-30T08:00:00.000Z",
-        original_value: "SSP 1,5OO",
-        original_confidence: 0.97,
-        original_source: "ocr_inset",
-        original_status: "review_required",
       },
+      machine_reading: { value: "SSP 1,5OO", source: "ocr_inset", status: "review_required" },
     });
     const confirmed = resolveExtractedFieldReview(read, "confirm_extracted", first);
     expect(confirmed.value).toBe("SSP 1,5OO");
@@ -1400,7 +1397,22 @@ describe("a decision about a read value keeps what the machine had read", () => 
 
   it("takes back an earlier decision when a later one is incomplete", () => {
     const corrected = resolveExtractedFieldReview(read, "override_value", first, "SSP 1,600");
-    expect(resolveExtractedFieldReview(corrected, "override_value", first, " ")).toEqual(read);
+    const { review, ...undecided } = resolveExtractedFieldReview(
+      corrected,
+      "override_value",
+      first,
+      " ",
+    );
+    expect(review).toBeUndefined();
+    expect(undecided).toEqual({ ...read, machine_reading: corrected.machine_reading });
+  });
+
+  it("keeps the status that the machine gave through an incomplete decision", () => {
+    const usable: ExtractedDocumentField = { ...read, status: "use_with_warning" };
+    const undecided = resolveExtractedFieldReview(usable, "override_value", first, " ");
+    expect(undecided.status).toBe("review_required");
+    const confirmed = resolveExtractedFieldReview(undecided, "confirm_extracted", first);
+    expect(confirmed.machine_reading?.status).toBe("use_with_warning");
   });
 
   it("keeps the first reading through a second decision", () => {
@@ -1408,8 +1420,9 @@ describe("a decision about a read value keeps what the machine had read", () => 
     const again = resolveExtractedFieldReview(corrected, "override_value", second, "SSP 1,500");
     expect(again.value).toBe("SSP 1,500");
     expect(again.confidence).toBe(0.97);
+    expect(again.machine_reading).toEqual(corrected.machine_reading);
     expect(again.review).toEqual({
-      ...corrected.review,
+      decision: "override_value",
       reviewer_ref: "stf_02",
       decided_at: "2026-12-30T09:30:00.000Z",
     });
@@ -1432,16 +1445,23 @@ describe("a decision about a read value keeps what the machine had read", () => 
       resolveExtractedFieldReview(usable, "override_value", first),
       resolveExtractedFieldReview(usable, "override_value", first, " \u202E "),
     ]) {
-      expect(undecided).toEqual(read);
+      expect([undecided.value, undecided.status]).toEqual([read.value, "review_required"]);
       expect(undecided.review).toBeUndefined();
     }
+  });
+
+  it("shows a value without direction marks, and keeps them in the reading of the machine", () => {
+    const marked = { ...read, value: "\u202ESSRA\u202C" };
+    const undecided = resolveExtractedFieldReview(marked, "override_value", first);
+    expect(undecided.value).toBe("SSRA");
+    expect(undecided.machine_reading?.value).toBe(marked.value);
   });
 
   it("completes only when no field is open and a person decided each identity value", () => {
     const amount: ExtractedDocumentField = { ...read, status: "use_with_warning" };
     expect(canComplete(amount)).toBe(true);
     expect(canComplete(amount, read)).toBe(false);
-    for (const name of ["tin", "account_number"]) {
+    for (const name of ["tin", "TIN", "account_number"]) {
       const identity: ExtractedDocumentField = { ...read, name, status: "auto_use" };
       expect(canComplete(amount, identity), name).toBe(false);
       const decided = resolveExtractedFieldReview(identity, "confirm_extracted", first);

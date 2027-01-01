@@ -38,6 +38,21 @@ def test_a_merged_cell_spans_its_columns() -> None:
     assert [c.column_span for c in cells if c.row == 0] == [2, 1]
 
 
+def test_text_beside_a_table_is_not_lost_when_its_line_is_cut() -> None:
+    (grid,) = layout.find_grids(with_table(3, 2))
+    first, second = (cell for cell in grid.cells if cell.row == 1)
+    left, right = grid.box[0] - 150, grid.box[2] + 200
+    middle = (first.box[1] + first.box[3]) / 2
+    found = layout.split_at_cells([(left, middle - 15, right, middle + 15)], [grid])
+    ends = sorted((round(box[0]), round(box[2])) for box in found)
+    assert ends == [
+        (round(left), round(first.box[0])),
+        (round(first.box[0]), round(first.box[2])),
+        (round(second.box[0]), round(second.box[2])),
+        (round(second.box[2]), round(right)),
+    ]
+
+
 def test_white_letters_on_a_dark_bar_are_no_table() -> None:
     image = page(colour=40)
     draw = ImageDraw.Draw(image)
@@ -81,3 +96,13 @@ def test_a_grid_that_no_table_has_costs_no_time_and_is_no_table() -> None:
     pixels[::24] = pixels[1::24] = 0
     pixels[:, ::24] = pixels[:, 1::24] = 0
     assert layout.find_grids(pixels) == []
+
+
+@pytest.mark.parametrize("degrees", [-4.0, 2.0])
+def test_nothing_at_an_edge_is_cut_off_when_a_page_is_turned(degrees: float) -> None:
+    page = np.full((1000, 700, 3), 255, np.uint8)
+    for rows in (slice(0, 20), slice(-20, None)):
+        for columns in (slice(0, 20), slice(-20, None)):
+            page[rows, columns] = 0
+    dark = (layout.rotate(page, degrees) < 128).all(axis=2).sum()
+    assert dark == pytest.approx(4 * 20 * 20, rel=0.05)

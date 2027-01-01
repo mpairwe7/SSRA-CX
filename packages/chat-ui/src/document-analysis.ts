@@ -185,7 +185,12 @@ function findPdfNames(bytes: Uint8Array): Set<string> {
     const text = decoder
       .decode(bytes.subarray(start, end))
       .replace(PDF_NAME_ESCAPE_RE, (_, hex) => String.fromCharCode(Number.parseInt(hex, 16)));
-    for (const [name] of text.matchAll(PDF_NAME_RE)) found.add(name);
+    // A name at the cut may go on, as in `/Encrypted`, or end in half an escape. It stands in the next
+    // part as a whole.
+    const known = end < bytes.byteLength ? text.length - 3 : text.length;
+    for (const { 0: name, index } of text.matchAll(PDF_NAME_RE)) {
+      if (index + name.length <= known) found.add(name);
+    }
     for (const { index } of text.matchAll(PDF_SHORT_NAME_RE)) {
       if (FOUR_TEXT_CHARACTERS_RE.test(text.slice(Math.max(0, index - 4), index))) found.add("/JS");
     }

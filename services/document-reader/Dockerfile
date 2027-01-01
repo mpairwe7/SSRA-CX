@@ -28,7 +28,8 @@ RUN groupadd --gid 10001 ssra && \
 
 COPY --from=packages /opt/venv /opt/venv
 COPY --chmod=0444 libs/ssra_documents/src/ssra_documents/models.lock.json /srv/models.lock.json
-COPY --chmod=0444 services/document-reader/server.py services/document-reader/open_pages.py /srv/
+COPY --chmod=0444 services/document-reader/server.py services/document-reader/link.py \
+     services/document-reader/open_pages.py /srv/
 COPY --chmod=0444 services/document-reader/reader/__init__.py services/document-reader/reader/assemble.py \
      services/document-reader/reader/engine.py services/document-reader/reader/layout.py \
      services/document-reader/reader/pages.py /srv/reader/
@@ -46,6 +47,6 @@ WORKDIR /srv
 EXPOSE 8004
 STOPSIGNAL SIGTERM
 HEALTHCHECK --interval=15s --timeout=5s --start-period=30s --retries=5 \
-  CMD ["/opt/venv/bin/python", "-c", "import os,sys,urllib.request;sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:%s/healthz' % os.environ.get('SSRA_DOCUMENT_READER_PORT','8004'), timeout=4).status == 200 else 1)"]
+  CMD ["/opt/venv/bin/python", "/srv/link.py", "health"]
 USER 10001:10001
 CMD ["/opt/venv/bin/python", "/srv/server.py"]

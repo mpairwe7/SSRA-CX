@@ -17,16 +17,14 @@ export interface BoundingBox {
 
 export type ExtractedFieldDecision = "confirm_extracted" | "override_value";
 
-/** Who decided about a field, and what the machine had read before the first decision. */
 export interface ExtractedFieldReview {
   readonly decision: ExtractedFieldDecision;
   readonly reviewer_ref: string;
   readonly decided_at: string;
-  readonly original_value: string;
-  readonly original_confidence: number;
-  readonly original_source: ExtractedDocumentField["source"];
-  readonly original_status: ExtractedDocumentField["status"];
 }
+
+/** What the machine had read. It stays the same through every decision. */
+export type MachineReading = Pick<ExtractedDocumentField, "value" | "source" | "status">;
 
 export interface ExtractedDocumentField {
   readonly id: string;
@@ -42,7 +40,10 @@ export interface ExtractedDocumentField {
   readonly doubts: readonly string[];
   /** What the value probably is. It is for a person to confirm and is never used by itself. */
   readonly suggestion: string | null;
+  /** The last complete decision of a person. */
   readonly review?: ExtractedFieldReview | undefined;
+  /** Kept from the first decision on, also when that decision was not complete. */
+  readonly machine_reading?: MachineReading | undefined;
 }
 
 // A value with such a name points to a taxpayer or an account, so no machine reading is enough.
@@ -66,7 +67,7 @@ export function buildStaffDocumentInspectionViewerState(params: {
   const pageFields = params.fields.filter((f) => f.page === clampedPage);
   const reviewRequiredCount = params.fields.filter((f) => f.status === "review_required").length;
   const isIdentityUndecided = params.fields.some(
-    (f) => IDENTITY_FIELD_NAMES.has(f.name) && !f.review,
+    (f) => IDENTITY_FIELD_NAMES.has(f.name.trim().toLowerCase()) && !f.review,
   );
   const autoUseCount = params.fields.filter((f) => f.status === "auto_use").length;
 
@@ -94,7 +95,7 @@ const withoutBidiControls = (text: string) => text.replace(BIDI_CONTROL_RE, "").
  * a document. Unicode BiDi control characters are removed from the value.
  *
  * The result says who decided and when, and keeps what the machine had read. Without a reviewer, a
- * valid time and a value there is no decision. The field is then again as the machine had read it, also
+ * valid time and a value there is no decision. The field then has the value of the machine again, also
  * after an earlier decision, and it needs a review.
  */
 export function resolveExtractedFieldReview(
@@ -103,35 +104,31 @@ export function resolveExtractedFieldReview(
   by: { readonly reviewerRef: string; readonly decidedAt: Date },
   correctedValue = "",
 ): ExtractedDocumentField {
-  const original = field.review ?? {
-    original_value: field.value,
-    original_confidence: field.confidence,
-    original_source: field.source,
-    original_status: field.status,
+  const { review: _, ...undecided } = field;
+  const machine = field.machine_reading ?? {
+    value: field.value,
+    source: field.source,
+    status: field.status,
   };
   const isOverride = decision === "override_value";
-  const value = withoutBidiControls(isOverride ? correctedValue : original.original_value);
+  const value = withoutBidiControls(isOverride ? correctedValue : machine.value);
   const reviewerRef = withoutBidiControls(by.reviewerRef);
   if (!value || !reviewerRef || Number.isNaN(by.decidedAt.getTime())) {
-    const { review: _, ...undecided } = field;
     return {
       ...undecided,
-      value: original.original_value,
-      source: original.original_source,
+      ...machine,
+      value: withoutBidiControls(machine.value),
       status: "review_required",
+      machine_reading: machine,
     };
   }
   return {
-    ...field,
+    ...undecided,
     value,
-    source: isOverride ? "manual" : original.original_source,
+    source: isOverride ? "manual" : machine.source,
     status: "auto_use",
-    review: {
-      ...original,
-      decision,
-      reviewer_ref: reviewerRef,
-      decided_at: by.decidedAt.toISOString(),
-    },
+    review: { decision, reviewer_ref: reviewerRef, decided_at: by.decidedAt.toISOString() },
+    machine_reading: machine,
   };
 }
 

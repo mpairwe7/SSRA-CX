@@ -283,6 +283,29 @@ def test_the_second_reading_must_have_the_letters_of_a_value_too(shown: str, rea
         assert fields_of(reading(line))[0].doubts == [Doubt.SECOND_READING_DIFFERS]
 
 
+@pytest.mark.parametrize(
+    ("first", "second", "doubted"),
+    [
+        ("SSP 100", "SSP 100 million", [True]),
+        ("SSP 100", "SSP 100 000", [True]),
+        ("SSP 100", "-SSP 100", [True]),
+        ("Tax SSP 100, penalty SSP 200", "Tax SSP 200, penalty SSP 100", [True, True]),
+        ("Tax SSP 100, penalty SSP 200", "Tax SSP 100 penalty SSP 200", [False, False]),
+        ("Tax SSP 100, penalty SSP 200", "Tax SSP 100, penalty SSP 2O0", [False, True]),
+    ],
+)
+def test_a_value_is_compared_with_the_one_at_its_place(
+    first: str, second: str, doubted: list[bool]
+) -> None:
+    fields = fields_of(reading({"text": first, "second_text": second}))
+    assert [Doubt.SECOND_READING_DIFFERS in f.doubts for f in fields] == doubted
+
+
+def test_a_date_of_letters_only_is_shown_with_a_doubt() -> None:
+    [field] = fields_of(reading("Date ll/ll/llll"))
+    assert field.status is FieldStatus.REVIEW_REQUIRED
+
+
 def test_a_number_in_an_arabic_document_has_no_second_reading() -> None:
     """Also on a page that has only numbers. The language of the menus says nothing about a paper."""
     arabic = reading({"text": "المبلغ المطلوب", "script": "arabic", "second_text": None}).pages[0]

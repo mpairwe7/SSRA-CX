@@ -33,6 +33,8 @@ _PLAIN_RE = re.compile(rf"\d+{_FRACTION}")
 _GROUPED_RE = re.compile(rf"\d{{1,3}}(?:,\d{{3}})+{_FRACTION}")
 _DOTTED_RE = re.compile(r"(?!\d{1,3}(?:\.\d{3})+$)\d+(?:\.\d+){2,}")
 _LIST_RE = re.compile(r"\d{1,3}(?:,\d{1,3}){2,}")
+# A minus that belongs to a number, as in "-5,000" and "-SSP 5,000". In "2023-2024" it joins two.
+_MINUS_BEFORE_RE = re.compile(r"(?<!\w)(?<!\d\s)[\-–−](?:(?:SSP|USD|US\$|\$|£)\s?)?\Z")
 
 
 class Doubt(StrEnum):
@@ -58,6 +60,34 @@ def western_digits(text: str) -> str:
 
 def numbers_in(text: str) -> list[str]:
     return NUMBER_RE.findall(western_digits(text))
+
+
+def _signed_numbers_in(text: str) -> list[str]:
+    western = western_digits(text)
+    return [
+        ("-" if _MINUS_BEFORE_RE.search(western[max(0, found.start() - 8) : found.start()]) else "")
+        + found.group()
+        for found in NUMBER_RE.finditer(western)
+    ]
+
+
+def is_same_text(first: str, second: str) -> bool:
+    """Tell whether two readings have the same letters and digits, apart from look-alikes."""
+
+    def plain(text: str) -> str:
+        return re.sub(r"[^\w%]|_", "", western_digits(text)).translate(LOOKALIKES).casefold()
+
+    return plain(first) == plain(second)
+
+
+def with_likely_numbers(text: str) -> str:
+    """Put the likely number beside each misread one, as in "2oio (probably 2010)"."""
+
+    def explained(found: re.Match[str]) -> str:
+        likely = lookalike_words(found.group())
+        return f"{found.group()} (probably {likely[0][1]})" if likely else found.group()
+
+    return _MIXED_RE.sub(explained, text)
 
 
 def lookalike_words(text: str, *, is_value: bool = False) -> list[tuple[str, str]]:
@@ -105,8 +135,12 @@ def doubts_about_numbers(
     if second_text is None:
         doubts.add(Doubt.NO_SECOND_READING)
         return doubts
-    first, second = Counter(found), Counter(numbers_in(second_text))
-    if first - second or (not is_value and second - first):
+    if is_value:
+        differs = bool(Counter(found) - Counter(numbers_in(second_text)))
+    else:
+        # The numbers of a whole line must also stand in the same order, or two amounts were swapped.
+        differs = _signed_numbers_in(text) != _signed_numbers_in(second_text)
+    if differs:
         doubts.add(Doubt.SECOND_READING_DIFFERS)
     return doubts
 
@@ -123,5 +157,5 @@ def page_is_unreliable(readings: Iterable[tuple[str, str | None]]) -> bool:
         if second_text is None or not (numbers_in(text) or numbers_in(second_text)):
             continue
         with_numbers += 1
-        differing += Counter(numbers_in(text)) != Counter(numbers_in(second_text))
+        differing += _signed_numbers_in(text) != _signed_numbers_in(second_text)
     return differing >= 3 and differing > MOST_DIFFERING_SHARE * with_numbers

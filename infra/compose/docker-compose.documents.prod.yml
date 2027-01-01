@@ -1,0 +1,19 @@
+# Reading of documents in production (ADR-058). Use it as the last of four files:
+#
+#   docker compose -f docker-compose.yml -f docker-compose.prod.yml \
+#     -f docker-compose.documents.yml -f docker-compose.documents.prod.yml ...
+#
+# The gateway then reaches the reader over TLS 1.3 with a certificate on both sides (ADR-051). Without
+# this file it refuses the reader, and nothing is read.
+
+services:
+  document-reader:
+    environment:
+      SSRA_RUNTIME_MODE: production
+      SSRA_DOCUMENT_READER_PKI_DIR: /run/pki
+    volumes:
+      - ${SSRA_PKI_DIR:-/run/ssra-pki}/document-reader:/run/pki:ro
+
+  agentgateway:
+    environment:
+      SSRA_DOCUMENT_READER_URL: ${SSRA_DOCUMENT_READER_URL:-https://document-reader:8004}

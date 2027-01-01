@@ -22,6 +22,9 @@ _ROUND = 1
 _MOST_TABLES = 50
 _MOST_LINES = 3_000
 _ALIKE = 0.8
+_WORD_RE = re.compile(r"[^\W_]+")
+# A number with its sign and percent sign, after each letter that looks like a digit became one.
+_FIGURE_RE = re.compile(r"((?<!\d)[-–−])?((?<![^\W_])\d[^\W_]*(?:[.,]\d[^\W_]*)*)\s?(%?)")
 
 
 class UnreadablePageError(Exception):
@@ -42,6 +45,40 @@ def _is_alike(first: str, second: str) -> bool:
     return matcher.real_quick_ratio() >= _ALIKE and matcher.ratio() >= _ALIKE
 
 
+def _figures(text: str) -> list[str]:
+    """Return the numbers in their order, each with its sign, separators and percent sign.
+
+    Words such as "is" count as well. They look the same in both texts that are compared.
+    """
+    return [
+        ("-" if sign else "") + figure + percent
+        for sign, figure, percent in _FIGURE_RE.findall(text.translate(_LOOKALIKES))
+    ]
+
+
+def _is_same_word(first: str, second: str) -> bool:
+    """Tell whether two words are the same, apart from one letter of a longer word without digits.
+
+    The finder of letters takes one for another now and then. It does not add a "not".
+    """
+    a, b = _plain(first), _plain(second)
+    if a == b:
+        return True
+    if len(a) != len(b) or len(a) < 5 or re.search(r"\d", first + second):
+        return False
+    return sum(x != y for x, y in zip(a, b, strict=True)) == 1
+
+
+def _says_the_same(stated: str, seen: str) -> bool:
+    """Tell whether the file states what the page shows: each number, and each word."""
+    if _figures(stated) != _figures(seen):
+        return False
+    if _plain(stated) == _plain(seen):
+        return True
+    first, second = _WORD_RE.findall(stated), _WORD_RE.findall(seen)
+    return len(first) == len(second) and all(map(_is_same_word, first, second))
+
+
 def _stated_for(line: Line, stated: list[dict[str, Any]], used: set[int]) -> str:
     """Return what the file states at the place of a line, and mark it as used."""
     left, top, right, bottom = line.box
@@ -57,23 +94,19 @@ def _stated_for(line: Line, stated: list[dict[str, Any]], used: set[int]) -> str
 
 
 def _words(text: str) -> list[str]:
-    return re.findall(r"[^\W_]{3,}", text)
+    return [word for word in _WORD_RE.findall(text) if len(word) >= 3]
 
 
-def _hidden_words(
-    stated: list[dict[str, Any]], used: set[int], differing: list[tuple[str, str]], shown: str
-) -> int:
+def _hidden_words(stated: list[str], shown: str) -> int:
     """Count the stated words that stand nowhere on the page."""
     visible = Counter(_plain(word) for word in _words(shown))
     whole = _plain(shown)
-    left_over = [item["text"] for i, item in enumerate(stated) if i not in used]
-    left_over += [text for text, _ in differing]
     count = 0
-    for word in _words(" ".join(left_over)):
+    for word in _words(" ".join(stated)):
         plain = _plain(word)
         if visible[plain] > 0:
             visible[plain] -= 1
-        elif len(plain) >= 3 and plain not in whole:
+        elif plain not in whole:
             count += 1
     return count
 
@@ -104,20 +137,29 @@ def read_page(
     has_arabic = any(line.script == "arabic" for line in lines)
 
     used: set[int] = set()
-    differing: list[tuple[str, str]] = []
+    not_shown: list[str] = []
     from_file = 0
     sources: list[tuple[str, str, str | None]] = []
     for line in lines:
         keep_time()
         text = _stated_for(line, stated, used)
-        if text and _is_alike(text, line.text):
+        if not text or not _is_alike(text, line.text):
+            not_shown.append(text)
+            # Where the file states other numbers, two models that agree do not settle it.
+            is_contradicted = bool(text) and _figures(text) != _figures(line.text)
+            second = None if has_arabic or is_contradicted else line.second_text
+            sources.append((line.text, "ocr_inset", second))
+        elif _says_the_same(text, line.text):
             sources.append((text, "vector_glyph", line.text))
             from_file += 1
         else:
-            if text:
-                differing.append((text, line.text))
-            sources.append((line.text, "ocr_inset", None if has_arabic else line.second_text))
-    hidden = _hidden_words(stated, used, differing, " ".join(line.text for line in lines))
+            # Nearly the same, such as another rate or one more "not". The page counts, and what the
+            # file states is the second reading, so that the difference is doubted.
+            shown = _words(line.text)
+            not_shown += [w for w in _words(text) if not any(_is_same_word(w, s) for s in shown)]
+            sources.append((line.text, "ocr_inset", text))
+    not_shown += [item["text"] for i, item in enumerate(stated) if i not in used]
+    hidden = _hidden_words(not_shown, " ".join(line.text for line in lines))
 
     boxes = [line.box for line in lines]
     places = [layout.holding_cell(box, grids) for box in boxes]

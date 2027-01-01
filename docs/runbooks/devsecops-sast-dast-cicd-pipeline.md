@@ -16,7 +16,7 @@ Execute and verify the 7-stage DevSecOps CI/CD security pipeline locally and in 
 5. **Frontend Security, Accessibility & Rendered Browser Assurance (`frontend-security`):** `corepack pnpm audit --audit-level=high`, Biome lint, TypeScript `tsc`, `tools/verify_frontend_budgets_and_a11y.py`, and Playwright Chromium rendered-browser tests.
 6. **Canonical Polyglot Verification (`verify`):** `task gen`, `git diff --exit-code`, `task lint`, `task test:code`, and `task eval`. The browser tests run in `frontend-security`, and the coverage gate runs the Python tests, so no test runs twice.
 7. **Production Data Services (`production-data`):** `tools/drill_production_data.py` starts PostgreSQL, its log archiver, Valkey, NATS and Keycloak from the production Compose files with Docker, with synthetic certificates and secrets, and checks them (ADR-054). `tools/drill_edge.py` does the same with the entrance, its limits and the networks (ADR-057).
-8. **Document Reader (`document-reader`):** Downloads the pinned models, runs the tests of the reader with them, and starts reader, gateway and core API with the production files (`tools/drill_documents.py`, ADR-058). A program stands in for ClamAV.
+8. **Document Reader (`document-reader`):** Downloads the pinned models, runs the tests of the reader with them, and starts reader, gateway and core API with the production files and certificates (`tools/drill_documents.py`, ADR-058). A program stands in for ClamAV.
 
 ## Local Execution Commands
 

@@ -3,7 +3,7 @@
     uv run python tools/fetch_document_models.py DIR
     uv run python tools/drill_documents.py DIR
 
-The core API, the gateway, the document reader and Valkey start from the three Compose files, with
+The core API, the gateway, the document reader and Valkey start from the four Compose files, with
 synthetic certificates and secrets. A small program stands in for the malware scanner. PostgreSQL and
 NATS are left out, because nothing on this path uses them. Afterwards nothing stays.
 
@@ -47,7 +47,7 @@ from drill_production_data import (
 PROJECT = "ssra-documents-drill"
 SERVICES = ("valkey", "agentgateway", "document-reader", "api")
 SCANNER = "clamd"
-OVERLAY = "docker-compose.documents.yml"
+OVERLAYS = ("docker-compose.documents.yml", "docker-compose.documents.prod.yml")
 CHECK = "/v1/documents/check?language=en"
 WORDS_IN_THE_PAGE = ("TIN 100200300", "Amount paid: SSP 1,250,000.00")
 EICAR = r"X5O!P%@AP[4\PZX54(P^)7CC)7}$" + "EICAR-STANDARD-ANTIVIRUS-TEST-FILE!$H+H*"
@@ -86,6 +86,19 @@ try:
 except urllib.error.HTTPError as error:
     answer = error
 print(json.dumps([answer.status, json.loads(answer.read())]))
+"""
+
+# Asks the reader for its state, with the certificate in a folder or without one.
+ASK_READER = """
+import ssl, sys, urllib.request
+context = ssl.create_default_context(cafile="/run/pki/ca.crt")
+if sys.argv[1] == "with":
+    context.load_cert_chain("/run/pki/client.crt", "/run/pki/client.key")
+try:
+    url = "https://document-reader:8004/healthz"
+    print(urllib.request.urlopen(url, timeout=5, context=context).status)
+except OSError as error:
+    print("refused", type(error).__name__)
 """
 
 REACH = """
@@ -130,7 +143,7 @@ def settings(folder: Path) -> dict[str, str]:
 
 
 def drill_stack(folder: Path, models: Path) -> dict[str, Any]:
-    """Return the services of this path as the three Compose files have them."""
+    """Return the services of this path as the four Compose files have them."""
     env = {
         **settings(folder),
         "SSRA_DOCUMENT_READING": "on",
@@ -139,8 +152,9 @@ def drill_stack(folder: Path, models: Path) -> dict[str, Any]:
         "SSRA_DOCUMENT_GATEWAY_URL": "https://agentgateway:8090",
         "SSRA_DOCUMENT_MODELS_HOST_DIR": str(models.resolve()),
     }
-    overlay = yaml.safe_load((COMPOSE / OVERLAY).read_text(encoding="utf-8"))
-    stack = merged(production(), overlay)
+    stack = production()
+    for overlay in OVERLAYS:
+        stack = merged(stack, yaml.safe_load((COMPOSE / overlay).read_text(encoding="utf-8")))
     wanted = list(SERVICES)
     left_out = {"postgres", "nats"}
     for name in wanted:
@@ -268,10 +282,19 @@ def check_reading(engine: Engine) -> None:
 def check_ways(engine: Engine) -> None:
     def way(who: str, host: str, port: int) -> bool:
         python = "/opt/venv/bin/python" if who == "document-reader" else "python3"
-        shown = engine("exec", f"{PROJECT}-{who}", python, "-c", REACH, host, str(port)).stdout
-        return "reached" in shown
+        shown = engine.must("exec", f"{PROJECT}-{who}", python, "-c", REACH, host, str(port))
+        if shown not in {"reached", "no way"}:
+            raise DrillError(f"the probe in {who} gave no answer: {shown}")
+        return shown == "reached"
 
     check("The gateway reaches the reader", way("agentgateway", "document-reader", 8004))
+    for certificate, answer in (("with", "200"), ("without", "refused")):
+        shown = engine.must(
+            "exec", f"{PROJECT}-agentgateway", "python3", "-c", ASK_READER, certificate
+        )
+        check(
+            f"A connection {certificate} a certificate: {answer}", shown.startswith(answer), shown
+        )
     check("The core API cannot reach the reader", not way("api", "document-reader", 8004))
     check("The reader cannot reach Valkey", not way("document-reader", "valkey", 6379))
     check("The reader has no way out", not way("document-reader", "1.1.1.1", 443))

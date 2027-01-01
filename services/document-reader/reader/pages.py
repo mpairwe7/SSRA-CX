@@ -96,6 +96,8 @@ def _pdf_pages(data: bytes, first: int, max_pages: int, out: BinaryIO) -> None:
     except pdfium.PdfiumError as exc:
         raise DocumentRefusedError("encrypted_or_damaged_pdf") from exc
     try:
+        # Without this, what somebody typed into a form is left out of the picture without a word.
+        pdf.init_forms()
         count = len(pdf)
         if count == 0:
             raise DocumentRefusedError("no_pages")
@@ -111,7 +113,7 @@ def _pdf_pages(data: bytes, first: int, max_pages: int, out: BinaryIO) -> None:
             # The boxes of a turned page do not fit its picture, so such a page is read like a scan.
             as_scan = _is_one_picture(page) or page.get_rotation() != 0
             lines = [] if as_scan else _native_lines(page, scale)
-            # Annotations and form fields are drawn too: what a person sees is what is read.
+            # Annotations and form fields are drawn too. What a person sees is what is read.
             image = page.render(scale=scale, rev_byteorder=True).to_numpy()[:, :, :3]
             _emit(
                 out,
@@ -141,10 +143,15 @@ def _image_pages(data: bytes, max_pages: int, out: BinaryIO) -> None:
             if image.width * image.height > Image.MAX_IMAGE_PIXELS:
                 raise DocumentRefusedError("image_too_large")
             _refuse_strip(image.width, image.height)
-            frame = ImageOps.exif_transpose(image).convert("RGB")
+            frame = ImageOps.exif_transpose(image)
+            frame = frame.convert("RGBA" if frame.has_transparency_data else "RGB")
             if frame.width * frame.height > MAX_PAGE_PIXELS:
                 factor = (MAX_PAGE_PIXELS / (frame.width * frame.height)) ** 0.5
                 frame = frame.resize((int(frame.width * factor), int(frame.height * factor)))
+            if frame.mode == "RGBA":
+                # Without a sheet below it, text that nobody can see would become black on white.
+                sheet = Image.new("RGBA", frame.size, "white")
+                frame = Image.alpha_composite(sheet, frame).convert("RGB")
             pixels = np.asarray(frame)
             _emit(
                 out,

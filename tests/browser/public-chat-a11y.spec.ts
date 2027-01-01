@@ -1085,13 +1085,33 @@ test("a reading can be cancelled, and closing the dialog stops it too", async ({
     await stop();
     expect((await failed).url()).toContain("/api/documents/check");
     if (!(await section.isVisible())) await page.locator("[data-inspect-att]").click();
-    await expect(section.getByRole("status")).toHaveText("You stopped the reading. The document was not read.");
+    await expect(section.getByRole("status")).toHaveText("You stopped the reading, so there is no result.");
     await expect(readButton).toBeVisible();
   }
   await readButton.click();
   await section.getByRole("button", { name: "Cancel" }).click();
   await expect(readButton).toBeFocused();
-  expect(await receiptOf(page)).toContain("but it was not read.");
+  expect(await receiptOf(page)).toContain("no result came back. The service may have read it.");
+});
+
+test("the receipt keeps an upload in mind when the next try stops before it", async ({ page }) => {
+  await stubDocuments(page, { reply: (route) => route.fulfill({ status: 502, json: {} }) });
+  await page.goto("/en");
+  const photo = { buffer: Buffer.from("\x89PNG\r\n\x1a\n", "latin1"), mimeType: "image/png", name: "photo.png" };
+  const section = (await openDocument(page, photo)).locator("#doc-read-section");
+  const readButton = section.getByRole("button", { name: "Read this document" });
+  await readButton.click();
+  await expect(section.getByRole("status")).toContainText("there is no result");
+  // The photo is still being made smaller when the visitor cancels.
+  await page.evaluate(() => {
+    window.createImageBitmap = () =>
+      new Promise((_, reject) => window.addEventListener("photo-is-over", reject, { once: true }));
+  });
+  await readButton.click();
+  await section.getByRole("button", { name: "Cancel" }).click();
+  await page.evaluate(() => window.dispatchEvent(new Event("photo-is-over")));
+  await expect(section.getByRole("status")).toContainText("You stopped the reading");
+  expect(await receiptOf(page)).toContain("The service may have read it.");
 });
 
 test("every problem gets a sentence that says what to do next", async ({ page }) => {
@@ -1115,9 +1135,9 @@ test("every problem gets a sentence that says what to do next", async ({ page })
     [503, "scan_unavailable", "The malware scan is not working at the moment"],
     [503, undefined, "Documents cannot be read at the moment."],
     [429, undefined, "Too many documents are being read at the moment. Wait 20 seconds, then try again."],
-    [422, undefined, "Something went wrong and the document was not read."],
-    [422, "constructor", "Something went wrong and the document was not read."],
-    [502, undefined, "Something went wrong and the document was not read."],
+    [422, undefined, "Something went wrong, and there is no result."],
+    [422, "constructor", "Something went wrong, and there is no result."],
+    [502, undefined, "Something went wrong, and there is no result."],
     [422, "malware_found", "Do not open it and do not send it to anyone."],
   ] as const) {
     answer = { headers: { "Retry-After": "20" }, json: { error: "BFF_DOCUMENT_NOT_READ", reason }, status: code };

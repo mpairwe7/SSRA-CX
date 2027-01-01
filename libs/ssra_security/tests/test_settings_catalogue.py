@@ -306,7 +306,7 @@ def test_a_relative_path_starts_where_compose_starts(
     assert _check(path, "production") == 1
 
     compose = tool.COMPOSE
-    for kind in ("", ".prod", ".documents"):
+    for kind in ("", ".prod", ".documents", ".documents.prod"):
         name = f"docker-compose{kind}.yml"
         (tmp_path / name).write_text((compose / name).read_text(encoding="utf-8"), encoding="utf-8")
     monkeypatch.setattr(tool, "COMPOSE", tmp_path)
@@ -572,8 +572,10 @@ def test_reading_documents_in_production_needs_its_approval_scanner_and_keys(
 
     with path.open("a", encoding="utf-8") as file:
         file.write("SSRA_DOCUMENT_GATEWAY_URL=http://agentgateway:8090\n")
+        file.write("SSRA_DOCUMENT_READER_URL=http://document-reader:8004\n")
         file.write("SSRA_DOCUMENT_READING_APPROVAL=pending\n")
     assert _check(path, "production") == 1
     shown = capsys.readouterr().out
-    assert "has to start with https://" in shown
+    for name in ("GATEWAY", "READER"):
+        assert f"SSRA_DOCUMENT_{name}_URL: has to start with https://" in shown
     assert "SSRA_DOCUMENT_READING_APPROVAL: has to be the reference of a paper" in shown
