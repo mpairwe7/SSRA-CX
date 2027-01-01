@@ -149,6 +149,10 @@ def one_line(stated: str, read: str, *, until: str) -> tuple[measure.Key, dict[s
         ("SSP 1250", "SSP 1", "SSP 1250", 0, 0),
         ("SSP 1 250 000", "SSP 1", "SSP 1", 0, 1),
         ("18%/20%", "18%", "20%", 1, 1),
+        # A moved number stays a mistake when another number of the line is wrong or missing.
+        ("18% 20% 30%", "18% 20% 30%", "20% 18% 40%", 3, 3),
+        ("18% 20% 30%", "18% 20% 30%", "20% 18%", 2, 2),
+        ("18% 20% 30%", "18% 20% 30%", "20% 30%", 0, 0),
         ("18%/20%", "18%", "18%", 0, 0),
         ("SSP 100 20", "SSP 1", "SSP 20", 1, 1),
         ("beer 18% wine 20%", "beer 18% wine 20%", "beer 20% wine 18%", 2, 2),
@@ -162,6 +166,23 @@ def test_only_the_whole_number_at_its_place_is_right(
     key, page = one_line(stated, read, until=until)
     assert measure.compare(key, page, 1)[0]["silent_wrong"] == numbers
     assert measure.compare_values(key, page, 1)[0]["silent_wrong_values"] == values
+
+
+@pytest.mark.parametrize(
+    ("stated", "since", "read", "mistakes"),
+    [
+        ("-10%", "10%", "10%", 1),
+        ("-10%", "10%", "-10%", 0),
+        ("a refund of – SSP 100", "SSP", "SSP 100", 1),
+        ("18%-20%", "20%", "20%", 0),
+    ],
+)
+def test_a_minus_beside_the_box_still_belongs_to_the_value(
+    stated: str, since: str, read: str, mistakes: int
+) -> None:
+    key, page = one_line(stated, read, until=stated)
+    page["lines"][0]["box"]["x1"] = 20.0 * stated.index(since) - 5
+    assert measure.compare_values(key, page, 1)[0]["silent_wrong_values"] == mistakes
 
 
 def part(number: int, *, of: int = 2, pages: str = "unseen") -> dict[str, Any]:

@@ -87,6 +87,8 @@ def poor_photo(page: np.ndarray, seed: int) -> np.ndarray:
 # A number with its points and commas, or what stands between two of them.
 _PIECE_RE = re.compile(r"\d+(?:[.,]\d+)*|[^\s\d]+")
 _NEXT_GROUP_RE = re.compile(r"(?<=\d) \d{3}(?!\d)")
+# A minus before a value, and not the dash that joins two of them as in `18%-20%`.
+_MINUS_BESIDE_RE = re.compile(r"(?<![^\s(])[-–−‐‑] ?$")
 # Stands in a key where the number goes on outside the box. No page has this character.
 _GOES_ON = "\ue000"
 
@@ -106,6 +108,7 @@ class Key(NamedTuple):
         A number counts as a whole, also when the box holds only a part of it. Otherwise the box of a
         reading that lost the end of a number would cut the key in the same way. Its neighbours stay
         outside. In `1 250 000` the box may end after a group, and then a mark says that it goes on.
+        A minus that stands just before the box belongs to the key as well.
 
         A file can store an amount before the label that stands to its left. So each piece that
         begins anew is sorted by its place, and a tab stands between two pieces.
@@ -128,7 +131,8 @@ class Key(NamedTuple):
                 continue
             first = places[0][0]
             if last is None or first < last[1]:
-                pieces.append((first, self.text[start:end]))
+                lost = last is None and _MINUS_BESIDE_RE.search(self.text, max(0, start - 2), start)
+                pieces.append((first, ("-" if lost else "") + self.text[start:end]))
             else:
                 pieces[-1] = (pieces[-1][0], pieces[-1][1] + self.text[last[0] : end])
             last = end, places[-1][0]
@@ -155,10 +159,22 @@ def _words(text: str) -> Counter[str]:
 
 def _right_places(here: list[str], read: list[str]) -> set[int]:
     """Return which numbers of a line were read rightly. Two that changed places are both wrong."""
-    if Counter(here) == Counter(read):
+    if len(here) == len(read):
         return {i for i, pair in enumerate(zip(here, read, strict=True)) if pair[0] == pair[1]}
     blocks = SequenceMatcher(None, here, read, autojunk=False).get_matching_blocks()
-    return {i for block in blocks for i in range(block.b, block.b + block.size)}
+    places = {block.b + i: block.a + i for block in blocks for i in range(block.size)}
+    # A number that the page has elsewhere on the line has moved past each one that it crosses.
+    moved = [
+        (old, new)
+        for new in range(len(read))
+        for old in range(len(here))
+        if new not in places and old not in places.values() and read[new] == here[old]
+    ]
+    return {
+        new
+        for new, old in places.items()
+        if not any((old - before) * (new - after) < 0 for before, after in moved)
+    }
 
 
 def compare(key: Key, reading: dict[str, Any], scale: float) -> tuple[Counter[str], list[str]]:
