@@ -74,6 +74,10 @@ def test_numbers_that_changed_places_are_doubted() -> None:
         ("Balance -5,000 SSP", "Balance 5,000 SSP"),
         ("Balance -SSP 5,000", "Balance SSP 5,000"),
         ("Change of \u22122.5%", "Change of 2.5%"),
+        ("Refund - 5,000", "Refund 5,000"),
+        ("Refund SSP-5,000", "Refund SSP 5,000"),
+        ("Loss (5,000)", "Loss 5,000"),
+        ("Loss (SSP 5,000)", "Loss SSP 5,000"),
     ],
 )
 def test_a_lost_minus_is_doubted(first: str, second: str) -> None:
@@ -86,6 +90,7 @@ def test_a_lost_minus_is_doubted(first: str, second: str) -> None:
         ("the year 2023-2024", "the year 2023 2024"),
         ("2023 - 2024", "2023 \u2013 2024"),
         ("Form J-11", "Form J 11"),
+        ("section (2)", "section 2"),
     ],
 )
 def test_a_line_between_two_numbers_is_no_minus(first: str, second: str) -> None:

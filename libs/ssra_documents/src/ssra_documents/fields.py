@@ -11,7 +11,6 @@ import datetime
 import re
 from collections.abc import Iterator
 from enum import StrEnum
-from itertools import islice
 from typing import Annotated, NamedTuple
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -192,15 +191,20 @@ def _plain(text: str) -> str:
     return "".join(western_digits(text).split()).casefold()
 
 
-def _values_in(text: str) -> Iterator[_Value]:
+def _values_in(text: str) -> list[_Value]:
+    """Return the values in the order in which they are printed."""
     left = text
+    found: list[tuple[int, _Value]] = []
     for name, pattern in _PATTERNS:
-        while match := pattern.search(left):
+        end = 0
+        while match := pattern.search(left, end):
             start, end = match.span("value")
             # A value belongs to one field. In "TIN 123 SSP 50", 123 is no amount.
             left = left[:start] + "\u00b7" * (end - start) + left[end:]
             value = match.group("value").strip()
-            yield _Value(name, value, _is_part_of_number(name, value, left[:start], left[end:]))
+            is_part = _is_part_of_number(name, value, left[:start], left[end:])
+            found.append((start, _Value(name, value, is_part)))
+    return [value for _, value in sorted(found)]
 
 
 def _values_with_second(line: TextLine) -> Iterator[tuple[_Value, bool]]:
@@ -208,7 +212,7 @@ def _values_with_second(line: TextLine) -> Iterator[tuple[_Value, bool]]:
 
     In "tax SSP 100, penalty SSP 200" the second reading may have the two amounts the other way round.
     """
-    second = list(islice(_values_in(line.second_text or ""), MAX_FIELDS))
+    second = _values_in(line.second_text or "")
     for place, value in enumerate(_values_in(line.text)):
         yield value, place < len(second) and value.is_like(second[place])
 

@@ -321,3 +321,17 @@ def test_more_values_than_fit_are_reported() -> None:
     assert extract_fields(reading(*lines[:60]), language="en")[1] is False
     fields, has_more = extract_fields(reading(*lines), language="en")
     assert (len(fields), has_more) == (60, True)
+
+
+def test_values_of_different_kinds_that_changed_places_are_doubted() -> None:
+    line = {"text": "Tax 10%, penalty SSP 100", "second_text": "Tax SSP 100, penalty 10%"}
+    fields, _ = extract_fields(reading(line), language="en")
+    assert [field.value for field in fields] == ["10%", "SSP 100"]
+    assert all(field.doubts == [Doubt.SECOND_READING_DIFFERS] for field in fields)
+
+
+def test_a_line_full_of_values_takes_no_time() -> None:
+    started = time.perf_counter()
+    for text in ("1% " * 660, "SSP 1 " * 330, "1/1/2026 " * 220, "TIN 12 " * 280):
+        extract_fields(reading(*[text] * 50), language="en")
+    assert time.perf_counter() - started < 2

@@ -34,7 +34,11 @@ _GROUPED_RE = re.compile(rf"\d{{1,3}}(?:,\d{{3}})+{_FRACTION}")
 _DOTTED_RE = re.compile(r"(?!\d{1,3}(?:\.\d{3})+$)\d+(?:\.\d+){2,}")
 _LIST_RE = re.compile(r"\d{1,3}(?:,\d{1,3}){2,}")
 # A minus that belongs to a number, as in "-5,000" and "-SSP 5,000". In "2023-2024" it joins two.
-_MINUS_BEFORE_RE = re.compile(r"(?<!\w)(?<!\d\s)[\-–−](?:(?:SSP|USD|US\$|\$|£)\s?)?\Z")
+_CURRENCY = r"(?:(?:SSP|USD|US\$|\$|£)\s?)?"
+_MINUS_BEFORE_RE = re.compile(
+    rf"(?:(?<!\w)|(?<=SSP)|(?<=USD))(?<!\d\s)[\-–−—]\s?{_CURRENCY}\Z", re.IGNORECASE
+)
+_BRACKET_BEFORE_RE = re.compile(rf"\(\s?{_CURRENCY}\Z", re.IGNORECASE)
 
 
 class Doubt(StrEnum):
@@ -62,11 +66,23 @@ def numbers_in(text: str) -> list[str]:
     return NUMBER_RE.findall(western_digits(text))
 
 
+def _is_negative(text: str, start: int, end: int) -> bool:
+    """Tell whether the number from `start` to `end` has a minus, also before its currency.
+
+    In accounts, brackets around an amount such as (5,000) are a minus. Those of section (2) are not.
+    """
+    before = text[max(0, start - 10) : start]
+    return _MINUS_BEFORE_RE.search(before) is not None or (
+        "," in text[start:end]
+        and text[end : end + 1] == ")"
+        and _BRACKET_BEFORE_RE.search(before) is not None
+    )
+
+
 def _signed_numbers_in(text: str) -> list[str]:
     western = western_digits(text)
     return [
-        ("-" if _MINUS_BEFORE_RE.search(western[max(0, found.start() - 8) : found.start()]) else "")
-        + found.group()
+        ("-" if _is_negative(western, *found.span()) else "") + found.group()
         for found in NUMBER_RE.finditer(western)
     ]
 

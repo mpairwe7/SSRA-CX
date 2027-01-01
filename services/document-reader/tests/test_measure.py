@@ -130,6 +130,26 @@ def test_two_right_values_at_each_others_places_are_two_mistakes() -> None:
     assert (swapped["values_found"], swapped["silent_wrong_values"]) == (0, 2)
 
 
+@pytest.mark.parametrize("stated", ["SSP 1250", "SSP 1 250 000"])
+@pytest.mark.parametrize("width", [85.0, 400.0])
+def test_a_box_that_ends_inside_a_number_does_not_cut_the_key(stated: str, width: float) -> None:
+    places = [None if c == " " else (20.0 * i - 500, 0.0) for i, c in enumerate(stated)]
+    key = measure.Key(stated, [*places])
+    box = {"x1": 0.0, "y1": 690.0, "x2": width, "y2": 710.0}
+    cut = rates("", "")
+    cut["lines"] = [{**cut["lines"][0], "text": "SSP 1", "second_text": "SSP 1", "box": box}]
+    assert key.at(box, cut, 1) == stated
+    assert measure.compare_values(key, cut, 1)[0]["silent_wrong_values"] == 1
+
+
+def test_a_number_that_lost_its_end_is_a_silent_mistake() -> None:
+    places = [(20.0 * i - 500, 0.0) for i in range(4)]
+    cut = rates("", "")
+    box = {"x1": 0.0, "y1": 690.0, "x2": 5.0, "y2": 710.0}
+    cut["lines"] = [{**cut["lines"][0], "text": "1", "second_text": "1", "box": box}]
+    assert measure.compare(measure.Key("1250", [*places]), cut, 1)[0]["silent_wrong"] == 1
+
+
 def part(number: int, *, of: int = 2, pages: str = "unseen") -> dict[str, Any]:
     counts = {"words": 10, "words_read": 10, "numbers_read": 5}
     good = {"counts": counts, "seconds": [1.0], "silent_wrong": []}

@@ -12,7 +12,7 @@ A reader that is wrong and says so costs a person a minute. A reader that is wro
 
 | Pages | Words found | Numbers read | Silent mistakes | Right, but doubted | Values read | Silent mistakes | Right, but doubted | Values found |
 |---|---|---|---|---|---|---|---|---|
-| **24 unseen, clean** | **99.5 %** | **1,165** | **0** | **38** | **399** | **0** | **25** | **385 of 404** |
+| **24 unseen, clean** | **99.5 %** | **1,165** | **0** | **63** | **399** | **0** | **36** | **385 of 404** |
 | **24 unseen, bad photo** | **99.3 %** | **1,167** | **0** | **102** | **399** | **0** | **42** | **386 of 404** |
 | 24 older, clean | 99.1 % | 1,223 | 0 | 20 | 85 | 0 | 4 | 85 of 85 |
 | 24 older, bad photo | 98.4 % | 1,213 | 0 | 260 | 82 | 0 | 8 | 82 of 85 |
@@ -23,6 +23,7 @@ A **number** is each number in the text. A **value** is what a visitor sees: an 
 
 - The **unseen** rows are the ones to trust. The rules were made while looking at the other pages.
 - The two silent mistakes are a single `0` and `5.9` for the section `S.9`. Neither is a value.
+- One clean unseen page writes a dash before its amounts, such as `– SSP 213,244,001,162`, and one of the two models missed it in several lines. A dash can be a minus, so all 25 numbers of that page have a doubt.
 - No silent mistake in 399 values does not mean that there is none. The values come from 24 chosen pages of official PDFs, so they say nothing about the papers of visitors. A person decides about each value.
 - The tax table on page 40 of the Financial Act 2024/2025, a real scan: 23 of 23 rows are right.
 - On a laptop a page took 4 to 13 seconds with two threads.
@@ -33,7 +34,7 @@ A **number** is each number in the text. A **value** is what a visitor sees: an 
 - A bad photo is made from the same picture: smaller, slanted, blurred, pale, noisy and strongly compressed.
 - The unseen pages were chosen by the SHA-256 of `file:page` among the pages with five values or more, at most eight from a file. Small rules came after the first measurement: for brackets, for Arabic text, for signs and for numbers that changed places. There was no silent mistake on these pages before them or after them.
 - The older 24 pages were the unseen ones before the security review.
-- A number or a value counts as right when the page states it at the same place, so two swapped rates are two mistakes. A piece of a longer number does not count. Twice the tool itself was wrong. It had joined two columns of a table to one number, and it had expected an amount before its label because the PDF stores them so. Both are corrected, and tests check them.
+- A number or a value counts as right when the page states it at the same place, so two swapped rates are two mistakes. A piece of a longer number does not count. Three times the tool itself was wrong. It had joined two columns of a table to one number, it had expected an amount before its label because the PDF stores them so, and it had cut the key where the reader's box cut a number. All are corrected, and tests check them.
 - The key for the scanned table was typed from the picture by the coding agent. Nobody at SSRA has checked it.
 
 ## What this does not show

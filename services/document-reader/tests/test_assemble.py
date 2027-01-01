@@ -68,6 +68,9 @@ def test_what_the_page_shows_wins_over_what_the_file_states() -> None:
         ("Interest at 1.25% a month", "Interest at 125% a month"),
         ("Budget of FY2024 in full", "Budget of FY2025 in full"),
         ("Refund of SSP-5,000 in all", "Refund of SSP 5,000 in all"),
+        ("Refund -USD 5000 in all", "Refund USD 5000 in all"),
+        ("Refund - 5000 in all", "Refund 5000 in all"),
+        ("no", "go"),
     ],
 )
 def test_what_the_file_states_differently_is_only_the_second_reading(

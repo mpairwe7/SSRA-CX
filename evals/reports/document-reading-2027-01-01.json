@@ -47,19 +47,19 @@
         "numbers": 1180,
         "numbers_read": 1165,
         "numbers_right": 1161,
-        "right_but_doubted": 38,
+        "right_but_doubted": 63,
         "values_on_page": 404,
         "values_read": 399,
         "values_right": 391,
         "values_found": 385,
         "lookalikes": 17,
         "lookalikes_suggested_rightly": 9,
-        "right_values_but_doubted": 25,
-        "wrong_and_doubted": 4,
-        "unreliable_pages": 1
+        "right_values_but_doubted": 36,
+        "unreliable_pages": 2,
+        "wrong_and_doubted": 4
       },
       "silent_wrong": [],
-      "median_seconds_a_page": 21.2
+      "median_seconds_a_page": 17.32
     },
     "poor": {
       "pages_read": 24,
@@ -90,7 +90,7 @@
         "lookalikes_suggested_rightly": 10
       },
       "silent_wrong": [],
-      "median_seconds_a_page": 21.11
+      "median_seconds_a_page": 14.54
     },
     "passes": true
   },
@@ -153,7 +153,7 @@
         "unreliable_pages": 1
       },
       "silent_wrong": [],
-      "median_seconds_a_page": 22.26
+      "median_seconds_a_page": 19.78
     },
     "poor": {
       "pages_read": 24,
@@ -185,7 +185,7 @@
         "lookalikes_suggested_rightly": 4
       },
       "silent_wrong": [],
-      "median_seconds_a_page": 16.76
+      "median_seconds_a_page": 16.44
     },
     "passes": true
   },
@@ -249,7 +249,7 @@
       "silent_wrong": [
         "MoFP_2024_25_Execution_Report_v3.pdf p. 8: '0' in '0'"
       ],
-      "median_seconds_a_page": 14.96
+      "median_seconds_a_page": 14.99
     },
     "poor": {
       "pages_read": 20,
@@ -283,7 +283,7 @@
       "silent_wrong": [
         "TAXATION_ACT_2021_R_E_CONSOLIDATED_f4f9ed8876.pdf p. 80: '5.9' in '5.9'"
       ],
-      "median_seconds_a_page": 11.8
+      "median_seconds_a_page": 11.55
     },
     "passes": true
   }

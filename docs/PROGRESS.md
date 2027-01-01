@@ -7,7 +7,7 @@
 
 ## 0.80 Documents Are Read on Our Own Computers (2027-01-01)
 
-- **Reader (ADR-058; `services/document-reader`, `libs/ssra_documents`):** Reads PDF files and photos with five pinned models, without a hosted service. Two models read each number in Latin print, and rules doubt what does not fit. Where a document has Arabic text, no number read from a picture has a second reading, and each one is doubted for that reason. No value is ever used without a person.
+- **Reader (ADR-058; `services/document-reader`, `libs/ssra_documents`):** Reads PDF files and photos with five pinned models, without a hosted service. Two models read each number in Latin print, and rules doubt what does not fit. On a page with Arabic text no number read from a picture has a second reading, and in the whole document each such number is doubted. No value is ever used without a person.
 - **Path (`services/api/src/ssra_api/documents`, `services/agent-runtime/src/ssra_runtime/document_route.py`):** The core API scans a file with the operator's ClamAV and asks the gateway, and only the gateway can reach the reader. In reference mode a file can be read without a scanner, and the answer says so. No language model sees the text. Nothing is stored.
 - **Switched off:** Production needs the reference of SSRA's approval, a scanner and TLS (`OQ-017`). The public demo does not have the reader.
 - **Page (`apps/web/server.js`):** A visitor can have an attached file read, in English, Juba Arabic or Arabic. The page shows each value with its doubts and says that it decides nothing. An account number comes with a warning not to pay because a paper names it.

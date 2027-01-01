@@ -23,8 +23,10 @@ _MOST_TABLES = 50
 _MOST_LINES = 3_000
 _ALIKE = 0.8
 _WORD_RE = re.compile(r"[^\W_]+")
-# A number with its sign and percent sign, after each letter that looks like a digit became one.
-_FIGURE_RE = re.compile(r"((?<!\d)[-–−])?((?<![^\W_])\d[^\W_]*(?:[.,]\d[^\W_]*)*)\s?(%?)")
+# A number with its percent sign, after each letter that looks like a digit became one.
+_FIGURE_RE = re.compile(r"((?<![^\W_])\d[^\W_]*(?:[.,]\d[^\W_]*)*)\s?(%?)")
+# The minus of a number, also before its currency. In "2023 - 2024" it joins two numbers.
+_MINUS_RE = re.compile(r"(?<!\d)(?<!\d\s)[\-–−—]\s?(?:(?:SSP|USD|US\$|\$|£)\s?)?\Z", re.IGNORECASE)
 
 
 class UnreadablePageError(Exception):
@@ -51,8 +53,10 @@ def _figures(text: str) -> list[str]:
     Words such as "is" count as well. They look the same in both texts that are compared.
     """
     return [
-        ("-" if sign else "") + figure + percent
-        for sign, figure, percent in _FIGURE_RE.findall(text.translate(_LOOKALIKES))
+        ("-" if _MINUS_RE.search(text[max(0, found.start() - 10) : found.start()]) else "")
+        + found[1]
+        + found[2]
+        for found in _FIGURE_RE.finditer(text.translate(_LOOKALIKES))
     ]
 
 
@@ -148,6 +152,9 @@ def read_page(
             # Where the file states other numbers, two models that agree do not settle it.
             is_contradicted = bool(text) and _figures(text) != _figures(line.text)
             second = None if has_arabic or is_contradicted else line.second_text
+            if _plain(text) and not _words(text):
+                # Too short to count as hidden text, such as "no" where the page shows "go".
+                second = text
             sources.append((line.text, "ocr_inset", second))
         elif _says_the_same(text, line.text):
             sources.append((text, "vector_glyph", line.text))

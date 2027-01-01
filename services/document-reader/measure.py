@@ -23,6 +23,7 @@ import re
 import sys
 import time
 from collections import Counter
+from collections.abc import Iterator
 from difflib import SequenceMatcher
 from pathlib import Path
 from typing import Any, NamedTuple
@@ -82,6 +83,9 @@ def poor_photo(page: np.ndarray, seed: int) -> np.ndarray:
     return np.asarray(Image.open(packed).convert("RGB"))
 
 
+_WORD_RE = re.compile(r"\S+(?:(?<=\d) (?=\d)\S+)*")
+
+
 class Key(NamedTuple):
     """What a page states, and where each letter stands: its distance from the middle, in pixels.
 
@@ -92,7 +96,10 @@ class Key(NamedTuple):
     places: list[tuple[float, float] | None]
 
     def at(self, box: dict[str, float], reading: dict[str, Any], scale: float) -> str:
-        """Return the text that stands in a box of a reading, from left to right.
+        """Return the words that stand in a box of a reading, from left to right.
+
+        A word or number counts as a whole, also when the box holds only a part of it. Otherwise the
+        box of a reading that lost the end of a number would cut the key in the same way.
 
         A file can store an amount before the label that stands to its left. So each piece that
         begins anew is sorted by its place, and a tab stands between two pieces.
@@ -100,24 +107,38 @@ class Key(NamedTuple):
         spare = 0.25 * (box["y2"] - box["y1"])
         x, y = reading["width"] / 2, reading["height"] / 2
         pieces: list[tuple[float, str]] = []
-        last: float | None = None  # The place of the letter before, if it stands in the box.
-        for letter, place in zip(self.text, self.places, strict=True):
-            if place is None:
-                if last is not None:
-                    pieces[-1] = (pieces[-1][0], pieces[-1][1] + letter)
-                continue
-            inside = (
-                box["x1"] - spare <= x + place[0] * scale <= box["x2"] + spare
-                and box["y1"] - spare <= y + place[1] * scale <= box["y2"] + spare
-            )
-            if not inside:
+        # Where the word before ends, if it stands in the box.
+        last: tuple[int, float] | None = None
+        for start, end in self._spans():
+            places = [place for place in self.places[start:end] if place is not None]
+            if not any(
+                box["x1"] - spare <= x + across * scale <= box["x2"] + spare
+                and box["y1"] - spare <= y + down * scale <= box["y2"] + spare
+                for across, down in places
+            ):
                 last = None
                 continue
-            if last is None or place[0] < last:
-                pieces.append((place[0], ""))
-            pieces[-1] = (pieces[-1][0], pieces[-1][1] + letter)
-            last = place[0]
-        return "\t".join(text.strip() for _, text in sorted(pieces))
+            first = places[0][0]
+            if last is None or first < last[1]:
+                pieces.append((first, self.text[start:end]))
+            else:
+                pieces[-1] = (pieces[-1][0], pieces[-1][1] + self.text[last[0] : end])
+            last = end, places[-1][0]
+        return "\t".join(text for _, text in sorted(pieces))
+
+    def _spans(self) -> Iterator[tuple[int, int]]:
+        """Return where each word stands. `1 250 000` is one, and what begins further left is another."""
+        for word in _WORD_RE.finditer(self.text):
+            start, last = word.start(), None
+            for index in range(*word.span()):
+                place = self.places[index]
+                if place is None:
+                    continue
+                if last is not None and place[0] < last:
+                    yield start, index
+                    start = index
+                last = place[0]
+            yield start, word.end()
 
 
 def _words(text: str) -> Counter[str]:
