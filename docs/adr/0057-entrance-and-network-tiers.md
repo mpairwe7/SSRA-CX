@@ -72,7 +72,7 @@ The documents promised four things about the entrance (nginx) and the networks t
 
 ## 5. Confirmation
 
-- `tools/drill_edge.py` (`task stack:drill`, CI job `production-data`) starts the entrance from the production files with a certificate for that run. Small servers stand in for the services behind it, for PostgreSQL and for Valkey. It checks TLS, the limits with and without a named proxy, the closed routes, a streaming answer, the networks, a new certificate and a missing key. On 2027-01-01 it passed with Podman 5.4.2. It had not run with Docker when this was written.
+- `tools/drill_edge.py` (`task stack:drill`, CI job `production-data`) starts the entrance from the production files with a certificate for that run. Small servers stand in for the services behind it, for PostgreSQL and for Valkey. It checks TLS, the limits with and without a named proxy, the closed routes, a streaming answer, the networks, a new certificate and a missing key. On 2027-01-01 it passed with Podman 5.4.2 and with Docker in the CI job.
 - Both drills compare the ports that the started services really open with the list. That is how the two ports of Keycloak were found.
 - `libs/ssra_security/tests/test_edge_and_network_tiers.py`: the same rules without containers.
 - `libs/ssra_security/tests/test_settings_catalogue.py`: the faults that the check of the settings finds.

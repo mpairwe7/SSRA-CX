@@ -301,8 +301,11 @@ def check_certificate(engine: Engine, folder: Path, image: str) -> None:
         lambda: reason in engine("logs", f"{PROJECT}-{EDGE}").stdout,
     )
     code, text = curl(engine, "visitor", url("/edge/healthz", tls=False))
-    good = code != 0 and "healthy" not in engine.state(EDGE)
-    check("Without its key the entrance does not start, also not with plain HTTP", good, text)
+    # Docker calls a stopped container "unhealthy", so look at the whole state.
+    state = engine.state(EDGE)
+    good = code != 0 and state != "running healthy"
+    shown = f"{state}\n{text}"
+    check("Without its key the entrance does not start, also not with plain HTTP", good, shown)
 
 
 def drill(folder: Path) -> None:
@@ -336,9 +339,10 @@ def drill(folder: Path) -> None:
         check_certificate(engine, folder, image)
     except BaseException:
         lines = engine("logs", f"{PROJECT}-{EDGE}").stdout.splitlines()
-        # Without the access log, which would hide the rest.
+        # Without the access log and the refused requests, which would hide the rest.
         print(f"--- {EDGE}: {engine.state(EDGE)}", flush=True)
-        print("\n".join(line for line in lines if not line.startswith("{"))[-6000:], flush=True)
+        rest = [n for n in lines if not n.startswith("{") and "limiting requests" not in n]
+        print("\n".join(rest)[-6000:], flush=True)
         raise
     finally:
         remove(engine, stack)

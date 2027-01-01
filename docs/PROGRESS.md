@@ -13,8 +13,8 @@
 - **Listeners (`infra/security/listeners.yaml`):** One list of all published and exposed ports, with who uses them and why. `task lint` compares it with the Compose files, the networks and the firewall rules. The drills compare it with the ports that are really open. Keycloak had two that nobody had listed (7800 and 57800). They are closed, because one Keycloak needs no cluster.
 - **Text model of the overlay:** `vllm-sovereign` now listens on 8001, the port that the routes name.
 - **Settings:** `SSRA_EDGE_TLS_DIR`, `SSRA_EDGE_TLS_ADDRESS`, `SSRA_EDGE_TLS_PORT` and `SSRA_EDGE_TRUSTED_PROXIES_FILE` are new. The check names a missing or unreadable certificate, a line that trusts everybody, and a model that the gateway cannot reach.
-- **Drill (`tools/drill_edge.py`, `task stack:drill`, CI job `production-data`):** Starts the real entrance with small servers behind it. It passed with Podman 5.4.2, five times in a row, and so did the drill of the data services. The first runs showed that Podman sometimes mounted the memory for `/var/run` over the certificate, so the certificate is now mounted elsewhere.
-- **Not done:** The drill had not run with Docker when this was written. The firewall file was checked for its syntax and not loaded. Host name, authority and load balancer are open (OQ-003). No dependency was added.
+- **Drill (`tools/drill_edge.py`, `task stack:drill`, CI job `production-data`):** Starts the real entrance with small servers behind it. It passed with Podman 5.4.2 and with Docker in the CI job, and so did the drill of the data services. The first runs showed that Podman sometimes mounted the memory for `/var/run` over the certificate, so the certificate is now mounted elsewhere.
+- **Not done:** The firewall file was checked for its syntax and not loaded. Host name, authority and load balancer are open (OQ-003). No dependency was added.
 - **Threat-model delta:** A web server that is taken over no longer reaches PostgreSQL, Valkey or NATS. A visitor can no longer use up the limits of others behind the same load balancer, once it is named.
 
 ## 0.78 A Faster Second Voice (2027-01-01)
