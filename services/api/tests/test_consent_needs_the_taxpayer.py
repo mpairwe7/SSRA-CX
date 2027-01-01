@@ -87,3 +87,23 @@ def test_an_earlier_answer_is_repeated_only_while_the_token_is_good(
     app.state.taxpayer_check = TaxpayerCheck()
     assert client.post("/v1/consent", json=CONSENT, headers=headers).status_code == 401
     assert len(app.state.taxpayer_check.audit_ledger.events) == 1
+
+
+def test_a_finished_request_does_not_run_again_when_its_token_has_expired(
+    issuer: SyntheticIssuer, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """This route does not check the token itself, so the check before the repetition has to refuse."""
+    app = create_api_app()
+    client = AsgiTestClient(app)
+    token = issuer.token(sub=OWNER, aud=CORE_API_AUDIENCE)
+    headers = {"Authorization": f"Bearer {token}", "Idempotency-Key": "retry-2"}
+    body = {"channel": "web", "locale": "en"}
+    first = client.post("/v1/conversations", json=body, headers=headers)
+    assert first.status_code == 200, first.text
+    write_jwks(tmp_path / "keys.json", SyntheticIssuer().jwk())
+    app.state.taxpayer_check = TaxpayerCheck()
+    again = client.post("/v1/conversations", json=body, headers=headers)
+    assert again.status_code == 401
+    assert again.json()["detail"] == "Sign in again to continue."
+    (event,) = app.state.taxpayer_check.audit_ledger.events
+    assert (event.payload or {})["stage"] == "repeated_answer"

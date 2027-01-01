@@ -41,31 +41,35 @@ class TaxpayerCheck:
                     status_code=403,
                 )
         except SSRAError as exc:
-            record_refusal(
-                self.audit_ledger,
-                actor="ssra-core-api",
-                action="identity.access.refused",
-                resource="route://v1/consent",
-                payload={
-                    "error_code": exc.code.value,
-                    "status_code": exc.status_code,
-                    "stage": "consent",
-                    "reason_code": exc.reason_code
-                    if isinstance(exc, IdentityRefusedError)
-                    else "SUBJECT",
-                },
-            )
+            self._record(exc, path="/v1/consent", stage="consent")
             raise
 
-    def still_accepts(self, authorization: str) -> bool:
-        """Tell whether these credentials still prove a taxpayer, for an answer given before."""
+    def refusal_to_repeat(self, authorization: str, *, path: str) -> SSRAError | None:
+        """Return why an answer given before is not repeated, or None if the token is still good."""
         if self._trusts_request:
-            return True
+            return None
         try:
             self._proven_subject(authorization)
-        except IdentityRefusedError:
-            return False
-        return True
+        except IdentityRefusedError as exc:
+            self._record(exc, path=path, stage="repeated_answer")
+            return exc
+        return None
+
+    def _record(self, exc: SSRAError, *, path: str, stage: str) -> None:
+        record_refusal(
+            self.audit_ledger,
+            actor="ssra-core-api",
+            action="identity.access.refused",
+            resource=f"route:/{path}",
+            payload={
+                "error_code": exc.code.value,
+                "status_code": exc.status_code,
+                "stage": stage,
+                "reason_code": exc.reason_code
+                if isinstance(exc, IdentityRefusedError)
+                else "SUBJECT",
+            },
+        )
 
     def _proven_subject(self, authorization: str | None) -> str:
         if self._verifier is None:

@@ -224,12 +224,22 @@ def install_api_conventions_middleware(app: FastAPI) -> None:
             req_body_sha256 = ""
             if cache_key:
                 req_body_sha256 = hashlib.sha256(req_bytes).hexdigest()
-                # An answer given before does not replace the check of an identity token.
-                credentials = request.headers.get("authorization")
-                may_replay = not credentials or request.app.state.taxpayer_check.still_accepts(
-                    credentials
-                )
-                if may_replay and cache_key in idempotency_cache:
+                if cache_key in idempotency_cache:
+                    # An answer given before does not replace the check of an identity token.
+                    credentials = request.headers.get("authorization")
+                    if credentials and (
+                        refusal := request.app.state.taxpayer_check.refusal_to_repeat(
+                            credentials, path=raw_path
+                        )
+                    ):
+                        return _problem_response(
+                            status_code=refusal.status_code,
+                            code=refusal.code.value,
+                            title="Not Authorized",
+                            detail=refusal.message,
+                            instance=raw_path,
+                            traceparent=traceparent,
+                        )
                     stored_sha, status_code, cached_body, media_type = idempotency_cache[cache_key]
                     if stored_sha != req_body_sha256:
                         return _problem_response(

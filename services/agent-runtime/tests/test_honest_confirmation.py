@@ -16,6 +16,7 @@ from ssra_testing import make_conversation_event
 
 OWNER = "sub_owner"
 WITH_BALANCE = "sub_taxpayer_amina_01"
+NOT_PREPARED = "The rest of your request was not carried out. Please send it by itself."
 REQUESTS = {
     "report_scam": "Report a scam: +211 999 000 111 asked me for cash at the border",
     "book_appointment": "Book an appointment at the Wau office on 2027-02-03 at 10:00",
@@ -201,15 +202,58 @@ def test_a_second_step_that_writes_has_its_card_behind_the_answer(message: str, 
     assert tool in [artifact.tool for artifact in done.artifacts]
 
 
-def test_a_second_step_without_room_for_its_card_is_not_prepared() -> None:
-    asked = _turn(
-        SSRAConversationRuntime(),
-        "Check my balance and open a case",
-        max_len=160,
-        subject_ref=WITH_BALANCE,
-    )
-    assert asked.pending_confirmation is None
-    assert [artifact.tool for artifact in asked.artifacts] == ["get_balance"]
+def test_a_second_step_is_asked_in_full_or_not_at_all() -> None:
+    """With any room that is left, the question names the action and its details, or it is not there."""
+    request = "Check my balance and book an appointment in Wau"
+    alone = _turn(SSRAConversationRuntime(), "Check my balance", subject_ref=WITH_BALANCE)
+    said = alone.answer.segments[0].text
+    outcomes: set[str] = set()
+    for room in range(20, 260, 12):
+        asked = _turn(
+            SSRAConversationRuntime(),
+            request,
+            max_len=len(said) + 1 + room,
+            subject_ref=WITH_BALANCE,
+        )
+        rest = " ".join(segment.text for segment in asked.answer.segments).removeprefix(said)
+        assert len(rest) <= room + 1
+        assert [artifact.tool for artifact in asked.artifacts] == ["get_balance"]
+        if asked.pending_confirmation is None:
+            assert "confirmation_token" not in (
+                asked.answer.ui_component.props if asked.answer.ui_component else {}
+            )
+            assert rest in ("", f" {NOT_PREPARED}")
+            outcomes.add("told" if rest else "no room")
+        else:
+            assert "Appointment, saved here only" in rest
+            assert "WAU_BRANCH" in rest
+            outcomes.add("asked")
+    assert outcomes == {"no room", "told", "asked"}
+
+
+def test_a_figure_of_the_person_does_not_stand_beside_the_balance() -> None:
+    message = "Check my balance and open a case about a charge of 987654 SSP"
+    asked = _turn(SSRAConversationRuntime(), message, subject_ref=WITH_BALANCE)
+    pending, card = asked.pending_confirmation, asked.answer.ui_component
+    assert pending is not None
+    assert card is not None
+    assert "987654" in pending.arguments["summary"]
+    assert "987654" in card.props["summary"]
+    text = " ".join(segment.text for segment in asked.answer.segments)
+    assert "987654" not in text
+    assert "characters from your message that I may not repeat here" in text
+
+
+def test_an_action_that_does_not_fit_is_not_asked() -> None:
+    for max_len in (70, 120, 150, 180):
+        asked = _turn(SSRAConversationRuntime(), REQUESTS["book_appointment"], max_len=max_len)
+        text = asked.answer.segments[0].text
+        assert len(text) <= max_len
+        if asked.pending_confirmation is None:
+            assert text.startswith("Nothing was done.")
+        else:
+            assert "Office: WAU_BRANCH. Time: 2027-02-03 09:00." in text
+    assert asked.pending_confirmation is not None
 
 
 @pytest.mark.parametrize(
@@ -257,6 +301,23 @@ def test_the_tool_itself_refuses_a_confirmation_of_another_conversation() -> Non
     assert _confirm_from(runtime, pending, "thr_confirm") == done, "a repeated call is answered"
     with pytest.raises(SSRAError) as refused:
         _confirm_from(runtime, pending, "thr_other")
+    assert refused.value.status_code == 403
+
+
+def test_two_conversations_never_share_one_earlier_result() -> None:
+    """Both ids may hold a colon, so two different pairs read the same when a colon joins them."""
+    runtime = SSRAConversationRuntime()
+    asked = runtime.run_turn(
+        make_conversation_event(REQUESTS["create_case"], thread_id="thr_a:b"),
+        auth_level=AuthLevel.T1_TIN_BOUND,
+        subject_ref=OWNER,
+    )
+    pending = asked.pending_confirmation
+    assert pending is not None
+    assert _confirm_from(runtime, pending, "thr_a:b")["structuredContent"]["record_id"]
+    other = pending.model_copy(update={"idempotency_key": f"b:{pending.idempotency_key}"})
+    with pytest.raises(SSRAError) as refused:
+        _confirm_from(runtime, other, "thr_a")
     assert refused.value.status_code == 403
 
 

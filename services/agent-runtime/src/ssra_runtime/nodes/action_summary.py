@@ -29,12 +29,14 @@ _TITLES = {
     "book_appointment": _Wording("Appointment, saved here only", "Appointment, saved here only"),
     "create_case": _Wording("Support case, saved here only", "Support case, saved here only"),
 }
+WORDS = "summary"  # the argument that holds the person's own words
+FROM_THE_PERSON = {WORDS, "suspected_identifier"}
 _LABELS = {
     "suspected_identifier": _Wording("Reported contact", "Contact"),
     "office_code": _Wording("Office", "Office"),
     "slot_id": _Wording("Time", "Time"),
     "case_type": _Wording("Type", "Type"),
-    "summary": _Wording("Your words", "Words"),
+    WORDS: _Wording("Your words", "Words"),
 }
 
 
@@ -53,11 +55,17 @@ def _in_words(value: Any) -> str:
     if text == NO_CONTACT_NAMED:
         return "none named"
     if not _may_be_said(text):
-        return f"{len(text)} characters from your message that I may not repeat here"
+        return _withheld(text)
     return text
 
 
-def describe_action(tool: str, arguments: Mapping[str, Any], *, brief: bool = False) -> str:
+def _withheld(text: str) -> str:
+    return f"{len(text)} characters from your message that I may not repeat here"
+
+
+def describe_action(
+    tool: str, arguments: Mapping[str, Any], *, brief: bool = False, quote_words: bool = True
+) -> str:
     """Name every argument with its value. One without a label shows its own name.
 
     A person's own words come last, because a short message cuts the end.
@@ -67,6 +75,9 @@ def describe_action(tool: str, arguments: Mapping[str, Any], *, brief: bool = Fa
         known = table.get(name, _Wording(name, name))
         return known.brief if brief else known.full
 
-    ordered = sorted(arguments.items(), key=lambda item: item[0] == "summary")
-    details = (f"{wording(_LABELS, name)}: {_in_words(value)}." for name, value in ordered)
+    def shown(name: str, value: Any) -> str:
+        return _withheld(str(value)) if name == WORDS and not quote_words else _in_words(value)
+
+    ordered = sorted(arguments.items(), key=lambda item: item[0] == WORDS)
+    details = (f"{wording(_LABELS, name)}: {shown(name, value)}." for name, value in ordered)
     return " ".join((f"{NOT_SENT_NOTICE} {wording(_TITLES, tool)}.", *details))
