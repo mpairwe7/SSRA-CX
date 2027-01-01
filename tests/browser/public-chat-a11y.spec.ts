@@ -990,7 +990,7 @@ test("a document is sent only after the press, and what was read is shown as pla
   expect(sent[0]?.headers()["content-type"]).toBe("application/pdf");
   expect(sent[0]?.postDataBuffer()?.equals(PDF_FILE.buffer)).toBe(true);
 
-  await expect(section).toContainText("SSRA has not verified this document. This reading decides nothing.");
+  await expect(section).toContainText("SSRA has not verified this document. This reading decides nothing, and a value can be missing from the list.");
   await expect(section).toContainText("Only part of the text is clear enough to read.");
   await expect(section).toContainText("Take the photo again in daylight");
   await expect(section).toContainText("Take the photo closer, one part of the page at a time.");
@@ -1033,7 +1033,7 @@ test("a document is sent only after the press, and what was read is shown as pla
     "   Must be checked by a person. It has letters that look like digits",
     `3. Taxpayer number, TIN (Page 2): ${HOSTILE_VALUE}`,
     "AB[U+202E]12[U+2069] https://example.invalid",
-    "SSRA has not verified this document. This reading decides nothing.",
+    "SSRA has not verified this document. This reading decides nothing, and a value can be missing from the list.",
   ]) {
     expect(receipt).toContain(line);
   }
