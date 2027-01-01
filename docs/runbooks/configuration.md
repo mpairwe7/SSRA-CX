@@ -251,7 +251,7 @@ Used only with the overlay `infra/compose/docker-compose.documents.yml`. Product
 | `SSRA_DOCUMENT_MAX_PAGES` | Pages that are read of one document, at most 20. Default 5. | integer | GPU stack, documents overlay |
 | `SSRA_DOCUMENT_PAGES_PER_DAY` | Pages that all visitors together may have read in a day. Default 2000. | integer | GPU stack, documents overlay |
 | `SSRA_DOCUMENT_CONCURRENCY` | Documents that one gateway process passes on at the same time. Default 2. One reader reads one document at a time. | integer | GPU stack, documents overlay |
-| `SSRA_DOCUMENT_TIMEOUT_SECONDS` | How long one document may take. Default 90. | integer | GPU stack, documents overlay |
+| `SSRA_DOCUMENT_TIMEOUT_SECONDS` | How long one document may take, at most 90 seconds. Default 90. | integer | GPU stack, documents overlay |
 | `SSRA_DOCUMENT_READER_THREADS` | Processor threads of the reader. Default 2. | integer | documents overlay |
 | `SSRA_DOCUMENT_MODELS_HOST_DIR` | Folder on this computer with the model files. `python tools/fetch_document_models.py DIR` fills it. |  | documents overlay |
 
