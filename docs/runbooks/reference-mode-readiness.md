@@ -12,7 +12,7 @@ Keep process-local stores, synthetic fixtures, and incomplete providers from bei
 - In production mode, Core API and agent-runtime requests, including `/healthz`, return RFC 9457 `503 UPSTREAM_UNAVAILABLE` until the durable-state and approved-provider work is complete.
 - `services/api/tests/test_route_matrix.py` derives safe synthetic requests for every documented Core API operation. It verifies that every operation returns RFC 9457 `503` outside explicit reference mode and uses an independent, per-operation policy to check the `reference`-mode `200`, `403`, or `503` outcome. OpenAPI declarations are checked for alignment but do not provide the expected runtime result. This is source/reference evidence only.
 - Identity verification, document scanning/analysis, appointment inventory, and analytics endpoints return 503 in every mode until their specific providers are approved and configured.
-- The attachment inspection view reports analysis unavailable; it must not display scan/OCR results, guessed portal links or steps, identity verification, or statutory calculations without approved provenance.
+- The attachment inspection view says that reading is unavailable, unless an operator has switched the [document reading](./document-reading.md) on. It then shows what was read, each doubt, and that SSRA has not verified the paper. It must never show guessed portal links or steps, an identity verification or a statutory calculation.
 - The staff console and Core API staff/admin/knowledge-release routes return 403 for staff data/actions until OQ-014 is closed. Caller-supplied IDs and passkey booleans do not authorize actions.
 
 - In any mode other than `reference`, agentgateway answers `/mcp` with 503 until approved providers exist.
@@ -68,7 +68,7 @@ A refused request has the event `conversation.turn.refused` or `identity.access.
 
 ## Certificates between the gateway and its callers
 
-In production, `agentgateway` answers only over TLS 1.3 to a client with a certificate of the internal authority. The OpenBao agent writes `ca.crt`, `client.crt` and `client.key` into the folders `agentgateway`, `agent-runtime` and `prometheus` of `SSRA_PKI_DIR`, and renews them every day. A renewed certificate, or a new authority, counts after one or two new connections. If the new files do not fit together, the old certificate stays in use for tool calls until they do. A text model gets no request in that time, and answers show the cited passages.
+In production, `agentgateway` answers only over TLS 1.3 to a client with a certificate of the internal authority. The OpenBao agent writes `ca.crt`, `client.crt` and `client.key` into the folders `agentgateway`, `agent-runtime` and `prometheus` of `SSRA_PKI_DIR`, and renews them every day. Where documents are read, the document reader has such a folder too, and answers only the gateway ([ADR-058](../adr/0058-documents-read-on-our-own-computers.md)). A renewed certificate, or a new authority, counts after one or two new connections. If the new files do not fit together, the old certificate stays in use for tool calls until they do. A text model gets no request in that time, and answers show the cited passages.
 
 If an authority was replaced because its key leaked, restart both services. Until then they also trust the old one.
 
@@ -140,6 +140,6 @@ On the Hugging Face R&D Space the number is 1, and both Space images set it. On 
 - OQ-013 and OQ-014: analytics provenance and verified staff sessions.
 - OQ-015: durable API state, RLS, checkpoint recovery, and transactional event delivery.
 - OQ-016: authoritative appointment inventory and reservation provider.
-- OQ-017: malware scanning, OCR provenance, and approved document guidance.
+- OQ-017: malware scanning, the reading of documents (built and off, ADR-058), and approved document guidance. OQ-029 asks for real papers to measure with.
 
 No production readiness claim should be made from a successful reference-mode test or a healthy local Compose container.

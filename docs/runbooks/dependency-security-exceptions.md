@@ -1,7 +1,7 @@
 # Dependency Security Exceptions
 
 **Status:** Repository control record
-**Date:** 2026-12-31
+**Date:** 2027-01-01
 **Owner:** SSRA Assist engineering maintainers
 **Related:** [ADR-015](../adr/0015-supply-chain-hardening-and-sovereign-gitops.md), [OQ-012](../open-questions.md), [OQ-018](../open-questions.md#oq-018--artifact-and-model-trust)
 
@@ -33,6 +33,14 @@ The repository enforces a seven-day dependency release cooldown (`minimumRelease
 | Fixed on 2026-12-31 | `GHSA-qxp6-2fh7-hvwj` (high), `GHSA-4fq2-59rh-c7cw` (moderate), `GHSA-2h56-6pjq-xv8m` (low). `8.1.4` was affected, so `pnpm audit` had started to fail on `main`. |
 | Remaining | `GHSA-q375-c72j-q2hj` (low, Windows drive roots only). It needs `tar >= 8.2.1`, which reaches the 7-day age on 2027-01-01. |
 | Action | Raise the `tar` override in `pnpm-workspace.yaml` on or after 2027-01-01. |
+
+### `pillow` 13.0.0 (document reader, [ADR-058](../adr/0058-documents-read-on-our-own-computers.md))
+
+| Field | Record |
+|---|---|
+| Open notice | `GHSA-rr9w-vmjp-9cg9` / `CVE-2026-137940`: a division in `ImageMath` can stop the program. No fixed version existed on 2027-01-01. |
+| Why it does not reach us | The reader never uses `ImageMath`, and a test keeps it so (`services/document-reader/tests/test_pages.py`). Pillow runs in a child process with limits, and a crash there ends one reading only. |
+| Action | Raise the pin when a fixed version is out. Dependabot watches `services/document-reader`. |
 
 ## Closed / Historical records
 

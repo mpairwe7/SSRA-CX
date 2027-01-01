@@ -1186,7 +1186,7 @@ def run_external_scanners(
             "status": "PASS",
             "message": (
                 "Trivy v0.69.3 SCA (pnpm-lock.yaml + uv.lock incl. devDeps), "
-                "19 Dockerfiles, OpenTofu IaC, and CycloneDX 1.6 SBOM scan passed with 0 HIGH/CRITICAL findings."
+                "Dockerfiles, OpenTofu IaC, and CycloneDX 1.6 SBOM scan passed with 0 HIGH/CRITICAL findings."
             ),
         }
     )

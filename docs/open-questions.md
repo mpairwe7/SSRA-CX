@@ -1,6 +1,6 @@
 # SSRA Assist — Open Questions Register (`docs/open-questions.md`)
 
-**Last Updated:** 2026-12-31
+**Last Updated:** 2027-01-01
 **Governance Rule:** Never invent South Sudan tax law, rates, deadlines, penalties, fees, exchange rates, endpoints, or data formats. Whenever an upstream capability, legal rule, or operational parameter is unconfirmed by SSRA, log it here as `OQ-###`, define a clean port interface, build a synthetic mock adapter, and enforce the safest runtime fallback (abstain and offer human handoff).
 
 ---
@@ -20,12 +20,12 @@
 | **OQ-009** | **Legal:** retention schedule, recording consent, taxpayer-secrecy provisions, data-protection bill status, fiscal year confirmation (1 July – 30 June) | Phase 1 | SSRA Legal | 🔴 Open | Enforce GDPR-grade / AU Malabo Convention defaults, strict PII redaction (Presidio), explicit opt-in consent, short default checkpoint TTLs, and require SSRA Legal approval on every `KnowledgeSnapshot` and `TaxFact`. |
 | **OQ-010** | **Operations:** contact-centre size and hours, escalation matrix, SLAs, console roles | Phase 1 | SSRA Contact Centre & Operations | 🔴 Open | Configure parameterised office hours (`Africa/Juba`), queues, RBAC roles, and SLA timers in `services/api` and Temporal with conservative defaults. No text promises an officer until SSRA has defined queues and hours. |
 | **OQ-011** | **Official-channel registry and branding** for anti-scam verification | Phase 1 | SSRA Communications & SecOps | 🔴 Open | Seed `official-channels` MCP server with verified domain `etax.nra.gov.ss` and March 2026 cash-free bank-only directive; mark phone/short-code/bank account entries as pending SSRA sign-off. |
-| **OQ-012** | **Procurement:** open-source policy, licensing, export-control and sanctions screening of vendors | Phase 0 (Sign-off) | SSRA Procurement & Legal | 🔴 Open | Restrict Phase 0 stack strictly to permissive/open OSI-approved self-hostable software (Apache-2.0, MIT, BSD, PostgreSQL); generate CycloneDX SBOMs for license audit. |
+| **OQ-012** | **Procurement:** open-source policy, licensing, export-control and sanctions screening of vendors | Phase 0 (Sign-off) | SSRA Procurement & Legal | 🔴 Open | Restrict Phase 0 stack strictly to permissive/open OSI-approved self-hostable software (Apache-2.0, MIT, BSD, PostgreSQL); generate CycloneDX SBOMs for license audit. The document reader, whose models are made by Baidu, stays off in production until SSRA has decided (ADR-058). |
 | **OQ-013** | **Production Analytics Warehouse & Workforce Telemetry Aggregation:** ClickHouse / Langfuse warehouse schema & staff AHT baseline for live `AgenticCxScorecard` aggregation | Phase 4 | SSRA Operations & ICT | 🔴 Open | Analytics summary, insight, drift, and scorecard APIs return 503; the staff console remains 403 preview-only until a governed warehouse, freshness rules, and metric provenance are approved. |
 | **OQ-014** | **Staff Console Identity, Role Mapping & Session Authorization:** approved IdP, server-side session validation, role claims, step-up requirements and audit attribution | Phase 2 | SSRA ICT, SecOps & Operations | 🔴 Open | Keep the console in non-operational preview mode; deny staff API reads and writes until sessions are server-verified and roles are mapped to approved policy. Never authorize from local storage or `X-SSRA-Staff-Id`. |
 | **OQ-015** | **Durable API and conversation state:** authoritative stores, RLS/session context, encryption/retention, checkpoint recovery, and transactional event delivery | Phase 0–3 | SSRA ICT, SecOps & Operations | 🔴 Open | Production mode returns 503 from the API and agent runtime. Use process-local repositories, `InMemorySaver`, and the event buffer only in explicit reference mode; never claim cross-replica continuity or durable delivery. |
 | **OQ-016** | **Appointment inventory and booking authority:** office calendars, slot reservation, cancellation, timezone, and conflict/idempotency rules | Phase 2 | SSRA Operations & ICT | 🔴 Open | `GET /v1/appointments/slots` returns 503 until an approved live inventory and booking provider is configured. Do not return fixed sample slots as availability. |
-| **OQ-017** | **Document scanning, OCR, and evidence guidance:** approved malware scanner, OCR provenance, retention, source citations, and legal review for any document-derived numeric guidance | Phase 2 | SSRA ICT, SecOps & Legal | 🔴 Open | Document precheck and analysis APIs return 503. Do not report a clean scan, OCR result, statutory rate, deadline, or portal instruction without the corresponding approved provider and source snapshot. |
+| **OQ-017** | **Document scanning, OCR, and evidence guidance:** approved malware scanner, OCR provenance, retention, source citations, and legal review for any document-derived numeric guidance | Phase 2 | SSRA ICT, SecOps & Legal | 🔴 Open | The reading of documents is built and off ([ADR-058](./adr/0058-documents-read-on-our-own-computers.md)). Outside reference mode it opens only with the reference of SSRA's approval and a scanner. The older precheck and analysis APIs return 503. Do not report a clean scan, OCR result, statutory rate, deadline, or portal instruction without the corresponding approved provider and source snapshot. |
 | **OQ-018** | **Artifact and model trust:** approved registry, signing identity, certificate or Sigstore trust roots, provenance policy, and verification point for images and model artifacts | R1 residual risk and R4 | SSRA ICT, SecOps & Procurement | 🔴 Open | Production remains weightless and must not load GGUF/ONNX weights until trust roots, provenance, signing, verification, and exact-file evaluation are approved. ADR-035 and ADR-039 permit a bounded public R&D demo using the SHA-pinned Sunflower GGUF, Orpheus-3B Q4_K_M GGUF, and MIT SNAC 24 kHz ONNX decoder in reference mode; this is not production approval. |
 | **OQ-019** | **Offline statutory snapshot lifecycle:** publication authority, signed format, legal effective dates, expiry, emergency revocation, and user-facing unavailable state | R2 | SSRA Legal, Domestic Tax, Communications & SecOps | 🔴 Open | Do not ship or expose existing or new browser-side statutory values or official-channel claims until an SSRA-approved signed, versioned, expiring snapshot exists. When current cited evidence is unavailable, direct the user to reconnect or request human assistance. |
 | **OQ-020** | **Default text model licence and redistribution:** establish the source, license, and redistribution rights of the supplied `Sunflower-Qwen3.5-9B-Q4_K_M.gguf` artifact (ADR-034) | R4 | SSRA Procurement, Legal & AI Governance | ✅ Closed (2026-12-15; owner attestation) | Closed for this artifact based on owner attestation and the upstream Apache-2.0 model card. OQ-018 remains open for production trust and independent provenance. |
@@ -36,6 +36,10 @@
 | **OQ-025** | **Tax Administration 3.0 B2B e-Invoice CTC & Electronic Tax-Audit Module APIs:** live structured invoice clearance schema, Peppol/regional interoperability profile, and authenticated e-Audit case API (ADR-037) | Phase 3 / Tax Admin 3.0 | SSRA Domestic Tax, Audit & ICT | 🔴 Open | Define `TaxAdmin30InteroperabilityPort` in `libs/ssra_adapters/fde_ports.py` providing deterministic `Decimal` syntax/arithmetic/exemption pre-validation locally; keep `get_eaudit_case_status` fail-closed (`503`) in production mode until live e-Audit APIs are approved. |
 | **OQ-026** | **Decision model for retrieved evidence:** may anonymous questions go to TypeSafe AI's hosted Jev API, or must a self-hosted server with the same interface be used (ADR-041)? | Turning on `SSRA_DECISION_MODE` in production | SSRA Management, Legal, SecOps & AI Governance | 🔴 Open | Off by default. The gateway refuses the hosted API outside reference mode. Retrieval works without it. |
 | **OQ-027** | **Proxies in front of a Hugging Face Space:** how many proxies stand in front of a Space, does each add one entry to `X-Forwarded-For`, and is that number stable? | The value of `SSRA_TRUSTED_PROXY_HOPS` on the Space | SSRA ICT & SecOps | 🔴 Open: is it stable? Counted on 2026-12-31: one proxy, one entry | The Space images set `SSRA_TRUSTED_PROXY_HOPS=1`. Count again when many visitors get the answer 429. |
+| **OQ-028** | **Languages that the reader cannot read:** printed Dinka, Nuer, Bari, Shilluk and Zande (ADR-058) | Reading documents in these languages | SSRA Communications | 🔴 Open | The reader supports English, Arabic and Juba Arabic. It cannot tell in which language a paper is. When the request names another language, the answer says that it is not supported, and each value goes to a person. |
+| **OQ-029** | **Real documents to measure with:** papers that visitors and officers really bring, with the names removed (ADR-058) | Opening the reading in production | SSRA Domestic Tax & Legal | 🔴 Open | The measurements use SSRA's own published PDFs and made-up bad photos. Nobody may use real taxpayer papers without an approval. |
+| **OQ-030** | **Document reading as a tool of the assistant:** may a model ask for it, and in which risk tier (ADR-058)? | A tool `documents.*` | SSRA AI Governance & SecOps | 🔴 Open | There is no such tool. Only the core API can ask the gateway for a reading. |
+| **OQ-031** | **Keeping documents:** may a document or its reading be kept, for what, how long and who may look (ADR-058)? | Work of officers with readings (with OQ-014) | SSRA Legal, SecOps & Internal Audit | 🔴 Open | A document is read and forgotten. Nothing of it is stored or logged. |
 
 ---
 
@@ -104,6 +108,7 @@
   1. Which malware scanning and OCR services are approved, and what evidence demonstrates coverage, versioning, and fail-safe behavior?
   2. What upload retention, deletion, encryption, size, and access-audit requirements apply?
   3. Which official knowledge snapshots and numeric tools may support document-derived statutory explanations, and who approves portal troubleshooting guidance?
+- **Built on 2027-01-01 ([ADR-058](./adr/0058-documents-read-on-our-own-computers.md)):** a reader on our own computers, a client for a ClamAV server, and the rules for doubted numbers. It is off. To open it, SSRA answers question 1 with a written approval, whose reference goes into `SSRA_DOCUMENT_READING_APPROVAL`. The [runbook](./runbooks/document-reading.md#before-production) lists what else is needed, and the [measurements](./ai-governance/document-reading-evaluation.md) are evidence for question 1. Question 2 is open apart from the size (10 MiB, 20 pages) and the storage (none), which are our proposal. Question 3 is open.
 
 ### OQ-001 — e-Tax APIs, Schemas, Authentication & TIN Format
 - **Blocks:** Phase 2 (Authenticated Self-Service)
@@ -207,6 +212,8 @@
 - **Specific Questions for SSRA Procurement & Legal:**
   1. Confirm SSRA's open-source software policy (e.g., acceptance of Apache-2.0, MIT, BSD-3-Clause, MPL-2.0, and whether AGPLv3/SSPL components are permitted or prohibited for self-hosted internal tooling).
   2. Confirm vendor screening and export-control compliance requirements for NCA-hosted software and container base images.
+  3. May the document reader use models that Baidu made ([ADR-058](./adr/0058-documents-read-on-our-own-computers.md))? They have the licence Apache-2.0 and run without a network. On 2026-06-08 the United States Department of War put Baidu on its list under Section 1260H. According to a [law firm's summary](https://www.hklaw.com/en/insights/publications/2026/07/department-of-war-updates-section-1260h) (read 2027-01-01), the list limits contracts of that department and of its contractors, and is a warning sign under the export rules. The summary says nothing about open-source models. Partners and donors of SSRA may have rules of their own.
+  4. May SSRA run ClamAV (GPL-2.0) as a service of its own? Our images do not contain it.
 
 ### OQ-023 — Border E-Permit & MoFP Exemption / Letter of No Objection Inter-Agency APIs
 - **Blocks:** Phase 2 / Border Customs Go-Live
@@ -245,3 +252,32 @@
 - **Specific Questions for SSRA ICT & SecOps:**
   1. Answered by the count above: how many proxies stand in front of a Hugging Face Space, and does each add one entry to `X-Forwarded-For`?
   2. Is that number stable enough to configure?
+
+### OQ-028 — Languages That the Reader Cannot Read
+- **Blocks:** reading documents in Dinka, Nuer, Bari, Shilluk and Zande ([ADR-058](./adr/0058-documents-read-on-our-own-computers.md)).
+- **Context:** The models have no `ɛ`, `ɔ`, `ɣ` and `ŋ`. In a test on 2027-01-01 with printed sentences they wrote other letters instead, with a confidence of 0.95 and more.
+- **Specific Questions for SSRA Communications:**
+  1. Does SSRA publish or accept papers in these languages? Which ones first (OQ-008)?
+  2. Who can type the text of about 300 printed lines for each language, so that a model can be trained and measured?
+
+### OQ-029 — Real Documents to Measure With
+- **Blocks:** opening the reading in production ([ADR-058](./adr/0058-documents-read-on-our-own-computers.md)).
+- **Context:** The [measurements](./ai-governance/document-reading-evaluation.md) use published PDFs and made-up bad photos. Stamps, folds, handwriting and receipts of banks were not tested.
+- **Specific Questions for SSRA Domestic Tax & Legal:**
+  1. Which five kinds of papers do visitors bring most often?
+  2. Can SSRA give about 200 of them with names and numbers replaced, and on which legal basis?
+  3. How many silent mistakes are acceptable? We propose at most 0.5 % of the numbers on clean pages and 1 % on bad photos.
+
+### OQ-030 — Document Reading as a Tool of the Assistant
+- **Blocks:** any tool `documents.*` ([ADR-058](./adr/0058-documents-read-on-our-own-computers.md)).
+- **Context:** A tool needs a risk tier in `ai/policies/risk-tiers.yaml`, which only SSRA gives. A model would then see values from a document that a stranger wrote.
+- **Specific Questions for SSRA AI Governance & SecOps:**
+  1. Is such a tool wanted? The [sketch](./ai-governance/document-reading-future-concerns.md#a-sketch-for-a-tool-if-ssra-wants-one) shows what it would do.
+  2. In which tier, without and with a link to a taxpayer?
+
+### OQ-031 — Keeping Documents
+- **Blocks:** officers who work with readings, together with OQ-014 ([ADR-058](./adr/0058-documents-read-on-our-own-computers.md)).
+- **Context:** Today a document is read and forgotten. A decision of an officer that rests on a document may have to be explained later.
+- **Specific Questions for SSRA Legal, SecOps & Internal Audit:**
+  1. May SSRA keep the reading (values, doubts, versions, digest) with a case, and for how long (OQ-009)?
+  2. May it keep the document itself, and who may look at it?

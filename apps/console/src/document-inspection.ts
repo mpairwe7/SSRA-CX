@@ -15,20 +15,44 @@ export interface BoundingBox {
   readonly y2: number;
 }
 
+export type ExtractedFieldDecision = "confirm_extracted" | "override_value";
+
+export interface ExtractedFieldReview {
+  readonly decision: ExtractedFieldDecision;
+  readonly reviewer_ref: string;
+  readonly decided_at: string;
+}
+
+/** What the machine had read. It stays the same through every decision. */
+export type MachineReading = Pick<ExtractedDocumentField, "value" | "source" | "status">;
+
 export interface ExtractedDocumentField {
   readonly id: string;
   readonly name: string;
   readonly value: string;
+  /** What the model said about its own reading. A decision of a person does not change it. */
   readonly confidence: number;
   readonly source: "vector_glyph" | "ocr_inset" | "ruling_grid" | "vlm" | "manual";
   readonly status: "auto_use" | "use_with_warning" | "review_required";
   readonly page: number;
   readonly bbox?: BoundingBox | undefined;
+  /** Why a person has to look at the value, in the fixed words of the document reader. */
+  readonly doubts: readonly string[];
+  /** What the value probably is. It is for a person to confirm and is never used by itself. */
+  readonly suggestion: string | null;
+  /** The last complete decision of a person. */
+  readonly review?: ExtractedFieldReview | undefined;
+  /** Kept from the first decision on, also when that decision was not complete. */
+  readonly machine_reading?: MachineReading | undefined;
 }
+
+// A value with such a name points to a taxpayer or an account, so no machine reading is enough.
+const IDENTITY_FIELD_NAMES: ReadonlySet<string> = new Set(["tin", "account_number"]);
 
 /**
  * Build the visual state for the Staff Document Inspection Viewer (`DocumentInspectionViewer.tsx`),
- * including page clamping, zoom scaling, and whether all `review_required` fields have been resolved.
+ * including page clamping, zoom scaling, and whether the review can be completed: no field is
+ * `review_required`, and a person has decided about each value that carries identity.
  */
 export function buildStaffDocumentInspectionViewerState(params: {
   readonly documentName: string;
@@ -42,6 +66,9 @@ export function buildStaffDocumentInspectionViewerState(params: {
   const clampedZoom = Math.max(50, Math.min(200, params.zoomLevel));
   const pageFields = params.fields.filter((f) => f.page === clampedPage);
   const reviewRequiredCount = params.fields.filter((f) => f.status === "review_required").length;
+  const isIdentityUndecided = params.fields.some(
+    (f) => IDENTITY_FIELD_NAMES.has(f.name.trim().toLowerCase()) && !f.review,
+  );
   const autoUseCount = params.fields.filter((f) => f.status === "auto_use").length;
 
   return {
@@ -55,30 +82,53 @@ export function buildStaffDocumentInspectionViewerState(params: {
     pageFields,
     reviewRequiredCount,
     autoUseCount,
-    canCompleteDocumentReview: reviewRequiredCount === 0,
+    canCompleteDocumentReview: reviewRequiredCount === 0 && !isIdentityUndecided,
   };
 }
 
 const BIDI_CONTROL_RE = /[\u202A-\u202E\u2066-\u2069\u200E\u200F\u061C]/g;
 
+const withoutBidiControls = (text: string) => text.replace(BIDI_CONTROL_RE, "").trim();
+
 /**
- * Resolve an officer's HITL decision (`confirm_extracted` or `override_value`) on a flagged OCR field,
- * stripping Unicode BiDi control characters and requiring a non-empty value when overriding.
+ * Apply an officer's decision (`confirm_extracted` or `override_value`) to a field that was read from
+ * a document. Unicode BiDi control characters are removed from the value.
+ *
+ * The result says who decided and when, and keeps what the machine had read. Without a reviewer, a
+ * valid time and a value there is no decision. The field then has the value of the machine again, also
+ * after an earlier decision, and it needs a review.
  */
 export function resolveExtractedFieldReview(
   field: ExtractedDocumentField,
-  decision: "confirm_extracted" | "override_value",
-  correctedValue?: string,
+  decision: ExtractedFieldDecision,
+  by: { readonly reviewerRef: string; readonly decidedAt: Date },
+  correctedValue = "",
 ): ExtractedDocumentField {
-  const cleanOverride = correctedValue ? correctedValue.replace(BIDI_CONTROL_RE, "").trim() : "";
-  const isValidOverride = decision === "override_value" && cleanOverride.length > 0;
-  const nextVal = isValidOverride ? cleanOverride : field.value.replace(BIDI_CONTROL_RE, "").trim();
+  const { review: _, ...undecided } = field;
+  const machine = field.machine_reading ?? {
+    value: field.value,
+    source: field.source,
+    status: field.status,
+  };
+  const isOverride = decision === "override_value";
+  const value = withoutBidiControls(isOverride ? correctedValue : machine.value);
+  const reviewerRef = withoutBidiControls(by.reviewerRef);
+  if (!value || !reviewerRef || Number.isNaN(by.decidedAt.getTime())) {
+    return {
+      ...undecided,
+      ...machine,
+      value: withoutBidiControls(machine.value),
+      status: "review_required",
+      machine_reading: machine,
+    };
+  }
   return {
-    ...field,
-    value: nextVal,
-    source: isValidOverride ? "manual" : field.source,
-    status: decision === "override_value" && !isValidOverride ? "review_required" : "auto_use",
-    confidence: isValidOverride || decision === "confirm_extracted" ? 1.0 : field.confidence,
+    ...undecided,
+    value,
+    source: isOverride ? "manual" : machine.source,
+    status: "auto_use",
+    review: { decision, reviewer_ref: reviewerRef, decided_at: by.decidedAt.toISOString() },
+    machine_reading: machine,
   };
 }
 

@@ -18,6 +18,9 @@ out/
 coverage/
 playwright-report/
 test-results/
+
+# Model files of the document reader (tools/fetch_document_models.py)
+.cache/
 *.tsbuildinfo
 
 # Environment & Secrets (NEVER commit secrets or real taxpayer data)

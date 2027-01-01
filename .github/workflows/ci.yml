@@ -177,6 +177,42 @@ jobs:
       - name: Start the entrance of the production stack with a synthetic certificate and check it
         run: uv run python tools/drill_edge.py
 
+  document-reader:
+    name: Document Reader with its Models, and its Path with the Production Files
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup uv (reviewed security fix)
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.13.7"
+          checksum: "c5221ff41b7892bfc223543883600125f6a47fe845093e0f5bdff4f359196d83"
+          enable-cache: false
+
+      - name: Sync locked Python workspace
+        run: uv sync --locked
+
+      - name: Fetch the pinned models and check their digests
+        run: uv run python tools/fetch_document_models.py "${RUNNER_TEMP}/models"
+
+      - name: Run the tests of the reader with the real models
+        run: |
+          SSRA_DOCUMENT_MODELS_DIR="${RUNNER_TEMP}/models" PYTHONPATH=libs/ssra_documents/src \
+            uv run --no-project --python 3.14 \
+            --with-requirements services/document-reader/requirements.txt \
+            --with pydantic==2.14.4 --with pytest==9.2.0 \
+            pytest services/document-reader/tests -q -p no:cacheprovider
+
+      - name: Start reader, gateway and core API with the production files and check them
+        run: uv run python tools/drill_documents.py "${RUNNER_TEMP}/models"
+
   sast-dast:
     name: Polyglot AST/Agentic SAST, Live ASGI DAST & SARIF v2.1.0 Gate
     runs-on: ubuntu-24.04

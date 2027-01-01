@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import tomllib
 from pathlib import Path
 from typing import Any
@@ -61,6 +62,32 @@ def build_sbom() -> dict[str, Any]:
                     }
                 )
 
+    # The model services have packages of their own, which are not in uv.lock.
+    used_by: dict[tuple[str, str], list[str]] = {}
+    for lock_file in sorted((ROOT / "services").glob("*/requirements.txt")):
+        pins = re.findall(
+            r"^([a-z0-9][a-z0-9._-]*)==([^\s;\\]+)",
+            lock_file.read_text(encoding="utf-8"),
+            re.MULTILINE,
+        )
+        for pin in pins:
+            used_by.setdefault(pin, []).append(lock_file.parent.name)
+    listed = {component["purl"] for component in components}
+    for (name, ver), service_names in sorted(used_by.items()):
+        purl = f"pkg:pypi/{name}@{ver}"
+        if purl not in listed:
+            components.append(
+                {
+                    "type": "library",
+                    "name": name,
+                    "version": ver,
+                    "purl": purl,
+                    "properties": [
+                        {"name": "ssra:dependency:scope", "value": ", ".join(service_names)}
+                    ],
+                }
+            )
+
     for name, ver in sorted(js_data.get("devDependencies", {}).items()):
         components.append(
             {
@@ -68,6 +95,31 @@ def build_sbom() -> dict[str, Any]:
                 "name": name,
                 "version": str(ver),
                 "purl": f"pkg:npm/{name}@{ver}",
+            }
+        )
+
+    # The models that read documents (ADR-058). The reader starts with exactly these files.
+    document_models = json.loads(
+        (ROOT / "libs/ssra_documents/src/ssra_documents/models.lock.json").read_text(
+            encoding="utf-8"
+        )
+    )["models"]
+    for role, model in sorted(document_models.items()):
+        components.append(
+            {
+                "type": "machine-learning-model",
+                "name": model["repository"],
+                "version": model["revision"],
+                "purl": f"pkg:huggingface/{model['repository']}@{model['revision']}",
+                "modelCard": {
+                    "modelParameters": {
+                        "approach": {"type": "supervised"},
+                        "task": f"document_reading_{role}",
+                        "architectureFamily": "onnxruntime",
+                    }
+                },
+                "licenses": [{"license": {"id": model["license"]}}],
+                "hashes": [{"alg": "SHA-256", "content": model["files"]["inference.onnx"]}],
             }
         )
 

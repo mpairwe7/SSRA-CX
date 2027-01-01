@@ -52,6 +52,11 @@ tasks:
       - uv run python tools/drill_production_data.py {{.CLI_ARGS}}
       - uv run python tools/drill_edge.py
 
+  documents:drill:
+    desc: Start the reading of documents with the production files, check it and remove everything. Usage, task documents:drill -- FOLDER_OF_THE_MODELS (needs Docker or Podman)
+    cmds:
+      - uv run python tools/drill_documents.py {{.CLI_ARGS}}
+
   lint:
     desc: Run Ruff, basedpyright (strict), import-linter, JSON Schema validation, SAST/DAST/CI-model verification, gitleaks, Biome, and TypeScript tsc
     preconditions:
@@ -101,7 +106,18 @@ tasks:
       # This runs all Python tests, and fails if one fails or too little of the code ran.
       # Do not inherit a shared or mounted TMPDIR: pytest requires an owner-safe local root.
       - PYTEST_DEBUG_TEMPROOT=/tmp uv run python tools/check_coverage_gate.py
+      - task: test:documents
       - corepack pnpm run test
+
+  test:documents:
+    desc: Run the tests of the document reader, which has locked packages of its own (ADR-058)
+    cmds:
+      # With SSRA_DOCUMENT_MODELS_DIR set, the tests with the real models run too.
+      - >-
+        PYTHONPATH=libs/ssra_documents/src uv run --no-project --python 3.14
+        --with-requirements services/document-reader/requirements.txt
+        --with pydantic==2.14.4 --with pytest==9.2.0
+        pytest services/document-reader/tests -q -p no:cacheprovider
 
   test:browser:
     desc: Run the rendered-browser (Playwright) test suite

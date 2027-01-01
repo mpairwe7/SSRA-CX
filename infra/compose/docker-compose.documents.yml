@@ -1,0 +1,108 @@
+# Reading of documents on SSRA's own computers (ADR-058). Off unless this file is added:
+#
+#   podman compose -f docker-compose.yml -f docker-compose.documents.yml up -d
+#
+# In production, docker-compose.documents.prod.yml follows as the last file. Production also needs
+# SSRA's approval and a malware scanner first (OQ-017, docs/runbooks/document-reading.md).
+# The reader stands on a network of its own with the gateway only, and has no way out. The core API
+# reaches the gateway here with a token that opens the document route and nothing else.
+
+services:
+  document-reader:
+    build:
+      context: ../..
+      dockerfile: services/document-reader/Dockerfile
+    init: true
+    user: "10001:10001"
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=16m
+    security_opt:
+      - no-new-privileges:true
+      - seccomp:../policies/seccomp-sovereign-default.json
+    cap_drop:
+      - ALL
+    pids_limit: 128
+    restart: on-failure:5
+    environment:
+      SSRA_RUNTIME_MODE: reference
+      SSRA_DOCUMENT_READER_TOKEN_FILE: /run/secrets/document_reader_token
+      SSRA_DOCUMENT_READER_THREADS: ${SSRA_DOCUMENT_READER_THREADS:-2}
+    secrets:
+      - document_reader_token
+    volumes:
+      # Filled by `python tools/fetch_document_models.py DIR`. The reader checks every file.
+      - ${SSRA_DOCUMENT_MODELS_HOST_DIR:-../../.cache/document-models}:/models:ro
+    healthcheck:
+      test: ["CMD", "/opt/venv/bin/python", "/srv/link.py", "health"]
+      interval: 15s
+      timeout: 5s
+      start_period: 30s
+      retries: 3
+    expose:
+      - "8004"
+    networks:
+      - reader_net
+    deploy:
+      resources:
+        limits:
+          cpus: "2.0"
+          memory: 3G
+          pids: 128
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  agentgateway:
+    environment:
+      SSRA_DOCUMENT_READER_URL: ${SSRA_DOCUMENT_READER_URL:-http://document-reader:8004}
+      SSRA_DOCUMENT_READER_TOKEN_FILE: /run/secrets/document_reader_token
+      SSRA_DOCUMENT_GATEWAY_TOKEN_FILE: /run/secrets/document_gateway_token
+      SSRA_DOCUMENT_PAGES_PER_DAY: ${SSRA_DOCUMENT_PAGES_PER_DAY:-}
+      SSRA_DOCUMENT_CONCURRENCY: ${SSRA_DOCUMENT_CONCURRENCY:-}
+      SSRA_DOCUMENT_TIMEOUT_SECONDS: ${SSRA_DOCUMENT_TIMEOUT_SECONDS:-}
+    secrets:
+      - document_reader_token
+      - document_gateway_token
+    expose:
+      - "8090"
+    networks:
+      - documents_net
+      - reader_net
+
+  api:
+    environment:
+      SSRA_DOCUMENT_READING: ${SSRA_DOCUMENT_READING:-off}
+      SSRA_DOCUMENT_READING_APPROVAL: ${SSRA_DOCUMENT_READING_APPROVAL:-}
+      SSRA_DOCUMENT_GATEWAY_URL: ${SSRA_DOCUMENT_GATEWAY_URL:-http://agentgateway:8090}
+      SSRA_DOCUMENT_GATEWAY_TOKEN_FILE: /run/secrets/document_gateway_token
+      SSRA_DOCUMENT_SCANNER_ADDRESS: ${SSRA_DOCUMENT_SCANNER_ADDRESS:-}
+      SSRA_DOCUMENT_SCANNER_MAX_AGE_DAYS: ${SSRA_DOCUMENT_SCANNER_MAX_AGE_DAYS:-}
+      SSRA_DOCUMENT_MAX_PAGES: ${SSRA_DOCUMENT_MAX_PAGES:-}
+      SSRA_DOCUMENT_TIMEOUT_SECONDS: ${SSRA_DOCUMENT_TIMEOUT_SECONDS:-}
+    secrets:
+      - document_gateway_token
+    networks:
+      documents_net: {}
+
+networks:
+  # The core API and the gateway. An operator's malware scanner joins it too.
+  documents_net:
+    driver: bridge
+    internal: true
+    driver_opts:
+      com.docker.network.bridge.name: br-documents
+  # The gateway and the document reader, nobody else.
+  reader_net:
+    driver: bridge
+    internal: true
+    driver_opts:
+      com.docker.network.bridge.name: br-reader
+
+secrets:
+  document_reader_token:
+    file: ${SSRA_DOCUMENT_READER_TOKEN_FILE:-/run/ssra-secrets/document_reader_token}
+  document_gateway_token:
+    file: ${SSRA_DOCUMENT_GATEWAY_TOKEN_FILE:-/run/ssra-secrets/document_gateway_token}

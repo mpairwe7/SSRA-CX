@@ -354,6 +354,7 @@ def verify_ci_security_policy(repo_root: Path) -> None:
         "workflow-security": {"actions": "read", "contents": "read"},
         "trivy-security": {"contents": "read"},
         "production-data": {"contents": "read"},
+        "document-reader": {"contents": "read"},
         "sast-dast": {"contents": "read"},
         "frontend-security": {"contents": "read"},
     }
@@ -376,7 +377,13 @@ def verify_ci_security_policy(repo_root: Path) -> None:
             "declaring a second action version"
         )
 
-    for uv_job_name in ("verify", "production-data", "sast-dast", "frontend-security"):
+    for uv_job_name in (
+        "verify",
+        "production-data",
+        "document-reader",
+        "sast-dast",
+        "frontend-security",
+    ):
         uv_job_steps = _workflow_steps(jobs[uv_job_name], ci_path, uv_job_name)
         uv_step = _find_step_with_uses(
             uv_job_steps,
@@ -522,6 +529,19 @@ def verify_change_agents(repo_root: Path) -> None:
     assert (repo_root / ".claude" / skill).resolve() == (repo_root / ".agents" / skill).resolve(
         strict=True
     ), f".claude/{skill} must link to .agents/{skill}, because Claude Code reads only .claude"
+
+
+def verify_no_onnxruntime_telemetry(repo_root: Path) -> None:
+    """The official ONNX Runtime builds report their use to Microsoft unless an image says no."""
+    for dockerfile in sorted([repo_root / "Dockerfile", *repo_root.glob("services/*/Dockerfile")]):
+        text = dockerfile.read_text(encoding="utf-8")
+        locks = re.findall(r"services/[\w./-]*requirements\.txt", text)
+        if any(
+            "\nonnxruntime==" in (repo_root / lock).read_text(encoding="utf-8") for lock in locks
+        ):
+            assert re.search(r"^(?:ENV| {4})\s*ORT_DISABLE_TELEMETRY=1 \\$", text, re.MULTILINE), (
+                f"{dockerfile.relative_to(repo_root)} must set ORT_DISABLE_TELEMETRY=1"
+            )
 
 
 def verify_keycloak_prod_entrypoint(entrypoint: object, tmpfs: object) -> None:
@@ -704,6 +724,15 @@ def verify_edge_routes(conf_text: str) -> None:
     assert _edge_location_for(locations, "/api/chat/stream").values("proxy_buffering") == ["off"], (
         "infra/edge/nginx.conf: /api/chat/stream must not be buffered"
     )
+    documents = _edge_location_for(locations, "/api/documents/check")
+    assert documents.values("client_max_body_size") == ["11m"] and {
+        "ssra_conn_per_ip 40",
+        "ssra_documents_per_visitor 1",
+        "ssra_documents 16",
+    } <= set(documents.values("limit_conn")), (
+        "infra/edge/nginx.conf: /api/documents/check must take a document and limit how many are"
+        " under way, or they fill the memory of the entrance"
+    )
     # The web server reads //host/api/turns as /api/turns, but nginx looks for a location for
     # /host/api/turns, which has no turn limit.
     assert _EdgeDirective(("if", "($request_uri", "~", "^//)"), ("return", "400")) in directives, (
@@ -749,7 +778,17 @@ _LISTENERS = "infra/security/listeners.yaml"
 # The only port that may be open to other computers.
 _EDGE_TLS = ("docker-compose.prod.yml", "edge-gateway 8443")
 # The stacks that have tiers, as the files that Compose joins.
-_TIERED_STACKS = (("docker-compose.yml",), ("docker-compose.yml", "docker-compose.prod.yml"))
+_TIERED_STACKS = (
+    ("docker-compose.yml",),
+    ("docker-compose.yml", "docker-compose.documents.yml"),
+    ("docker-compose.yml", "docker-compose.prod.yml"),
+    (
+        "docker-compose.yml",
+        "docker-compose.prod.yml",
+        "docker-compose.documents.yml",
+        "docker-compose.documents.prod.yml",
+    ),
+)
 
 
 def _open_ports(name: str, service: dict[str, Any]) -> dict[str, set[str]]:
@@ -809,7 +848,7 @@ def verify_tiers(listed: dict[str, Any], files: dict[str, Any], firewall: str) -
         places: dict[str, set[str]] = {}
         reasons: set[tuple[str, str]] = set()
         for file in stack:
-            for network, settings in files[file]["networks"].items():
+            for network, settings in files[file].get("networks", {}).items():
                 networks[network] = networks.get(network, {}) | (settings or {})
             for name, service in files[file]["services"].items():
                 places.setdefault(name, set()).update(service.get("networks", []))
@@ -891,6 +930,7 @@ def main() -> None:
     verify_ci_security_policy(ROOT)
     verify_dependabot_policy(ROOT)
     verify_change_agents(ROOT)
+    verify_no_onnxruntime_telemetry(ROOT)
 
     # 2. Verify pnpm's 7-day cooldown, provenance downgrade protection, and build-script deny-list.
     pnpm_ws = yaml.safe_load((ROOT / "pnpm-workspace.yaml").read_text(encoding="utf-8"))
@@ -1379,6 +1419,7 @@ def main() -> None:
         "apps/console/Dockerfile",
         "services/llm-sunflower/Dockerfile",
         "services/tts-orpheus/Dockerfile",
+        "services/document-reader/Dockerfile",
     ):
         df_txt = (ROOT / df_rel).read_text(encoding="utf-8")
         assert "USER 10001:10001" in df_txt, (

@@ -35,6 +35,7 @@ from ssra_core import (
 
 MAX_REQUEST_BODY_BYTES = 1_048_576
 MAX_IDEMPOTENCY_ENTRIES = 2048
+DOCUMENT_CHECK_PATH = "/v1/documents/check"
 _VALID_HOST_RE = re.compile(r"^[A-Za-z0-9.\[\]:-]+$")
 
 SECURITY_HEADERS: dict[str, str] = {
@@ -175,7 +176,12 @@ def install_api_conventions_middleware(app: FastAPI) -> None:
                 if raw_path.startswith("/v1/telemetry/")
                 else MAX_REQUEST_BODY_BYTES
             )
-            bounded_body = await _read_bounded_request_body(request, route_max_bytes)
+            # The document check reads its own body, up to its own limit (ADR-058).
+            bounded_body = (
+                b""
+                if raw_path == DOCUMENT_CHECK_PATH
+                else await _read_bounded_request_body(request, route_max_bytes)
+            )
             if bounded_body is None:
                 metrics.inc(
                     "http_requests_total",

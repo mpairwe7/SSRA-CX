@@ -314,3 +314,24 @@ groups:
           summary: "Staged Qdrant rebuild failed before promotion"
           description: "The serving alias is unchanged; inspect the candidate build and rerun safely."
           runbook_url: "https://github.com/mpairwe7/SSRA-CX/blob/main/docs/runbooks/README.md#3-reference-knowledge-release-state-machine"
+
+      - alert: SsraDocumentReaderFailing
+        expr: sum(increase(ssra_document_readings_total{result="failed"}[15m])) >= 3
+        for: 5m
+        labels:
+          severity: warning
+          team: ml
+        annotations:
+          summary: "The document reader gives no usable readings"
+          description: "At least 3 documents in 15 minutes ended without a reading, and not because of the documents."
+          runbook_url: "https://github.com/mpairwe7/SSRA-CX/blob/main/docs/runbooks/document-reading.md#when-something-is-wrong"
+
+      - alert: SsraDocumentPagesUsedUp
+        expr: sum(increase(ssra_document_readings_total{result="over_budget"}[15m])) > 0
+        labels:
+          severity: warning
+          team: security
+        annotations:
+          summary: "Too few pages are left today for a document"
+          description: "A document was refused because it may need more pages than are left. Shorter ones may still pass. The count starts again at midnight in Juba. Find out whether one sender used the pages."
+          runbook_url: "https://github.com/mpairwe7/SSRA-CX/blob/main/docs/runbooks/document-reading.md#when-something-is-wrong"

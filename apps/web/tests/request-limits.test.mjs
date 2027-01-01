@@ -124,6 +124,26 @@ test("deletions have 8 slots of their own, whoever the client is", () => {
   assert.ok(limiter.takeSlot(request("10.0.0.2"), "forget"));
 });
 
+test("documents have 3 tokens, 3 more each minute, and 2 slots for all visitors", () => {
+  const { clock, limiter } = setup();
+  const visitor = () => request("10.0.0.1");
+  assert.equal(passed(limiter, 10, visitor, "documents"), 3);
+  assert.equal(limiter.retryAfter(visitor(), "documents"), 20);
+  clock.ms += 20_000;
+  assert.equal(passed(limiter, 10, visitor, "documents"), 1);
+
+  const set = setup({ SSRA_LIMIT_DOCUMENTS_BURST: "5", SSRA_LIMIT_DOCUMENTS_PER_MINUTE: "60" });
+  assert.equal(passed(set.limiter, 10, visitor, "documents"), 5);
+  assert.equal(set.limiter.retryAfter(visitor(), "documents"), 1);
+
+  const release = limiter.takeSlot(request("10.0.0.1"), "documents");
+  assert.ok(limiter.takeSlot(request("10.0.0.2"), "documents"));
+  assert.equal(limiter.takeSlot(request("10.0.0.3"), "documents"), null);
+  assert.ok(limiter.takeSlot(request("10.0.0.3")), "documents take no slot from turns");
+  release();
+  assert.ok(limiter.takeSlot(request("10.0.0.3"), "documents"));
+});
+
 test("the trusted hop counts from the right of X-Forwarded-For", () => {
   const env = { SSRA_LIMIT_TURNS_BURST: "1", SSRA_TRUSTED_PROXY_HOPS: "1" };
   const { limiter, lines } = setup(env);

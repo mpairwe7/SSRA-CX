@@ -42,7 +42,16 @@
 - **Data sent when on:** one anonymous question without a long number, and published corpus text. Names are masked where the question introduces them, which finds about half ([ADR-043](../adr/0043-deleting-conversations-and-masking-names.md)).
 - **Known limits (vendor documents, 2026-12-31):** weak on numbers, counting and dates; text in the input can sway the answer; no stated language coverage. It is therefore never asked for a figure and is limited to English.
 
-### 1.6 Model/UI deployment boundary
+### 1.6 Model Card 6: Document Reader (five ONNX models of PaddleOCR) — off by default
+
+- **Role:** Finds the lines of a page, turns the page upright and reads Latin and Arabic print ([ADR-058](../adr/0058-documents-read-on-our-own-computers.md)). A second model reads each line of Latin print in which the first one found a digit. A line in Arabic print has one reading, and a number that was read from its picture is always doubted.
+- **Models:** `PP-OCRv6_small_det`, `PP-LCNet_x1_0_doc_ori`, `PP-OCRv6_small_rec`, `arabic_PP-OCRv5_mobile_rec` and `en_PP-OCRv5_mobile_rec`, 52 MB together, Apache-2.0, made by Baidu. Revisions, sizes and SHA-256 are in `libs/ssra_documents/src/ssra_documents/models.lock.json`.
+- **Hosting:** `services/document-reader` on our own computers, on the processor, without a way out of its network. The image has no weights. Production needs SSRA's approval (OQ-012, OQ-017, OQ-018).
+- **Use:** To help a person see what a paper says. Not for a decision, a proof or a tax figure. No value is ever `auto_use`.
+- **Results:** [How well documents are read](./document-reading-evaluation.md).
+- **Known limits:** Print only, no handwriting. English, Arabic and Juba Arabic. It misreads `ɛ`, `ɔ`, `ɣ` and `ŋ` with high confidence (OQ-028), and the Arabic digit `٥` (5) as 0, so each number that was read from the picture of a document with Arabic text is doubted.
+
+### 1.7 Model/UI deployment boundary
 - The October 2026 frontend audit did not change model weights, prompts, retrieval, or output-guard behavior. UI status labels and local role selections are not model evidence or authorization.
 - The staff console remains a non-operational preview until OQ-014 is approved. Do not interpret browser-rendered case examples, historical sample metrics, or local preview personas as real taxpayer records, current service state, or authenticated roles.
 - Public chat fallback text does not claim a KnowledgeSnapshot citation while offline. A response can claim source support only when the runtime supplies the approved citation metadata.

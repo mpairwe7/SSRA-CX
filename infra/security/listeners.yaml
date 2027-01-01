@@ -133,6 +133,20 @@ docker-compose.prod.yml:
       from: {ai_net: [agentgateway]}
       why: The text model on a graphics card, in the profile `vllm-fp8` only.
 
+# It only changes settings of the services in docker-compose.documents.yml.
+docker-compose.documents.prod.yml: {}
+
+# Added by the overlay for reading documents (ADR-058), for local use and for production.
+docker-compose.documents.yml:
+  document-reader:
+    "8004":
+      from: {reader_net: [agentgateway]}
+      why: Uploaded documents. Nobody but the gateway shares this network.
+  agentgateway:
+    "8090":
+      from: {documents_net: [api]}
+      why: The document route, for the core API, with a token that opens nothing else.
+
 # The stack for developers with graphics cards. It has one network and no tiers.
 docker-compose.gpu.yml:
   ssra-sunflower-llm:

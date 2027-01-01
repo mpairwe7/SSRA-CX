@@ -306,7 +306,8 @@ def test_a_relative_path_starts_where_compose_starts(
     assert _check(path, "production") == 1
 
     compose = tool.COMPOSE
-    for name in ("docker-compose.yml", "docker-compose.prod.yml"):
+    for kind in ("", ".prod", ".documents", ".documents.prod"):
+        name = f"docker-compose{kind}.yml"
         (tmp_path / name).write_text((compose / name).read_text(encoding="utf-8"), encoding="utf-8")
     monkeypatch.setattr(tool, "COMPOSE", tmp_path)
     monkeypatch.chdir("/")
@@ -538,3 +539,43 @@ def test_an_authority_without_its_root_is_a_fault(
         file.write_bytes(content)
         assert _check(path, "production") == faults
     assert "SSRA_PKI_DIR: postgres/ca.crt has to hold" in capsys.readouterr().out
+
+
+def test_reading_documents_in_production_needs_its_approval_scanner_and_keys(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    path = _finished_production_file(tmp_path, SSRA_DOCUMENT_READING="on")
+    capsys.readouterr()
+    assert _check(path, "production") == 1
+    shown = capsys.readouterr().out
+    missing = ("READING_APPROVAL", "SCANNER_ADDRESS", "GATEWAY_TOKEN_FILE", "READER_TOKEN_FILE")
+    for name in missing:
+        assert f"SSRA_DOCUMENT_{name}: is missing" in shown
+    assert "SSRA_DOCUMENT_GATEWAY_URL" not in shown
+
+    key = tmp_path / "document_key"
+    key.write_text(MARKER, encoding="utf-8")
+    values = {
+        "SSRA_DOCUMENT_READING_APPROVAL": "SSRA/ICT/synthetic/1",
+        "SSRA_DOCUMENT_SCANNER_ADDRESS": "clamd:3310",
+        "SSRA_DOCUMENT_GATEWAY_TOKEN_FILE": str(key),
+        "SSRA_DOCUMENT_READER_TOKEN_FILE": str(key),
+    }
+    with path.open("a", encoding="utf-8") as file:
+        file.write("".join(f"{name}={value}\n" for name, value in values.items()))
+    # Every value is right, and it still waits for SSRA.
+    assert _check(path, "production") == 1
+    shown = capsys.readouterr().out
+    assert "WRONG" not in shown
+    assert "SSRA_DOCUMENT_READING: waits for OQ-017" in shown
+    assert MARKER not in shown
+
+    with path.open("a", encoding="utf-8") as file:
+        file.write("SSRA_DOCUMENT_GATEWAY_URL=http://agentgateway:8090\n")
+        file.write("SSRA_DOCUMENT_READER_URL=http://document-reader:8004\n")
+        file.write("SSRA_DOCUMENT_READING_APPROVAL=pending\n")
+    assert _check(path, "production") == 1
+    shown = capsys.readouterr().out
+    for name in ("GATEWAY", "READER"):
+        assert f"SSRA_DOCUMENT_{name}_URL: has to start with https://" in shown
+    assert "SSRA_DOCUMENT_READING_APPROVAL: has to be the reference of a paper" in shown

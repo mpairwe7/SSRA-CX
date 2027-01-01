@@ -7,7 +7,7 @@
  * for the South Sudan Revenue Authority (SSRA / NRA) under OQ-017 governance:
  * - `sanitizeAttachmentFilename`: strips path segments, NULs, and BiDi override characters (`U+202A..U+202E`).
  * - `detectAttachmentKind`: extension-authoritative classification blocking `.xlsm`/`.docm`/`.pptm` macros and legacy `.xls`.
- * - `inspectPdfBytesClientPreflight`: ISO 32000-1 `%PDF-` header check + active content (`/JavaScript`, `/Launch`, `/EmbeddedFiles`, `/XFA`) & `/Encrypt` detection.
+ * - `inspectPdfBytesClientPreflight`: ISO 32000-1 `%PDF-` header check + active content (`/JavaScript`, `/Launch`, `/EmbeddedFiles`, `/XFA`) & `/Encrypt` detection in the whole file.
  * - `scrubDocumentTextForIndirectInjection`: strips BiDi/zero-width controls, scrubs indirect prompt injection (`ASI01`), and masks raw TINs/`+211` phones.
  * - `buildDocumentInspectionModalView` & `buildTruthfulAttachmentReportText`: truthful `OQ-017` unavailable state for server OCR/malware scanning alongside verified client preflight metadata.
  */
@@ -36,9 +36,17 @@ function stripControlChars(input: string, allowNewlines = false): string {
   }
   return out.replace(BIDI_AND_ZERO_WIDTH_RE, "");
 }
-const DANGEROUS_PDF_TOKEN_RE =
-  /\/(?:JavaScript|JS|Launch|SubmitForm|ImportData|GoToR|RichMedia|EmbeddedFiles|XFA)\b/g;
-const PDF_ENCRYPT_TOKEN_RE = /\/Encrypt\b/;
+const PDF_SCAN_CHUNK_BYTES = 1024 * 1024;
+// Longer than the longest name below with each letter written as `#xx`, and the characters around it.
+const PDF_SCAN_OVERLAP_BYTES = 64;
+const PDF_NAME_ESCAPE_RE = /#([0-9A-Fa-f]{2})/g;
+const PDF_NAME_RE =
+  /\/(?:JavaScript|Launch|SubmitForm|ImportData|GoToR|RichMedia|EmbeddedFiles|XFA|Encrypt)\b/g;
+// Three bytes are so short that the pictures of a large scan hold them by chance. So `/JS` counts only
+// after text, and before a place where its value can start. A JavaScript action also names
+// `/JavaScript`, which is found everywhere.
+const PDF_SHORT_NAME_RE = /\/JS[\0\t\n\f\r (<%]/g;
+const FOUR_TEXT_CHARACTERS_RE = /^[\t\n\f\r -~]{4}$/;
 const INDIRECT_INJECTION_RE =
   /(?:ignore[ \t]{1,8}(?:all[ \t]{1,8})?(?:previous|prior)[ \t]{1,8}instructions|system[ \t]{1,8}prompt[ \t]{0,4}:|<\|im_start\|>|<\|endoftext\|>|<\/?untrusted_)/gi;
 const RAW_TIN_RE = /\b(\d{6})(\d{4})\b/g;
@@ -168,8 +176,32 @@ export function detectAttachmentKind(filename: string, contentType = ""): Attach
   };
 }
 
+/** Return the names of active content and encryption that stand anywhere in the file. */
+function findPdfNames(bytes: Uint8Array): Set<string> {
+  const decoder = new TextDecoder("latin1");
+  const found = new Set<string>();
+  for (let start = 0; start < bytes.byteLength; start += PDF_SCAN_CHUNK_BYTES) {
+    const end = start + PDF_SCAN_CHUNK_BYTES + PDF_SCAN_OVERLAP_BYTES;
+    const text = decoder
+      .decode(bytes.subarray(start, end))
+      .replace(PDF_NAME_ESCAPE_RE, (_, hex) => String.fromCharCode(Number.parseInt(hex, 16)));
+    // A name at the cut may go on, as in `/Encrypted`, or end in half an escape. It stands in the next
+    // part as a whole.
+    const known = end < bytes.byteLength ? text.length - 3 : text.length;
+    for (const { 0: name, index } of text.matchAll(PDF_NAME_RE)) {
+      if (index + name.length <= known) found.add(name);
+    }
+    for (const { index } of text.matchAll(PDF_SHORT_NAME_RE)) {
+      if (FOUR_TEXT_CHARACTERS_RE.test(text.slice(Math.max(0, index - 4), index))) found.add("/JS");
+    }
+  }
+  return found;
+}
+
 /**
  * Perform structural PDF byte preflight (ISO 32000-1 `%PDF-` magic header, encryption, and active-content tokens).
+ * A file that passes has the right format. That does not show that it is harmless: names inside
+ * compressed parts are not seen.
  */
 export function inspectPdfBytesClientPreflight(bytes: Uint8Array): PdfPreflightResult {
   if (!bytes || bytes.byteLength === 0) {
@@ -203,20 +235,14 @@ export function inspectPdfBytesClientPreflight(bytes: Uint8Array): PdfPreflightR
     };
   }
 
-  const scanSlice = bytes.subarray(0, Math.min(bytes.byteLength, 512 * 1024));
-  const latin1 = new TextDecoder("latin1").decode(scanSlice);
+  const names = findPdfNames(bytes);
+  const encrypted = names.delete("/Encrypt");
   const findings: string[] = [];
-  const encrypted = PDF_ENCRYPT_TOKEN_RE.test(latin1);
   if (encrypted) {
     findings.push("Encrypted or password-protected PDF documents are not accepted.");
   }
-  const seenTokens = new Set<string>();
-  for (const match of latin1.matchAll(DANGEROUS_PDF_TOKEN_RE)) {
-    const tok = match[0];
-    if (tok && !seenTokens.has(tok)) {
-      seenTokens.add(tok);
-      findings.push(`PDF contains active or embedded content (${tok}).`);
-    }
+  for (const name of names) {
+    findings.push(`PDF contains active or embedded content (${name}).`);
   }
   return {
     ok: findings.length === 0,
@@ -486,7 +512,7 @@ export function buildTruthfulAttachmentReportText(input: {
   const sizeLabel = formatFileSize(input.sizeBytes);
   const findings = input.preflightFindings?.length
     ? input.preflightFindings.map((f, i) => `  ${i + 1}. ${f}`).join("\n")
-    : "  None (client-side extension and header preflight passed).";
+    : "  None (client-side extension and header preflight passed; this is a format check only).";
   return [
     "========================================================================",
     "SOUTH SUDAN REVENUE AUTHORITY (SSRA) — ATTACHMENT PREFLIGHT RECEIPT",

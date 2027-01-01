@@ -70,7 +70,7 @@ ADD --checksum=sha256:c055656c559c5d17055a87d5c7ec544326b8852d372f171ce27c52945d
     /tmp/decoder_model_merged.onnx
 COPY services/tts-speecht5/quantize_decoder.py /tmp/quantize_decoder.py
 RUN mkdir /out && \
-    python -I /tmp/quantize_decoder.py /tmp/decoder_model_merged.onnx /out/decoder_model_merged_blockwise_int8.onnx && \
+    ORT_DISABLE_TELEMETRY=1 python -I /tmp/quantize_decoder.py /tmp/decoder_model_merged.onnx /out/decoder_model_merged_blockwise_int8.onnx && \
     echo "6f4967294a9926e68bf5c70efc75186793f48f74ee16df277b6bca31b2bd99a0  /out/decoder_model_merged_blockwise_int8.onnx" | sha256sum -c -
 
 FROM scratch AS speecht5_model
@@ -181,8 +181,9 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     HF_HUB_CACHE=/opt/models/hub \
     HF_HOME=/tmp/hf_home \
     HF_HUB_DISABLE_TELEMETRY=1 \
+    ORT_DISABLE_TELEMETRY=1 \
     MALLOC_ARENA_MAX=2 \
-    PYTHONPATH="/app/libs/ssra_core/src:/app/libs/ssra_security/src:/app/libs/ssra_rules/src:/app/libs/ssra_llm/src:/app/libs/ssra_mcp/src:/app/libs/ssra_adapters/src:/app/libs/ssra_testing/src:/app/mcp-servers/knowledge/src:/app/mcp-servers/tax-facts/src:/app/mcp-servers/official-channels/src:/app/mcp-servers/taxpayer/src:/app/mcp-servers/ledger/src:/app/mcp-servers/payments-info/src:/app/mcp-servers/tcc/src:/app/mcp-servers/customs/src:/app/mcp-servers/cases/src:/app/mcp-servers/appointments/src:/app/mcp-servers/notifications/src:/app/services/api/src:/app/services/agent-runtime/src:/app/services/channel-gateway/src:/app/services/voice/src:/app/services/workers/src"
+    PYTHONPATH="/app/libs/ssra_core/src:/app/libs/ssra_documents/src:/app/libs/ssra_security/src:/app/libs/ssra_rules/src:/app/libs/ssra_llm/src:/app/libs/ssra_mcp/src:/app/libs/ssra_adapters/src:/app/libs/ssra_testing/src:/app/mcp-servers/knowledge/src:/app/mcp-servers/tax-facts/src:/app/mcp-servers/official-channels/src:/app/mcp-servers/taxpayer/src:/app/mcp-servers/ledger/src:/app/mcp-servers/payments-info/src:/app/mcp-servers/tcc/src:/app/mcp-servers/customs/src:/app/mcp-servers/cases/src:/app/mcp-servers/appointments/src:/app/mcp-servers/notifications/src:/app/services/api/src:/app/services/agent-runtime/src:/app/services/channel-gateway/src:/app/services/voice/src:/app/services/workers/src"
 
 RUN --mount=type=cache,target=/root/.cache/pip,sharing=locked \
     node --version && \

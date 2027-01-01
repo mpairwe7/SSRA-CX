@@ -1,0 +1,61 @@
+{
+  "comment": "The only model files that the document reader starts with (ADR-058). tools/fetch_document_models.py downloads exactly these.",
+  "verified_on": "2027-01-01",
+  "models": {
+    "finder": {
+      "name": "PP-OCRv6_small_det_onnx",
+      "repository": "PaddlePaddle/PP-OCRv6_small_det_onnx",
+      "revision": "28fe5895c24fd108c19eb3e8479f4ab385fbfc62",
+      "license": "Apache-2.0",
+      "published": "2026-06-18",
+      "files": {
+        "inference.onnx": "d73e0058b7a8086bbd57f3d10b8bcd4ff95363f67e06e2762b5e814fe9c9410e",
+        "inference.yml": "193f435274bf9f0b5f71a929bbfbcf148282df7e633b34e7c373e8f44741b516"
+      }
+    },
+    "turner": {
+      "name": "PP-LCNet_x1_0_doc_ori_onnx",
+      "repository": "PaddlePaddle/PP-LCNet_x1_0_doc_ori_onnx",
+      "revision": "7330ab7039123e46af2dc03154b9969aa412c61d",
+      "license": "Apache-2.0",
+      "published": "2026-06-10",
+      "files": {
+        "inference.onnx": "af9a0a4f317ff0709ce752067807f819cb15d883f8ecad89f28df1c6ee2d9c92",
+        "inference.yml": "9e195eb729a8173588cd0e8a852c8b373aa606e79e77b4ac7d8346f5426caf26"
+      }
+    },
+    "latin": {
+      "name": "PP-OCRv6_small_rec_onnx",
+      "repository": "PaddlePaddle/PP-OCRv6_small_rec_onnx",
+      "revision": "b8f84f0b80c529de40b4fbb3544b84fa7233a513",
+      "license": "Apache-2.0",
+      "published": "2026-06-18",
+      "files": {
+        "inference.onnx": "5435fd747c9e0efe15a96d0b378d5bd157e9492ed8fd80edf08f30d02fa24634",
+        "inference.yml": "ab078671bb49f06228eadccd34f1bb501e157f7a047095ffb943ba81512c77d1"
+      }
+    },
+    "arabic": {
+      "name": "arabic_PP-OCRv5_mobile_rec_onnx",
+      "repository": "PaddlePaddle/arabic_PP-OCRv5_mobile_rec_onnx",
+      "revision": "14aaedcd75825982689ecf5cd64ab33ee083215a",
+      "license": "Apache-2.0",
+      "published": "2026-05-26",
+      "files": {
+        "inference.onnx": "799113ebf267fbe742deb99eb36e8d42c9ddc5291ceacf92add41b4d52a59110",
+        "inference.yml": "21368419e6c016c31db55d316d59e11c128e1913e6e6fe10287084710043d3a6"
+      }
+    },
+    "digits": {
+      "name": "en_PP-OCRv5_mobile_rec_onnx",
+      "repository": "PaddlePaddle/en_PP-OCRv5_mobile_rec_onnx",
+      "revision": "3fafbc3b5dcf93dd72add9f48368be8a3a2cd33b",
+      "license": "Apache-2.0",
+      "published": "2026-05-26",
+      "files": {
+        "inference.onnx": "b5f833dfc5d0eb71da397b4efa06ebeee9b431b690a47d6af40d77d8eabc557f",
+        "inference.yml": "27e91d0582f40168aa218303c76e184bc78fa7a5d105aad0cfbad8458b441067"
+      }
+    }
+  }
+}

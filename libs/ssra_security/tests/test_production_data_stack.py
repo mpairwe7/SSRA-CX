@@ -292,6 +292,8 @@ def test_values_take_the_place_of_variables() -> None:
         ("${B:-${A:-x}}", "1"),
         ("${B:-${C:-x}}", "x"),
         ("${EMPTY:-x}", "x"),
+        ("${A:+/file}", "/file"),
+        ("${EMPTY:+/file}", ""),
         ("$${A} $$1", "$${A} $$1"),
     ):
         assert tool.with_values({"k": [text]}, env) == {"k": [expected]}

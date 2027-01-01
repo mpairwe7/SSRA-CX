@@ -3,7 +3,7 @@
 Implements October 2026 RAGShield (arXiv:2604.00387) & OWASP RAG Security Cheat Sheet controls:
 1. Strict filename & path-traversal confinement (CVE-2026-13509)
 2. Binary PDF active-object inspection for /JS, /JavaScript, /Launch, /OpenAction, /AA (CVE-2026-24737)
-3. Native text-layer vs. scanned-image OCR classification (OpenRAG-Soc arXiv:2601.10923)
+3. Native text-layer vs. scanned-image OCR classification, page by page (ADR-058)
 4. Temporal & statutory RAG eligibility classification (MemStrata arXiv:2606.26511)
 5. Upstream CMS GraphQL stored-XSS and pentest payload quarantine (Section 6.3 sanitiser)
 """
@@ -25,6 +25,8 @@ PDF_DIR = ROOT / "knowledge" / "corpus" / "pdfs"
 CMS_SNAPSHOT_FILE = ROOT / "knowledge" / "corpus" / "cms-official-snapshot.json"
 
 _USER_AGENT = "Mozilla/5.0 (X11; Linux x86_64) SSRA-Assist-Knowledge-Ingester/2026.10.1"
+# A picture that covers more of a page than this is a scan. The document reader uses the same share.
+_SCAN_SHARE = 0.7
 _SAFE_FILENAME_RE = re.compile(r"^[A-Za-z0-9_.-]+\.pdf$")
 _PDF_ACTIVE_OBJECT_RE = re.compile(rb"/S\s*/(?:JavaScript|Launch)\b|/OpenAction\s*<<")
 _POISON_PATTERNS = re.compile(
@@ -100,22 +102,65 @@ def _classify_rag_eligibility(title: str, filename: str, category: str) -> str:
     return "STATUTORY_PRIMARY"
 
 
-def _detect_extraction_mode(pdf_path: Path) -> str:
-    exe = shutil.which("pdftotext")
+def _poppler(program: str, *arguments: str) -> str:
+    """Run one poppler program. Without it nobody can say which pages are scans, so this fails."""
+    exe = shutil.which(program)
     if exe is None:
-        return "SCANNED_IMAGE_OCR_REQUIRED"
-    try:
-        res = subprocess.run(  # noqa: S603
-            [exe, "-f", "1", "-l", "5", str(pdf_path), "-"],
-            capture_output=True,
-            text=True,
-            timeout=15,
-            check=False,
-        )
-        alnum_chars = sum(1 for ch in res.stdout if ch.isalnum())
-        return "NATIVE_TEXT_LAYER" if alnum_chars >= 80 else "SCANNED_IMAGE_OCR_REQUIRED"
-    except Exception:
-        return "SCANNED_IMAGE_OCR_REQUIRED"
+        raise RuntimeError(f"{program} is missing: install poppler-utils")
+    return subprocess.run(  # noqa: S603
+        [exe, *arguments], capture_output=True, text=True, errors="replace", timeout=120, check=True
+    ).stdout
+
+
+def scanned_pages(text: str, pictures: str, sizes: str) -> list[int]:
+    """Return the pages whose words are in a picture, from what pdftotext, pdfimages and pdfinfo print.
+
+    Text under a picture that fills the page is what another machine guessed, so it does not count: the
+    signed Taxation Amendment Act 2012 has such text, with `l0%` where the page shows 10%.
+    """
+    inches = {
+        int(m[1]): float(m[2]) * float(m[3]) / 72**2
+        for m in re.finditer(r"^Page +(\d+) size: +([\d.]+) x ([\d.]+) pts", sizes, re.MULTILINE)
+    }
+    largest = dict.fromkeys(inches, 0.0)
+    for row in pictures.splitlines()[2:]:
+        cells = row.split()
+        page, width, height, x_ppi, y_ppi = (int(cells[i]) for i in (0, 3, 4, -4, -3))
+        if x_ppi and y_ppi:
+            largest[page] = max(largest[page], width / x_ppi * height / y_ppi)
+    letters = [sum(c.isalnum() for c in page) for page in text.split("\f")]
+    return [
+        page
+        for page, size in inches.items()
+        if largest[page] > _SCAN_SHARE * size or (largest[page] and letters[page - 1] < 80)
+    ]
+
+
+def _page_ranges(pages: list[int]) -> str:
+    """Write 1, 2, 3, 7 as `1-3, 7`."""
+    runs: list[list[int]] = []
+    for page in pages:
+        if runs and page == runs[-1][1] + 1:
+            runs[-1][1] = page
+        else:
+            runs.append([page, page])
+    return ", ".join(str(a) if a == b else f"{a}-{b}" for a, b in runs)
+
+
+def _extraction(pdf_path: Path) -> dict[str, Any]:
+    """Say how the words of a PDF are got out: from its text, by reading its pictures, or both."""
+    sizes = _poppler("pdfinfo", "-f", "1", "-l", "99999", str(pdf_path))
+    scans = scanned_pages(
+        _poppler("pdftotext", str(pdf_path), "-"),
+        _poppler("pdfimages", "-list", str(pdf_path)),
+        sizes,
+    )
+    pages = len(re.findall(r"^Page +\d+ size:", sizes, re.MULTILINE))
+    if not scans:
+        mode = "NATIVE_TEXT_LAYER"
+    else:
+        mode = "SCANNED_IMAGE_OCR_REQUIRED" if len(scans) == pages else "MIXED_OCR_REQUIRED"
+    return {"page_count": pages, "extraction_mode": mode, "pages_to_read": _page_ranges(scans)}
 
 
 def download_all_pdfs() -> list[dict[str, Any]]:
@@ -215,7 +260,7 @@ def download_all_pdfs() -> list[dict[str, Any]]:
         if has_active_objects:
             raise ValueError(f"Active PDF JS/Launch object detected in {fname} (CVE-2026-24737)")
 
-        extraction_mode = _detect_extraction_mode(dest)
+        extraction = _extraction(dest)
         rag_eligibility = _classify_rag_eligibility(item["title"], fname, item["category"])
 
         entry = {
@@ -225,13 +270,14 @@ def download_all_pdfs() -> list[dict[str, Any]]:
             "sha256": sha256,
             "valid_pdf_header": is_pdf,
             "active_js_or_launch_objects": has_active_objects,
-            "extraction_mode": extraction_mode,
+            **extraction,
+            "same_file_as": next((m["filename"] for m in manifest if m["sha256"] == sha256), None),
             "rag_eligibility": rag_eligibility,
         }
         manifest.append(entry)
         print(
             f"[{idx:02d}/{len(downloads):02d}] {fname} "
-            f"(eligibility={rag_eligibility}, mode={extraction_mode}, active_js={has_active_objects})"
+            f"(eligibility={rag_eligibility}, mode={extraction['extraction_mode']}, active_js={has_active_objects})"
         )
 
     manifest_payload = {

@@ -30,7 +30,10 @@ import yaml
 from cryptography import x509
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
-from ssra_security.readiness import evaluate_sovereign_and_production_readiness
+from ssra_security.readiness import (
+    evaluate_sovereign_and_production_readiness,
+    is_approval_reference,
+)
 
 ROOT = Path(__file__).resolve().parents[1]
 CATALOGUE = ROOT / "infra" / "config" / "settings.yaml"
@@ -167,7 +170,7 @@ def _compose_file(name: str) -> dict[str, Any]:
     return yaml.safe_load((COMPOSE / name).read_text(encoding="utf-8"))
 
 
-def names_passed_on(stack: Literal["base", "production", "gpu"]) -> set[str]:
+def names_passed_on(stack: Literal["base", "production", "gpu", "documents"]) -> set[str]:
     """Return the names from a .env file that have an effect in this stack.
 
     The production file replaces the variables and commands of the base file that it sets itself.
@@ -186,6 +189,9 @@ def names_passed_on(stack: Literal["base", "production", "gpu"]) -> set[str]:
         return names_read(tuple(code)) | set(
             _READ_IN_SHELL.findall(yaml.safe_dump(list(services), width=10**6))
         )
+    if stack == "documents":
+        overlays = [_compose_file(f"docker-compose.documents{kind}.yml") for kind in ("", ".prod")]
+        return set(_READ_IN_SHELL.findall(yaml.safe_dump(overlays, width=10**6)))
     base = _compose_file("docker-compose.yml")
     parts: list[object] = [base]
     if stack == "production":
@@ -201,9 +207,11 @@ def names_passed_on(stack: Literal["base", "production", "gpu"]) -> set[str]:
     return set(_READ_IN_SHELL.findall(yaml.safe_dump(parts, width=10**6)))
 
 
-def certificate_folders() -> list[str]:
+def certificate_folders(*, with_documents: bool = True) -> list[str]:
     """Return the folders with certificates that the production stack mounts."""
-    text = (COMPOSE / "docker-compose.prod.yml").read_text(encoding="utf-8")
+    files = ["docker-compose.prod.yml"]
+    files += ["docker-compose.documents.prod.yml"] if with_documents else []
+    text = "".join((COMPOSE / file).read_text(encoding="utf-8") for file in files)
     return re.findall(r"\$\{SSRA_PKI_DIR[^}]*\}/([\w-]+):", text)
 
 
@@ -212,14 +220,20 @@ def readers() -> list[tuple[str, str, int, set[int]]]:
 
     Each entry has the setting, the folder in it, the user of the service and its groups.
     """
-    overlay = _compose_file("docker-compose.prod.yml")
-    parts = (_compose_file("docker-compose.yml")["services"], overlay["services"])
+    kinds = ("", ".prod", ".documents", ".documents.prod")
+    files = [_compose_file(f"docker-compose{kind}.yml") for kind in kinds]
+    parts = [file["services"] for file in files]
+    secret_files = {
+        name: secret["file"]
+        for file in files[1:]
+        for name, secret in file.get("secrets", {}).items()
+    }
     found: list[tuple[str, str, int, set[int]]] = []
     for name in sorted({name for part in parts for name in part}):
         service = [part.get(name, {}) for part in parts]
         user, group = [OWN_USER, *(s["user"] for s in service if "user" in s)][-1].split(":")
         groups = {int(group), *(int(g) for s in service for g in s.get("group_add", []))}
-        mounts = [overlay["secrets"][n]["file"] for s in service for n in s.get("secrets", [])]
+        mounts = [secret_files[n] for s in service for n in s.get("secrets", [])]
         mounts += [
             volume for s in service for volume in s.get("volumes", []) if isinstance(volume, str)
         ]
@@ -335,6 +349,28 @@ def _models_out_of_reach(env: Mapping[str, str], faulty: set[str]) -> list[str]:
     ]
 
 
+def _document_faults(env: Mapping[str, str]) -> list[str]:
+    """Return what keeps the reading of documents closed although it is switched on (ADR-058)."""
+    if env.get("SSRA_DOCUMENT_READING") != "on":
+        return []
+    needed = ("READING_APPROVAL", "SCANNER_ADDRESS", "GATEWAY_TOKEN_FILE", "READER_TOKEN_FILE")
+    faults = [
+        f"SSRA_DOCUMENT_{name}: is missing, and no document is read without it"
+        for name in needed
+        if not env.get(f"SSRA_DOCUMENT_{name}")
+    ]
+    approval = env.get("SSRA_DOCUMENT_READING_APPROVAL")
+    if approval and not is_approval_reference(approval):
+        faults.append(
+            "SSRA_DOCUMENT_READING_APPROVAL: has to be the reference of a paper, with a digit"
+        )
+    if not env.get("SSRA_DOCUMENT_GATEWAY_URL", "").startswith("https://"):
+        faults.append("SSRA_DOCUMENT_GATEWAY_URL: has to start with https://")
+    if not (env.get("SSRA_DOCUMENT_READER_URL") or "https://").startswith("https://"):
+        faults.append("SSRA_DOCUMENT_READER_URL: has to start with https://")
+    return faults
+
+
 def audit_folders() -> set[str]:
     """Return the folders that the production stack keeps for audit logs."""
     text = (COMPOSE / "docker-compose.prod.yml").read_text(encoding="utf-8")
@@ -418,7 +454,7 @@ def _value_fault(setting: Setting, value: str) -> str | None:
 def find_faults(env: Mapping[str, str], target: Target, catalogue: Catalogue) -> list[str]:
     """Return what is wrong with these settings. A line holds names and rules, never a value."""
     faults: list[str] = []
-    reached = names_passed_on("production")
+    reached = names_passed_on("production") | names_passed_on("documents")
     faulty: set[str] = set()
     for name, value in env.items():
         setting = catalogue.by_name.get(name)
@@ -470,11 +506,12 @@ def find_faults(env: Mapping[str, str], target: Target, catalogue: Catalogue) ->
     if target == "production":
         faults += [
             f"SSRA_PKI_DIR: has no folder {name} with the certificates of that service"
-            for name in certificate_folders()
+            for name in certificate_folders(with_documents=env.get("SSRA_DOCUMENT_READING") == "on")
             if _is_absent(COMPOSE / (env.get("SSRA_PKI_DIR") or FOLDERS["SSRA_PKI_DIR"]) / name)
         ]
         faults += _entrance_faults(env, faulty)
         faults += _models_out_of_reach(env, faulty)
+        faults += _document_faults(env)
         faults += _mount_faults(env, faulty)
         started = {
             **{
@@ -545,6 +582,7 @@ def reference_tables(catalogue: Catalogue) -> str:
         "GPU stack": names_passed_on("gpu"),
         "base stack": names_passed_on("base"),
         "production stack": names_passed_on("production"),
+        "documents overlay": names_passed_on("documents"),
     }
     parts: list[str] = []
     for group in catalogue.groups:

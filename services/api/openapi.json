@@ -1,6 +1,20 @@
 {
   "components": {
     "schemas": {
+      "Advice": {
+        "enum": [
+          "no_text_found",
+          "blurred",
+          "faint_or_dark",
+          "small_print",
+          "language_not_supported",
+          "hidden_text",
+          "more_pages_than_read",
+          "more_values_than_shown"
+        ],
+        "title": "Advice",
+        "type": "string"
+      },
       "AgenticCxScorecardResponse": {
         "additionalProperties": false,
         "description": "Planned scorecard payload; the endpoint returns 503 until governed data is configured (`OQ-013`).",
@@ -211,6 +225,44 @@
         "title": "AuditVerifyResponse",
         "type": "object"
       },
+      "Box": {
+        "additionalProperties": false,
+        "description": "Position on the upright page, in pixels from its top left corner.",
+        "properties": {
+          "x1": {
+            "maximum": 20000.0,
+            "minimum": -50.0,
+            "title": "X1",
+            "type": "number"
+          },
+          "x2": {
+            "maximum": 20000.0,
+            "minimum": -50.0,
+            "title": "X2",
+            "type": "number"
+          },
+          "y1": {
+            "maximum": 20000.0,
+            "minimum": -50.0,
+            "title": "Y1",
+            "type": "number"
+          },
+          "y2": {
+            "maximum": 20000.0,
+            "minimum": -50.0,
+            "title": "Y2",
+            "type": "number"
+          }
+        },
+        "required": [
+          "x1",
+          "y1",
+          "x2",
+          "y2"
+        ],
+        "title": "Box",
+        "type": "object"
+      },
       "CaseResponse": {
         "additionalProperties": false,
         "properties": {
@@ -239,6 +291,16 @@
         ],
         "title": "CaseResponse",
         "type": "object"
+      },
+      "ClosedBecause": {
+        "enum": [
+          "off",
+          "not_approved",
+          "scanner_missing",
+          "misconfigured"
+        ],
+        "title": "ClosedBecause",
+        "type": "string"
       },
       "ConsentResponse": {
         "additionalProperties": false,
@@ -484,6 +546,142 @@
         "title": "DeletePreferencesResponse",
         "type": "object"
       },
+      "DocumentCapability": {
+        "additionalProperties": false,
+        "description": "Whether documents are checked here. It names no setting, host or token.",
+        "properties": {
+          "available": {
+            "title": "Available",
+            "type": "boolean"
+          },
+          "closed_because": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ClosedBecause"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "languages": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Languages",
+            "type": "array"
+          },
+          "malware_scan": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MalwareScan"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "max_bytes": {
+            "title": "Max Bytes",
+            "type": "integer"
+          },
+          "max_pages": {
+            "title": "Max Pages",
+            "type": "integer"
+          },
+          "media_types": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Media Types",
+            "type": "array"
+          }
+        },
+        "required": [
+          "available",
+          "closed_because",
+          "malware_scan",
+          "max_bytes",
+          "max_pages",
+          "media_types",
+          "languages"
+        ],
+        "title": "DocumentCapability",
+        "type": "object"
+      },
+      "DocumentCheck": {
+        "additionalProperties": false,
+        "description": "What the document shows, not what is true. Apart from the values it has none of the text.",
+        "properties": {
+          "advice": {
+            "items": {
+              "$ref": "#/components/schemas/Advice"
+            },
+            "title": "Advice",
+            "type": "array"
+          },
+          "document_sha256": {
+            "title": "Document Sha256",
+            "type": "string"
+          },
+          "fields": {
+            "items": {
+              "$ref": "#/components/schemas/ExtractedField"
+            },
+            "title": "Fields",
+            "type": "array"
+          },
+          "kept": {
+            "const": false,
+            "default": false,
+            "title": "Kept",
+            "type": "boolean"
+          },
+          "legibility": {
+            "$ref": "#/components/schemas/Legibility"
+          },
+          "malware_scan": {
+            "$ref": "#/components/schemas/MalwareScan"
+          },
+          "models": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/ModelVersion"
+            },
+            "title": "Models",
+            "type": "object"
+          },
+          "page_count": {
+            "title": "Page Count",
+            "type": "integer"
+          },
+          "pages_read": {
+            "title": "Pages Read",
+            "type": "integer"
+          },
+          "reader_version": {
+            "title": "Reader Version",
+            "type": "string"
+          },
+          "reading_id": {
+            "title": "Reading Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "reading_id",
+          "document_sha256",
+          "malware_scan",
+          "legibility",
+          "advice",
+          "page_count",
+          "pages_read",
+          "fields",
+          "reader_version",
+          "models"
+        ],
+        "title": "DocumentCheck",
+        "type": "object"
+      },
       "DocumentPrecheckRequest": {
         "additionalProperties": false,
         "properties": {
@@ -542,6 +740,25 @@
         "title": "DocumentPrecheckResponse",
         "type": "object"
       },
+      "Doubt": {
+        "description": "Why a person has to look at a value.",
+        "enum": [
+          "lookalike_letters",
+          "unusual_grouping",
+          "second_reading_differs",
+          "no_second_reading",
+          "low_confidence",
+          "identity_value",
+          "language_not_supported",
+          "irregular_table",
+          "hidden_text_on_page",
+          "numbers_of_page_unreliable",
+          "part_of_longer_number",
+          "no_such_date"
+        ],
+        "title": "Doubt",
+        "type": "string"
+      },
       "DriftMonitorResponse": {
         "additionalProperties": false,
         "description": "Response model for 24-hour online drift monitor evaluation.",
@@ -575,6 +792,76 @@
           "status"
         ],
         "title": "DriftMonitorResponse",
+        "type": "object"
+      },
+      "ExtractedField": {
+        "additionalProperties": false,
+        "description": "One value, in the form that the staff viewer shows (`apps/console/src/document-inspection.ts`).",
+        "properties": {
+          "bbox": {
+            "$ref": "#/components/schemas/Box"
+          },
+          "confidence": {
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Confidence",
+            "type": "number"
+          },
+          "doubts": {
+            "items": {
+              "$ref": "#/components/schemas/Doubt"
+            },
+            "title": "Doubts",
+            "type": "array"
+          },
+          "id": {
+            "pattern": "^p\\d{1,5}-f\\d{1,4}$",
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "$ref": "#/components/schemas/FieldName"
+          },
+          "page": {
+            "title": "Page",
+            "type": "integer"
+          },
+          "source": {
+            "$ref": "#/components/schemas/TextSource"
+          },
+          "status": {
+            "$ref": "#/components/schemas/FieldStatus"
+          },
+          "suggestion": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Suggestion"
+          },
+          "value": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Value",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "value",
+          "confidence",
+          "source",
+          "status",
+          "page",
+          "bbox",
+          "doubts"
+        ],
+        "title": "ExtractedField",
         "type": "object"
       },
       "FeatureFlagRuleResponse": {
@@ -621,6 +908,27 @@
         ],
         "title": "FeatureFlagRuleResponse",
         "type": "object"
+      },
+      "FieldName": {
+        "enum": [
+          "tin",
+          "account_number",
+          "document_reference",
+          "amount",
+          "rate",
+          "date"
+        ],
+        "title": "FieldName",
+        "type": "string"
+      },
+      "FieldStatus": {
+        "enum": [
+          "auto_use",
+          "use_with_warning",
+          "review_required"
+        ],
+        "title": "FieldStatus",
+        "type": "string"
       },
       "FunnelSummaryResponse": {
         "additionalProperties": false,
@@ -803,6 +1111,29 @@
         "title": "KillSwitchResponse",
         "type": "object"
       },
+      "Legibility": {
+        "enum": [
+          "legible",
+          "partly_legible",
+          "not_legible"
+        ],
+        "title": "Legibility",
+        "type": "string"
+      },
+      "LocaleCode": {
+        "enum": [
+          "en",
+          "pga",
+          "ar",
+          "din",
+          "nus",
+          "bfa",
+          "zne",
+          "shk"
+        ],
+        "title": "LocaleCode",
+        "type": "string"
+      },
       "MakerCheckerApprovalRequest": {
         "additionalProperties": false,
         "properties": {
@@ -868,6 +1199,37 @@
           "status"
         ],
         "title": "MakerCheckerApprovalResponse",
+        "type": "object"
+      },
+      "MalwareScan": {
+        "description": "What was done, never more. No value claims that a document is clean without a scan.",
+        "enum": [
+          "clamd",
+          "not_performed"
+        ],
+        "title": "MalwareScan",
+        "type": "string"
+      },
+      "ModelVersion": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "sha256": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Sha256",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "sha256"
+        ],
+        "title": "ModelVersion",
         "type": "object"
       },
       "OfficerResolutionResponse": {
@@ -1214,6 +1576,14 @@
         ],
         "title": "TakeoverRequest",
         "type": "object"
+      },
+      "TextSource": {
+        "enum": [
+          "vector_glyph",
+          "ocr_inset"
+        ],
+        "title": "TextSource",
+        "type": "string"
       },
       "UpdateConsentRequest": {
         "additionalProperties": false,
@@ -2619,9 +2989,117 @@
         ]
       }
     },
+    "/v1/documents/capability": {
+      "get": {
+        "description": "Say whether documents are checked here, and within which limits.",
+        "operationId": "get_document_capability_v1_documents_capability_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DocumentCapability"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Get Document Capability",
+        "tags": [
+          "documents"
+        ]
+      }
+    },
+    "/v1/documents/check": {
+      "post": {
+        "description": "Scan one document for malware, read it, and say what it shows. Nothing is stored.\n\nThe body is the document itself. Each problem has a fixed word in `reason`.",
+        "operationId": "check_document_v1_documents_check_post",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "language",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/LocaleCode"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/pdf": {
+              "schema": {
+                "format": "binary",
+                "type": "string"
+              }
+            },
+            "image/jpeg": {
+              "schema": {
+                "format": "binary",
+                "type": "string"
+              }
+            },
+            "image/png": {
+              "schema": {
+                "format": "binary",
+                "type": "string"
+              }
+            },
+            "image/tiff": {
+              "schema": {
+                "format": "binary",
+                "type": "string"
+              }
+            },
+            "image/webp": {
+              "schema": {
+                "format": "binary",
+                "type": "string"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DocumentCheck"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "description": "An Idempotency-Key was sent, but no answer is kept."
+          },
+          "413": {
+            "description": "The document is too large."
+          },
+          "415": {
+            "description": "The kind is not supported, or differs from the Content-Type."
+          },
+          "422": {
+            "description": "Malware was found, or the document cannot be read."
+          },
+          "503": {
+            "description": "Closed, busy, or a service that the check needs is not available."
+          },
+          "504": {
+            "description": "Reading took too long."
+          }
+        },
+        "summary": "Check Document",
+        "tags": [
+          "documents"
+        ]
+      }
+    },
     "/v1/identity-link/document-precheck": {
       "post": {
-        "description": "Fail closed rather than report a clean scan without a real scanner and OCR provider.",
+        "deprecated": true,
+        "description": "Stay closed: a size and a digest are not enough to scan. Use `/v1/documents/check`.",
         "operationId": "document_precheck_v1_identity_link_document_precheck_post",
         "requestBody": {
           "content": {
@@ -2655,7 +3133,7 @@
             "description": "Validation Error"
           },
           "503": {
-            "description": "Malware scanning and OCR providers are not configured."
+            "description": "Closed for good. Use `/v1/documents/check`."
           }
         },
         "summary": "Document Precheck",
@@ -2666,7 +3144,8 @@
     },
     "/v1/identity-link/documents/analyze": {
       "post": {
-        "description": "Fail closed until OCR provenance and approved legal guidance are available.",
+        "deprecated": true,
+        "description": "Stay closed: the text here is the sender's own. Use `/v1/documents/check`.",
         "operationId": "analyze_document_v1_identity_link_documents_analyze_post",
         "requestBody": {
           "content": {
@@ -2700,7 +3179,7 @@
             "description": "Validation Error"
           },
           "503": {
-            "description": "Approved OCR and legal guidance sources are not configured."
+            "description": "Closed for good. Use `/v1/documents/check`."
           }
         },
         "summary": "Analyze Document",

@@ -77,6 +77,24 @@ groups:
       SSRA_DECISION_TIMEOUT_SECONDS: {kind: number, what: "How long an answer may wait for the check."}
       SSRA_DECISION_UPSTREAM_API_KEY: {kind: secret, file: SSRA_DECISION_UPSTREAM_API_KEY_FILE, what: "Key of the decision service."}
 
+  - title: Reading of documents (ADR-058)
+    note: "Used only with the overlay `infra/compose/docker-compose.documents.yml`, and in production also with `infra/compose/docker-compose.documents.prod.yml`. Production also needs the approval of SSRA and a malware scanner. Steps: [document reading](./document-reading.md)."
+    settings:
+      SSRA_DOCUMENT_READING: {kind: choice, values: ["off", "on"], local: "off", production: "off", space: "off", decision: OQ-017, what: "`on` lets visitors have a document read. It is read and not kept."}
+      SSRA_DOCUMENT_READING_APPROVAL: {decision: OQ-017, what: "Reference of the written approval by SSRA, at least six characters with a digit. Without it, `on` has no effect in production."}
+      SSRA_DOCUMENT_SCANNER_ADDRESS: {decision: OQ-017, what: "`host:port` of a ClamAV server (`clamd`) in the local network. Without it the route stays closed in production. In reference mode the answer then says that the file was not scanned."}
+      SSRA_DOCUMENT_SCANNER_MAX_AGE_DAYS: {kind: integer, what: "Oldest virus list that is accepted, in days. Default 3."}
+      SSRA_DOCUMENT_GATEWAY_URL: {kind: url, production: "https://agentgateway:8090", what: "Address of the gateway for the core API."}
+      SSRA_DOCUMENT_GATEWAY_TOKEN: {kind: secret, file: SSRA_DOCUMENT_GATEWAY_TOKEN_FILE, generate: true, what: "The core API shows it to the gateway. It opens the document route only."}
+      SSRA_DOCUMENT_READER_TOKEN: {kind: secret, file: SSRA_DOCUMENT_READER_TOKEN_FILE, generate: true, what: "The gateway shows it to the document reader."}
+      SSRA_DOCUMENT_READER_URL: {kind: url, what: "Where the gateway finds the document reader. Only addresses of the local network are accepted. In the overlay the default is its own reader. Outside reference mode the address has to start with https://."}
+      SSRA_DOCUMENT_MAX_PAGES: {kind: integer, what: "Pages that are read of one document, at most 20. Default 5."}
+      SSRA_DOCUMENT_PAGES_PER_DAY: {kind: integer, what: "Pages that all visitors together may have read in a day. Default 2000."}
+      SSRA_DOCUMENT_CONCURRENCY: {kind: integer, what: "Documents that one gateway process passes on at the same time. Default 2. One reader reads one document at a time."}
+      SSRA_DOCUMENT_TIMEOUT_SECONDS: {kind: integer, what: "How long one document may take, at most 90 seconds. Default 90."}
+      SSRA_DOCUMENT_READER_THREADS: {kind: integer, what: "Processor threads of the reader. Default 2."}
+      SSRA_DOCUMENT_MODELS_HOST_DIR: {what: "Folder on this computer with the model files. `python tools/fetch_document_models.py DIR` fills it."}
+
   - title: Tools that act for a taxpayer
     settings:
       SSRA_ENABLE_UPSTREAM_T3_TCC: {kind: choice, values: ["0", "1"], decision: OQ-001, what: "`1` opens requests for a tax clearance certificate."}
@@ -154,6 +172,8 @@ groups:
       SSRA_LIMIT_SIGN_IN_PER_MINUTE: {kind: integer, space: optional, what: "Sign-in requests for each minute after that. Default 60."}
       SSRA_LIMIT_FORGET_BURST: {kind: integer, space: optional, what: "Requests to delete a conversation, and feedback on answers, that may come at once. Default 20."}
       SSRA_LIMIT_FORGET_PER_MINUTE: {kind: integer, space: optional, what: "The same, for each minute after that. Default 30."}
+      SSRA_LIMIT_DOCUMENTS_BURST: {kind: integer, what: "Documents that one visitor may send at once."}
+      SSRA_LIMIT_DOCUMENTS_PER_MINUTE: {kind: integer, what: "Documents that one visitor may send in a minute after that."}
 
   - title: Data stores
     settings:
@@ -281,6 +301,11 @@ set_by_the_images:
   - SSRA_ASR_VAD_MIN_SILENCE_MS
   - SSRA_ASR_VAD_SPEECH_PAD_MS
   - SSRA_DEPLOYMENT_STAGE
+  - SSRA_DOCUMENT_MODELS_DIR
+  - SSRA_DOCUMENT_MODELS_LOCK
+  - SSRA_DOCUMENT_READER_HOST
+  - SSRA_DOCUMENT_READER_PKI_DIR
+  - SSRA_DOCUMENT_READER_PORT
   - SSRA_GATEWAY_PKI_DIR
   - SSRA_IDENTITY_JWKS_FILE
   - SSRA_LLM_TIMEOUT_COOLDOWN_SECONDS

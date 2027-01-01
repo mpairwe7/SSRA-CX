@@ -187,6 +187,16 @@ def _truthy(value: str | None) -> bool:
     return (value or "").strip().lower() in {"1", "true", "yes", "on"}
 
 
+# The reference of a paper, such as "SSRA/ICT/2027/014". Words such as "no" or "pending" and the
+# placeholder of a runbook are no approval.
+_APPROVAL_RE = re.compile(r"(?=.*[0-9])[^\s<>][^<>\r\n]{4,198}[^\s<>]")
+
+
+def is_approval_reference(text: str) -> bool:
+    """Tell whether a setting names a written approval of SSRA."""
+    return _APPROVAL_RE.fullmatch(text.strip()) is not None
+
+
 def is_allowed_sovereign_host(
     hostname: str | None,
     *,

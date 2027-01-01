@@ -58,7 +58,7 @@ REPLACED_LISTS = frozenset({"command", "entrypoint", "test"})
 _BY_TARGET = {"volumes": 1, "tmpfs": 0}
 # Every service that reads a secret is in this group (docs/runbooks/configuration.md).
 SECRETS_GROUP = 10001
-_VARIABLE = re.compile(r"(?<!\$)\$\{(\w+)(?:(:?[-?])([^${}]*))?\}")
+_VARIABLE = re.compile(r"(?<!\$)\$\{(\w+)(?:(:?[-?+])([^${}]*))?\}")
 
 
 class DrillError(Exception):
@@ -90,7 +90,10 @@ def _target(entry: str, key: str) -> str:
 
 
 def with_values(part: Any, env: Mapping[str, str]) -> Any:
-    """Put the values in the place of `${NAME:-default}`, from the inside to the outside."""
+    """Put the values in the place of `${NAME:-default}`, from the inside to the outside.
+
+    podman-compose 1.3.0 leaves `${NAME:+text}` as it is, so this has to do it.
+    """
     if isinstance(part, dict):
         return {k: with_values(v, env) for k, v in part.items()}
     if isinstance(part, list):
@@ -101,6 +104,8 @@ def with_values(part: Any, env: Mapping[str, str]) -> Any:
     def value(match: re.Match[str]) -> str:
         name, kind, default = match.groups()
         found = env.get(name, "")
+        if (kind or "").endswith("+"):
+            return default if found else ""
         if not found and (kind or "").endswith("?"):
             raise DrillError(f"the Compose files need {name}")
         return found or default or ""

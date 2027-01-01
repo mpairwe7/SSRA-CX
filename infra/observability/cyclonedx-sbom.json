@@ -122,6 +122,330 @@
       "version": "3.13.0"
     },
     {
+      "name": "anyio",
+      "properties": [
+        {
+          "name": "ssra:dependency:scope",
+          "value": "asr-whisper"
+        }
+      ],
+      "purl": "pkg:pypi/anyio@4.16.0",
+      "type": "library",
+      "version": "4.16.0"
+    },
+    {
+      "name": "av",
+      "properties": [
+        {
+          "name": "ssra:dependency:scope",
+          "value": "asr-whisper"
+        }
+      ],
+      "purl": "pkg:pypi/av@18.1.1",
+      "type": "library",
+      "version": "18.1.1"
+    },
+    {
+      "name": "click",
+      "properties": [
+        {
+          "name": "ssra:dependency:scope",
+          "value": "asr-whisper"
+        }
+      ],
+      "purl": "pkg:pypi/click@8.5.1",
+      "type": "library",
+      "version": "8.5.1"
+    },
+    {
+      "name": "ctranslate2",
+      "properties": [
+        {
+          "name": "ssra:dependency:scope",
+          "value": "asr-whisper"
+        }
+      ],
+      "purl": "pkg:pypi/ctranslate2@4.9.2",
+      "type": "library",
+      "version": "4.9.2"
+    },
+    {
+      "name": "faster-whisper",
+      "properties": [
+        {
+          "name": "ssra:dependency:scope",
+          "value": "asr-whisper"
+        }
+      ],
+      "purl": "pkg:pypi/faster-whisper@1.2.1",
+      "type": "library",
+      "version": "1.2.1"
+    },
+    {
+      "name": "filelock",
+      "properties": [
+        {
+          "name": "ssra:dependency:scope",
+          "value": "asr-whisper"
+        }
+      ],
+      "purl": "pkg:pypi/filelock@4.3.3",
+      "type": "library",
+      "version": "4.3.3"
+    },
+    {
+      "name": "flatbuffers",
+      "properties": [
+        {
+          "name": "ssra:dependency:scope",
+          "value": "asr-whisper"
+        }
+      ],
+      "purl": "pkg:pypi/flatbuffers@25.12.19",
+      "type": "library",
+      "version": "25.12.19"
+    },
+    {
+      "name": "flatbuffers",
+      "properties": [
+        {
+          "name": "ssra:dependency:scope",
+          "value": "document-reader"
+        }
+      ],
+      "purl": "pkg:pypi/flatbuffers@26.12.11",
+      "type": "library",
+      "version": "26.12.11"
+    },
+    {
+      "name": "fsspec",
+      "properties": [
+        {
+          "name": "ssra:dependency:scope",
+          "value": "asr-whisper"
+        }
+      ],
+      "purl": "pkg:pypi/fsspec@2026.9.0",
+      "type": "library",
+      "version": "2026.9.0"
+    },
+    {
+      "name": "h11",
+      "properties": [
+        {
+          "name": "ssra:dependency:scope",
+          "value": "asr-whisper"
+        }
+      ],
+      "purl": "pkg:pypi/h11@0.16.0",
+      "type": "library",
+      "version": "0.16.0"
+    },
+    {
+      "name": "hf-xet",
+      "properties": [
+        {
+          "name": "ssra:dependency:scope",
+          "value": "asr-whisper"
+        }
+      ],
+      "purl": "pkg:pypi/hf-xet@1.8.0",
+      "type": "library",
+      "version": "1.8.0"
+    },
+    {
+      "name": "httpcore2",
+      "properties": [
+        {
+          "name": "ssra:dependency:scope",
+          "value": "asr-whisper"
+        }
+      ],
+      "purl": "pkg:pypi/httpcore2@2.18.0",
+      "type": "library",
+      "version": "2.18.0"
+    },
+    {
+      "name": "httpx2",
+      "properties": [
+        {
+          "name": "ssra:dependency:scope",
+          "value": "asr-whisper"
+        }
+      ],
+      "purl": "pkg:pypi/httpx2@2.18.0",
+      "type": "library",
+      "version": "2.18.0"
+    },
+    {
+      "name": "huggingface-hub",
+      "properties": [
+        {
+          "name": "ssra:dependency:scope",
+          "value": "asr-whisper"
+        }
+      ],
+      "purl": "pkg:pypi/huggingface-hub@2.6.0",
+      "type": "library",
+      "version": "2.6.0"
+    },
+    {
+      "name": "idna",
+      "properties": [
+        {
+          "name": "ssra:dependency:scope",
+          "value": "asr-whisper"
+        }
+      ],
+      "purl": "pkg:pypi/idna@3.21",
+      "type": "library",
+      "version": "3.21"
+    },
+    {
+      "name": "numpy",
+      "properties": [
+        {
+          "name": "ssra:dependency:scope",
+          "value": "asr-whisper, document-reader"
+        }
+      ],
+      "purl": "pkg:pypi/numpy@2.5.5",
+      "type": "library",
+      "version": "2.5.5"
+    },
+    {
+      "name": "onnxruntime",
+      "properties": [
+        {
+          "name": "ssra:dependency:scope",
+          "value": "asr-whisper, document-reader"
+        }
+      ],
+      "purl": "pkg:pypi/onnxruntime@1.32.0",
+      "type": "library",
+      "version": "1.32.0"
+    },
+    {
+      "name": "packaging",
+      "properties": [
+        {
+          "name": "ssra:dependency:scope",
+          "value": "asr-whisper, document-reader"
+        }
+      ],
+      "purl": "pkg:pypi/packaging@26.4",
+      "type": "library",
+      "version": "26.4"
+    },
+    {
+      "name": "pillow",
+      "properties": [
+        {
+          "name": "ssra:dependency:scope",
+          "value": "document-reader"
+        }
+      ],
+      "purl": "pkg:pypi/pillow@13.0.0",
+      "type": "library",
+      "version": "13.0.0"
+    },
+    {
+      "name": "protobuf",
+      "properties": [
+        {
+          "name": "ssra:dependency:scope",
+          "value": "asr-whisper"
+        }
+      ],
+      "purl": "pkg:pypi/protobuf@7.36.2",
+      "type": "library",
+      "version": "7.36.2"
+    },
+    {
+      "name": "protobuf",
+      "properties": [
+        {
+          "name": "ssra:dependency:scope",
+          "value": "document-reader"
+        }
+      ],
+      "purl": "pkg:pypi/protobuf@7.37.1",
+      "type": "library",
+      "version": "7.37.1"
+    },
+    {
+      "name": "pypdfium2",
+      "properties": [
+        {
+          "name": "ssra:dependency:scope",
+          "value": "document-reader"
+        }
+      ],
+      "purl": "pkg:pypi/pypdfium2@5.16.0",
+      "type": "library",
+      "version": "5.16.0"
+    },
+    {
+      "name": "scipy",
+      "properties": [
+        {
+          "name": "ssra:dependency:scope",
+          "value": "document-reader"
+        }
+      ],
+      "purl": "pkg:pypi/scipy@1.18.1",
+      "type": "library",
+      "version": "1.18.1"
+    },
+    {
+      "name": "tokenizers",
+      "properties": [
+        {
+          "name": "ssra:dependency:scope",
+          "value": "asr-whisper"
+        }
+      ],
+      "purl": "pkg:pypi/tokenizers@0.23.3",
+      "type": "library",
+      "version": "0.23.3"
+    },
+    {
+      "name": "tqdm",
+      "properties": [
+        {
+          "name": "ssra:dependency:scope",
+          "value": "asr-whisper"
+        }
+      ],
+      "purl": "pkg:pypi/tqdm@4.70.1",
+      "type": "library",
+      "version": "4.70.1"
+    },
+    {
+      "name": "truststore",
+      "properties": [
+        {
+          "name": "ssra:dependency:scope",
+          "value": "asr-whisper"
+        }
+      ],
+      "purl": "pkg:pypi/truststore@0.10.5",
+      "type": "library",
+      "version": "0.10.5"
+    },
+    {
+      "name": "typing-extensions",
+      "properties": [
+        {
+          "name": "ssra:dependency:scope",
+          "value": "asr-whisper"
+        }
+      ],
+      "purl": "pkg:pypi/typing-extensions@4.16.0",
+      "type": "library",
+      "version": "4.16.0"
+    },
+    {
       "name": "@biomejs/biome",
       "purl": "pkg:npm/@biomejs/biome@2.6.12",
       "type": "library",
@@ -162,6 +486,146 @@
       "purl": "pkg:npm/zod@4.6.7",
       "type": "library",
       "version": "4.6.7"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "799113ebf267fbe742deb99eb36e8d42c9ddc5291ceacf92add41b4d52a59110"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "modelCard": {
+        "modelParameters": {
+          "approach": {
+            "type": "supervised"
+          },
+          "architectureFamily": "onnxruntime",
+          "task": "document_reading_arabic"
+        }
+      },
+      "name": "PaddlePaddle/arabic_PP-OCRv5_mobile_rec_onnx",
+      "purl": "pkg:huggingface/PaddlePaddle/arabic_PP-OCRv5_mobile_rec_onnx@14aaedcd75825982689ecf5cd64ab33ee083215a",
+      "type": "machine-learning-model",
+      "version": "14aaedcd75825982689ecf5cd64ab33ee083215a"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "b5f833dfc5d0eb71da397b4efa06ebeee9b431b690a47d6af40d77d8eabc557f"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "modelCard": {
+        "modelParameters": {
+          "approach": {
+            "type": "supervised"
+          },
+          "architectureFamily": "onnxruntime",
+          "task": "document_reading_digits"
+        }
+      },
+      "name": "PaddlePaddle/en_PP-OCRv5_mobile_rec_onnx",
+      "purl": "pkg:huggingface/PaddlePaddle/en_PP-OCRv5_mobile_rec_onnx@3fafbc3b5dcf93dd72add9f48368be8a3a2cd33b",
+      "type": "machine-learning-model",
+      "version": "3fafbc3b5dcf93dd72add9f48368be8a3a2cd33b"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "d73e0058b7a8086bbd57f3d10b8bcd4ff95363f67e06e2762b5e814fe9c9410e"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "modelCard": {
+        "modelParameters": {
+          "approach": {
+            "type": "supervised"
+          },
+          "architectureFamily": "onnxruntime",
+          "task": "document_reading_finder"
+        }
+      },
+      "name": "PaddlePaddle/PP-OCRv6_small_det_onnx",
+      "purl": "pkg:huggingface/PaddlePaddle/PP-OCRv6_small_det_onnx@28fe5895c24fd108c19eb3e8479f4ab385fbfc62",
+      "type": "machine-learning-model",
+      "version": "28fe5895c24fd108c19eb3e8479f4ab385fbfc62"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "5435fd747c9e0efe15a96d0b378d5bd157e9492ed8fd80edf08f30d02fa24634"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "modelCard": {
+        "modelParameters": {
+          "approach": {
+            "type": "supervised"
+          },
+          "architectureFamily": "onnxruntime",
+          "task": "document_reading_latin"
+        }
+      },
+      "name": "PaddlePaddle/PP-OCRv6_small_rec_onnx",
+      "purl": "pkg:huggingface/PaddlePaddle/PP-OCRv6_small_rec_onnx@b8f84f0b80c529de40b4fbb3544b84fa7233a513",
+      "type": "machine-learning-model",
+      "version": "b8f84f0b80c529de40b4fbb3544b84fa7233a513"
+    },
+    {
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "af9a0a4f317ff0709ce752067807f819cb15d883f8ecad89f28df1c6ee2d9c92"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "modelCard": {
+        "modelParameters": {
+          "approach": {
+            "type": "supervised"
+          },
+          "architectureFamily": "onnxruntime",
+          "task": "document_reading_turner"
+        }
+      },
+      "name": "PaddlePaddle/PP-LCNet_x1_0_doc_ori_onnx",
+      "purl": "pkg:huggingface/PaddlePaddle/PP-LCNet_x1_0_doc_ori_onnx@7330ab7039123e46af2dc03154b9969aa412c61d",
+      "type": "machine-learning-model",
+      "version": "7330ab7039123e46af2dc03154b9969aa412c61d"
     },
     {
       "modelCard": {

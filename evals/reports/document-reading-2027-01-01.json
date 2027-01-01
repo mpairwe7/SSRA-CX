@@ -1,0 +1,290 @@
+{
+  "about": "Measured on 2027-01-01 with services/document-reader/measure.py. unseen: 24 pages chosen after the rules. second: 24 pages that were unseen before the security review. native: 20 pages that were used to make the rules. Seconds are of a busy computer.",
+  "unseen": {
+    "page_set": "unseen",
+    "models": {
+      "finder": {
+        "name": "PP-OCRv6_small_det_onnx",
+        "sha256": "d73e0058b7a8086bbd57f3d10b8bcd4ff95363f67e06e2762b5e814fe9c9410e"
+      },
+      "turner": {
+        "name": "PP-LCNet_x1_0_doc_ori_onnx",
+        "sha256": "af9a0a4f317ff0709ce752067807f819cb15d883f8ecad89f28df1c6ee2d9c92"
+      },
+      "latin": {
+        "name": "PP-OCRv6_small_rec_onnx",
+        "sha256": "5435fd747c9e0efe15a96d0b378d5bd157e9492ed8fd80edf08f30d02fa24634"
+      },
+      "arabic": {
+        "name": "arabic_PP-OCRv5_mobile_rec_onnx",
+        "sha256": "799113ebf267fbe742deb99eb36e8d42c9ddc5291ceacf92add41b4d52a59110"
+      },
+      "digits": {
+        "name": "en_PP-OCRv5_mobile_rec_onnx",
+        "sha256": "b5f833dfc5d0eb71da397b4efa06ebeee9b431b690a47d6af40d77d8eabc557f"
+      }
+    },
+    "pages": 24,
+    "scan_table": {
+      "rows": 23,
+      "right": 23,
+      "wrong": []
+    },
+    "clean": {
+      "pages_read": 24,
+      "word_recall": 0.9946,
+      "silent_wrong_share": 0.0,
+      "silent_wrong_values_share": 0.0,
+      "gate": {
+        "word_recall": 0.97,
+        "silent_wrong_share": 0.005,
+        "silent_wrong_values_share": 0.005
+      },
+      "passes": true,
+      "counts": {
+        "words": 4059,
+        "words_read": 4037,
+        "numbers": 1180,
+        "numbers_read": 1165,
+        "numbers_right": 1161,
+        "right_but_doubted": 63,
+        "values_on_page": 404,
+        "values_read": 399,
+        "values_right": 385,
+        "values_found": 385,
+        "lookalikes": 17,
+        "lookalikes_suggested_rightly": 9,
+        "right_values_but_doubted": 32,
+        "unreliable_pages": 2,
+        "wrong_and_doubted": 4
+      },
+      "silent_wrong": [],
+      "median_seconds_a_page": 17.32
+    },
+    "poor": {
+      "pages_read": 24,
+      "word_recall": 0.9929,
+      "silent_wrong_share": 0.0,
+      "silent_wrong_values_share": 0.0,
+      "gate": {
+        "word_recall": 0.95,
+        "silent_wrong_share": 0.01,
+        "silent_wrong_values_share": 0.01
+      },
+      "passes": true,
+      "counts": {
+        "words": 4059,
+        "words_read": 4030,
+        "numbers": 1180,
+        "numbers_read": 1167,
+        "numbers_right": 1159,
+        "right_but_doubted": 102,
+        "values_on_page": 404,
+        "values_read": 399,
+        "values_right": 386,
+        "values_found": 386,
+        "wrong_and_doubted": 8,
+        "right_values_but_doubted": 44,
+        "unreliable_pages": 4,
+        "lookalikes": 17,
+        "lookalikes_suggested_rightly": 10
+      },
+      "silent_wrong": [],
+      "median_seconds_a_page": 14.54
+    },
+    "passes": true
+  },
+  "second": {
+    "page_set": "second",
+    "models": {
+      "finder": {
+        "name": "PP-OCRv6_small_det_onnx",
+        "sha256": "d73e0058b7a8086bbd57f3d10b8bcd4ff95363f67e06e2762b5e814fe9c9410e"
+      },
+      "turner": {
+        "name": "PP-LCNet_x1_0_doc_ori_onnx",
+        "sha256": "af9a0a4f317ff0709ce752067807f819cb15d883f8ecad89f28df1c6ee2d9c92"
+      },
+      "latin": {
+        "name": "PP-OCRv6_small_rec_onnx",
+        "sha256": "5435fd747c9e0efe15a96d0b378d5bd157e9492ed8fd80edf08f30d02fa24634"
+      },
+      "arabic": {
+        "name": "arabic_PP-OCRv5_mobile_rec_onnx",
+        "sha256": "799113ebf267fbe742deb99eb36e8d42c9ddc5291ceacf92add41b4d52a59110"
+      },
+      "digits": {
+        "name": "en_PP-OCRv5_mobile_rec_onnx",
+        "sha256": "b5f833dfc5d0eb71da397b4efa06ebeee9b431b690a47d6af40d77d8eabc557f"
+      }
+    },
+    "pages": 24,
+    "scan_table": {
+      "rows": 23,
+      "right": 23,
+      "wrong": []
+    },
+    "clean": {
+      "pages_read": 24,
+      "word_recall": 0.9909,
+      "silent_wrong_share": 0.0,
+      "silent_wrong_values_share": 0.0,
+      "gate": {
+        "word_recall": 0.97,
+        "silent_wrong_share": 0.005,
+        "silent_wrong_values_share": 0.005
+      },
+      "passes": true,
+      "counts": {
+        "words": 4414,
+        "words_read": 4374,
+        "numbers": 1233,
+        "numbers_read": 1223,
+        "numbers_right": 1220,
+        "lookalikes": 10,
+        "lookalikes_suggested_rightly": 9,
+        "values_on_page": 85,
+        "values_read": 85,
+        "values_right": 85,
+        "values_found": 85,
+        "right_but_doubted": 20,
+        "right_values_but_doubted": 4,
+        "wrong_and_doubted": 3,
+        "unreliable_pages": 1
+      },
+      "silent_wrong": [],
+      "median_seconds_a_page": 19.78
+    },
+    "poor": {
+      "pages_read": 24,
+      "word_recall": 0.9839,
+      "silent_wrong_share": 0.0,
+      "silent_wrong_values_share": 0.0,
+      "gate": {
+        "word_recall": 0.95,
+        "silent_wrong_share": 0.01,
+        "silent_wrong_values_share": 0.01
+      },
+      "passes": true,
+      "counts": {
+        "words": 4414,
+        "words_read": 4343,
+        "numbers": 1233,
+        "numbers_read": 1213,
+        "numbers_right": 1201,
+        "right_but_doubted": 260,
+        "values_on_page": 85,
+        "values_read": 82,
+        "values_right": 82,
+        "values_found": 82,
+        "pages_with_arabic": 1,
+        "wrong_and_doubted": 12,
+        "lookalikes": 5,
+        "right_values_but_doubted": 8,
+        "unreliable_pages": 6,
+        "lookalikes_suggested_rightly": 4
+      },
+      "silent_wrong": [],
+      "median_seconds_a_page": 16.44
+    },
+    "passes": true
+  },
+  "native": {
+    "page_set": "native",
+    "models": {
+      "finder": {
+        "name": "PP-OCRv6_small_det_onnx",
+        "sha256": "d73e0058b7a8086bbd57f3d10b8bcd4ff95363f67e06e2762b5e814fe9c9410e"
+      },
+      "turner": {
+        "name": "PP-LCNet_x1_0_doc_ori_onnx",
+        "sha256": "af9a0a4f317ff0709ce752067807f819cb15d883f8ecad89f28df1c6ee2d9c92"
+      },
+      "latin": {
+        "name": "PP-OCRv6_small_rec_onnx",
+        "sha256": "5435fd747c9e0efe15a96d0b378d5bd157e9492ed8fd80edf08f30d02fa24634"
+      },
+      "arabic": {
+        "name": "arabic_PP-OCRv5_mobile_rec_onnx",
+        "sha256": "799113ebf267fbe742deb99eb36e8d42c9ddc5291ceacf92add41b4d52a59110"
+      },
+      "digits": {
+        "name": "en_PP-OCRv5_mobile_rec_onnx",
+        "sha256": "b5f833dfc5d0eb71da397b4efa06ebeee9b431b690a47d6af40d77d8eabc557f"
+      }
+    },
+    "pages": 20,
+    "scan_table": {
+      "rows": 23,
+      "right": 23,
+      "wrong": []
+    },
+    "clean": {
+      "pages_read": 20,
+      "word_recall": 0.9957,
+      "silent_wrong_share": 0.0008,
+      "silent_wrong_values_share": 0.0,
+      "gate": {
+        "word_recall": 0.97,
+        "silent_wrong_share": 0.005,
+        "silent_wrong_values_share": 0.005
+      },
+      "passes": true,
+      "counts": {
+        "words": 3689,
+        "words_read": 3673,
+        "numbers": 1294,
+        "numbers_read": 1280,
+        "numbers_right": 1275,
+        "values_on_page": 91,
+        "values_read": 103,
+        "lookalikes": 9,
+        "lookalikes_suggested_rightly": 4,
+        "values_right": 87,
+        "values_found": 87,
+        "wrong_and_doubted": 4,
+        "right_values_but_doubted": 2,
+        "silent_wrong": 1
+      },
+      "silent_wrong": [
+        "MoFP_2024_25_Execution_Report_v3.pdf p. 8: '0' in '0'"
+      ],
+      "median_seconds_a_page": 14.99
+    },
+    "poor": {
+      "pages_read": 20,
+      "word_recall": 0.968,
+      "silent_wrong_share": 0.0008,
+      "silent_wrong_values_share": 0.0,
+      "gate": {
+        "word_recall": 0.95,
+        "silent_wrong_share": 0.01,
+        "silent_wrong_values_share": 0.01
+      },
+      "passes": true,
+      "counts": {
+        "words": 3689,
+        "words_read": 3571,
+        "numbers": 1294,
+        "numbers_read": 1315,
+        "numbers_right": 949,
+        "right_but_doubted": 192,
+        "values_on_page": 91,
+        "values_read": 97,
+        "lookalikes": 8,
+        "lookalikes_suggested_rightly": 3,
+        "unreliable_pages": 5,
+        "values_right": 89,
+        "right_values_but_doubted": 2,
+        "values_found": 89,
+        "wrong_and_doubted": 365,
+        "silent_wrong": 1
+      },
+      "silent_wrong": [
+        "TAXATION_ACT_2021_R_E_CONSOLIDATED_f4f9ed8876.pdf p. 80: '5.9' in '5.9'"
+      ],
+      "median_seconds_a_page": 11.55
+    },
+    "passes": true
+  }
+}

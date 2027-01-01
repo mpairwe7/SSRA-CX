@@ -1,6 +1,6 @@
 # ADR-029: Client-Side Document Intake Preflight, BiDi/PDF/Macro Guards, and Truthful OQ-017 Inspection & Receipt UX
 
-- **Status:** Accepted as a repository safety baseline; not production authorization
+- **Status:** Accepted as a repository safety baseline; not production authorization. In part replaced by [ADR-058](./0058-documents-read-on-our-own-computers.md): where the reading is switched on, the server scans and reads a document. In reference mode it can read without a scanner, and the answer then says `malware_scan: not_performed`.
 - **Date:** 2026-10-24
 - **Deciders:** SSRA Assist engineering maintainers
 - **Reversal Cost:** Low–Medium

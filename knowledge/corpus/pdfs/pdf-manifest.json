@@ -15,7 +15,10 @@
       "sha256": "dc289d3ae7b969ba3ad9bdc6482a9e83bf0211d5a0d2d56760a60d412c28787b",
       "valid_pdf_header": true,
       "active_js_or_launch_objects": false,
-      "extraction_mode": "NATIVE_TEXT_LAYER",
+      "page_count": 51,
+      "extraction_mode": "MIXED_OCR_REQUIRED",
+      "pages_to_read": "51",
+      "same_file_as": null,
       "rag_eligibility": "STATUTORY_PRIMARY"
     },
     {
@@ -30,7 +33,10 @@
       "sha256": "0e4f6961bda470a670362a4b45b3338b05917e09219f7d6909bc06f799554a90",
       "valid_pdf_header": true,
       "active_js_or_launch_objects": false,
-      "extraction_mode": "NATIVE_TEXT_LAYER",
+      "page_count": 51,
+      "extraction_mode": "MIXED_OCR_REQUIRED",
+      "pages_to_read": "51",
+      "same_file_as": null,
       "rag_eligibility": "PROCEDURAL_MANUAL"
     },
     {
@@ -45,7 +51,10 @@
       "sha256": "6fd021d39b5a8592918868401b9a911c58c753cf087863cb02799f1481021758",
       "valid_pdf_header": true,
       "active_js_or_launch_objects": false,
+      "page_count": 19,
       "extraction_mode": "NATIVE_TEXT_LAYER",
+      "pages_to_read": "",
+      "same_file_as": null,
       "rag_eligibility": "PROCEDURAL_MANUAL"
     },
     {
@@ -60,7 +69,10 @@
       "sha256": "7f7c8b390a746ba03370ff3067f4daa5814a4bb647c30c5b8634aaa3eef39abc",
       "valid_pdf_header": true,
       "active_js_or_launch_objects": false,
-      "extraction_mode": "NATIVE_TEXT_LAYER",
+      "page_count": 19,
+      "extraction_mode": "MIXED_OCR_REQUIRED",
+      "pages_to_read": "1, 19",
+      "same_file_as": null,
       "rag_eligibility": "STATUTORY_PRIMARY"
     },
     {
@@ -75,7 +87,10 @@
       "sha256": "5fad61c34d297bf73476a59dcf95270382f4e79b18a277775db5b63cb5922fe5",
       "valid_pdf_header": true,
       "active_js_or_launch_objects": false,
+      "page_count": 63,
       "extraction_mode": "SCANNED_IMAGE_OCR_REQUIRED",
+      "pages_to_read": "1-63",
+      "same_file_as": null,
       "rag_eligibility": "HISTORICAL_SUPERSEDED"
     },
     {
@@ -90,7 +105,10 @@
       "sha256": "de4c3a9892590cad6208e5a09ad02ca4331c5a56e04dc20329b39d4168e939bd",
       "valid_pdf_header": true,
       "active_js_or_launch_objects": false,
-      "extraction_mode": "NATIVE_TEXT_LAYER",
+      "page_count": 25,
+      "extraction_mode": "MIXED_OCR_REQUIRED",
+      "pages_to_read": "25",
+      "same_file_as": null,
       "rag_eligibility": "STATUTORY_PRIMARY"
     },
     {
@@ -105,7 +123,10 @@
       "sha256": "3ea94e5ec07d8942f85664387b05cc9e3c259c3b8dc71e77c08fe5a6f77eb556",
       "valid_pdf_header": true,
       "active_js_or_launch_objects": false,
-      "extraction_mode": "NATIVE_TEXT_LAYER",
+      "page_count": 88,
+      "extraction_mode": "MIXED_OCR_REQUIRED",
+      "pages_to_read": "88",
+      "same_file_as": null,
       "rag_eligibility": "HISTORICAL_SUPERSEDED"
     },
     {
@@ -120,7 +141,10 @@
       "sha256": "b245e3af4ae3c2479a7cc1931296f76f04ddde2d570b1557d601e02725a89705",
       "valid_pdf_header": true,
       "active_js_or_launch_objects": false,
+      "page_count": 112,
       "extraction_mode": "NATIVE_TEXT_LAYER",
+      "pages_to_read": "",
+      "same_file_as": null,
       "rag_eligibility": "STATUTORY_PRIMARY"
     },
     {
@@ -135,7 +159,10 @@
       "sha256": "9f36383eb1882914c49b1e5978e7797e31cd2a32fc01b2c8386c95b287b5be71",
       "valid_pdf_header": true,
       "active_js_or_launch_objects": false,
-      "extraction_mode": "NATIVE_TEXT_LAYER",
+      "page_count": 17,
+      "extraction_mode": "SCANNED_IMAGE_OCR_REQUIRED",
+      "pages_to_read": "1-17",
+      "same_file_as": null,
       "rag_eligibility": "STATUTORY_PRIMARY"
     },
     {
@@ -150,7 +177,10 @@
       "sha256": "48585d592762d37f810aaa93598b1c4c4ad896c4d8d5352eb6f8e03f351532c2",
       "valid_pdf_header": true,
       "active_js_or_launch_objects": false,
+      "page_count": 12,
       "extraction_mode": "SCANNED_IMAGE_OCR_REQUIRED",
+      "pages_to_read": "1-12",
+      "same_file_as": null,
       "rag_eligibility": "STATUTORY_PRIMARY"
     },
     {
@@ -165,7 +195,10 @@
       "sha256": "5f7385bda2d52ea4a3688a6fbf1c367d008b909e946c075d904d12ed185aa04f",
       "valid_pdf_header": true,
       "active_js_or_launch_objects": false,
+      "page_count": 149,
       "extraction_mode": "SCANNED_IMAGE_OCR_REQUIRED",
+      "pages_to_read": "1-149",
+      "same_file_as": null,
       "rag_eligibility": "HISTORICAL_SUPERSEDED"
     },
     {
@@ -180,7 +213,10 @@
       "sha256": "df0e3e8e148cf7377f336e5ad7414a4101ca21a854d5269fa73826ca3b111cda",
       "valid_pdf_header": true,
       "active_js_or_launch_objects": false,
-      "extraction_mode": "NATIVE_TEXT_LAYER",
+      "page_count": 18,
+      "extraction_mode": "MIXED_OCR_REQUIRED",
+      "pages_to_read": "18",
+      "same_file_as": null,
       "rag_eligibility": "PROCEDURAL_MANUAL"
     },
     {
@@ -195,7 +231,10 @@
       "sha256": "2cf6f717ef2ff61b4e09f45b9f16ca72d0ec95b3f21885dc586c91822478f4e9",
       "valid_pdf_header": true,
       "active_js_or_launch_objects": false,
+      "page_count": 120,
       "extraction_mode": "SCANNED_IMAGE_OCR_REQUIRED",
+      "pages_to_read": "1-120",
+      "same_file_as": null,
       "rag_eligibility": "HISTORICAL_SUPERSEDED"
     },
     {
@@ -210,7 +249,10 @@
       "sha256": "94fd402e3627de746060b52b64d6c84fb45c1e6c83dec66b35a2ebe62b4e58eb",
       "valid_pdf_header": true,
       "active_js_or_launch_objects": false,
+      "page_count": 1,
       "extraction_mode": "NATIVE_TEXT_LAYER",
+      "pages_to_read": "",
+      "same_file_as": null,
       "rag_eligibility": "EXCLUDED_HR_PROCUREMENT"
     },
     {
@@ -225,7 +267,10 @@
       "sha256": "b0153b76d26353b2d12d67758329559a6fe59844f881c28ddee4367e9bd40412",
       "valid_pdf_header": true,
       "active_js_or_launch_objects": false,
+      "page_count": 1,
       "extraction_mode": "SCANNED_IMAGE_OCR_REQUIRED",
+      "pages_to_read": "1",
+      "same_file_as": null,
       "rag_eligibility": "EXCLUDED_HR_PROCUREMENT"
     },
     {
@@ -240,7 +285,10 @@
       "sha256": "b3a7da50fc88670b5d528c29e6b4efc09c6759df055178c3a6476c24e393e4ae",
       "valid_pdf_header": true,
       "active_js_or_launch_objects": false,
+      "page_count": 2,
       "extraction_mode": "NATIVE_TEXT_LAYER",
+      "pages_to_read": "",
+      "same_file_as": null,
       "rag_eligibility": "EXCLUDED_HR_PROCUREMENT"
     },
     {
@@ -255,7 +303,10 @@
       "sha256": "d38e4323487f4a8c064d66c8c16af8e8fc3986e62c1985d645157c0f6c1da9d7",
       "valid_pdf_header": true,
       "active_js_or_launch_objects": false,
+      "page_count": 1,
       "extraction_mode": "SCANNED_IMAGE_OCR_REQUIRED",
+      "pages_to_read": "1",
+      "same_file_as": null,
       "rag_eligibility": "EXCLUDED_HR_PROCUREMENT"
     },
     {
@@ -270,7 +321,10 @@
       "sha256": "c8e4c449aa33e09a48575df78720c546ac0ac0afe850e29a62123fce918a80e4",
       "valid_pdf_header": true,
       "active_js_or_launch_objects": false,
+      "page_count": 5,
       "extraction_mode": "SCANNED_IMAGE_OCR_REQUIRED",
+      "pages_to_read": "1-5",
+      "same_file_as": null,
       "rag_eligibility": "EXCLUDED_HR_PROCUREMENT"
     },
     {
@@ -285,7 +339,10 @@
       "sha256": "31e0d0f3253fbcbf96af06e80d2315a50b71faaa09df39605640aa547ad08704",
       "valid_pdf_header": true,
       "active_js_or_launch_objects": false,
+      "page_count": 2,
       "extraction_mode": "NATIVE_TEXT_LAYER",
+      "pages_to_read": "",
+      "same_file_as": null,
       "rag_eligibility": "EXCLUDED_HR_PROCUREMENT"
     },
     {
@@ -300,7 +357,10 @@
       "sha256": "ded23b09e0f5073492fa88474345ba8193b7f804e1aca7e1fb63758c39a1b443",
       "valid_pdf_header": true,
       "active_js_or_launch_objects": false,
-      "extraction_mode": "NATIVE_TEXT_LAYER",
+      "page_count": 169,
+      "extraction_mode": "MIXED_OCR_REQUIRED",
+      "pages_to_read": "1, 169",
+      "same_file_as": null,
       "rag_eligibility": "HISTORICAL_SUPERSEDED"
     },
     {
@@ -315,7 +375,10 @@
       "sha256": "47d5708c3411fe9a2420c9bf953ff243515331b3ef8a7c96df2fd7bf21ef46a4",
       "valid_pdf_header": true,
       "active_js_or_launch_objects": false,
+      "page_count": 5,
       "extraction_mode": "NATIVE_TEXT_LAYER",
+      "pages_to_read": "",
+      "same_file_as": null,
       "rag_eligibility": "EXCLUDED_HR_PROCUREMENT"
     },
     {
@@ -330,7 +393,10 @@
       "sha256": "abea2519c6ad468e64941cc6bc73f4c1e39f808a033bd5cba75752a1305950e8",
       "valid_pdf_header": true,
       "active_js_or_launch_objects": false,
+      "page_count": 1,
       "extraction_mode": "SCANNED_IMAGE_OCR_REQUIRED",
+      "pages_to_read": "1",
+      "same_file_as": null,
       "rag_eligibility": "STATUTORY_PRIMARY"
     },
     {
@@ -345,7 +411,10 @@
       "sha256": "f63a972f2293ee0888635f04e4a3602a1c005937bcb20d7294eaa272a0a34ac5",
       "valid_pdf_header": true,
       "active_js_or_launch_objects": false,
+      "page_count": 165,
       "extraction_mode": "SCANNED_IMAGE_OCR_REQUIRED",
+      "pages_to_read": "1-165",
+      "same_file_as": null,
       "rag_eligibility": "STATUTORY_PRIMARY"
     },
     {
@@ -360,7 +429,10 @@
       "sha256": "e7039d30ae0328808f85ebbcb3f97d0280b10896261048c87e24fd4cb637f8b1",
       "valid_pdf_header": true,
       "active_js_or_launch_objects": false,
+      "page_count": 2,
       "extraction_mode": "SCANNED_IMAGE_OCR_REQUIRED",
+      "pages_to_read": "1-2",
+      "same_file_as": null,
       "rag_eligibility": "STATUTORY_PRIMARY"
     },
     {
@@ -375,7 +447,10 @@
       "sha256": "0bbd69adfe318db86f67799c9da59b01ba634b1be4a957c742095aa99ce2db95",
       "valid_pdf_header": true,
       "active_js_or_launch_objects": false,
+      "page_count": 2,
       "extraction_mode": "SCANNED_IMAGE_OCR_REQUIRED",
+      "pages_to_read": "1-2",
+      "same_file_as": null,
       "rag_eligibility": "STATUTORY_PRIMARY"
     },
     {
@@ -390,7 +465,10 @@
       "sha256": "9f36383eb1882914c49b1e5978e7797e31cd2a32fc01b2c8386c95b287b5be71",
       "valid_pdf_header": true,
       "active_js_or_launch_objects": false,
-      "extraction_mode": "NATIVE_TEXT_LAYER",
+      "page_count": 17,
+      "extraction_mode": "SCANNED_IMAGE_OCR_REQUIRED",
+      "pages_to_read": "1-17",
+      "same_file_as": "Taxation_Amend_Act_2012_Signed_55a70989d4.pdf",
       "rag_eligibility": "STATUTORY_PRIMARY"
     },
     {
@@ -405,7 +483,10 @@
       "sha256": "329df72cb4a894ef5002086e8f8231aadbdf3ebf4760bb14ae266ae155f31658",
       "valid_pdf_header": true,
       "active_js_or_launch_objects": false,
+      "page_count": 152,
       "extraction_mode": "NATIVE_TEXT_LAYER",
+      "pages_to_read": "",
+      "same_file_as": null,
       "rag_eligibility": "STATUTORY_PRIMARY"
     },
     {
@@ -420,7 +501,10 @@
       "sha256": "5e03fcf60adb0f1d4dfb5a58cd18b0dede47780a606db13b92dcf612029f6cbb",
       "valid_pdf_header": true,
       "active_js_or_launch_objects": false,
+      "page_count": 211,
       "extraction_mode": "NATIVE_TEXT_LAYER",
+      "pages_to_read": "",
+      "same_file_as": null,
       "rag_eligibility": "GOVERNANCE_POLICY"
     },
     {
@@ -435,7 +519,10 @@
       "sha256": "9cf6229d7f1b8f73e91ff53a6207e1163a25542a70d213619a235f8f8c2cdb93",
       "valid_pdf_header": true,
       "active_js_or_launch_objects": false,
-      "extraction_mode": "NATIVE_TEXT_LAYER",
+      "page_count": 15,
+      "extraction_mode": "MIXED_OCR_REQUIRED",
+      "pages_to_read": "1",
+      "same_file_as": null,
       "rag_eligibility": "GOVERNANCE_POLICY"
     },
     {
@@ -450,7 +537,10 @@
       "sha256": "e317b08e7dcb468ca40810a71d7c9fa1fd5f87116d3e9bdf1b65db4eaf88815b",
       "valid_pdf_header": true,
       "active_js_or_launch_objects": false,
+      "page_count": 101,
       "extraction_mode": "NATIVE_TEXT_LAYER",
+      "pages_to_read": "",
+      "same_file_as": null,
       "rag_eligibility": "STATUTORY_PRIMARY"
     },
     {
@@ -465,7 +555,10 @@
       "sha256": "3482b7f35b154668a2066118e3b7eb15e036f807fae65df3d2f4cfdff0dcbe40",
       "valid_pdf_header": true,
       "active_js_or_launch_objects": false,
+      "page_count": 42,
       "extraction_mode": "SCANNED_IMAGE_OCR_REQUIRED",
+      "pages_to_read": "1-42",
+      "same_file_as": null,
       "rag_eligibility": "STATUTORY_PRIMARY"
     },
     {
@@ -480,7 +573,10 @@
       "sha256": "5ed28a7a8dce5d9b3eff9a1fb106514fba659f71a8a34ae300e440a0cc21de7f",
       "valid_pdf_header": true,
       "active_js_or_launch_objects": false,
-      "extraction_mode": "NATIVE_TEXT_LAYER",
+      "page_count": 86,
+      "extraction_mode": "MIXED_OCR_REQUIRED",
+      "pages_to_read": "1, 86",
+      "same_file_as": null,
       "rag_eligibility": "STATUTORY_PRIMARY"
     },
     {
@@ -495,7 +591,10 @@
       "sha256": "9d4ef418e8d9ecea0423dab38099419754bfd95e8abb647d0462c06526e0c37d",
       "valid_pdf_header": true,
       "active_js_or_launch_objects": false,
+      "page_count": 86,
       "extraction_mode": "NATIVE_TEXT_LAYER",
+      "pages_to_read": "",
+      "same_file_as": null,
       "rag_eligibility": "GOVERNANCE_POLICY"
     },
     {
@@ -510,7 +609,10 @@
       "sha256": "f66470d39df4e0c8e8ef53ed28555108d1c4db60b575c3b1d5b7a543618a7dfe",
       "valid_pdf_header": true,
       "active_js_or_launch_objects": false,
+      "page_count": 59,
       "extraction_mode": "NATIVE_TEXT_LAYER",
+      "pages_to_read": "",
+      "same_file_as": null,
       "rag_eligibility": "STATUTORY_PRIMARY"
     },
     {
@@ -525,7 +627,10 @@
       "sha256": "c512b692327e2a17c27ec60a3344f6c0a1ac25228bb6884e109a33b925761ef7",
       "valid_pdf_header": true,
       "active_js_or_launch_objects": false,
-      "extraction_mode": "NATIVE_TEXT_LAYER",
+      "page_count": 2,
+      "extraction_mode": "SCANNED_IMAGE_OCR_REQUIRED",
+      "pages_to_read": "1-2",
+      "same_file_as": null,
       "rag_eligibility": "GOVERNANCE_POLICY"
     },
     {
@@ -540,7 +645,10 @@
       "sha256": "de4c3a9892590cad6208e5a09ad02ca4331c5a56e04dc20329b39d4168e939bd",
       "valid_pdf_header": true,
       "active_js_or_launch_objects": false,
-      "extraction_mode": "NATIVE_TEXT_LAYER",
+      "page_count": 25,
+      "extraction_mode": "MIXED_OCR_REQUIRED",
+      "pages_to_read": "25",
+      "same_file_as": "CUSTOM_ACT_2012_f340b570f0.pdf",
       "rag_eligibility": "STATUTORY_PRIMARY"
     },
     {
@@ -555,7 +663,10 @@
       "sha256": "5f7385bda2d52ea4a3688a6fbf1c367d008b909e946c075d904d12ed185aa04f",
       "valid_pdf_header": true,
       "active_js_or_launch_objects": false,
+      "page_count": 149,
       "extraction_mode": "SCANNED_IMAGE_OCR_REQUIRED",
+      "pages_to_read": "1-149",
+      "same_file_as": "F_Inance_Act_20212022_3b0694c45d.pdf",
       "rag_eligibility": "HISTORICAL_SUPERSEDED"
     },
     {
@@ -570,7 +681,10 @@
       "sha256": "fbfc183d8f8c62f57708d34d3001c561b82c302fbc7867582290c1e9230e78d1",
       "valid_pdf_header": true,
       "active_js_or_launch_objects": false,
+      "page_count": 6,
       "extraction_mode": "SCANNED_IMAGE_OCR_REQUIRED",
+      "pages_to_read": "1-6",
+      "same_file_as": null,
       "rag_eligibility": "HISTORICAL_SUPERSEDED"
     },
     {
@@ -585,7 +699,10 @@
       "sha256": "f276347a4cc8b817e8a824b265ed026ce00079566cfbbe8180e9d0f4ef42bf4a",
       "valid_pdf_header": true,
       "active_js_or_launch_objects": false,
+      "page_count": 1,
       "extraction_mode": "SCANNED_IMAGE_OCR_REQUIRED",
+      "pages_to_read": "1",
+      "same_file_as": null,
       "rag_eligibility": "HISTORICAL_SUPERSEDED"
     },
     {
@@ -600,7 +717,10 @@
       "sha256": "05066b6df601c810f70e6717f6f57fe3010df810b1bd63334eb68264c96495bc",
       "valid_pdf_header": true,
       "active_js_or_launch_objects": false,
+      "page_count": 10,
       "extraction_mode": "NATIVE_TEXT_LAYER",
+      "pages_to_read": "",
+      "same_file_as": null,
       "rag_eligibility": "OFFICIAL_REPORT"
     }
   ]
