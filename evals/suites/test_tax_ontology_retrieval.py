@@ -216,3 +216,28 @@ def test_a_question_with_no_match_at_all_is_still_unclear_about_its_subject() ->
     assert adapter.search_knowledge_with_diagnostics(query=question).subject_unclear
     known = adapter.search_knowledge_with_diagnostics(query=question, subject_is_known=True)
     assert not known.subject_unclear
+
+
+@pytest.mark.parametrize(
+    ("locale", "question", "first"),
+    [
+        (LocaleCode.EN, "how do i get a tax number", "chk_etax_tin_01"),
+        (LocaleCode.EN, "How do I register for a TIN?", "chk_etax_tin_01"),
+        (LocaleCode.AR, "كيف أحصل على رقم ضريبي لمحلي الجديد؟", "chk_etax_tin_ar_01"),
+        (
+            LocaleCode.PGA,
+            "Kif dukan jadid fi Bor bigdar yitali namba ta TIN online?",
+            "chk_etax_tin_pga_01",
+        ),
+        # This section exists in English only.
+        (LocaleCode.PGA, "Excise tax ta beer kam?", "chk_excise_2024_2025_01"),
+    ],
+)
+def test_no_translation_for_other_readers_comes_first(
+    locale: LocaleCode, question: str, first: str
+) -> None:
+    found = KnowledgeCorpusAdapter().search_knowledge(query=question, language=locale.value)
+    assert found[0]["id"] == first
+    event = make_conversation_event(question, locale=locale)
+    answer = SSRAConversationRuntime().run_turn(event).answer
+    assert [citation.id for citation in answer.citations][:1] == [first]

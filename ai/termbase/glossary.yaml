@@ -20,6 +20,8 @@ terms:
   - id: "term_tin"
     en: "Taxpayer Identification Number (TIN)"
     ar: "الرقم التعريفي الضريبي (TIN)"
+    # Other words for the English term, in any language. They help the search and are never shown.
+    synonyms_en: ["رقم ضريبي", "الرقم الضريبي"]
     pga: "Namba ta Dariba (TIN)"
     din: "Namba de Ajul Wëu (TIN)"
     nus: "Namba Juäärä Yiööth (TIN)"

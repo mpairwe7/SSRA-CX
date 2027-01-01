@@ -200,10 +200,11 @@ class PlanRun:
             if step.step_id not in self._outcomes:
                 self.finish(step, outcome)
 
-    def withdraw(self, goal_id: str) -> None:
-        """Nobody can agree to the action of this goal, because its card is not in the answer."""
-        for step in self.plan.steps_of(goal_id):
-            if self._outcomes.get(step.step_id) is StepOutcome.AWAITS_PERSON:
+    def withdraw_the_write(self) -> None:
+        """Nobody can agree to the action of this plan, because its card is not in the answer."""
+        for step in self.plan.steps:
+            is_write = step.kind == "tool" and step.effect == "write"
+            if is_write and self._outcomes.get(step.step_id) is StepOutcome.AWAITS_PERSON:
                 self._outcomes[step.step_id] = StepOutcome.NOT_RUN
 
     def found_no_evidence(self, goal_id: str) -> None:

@@ -125,6 +125,7 @@ from ssra_core.synonyms import (
     normalise_authority_mentions,
     normalize_arabic_text,
     normalize_south_sudan_search_text,
+    own_language_first,
     tokenize_for_retrieval,
 )
 from ssra_core.telemetry import (
@@ -254,6 +255,7 @@ __all__ = [
     "normalize_arabic_text",
     "normalize_south_sudan_search_text",
     "otlp_exporter",
+    "own_language_first",
     "record_chat_turn",
     "record_client_error",
     "record_gateway_spend",

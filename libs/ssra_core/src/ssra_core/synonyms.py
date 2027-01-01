@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 import unicodedata
+from collections.abc import Sequence
 
 _NRA_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
     (
@@ -217,3 +218,18 @@ def normalise_authority_mentions(text: str) -> str:
             updated = pattern.sub(replacement, updated)
         out.append(updated)
     return " ".join(out)
+
+
+def own_language_first(sections: Sequence[tuple[str, str]], language: str) -> list[int]:
+    """Return the order in which no translation for other readers stands above the version in `language`.
+
+    `sections` has the section and the language of each version, best first. A few shared words, such as
+    "TIN", can lift a translation. The English original keeps its place: it says more than a translation.
+    """
+    order = list(range(len(sections)))
+    first: dict[str, int] = {}
+    for place, (section, version) in enumerate(sections):
+        best = first.setdefault(section, place)
+        if section and version == language and sections[order[best]][1] not in (language, "en"):
+            order[best], order[place] = order[place], order[best]
+    return order

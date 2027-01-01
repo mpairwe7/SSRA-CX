@@ -21,6 +21,7 @@ from ssra_core import (
     expand_ssra_nra_synonyms,
     juba_today,
     normalize_south_sudan_search_text,
+    own_language_first,
     tokenize_for_retrieval,
 )
 
@@ -841,7 +842,17 @@ class KnowledgeCorpusAdapter:
         seen_anchors: set[str] = set()
         distinct: list[tuple[float, float, str, _IndexedChunk]] = []
         repeated: list[tuple[float, float, str, _IndexedChunk]] = []
-        for entry in fused:
+        places = own_language_first(
+            [
+                (
+                    str(item.chunk.get("section_anchor", "")),
+                    str(item.chunk.get("language", "")) if rel >= _MIN_BM25_RELEVANCE else "",
+                )
+                for _score, rel, _cid, item in fused
+            ],
+            language,
+        )
+        for entry in (fused[place] for place in places):
             anchor = str(entry[3].chunk.get("section_anchor", ""))
             (repeated if anchor and anchor in seen_anchors else distinct).append(entry)
             seen_anchors.add(anchor)
