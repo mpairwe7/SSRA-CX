@@ -45,7 +45,7 @@ A request acts for a taxpayer only with a signed identity token ([ADR-051](../ad
 
 1. Set `SSRA_IDENTITY_ISSUER` to the exact `iss` of its tokens.
 2. Write its public keys as a JWKS file. In the production stack, the file is `identity-jwks.json` in the folders `agent-runtime` and `agentgateway` of `SSRA_PKI_DIR`, because both check the token. In another stack, name it in `SSRA_IDENTITY_JWKS_FILE`.
-3. Create the containers of the gateway and the runtime again with `docker compose up -d` and the production files. `docker compose restart` keeps the old settings. Neither service starts with only one of the two settings, or with a file that holds a private key.
+3. Create the containers of the gateway and the runtime again with the command that starts the production stack ([configuration](./configuration.md)). It has to name the settings file with `--env-file .env.production`. `docker compose restart` keeps the old settings. Neither service starts with only one of the two settings, or with a file that holds a private key.
 
 To replace a key, write a new file and move it over the old one, in both folders. It counts from the next request on. A key that is no longer in the file stops working at once.
 
