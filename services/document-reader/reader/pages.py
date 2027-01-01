@@ -3,6 +3,10 @@
 This module runs in a process of its own for every document (`open_pages.py <kind> <most pages> <processor seconds> [first page]`). PDF and image
 parsers are the part of the service that hostile bytes reach first, so the process gets no models, no
 secrets and hard limits on memory and processor time, and the parent ends it when its time is over.
+Before it looks at the document it gives up files, connections, programs and other processes
+(`lock.py`), so whatever a parser needs has to be loaded in `_load_parsers`.
+
+`open_pages.py check` only tells whether the lock holds on this computer.
 
 Input: the document on standard input. Output: for each page one line of JSON, followed by the pixels
 (`height * width * 3` bytes, RGB). An error is one line of JSON with the key `error`.
@@ -10,6 +14,7 @@ Input: the document on standard input. Output: for each page one line of JSON, f
 
 from __future__ import annotations
 
+import codecs
 import io
 import json
 import resource
@@ -17,6 +22,8 @@ import sys
 from typing import Any, BinaryIO
 
 import numpy as np
+
+from reader.lock import LockError, lock
 
 RENDER_DPI = 200
 MAX_PAGE_PIXELS = 12_000_000
@@ -168,7 +175,39 @@ def _image_pages(data: bytes, max_pages: int, out: BinaryIO) -> None:
         raise DocumentRefusedError("unreadable_image") from exc
 
 
+def _load_parsers(kind: str) -> None:
+    """Load what the parsers of this kind load later by themselves, when the lock would stop them."""
+    if kind == "pdf":
+        import pypdfium2.raw  # noqa: F401
+
+        codecs.lookup("utf-16-le")  # For the text of a page.
+    else:
+        from PIL import (  # noqa: F401
+            ImageCms,
+            ImageOps,
+            JpegImagePlugin,
+            MpoImagePlugin,
+            PngImagePlugin,
+            TiffImagePlugin,
+            WebPImagePlugin,
+        )
+
+
+def _is_locked() -> bool:
+    lock()
+    try:
+        with open("/proc/self/environ", "rb"):
+            return False
+    except PermissionError:
+        return True
+
+
 def main() -> None:
+    if sys.argv[1:] == ["check"]:
+        try:
+            sys.exit(0 if _is_locked() else 1)
+        except LockError as exc:
+            sys.exit(str(exc))
     kind, max_pages, cpu_seconds = sys.argv[1], int(sys.argv[2]), int(sys.argv[3])
     first = int(sys.argv[4]) if len(sys.argv) > 4 else 1
     resource.setrlimit(resource.RLIMIT_AS, (MEMORY_LIMIT_BYTES, MEMORY_LIMIT_BYTES))
@@ -177,6 +216,8 @@ def main() -> None:
     resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
     out = sys.stdout.buffer
     data = sys.stdin.buffer.read()
+    _load_parsers(kind)
+    lock()
     try:
         if kind == "pdf":
             _pdf_pages(data, first, max_pages, out)

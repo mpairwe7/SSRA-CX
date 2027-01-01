@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import re
 from pathlib import Path, PurePosixPath
 from typing import Any
@@ -71,6 +72,38 @@ def test_every_image_target_shows_extractive_answers_and_logs_json(target: str) 
     env = _image_env(target)
     assert env["SSRA_LLM_COMPOSE_MODE"] == "off"
     assert env["LOG_FORMAT"] == "json"
+
+
+def test_only_the_demo_image_reads_documents_and_it_has_the_approved_models() -> None:
+    """Production stays closed and holds no model weights (OQ-017, OQ-018, ADR-059)."""
+    stages = _dockerfile_stages()
+    assert [name for name, (_, env) in stages.items() if "SSRA_DOCUMENT_READING" in env] == [
+        "space-rd"
+    ]
+    assert _image_env("space-rd")["SSRA_DOCUMENT_READING"] == "on"
+
+    text = (_ROOT / "Dockerfile").read_text(encoding="utf-8")
+    bodies = {
+        part.split("\n", 1)[0].split()[-1]: part for part in re.split(r"(?m)^FROM ", text)[1:]
+    }
+    for asset in ("document_models", "document_reader_packages"):
+        users = [name for name, body in bodies.items() if f"--from={asset}" in body]
+        assert users == ["space-rd"]
+    added = re.findall(
+        r"ADD --checksum=sha256:(\w+) \\\n\s+(\S+) \\\n\s+(\S+)", bodies["document_models"]
+    )
+    lock = json.loads(
+        (_ROOT / "libs/ssra_documents/src/ssra_documents/models.lock.json").read_text("utf-8")
+    )
+    assert sorted(added) == sorted(
+        (
+            digest,
+            f"https://huggingface.co/{model['repository']}/resolve/{model['revision']}/{file}",
+            f"/{model['name']}/{file}",
+        )
+        for model in lock["models"].values()
+        for file, digest in model["files"].items()
+    )
 
 
 def test_no_stage_turns_model_wording_on_or_overrides_the_log_format() -> None:

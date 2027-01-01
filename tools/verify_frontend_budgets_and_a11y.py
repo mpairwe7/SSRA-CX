@@ -162,7 +162,9 @@ def main() -> None:
         and "data-csat=" in web_srv_src
         and "trapModalTabFocus" in web_srv_src
         and "trapModalTabFocus" in ops_ui_src
-        and "fetch(" not in ops_ui_src
+        # One call is allowed: its route checks the session and the role on the server (ADR-059).
+        and re.findall(r"fetch\(([^,)]*)", ops_ui_src) == ['"/api/admin/document-switches"']
+        and not re.search(r"XMLHttpRequest|sendBeacon|WebSocket|EventSource", ops_ui_src)
         and "X-SSRA-Staff-Id" not in ops_ui_src
         and "AUTHENTICATED_STAFF_SESSION_REQUIRED" in con_srv_src
         and "resolveTelemetryProvenance"

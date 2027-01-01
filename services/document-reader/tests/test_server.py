@@ -9,6 +9,7 @@ import threading
 import time
 from collections.abc import Iterator
 from http.server import ThreadingHTTPServer
+from pathlib import Path
 from typing import Any
 
 import numpy as np
@@ -156,6 +157,20 @@ def test_a_page_that_cannot_be_read_in_full_is_refused(
 ) -> None:
     monkeypatch.setattr(engine, "find", lambda page: [(0.0, 0.0, 9.0, 9.0)] * 3001)
     assert send(port, NOTICE) == (422, {"error": "unreadable_document"})
+
+
+@pytest.mark.parametrize(("height", "width"), [(30_000, 30_000), (-1, 1)])
+def test_an_opener_that_is_taken_over_cannot_fill_the_memory(
+    port: int, height: int, width: int, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    header = {"page": 1, "page_count": 1, "height": height, "width": width, "native_lines": []}
+    (tmp_path / "open_pages.py").write_text(
+        f"import time\nprint({json.dumps(header)!r}, flush=True)\ntime.sleep(20)", encoding="utf-8"
+    )
+    monkeypatch.setattr(server, "_HERE", tmp_path)
+    # Who waits for the page that was stated gets 504 instead.
+    path = "/v1/read?max_pages=1&timeout_seconds=5"
+    assert send(port, NOTICE, path=path) == (422, {"error": "unreadable_document"})
 
 
 def test_logs_hold_no_text_of_the_document(port: int, caplog: pytest.LogCaptureFixture) -> None:

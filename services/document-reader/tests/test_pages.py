@@ -143,7 +143,68 @@ def test_no_more_pages_are_opened_than_asked() -> None:
     assert [(h["page"], h["page_count"]) for h in headers] == [(1, 4), (2, 4)]
 
 
-def test_the_opener_cannot_write_files(tmp_path: Path) -> None:
+# What a hostile file could try after it has taken over a parser.
+ATTEMPTS = {
+    "read a file": "open('/etc/hostname').read()",
+    "write a file": "open(sys.argv[2], 'w')",
+    "delete a file": "os.remove(sys.argv[2])",
+    "read the keys of a service": "open(f'/proc/{os.getppid()}/environ', 'rb').read()",
+    "look into the memory of a service": "call('process_vm_readv', os.getppid(), None, 0, None, 0, 0)",
+    "take over a service": "call('ptrace', 16, os.getppid(), 0, 0)",
+    "stop a service": "os.kill(os.getppid(), 0)",
+    # With an owner set, the system itself sends a signal when something is read or written.
+    "have the system stop a service": "fcntl.fcntl(0, fcntl.F_SETOWN, 0)",
+    "see whether a file or a process exists": "os.stat('/proc/1')",
+    "change the limits of a service": "resource.prlimit(os.getppid(), resource.RLIMIT_NOFILE, (9, 9))",
+    "connect to a server": "socket.socket()",
+    "start a program": "os.execv('/bin/true', ['true'])",
+    "start a process": "os.fork()",
+}
+ATTEMPT = """
+import ctypes, fcntl, os, resource, socket, sys
+sys.path.insert(0, sys.argv[1])
+from reader.lock import lock
+libc = ctypes.CDLL(None, use_errno=True)
+def call(name, *values):
+    if getattr(libc, name)(*values) == -1:
+        raise OSError(ctypes.get_errno(), name)
+if sys.argv[3] == "locked":
+    lock()
+try:
+    exec(sys.argv[4])
+except PermissionError as exc:
+    os._exit(13 if exc.errno == 1 else 14)
+except OSError:
+    os._exit(15)
+os._exit(0)
+"""
+
+
+def _try(attempt: str, target: Path, state: str) -> int:
+    target.write_text("x", encoding="utf-8")
+    return subprocess.run(  # noqa: S603 - our own program
+        [sys.executable, "-I", "-c", ATTEMPT, str(OPENER.parent), str(target), state, attempt],
+        timeout=40,
+        check=False,
+    ).returncode
+
+
+@pytest.mark.parametrize("what", ATTEMPTS)
+def test_a_parser_that_is_taken_over_reaches_nothing(what: str, tmp_path: Path) -> None:
+    target = tmp_path / "file.txt"
+    assert _try(ATTEMPTS[what], target, "locked") == 13
+    assert target.read_text(encoding="utf-8") == "x"
+
+
+@pytest.mark.parametrize(
+    "what",
+    ["read a file", "delete a file", "stop a service", "have the system stop a service"],
+)
+def test_without_the_lock_the_same_attempt_works(what: str, tmp_path: Path) -> None:
+    assert _try(ATTEMPTS[what], tmp_path / "file.txt", "open") == 0
+
+
+def test_the_opener_is_locked_before_it_looks_at_a_document(tmp_path: Path) -> None:
     target = tmp_path / "left.txt"
     code = (
         "import runpy,sys,io;sys.argv=['x','pdf','1','5'];"
@@ -154,9 +215,41 @@ def test_the_opener_cannot_write_files(tmp_path: Path) -> None:
     done = subprocess.run(  # noqa: S603 - our own program
         [sys.executable, "-c", code], capture_output=True, check=False
     )
-    assert done.returncode != 0
-    assert b"File too large" in done.stderr
-    assert target.stat().st_size == 0
+    assert b"Operation not permitted" in done.stderr
+    assert not target.exists()
+
+
+def test_a_computer_without_a_list_of_system_calls_opens_no_document(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from reader.lock import LockError, lock
+
+    monkeypatch.setattr("platform.machine", lambda: "riscv64")
+    with pytest.raises(LockError, match="riscv64"):
+        lock()
+
+
+@pytest.mark.parametrize("kind", ["PNG", "JPEG", "WEBP", "TIFF"])
+def test_every_kind_of_picture_opens_behind_the_lock(kind: str) -> None:
+    [header] = opened(picture(kind=kind), kind.lower())
+    assert (header["width"], header["height"]) == (400, 300)
+
+
+@pytest.mark.parametrize("mode", ["1", "L", "P", "RGBA", "CMYK", "YCbCr", "I;16", "I", "F", "LAB"])
+def test_every_kind_of_colour_opens_behind_the_lock(mode: str) -> None:
+    out = io.BytesIO()
+    Image.new(mode, (40, 30)).save(out, "TIFF")
+    [header] = opened(out.getvalue(), "tiff")
+    assert (header["width"], header["height"]) == (40, 30)
+
+
+def test_a_photo_that_holds_several_pictures_opens_behind_the_lock() -> None:
+    """Some phones and cameras put a second view into the same JPEG file."""
+    out = io.BytesIO()
+    views = [Image.new("RGB", (40, 30), colour) for colour in ("red", "blue")]
+    views[0].save(out, "MPO", save_all=True, append_images=views[1:])
+    headers = opened(out.getvalue(), "jpeg")
+    assert [(h["page"], h["width"]) for h in headers] == [(1, 40), (2, 40)]
 
 
 def test_the_part_of_pillow_with_an_open_notice_is_never_loaded() -> None:

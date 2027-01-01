@@ -4,7 +4,7 @@ Every architectural decision with a real reversal cost is recorded here before i
 
 ---
 
-## ADR Catalog (ADR-001 to ADR-058)
+## ADR Catalog (ADR-001 to ADR-059)
 
 | ID | Title | One-Line Problem Statement | Status | Reversal Cost |
 |---|---|---|---|---|
@@ -65,4 +65,5 @@ Every architectural decision with a real reversal cost is recorded here before i
 | **[ADR-055](./0055-stop-switches-shared-limits-and-caller-watch.md)** | Stop Switches, Shared Limits and a Watch on Callers | How does an operator stop a tool in a running stack, what may model calls cost in a day, and who notices a patient attacker? | Accepted | Medium |
 | **[ADR-056](./0056-compressed-decoder-made-while-the-image-is-built.md)** | Compressed Decoder Made While the Image Is Built | How does the demo's second voice answer in time without saying wrong words, and where does its decoder file come from? | Accepted | Low |
 | **[ADR-057](./0057-entrance-and-network-tiers.md)** | TLS at the Entrance, and Networks That Follow the Connections | Where does TLS end, who may state the address of a visitor, which service may reach which, and who approves a new port? | Accepted | Low |
-| **[ADR-058](./0058-documents-read-on-our-own-computers.md)** | Documents Are Read on Our Own Computers, and Every Number Is Doubted First | How do visitors and the knowledge base get the words of scanned papers without a hosted service, and what makes a number that a machine read trustworthy? | Accepted; switched off (OQ-017) | Medium |
+| **[ADR-058](./0058-documents-read-on-our-own-computers.md)** | Documents Are Read on Our Own Computers, and Every Number Is Doubted First | How do visitors and the knowledge base get the words of scanned papers without a hosted service, and what makes a number that a machine read trustworthy? | Accepted; off in production (OQ-017), on in the R&D demo (ADR-059) | Medium |
+| **[ADR-059](./0059-documents-read-in-the-rd-demo-and-switches-for-staff.md)** | Documents Are Read in the R&D Demo, and the Dashboard Has Real Switches | Where can the reading be tried before SSRA approves it, what keeps a hostile file away from the keys of the demo, and who can switch attachments and reading off? | Accepted for the R&D demo only | Low |

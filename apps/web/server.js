@@ -40,6 +40,7 @@ import {
   SSRA_THEME_COLORS,
   SSRA_THEME_STORAGE_KEY,
 } from "../../packages/ui/theme.js";
+import { createDocumentSwitches, DOCUMENT_SWITCHES } from "./document-switches.js";
 import { createRequestLimiter } from "./request-limits.js";
 
 const DARK = SSRA_PALETTE.dark;
@@ -127,6 +128,7 @@ const KNOWN_WEB_API_METHODS = Object.freeze({
   "/api/voice/receptionist/turn": "POST",
   "/api/documents/capability": "GET, HEAD",
   "/api/documents/check": "POST",
+  "/api/admin/document-switches": "GET, HEAD, POST",
   "/api/auth/backchannel-logout": "POST",
 });
 // Mirrors the runtime's thread-id rule so malformed ids fail here with a 400.
@@ -282,7 +284,7 @@ function sendBodyWithCompression(req, res, statusCode, headers, bodyStr) {
   res.end(isHead ? undefined : buf);
 }
 
-function renderPwaShellHtml(locale, nonce) {
+function renderPwaShellHtml(locale, nonce, { attachmentsOn = true } = {}) {
   const uiLocale = REVIEWED_UI_LOCALES.has(locale) ? locale : "en";
   const dir = uiLocale === "ar" ? "rtl" : "ltr";
   const rawHtml = `<!DOCTYPE html>
@@ -1457,7 +1459,7 @@ function renderPwaShellHtml(locale, nonce) {
               <button type="button" id="voice-dock-primary" class="voice-dock-btn voice-dock-primary" data-testid="voice-dock-primary" data-action="send" aria-label="Send now" data-tip="Send now"><span id="voice-dock-ring" class="voice-dock-ring" aria-hidden="true"><svg viewBox="0 0 36 36"><circle cx="18" cy="18" r="16.5" pathLength="100"></circle></svg></span><span id="voice-dock-primary-icon">${ICONS.check}</span></button>
             </div>
           </section>
-          <form id="ssra-chat-form" class="composer-box cmpv2">
+          <form id="ssra-chat-form" class="composer-box cmpv2" data-attachments="${attachmentsOn ? "on" : "off"}">
             <div id="composer-drop-overlay" class="composer-drop-overlay is-hidden" aria-hidden="true"><span id="composer-drop-text">Drop files or screenshots to inspect (PDF, DOCX, XLSX, CSV, TXT, or image)</span></div>
             <!-- Composer Attachment Chips & Privacy Note (ChatInput.tsx pattern) -->
             <div id="composer-attachments" class="composer-attachments is-hidden" aria-label="Attached documents"></div>
@@ -1465,7 +1467,7 @@ function renderPwaShellHtml(locale, nonce) {
             <input id="composer-file-input" type="file" multiple accept=".pdf,.docx,.xlsx,.csv,.txt,image/*" class="sr-only" aria-hidden="true" tabindex="-1" />
             <input id="composer-camera-input" type="file" accept="image/*" capture="environment" class="sr-only" aria-hidden="true" tabindex="-1" />
             <label for="ssra-chat-input" class="sr-only">Ask SSRA Assist</label>
-            <button type="button" id="composer-add-btn" class="composer-circle-btn add-circle-btn" data-testid="composer-add-btn" data-tip="Add to conversation" aria-haspopup="dialog" aria-expanded="false" aria-label="Add file or photo" title="Add file, screenshot, or photo">${ICONS.plus}</button>
+            <button type="button" id="composer-add-btn" class="composer-circle-btn add-circle-btn${attachmentsOn ? "" : " is-hidden"}" data-testid="composer-add-btn" data-tip="Add to conversation" aria-haspopup="dialog" aria-expanded="false" aria-label="Add file or photo" title="Add file, screenshot, or photo">${ICONS.plus}</button>
             <textarea id="ssra-chat-input" class="composer-textarea" rows="1" required aria-describedby="composer-keys-text" placeholder="Ask anything you need about taxes"></textarea>
             <div id="composer-placeholder" class="composer-placeholder" aria-hidden="true"><span id="composer-placeholder-text" class="composer-placeholder-text">Ask anything you need about taxes</span></div>
             <!-- In-Composer Active Recording Panel (ChatInput.tsx composer-active-recording pattern) -->
@@ -1909,6 +1911,7 @@ function renderPwaShellHtml(locale, nonce) {
             notSent: "The file was not sent to the SSRA Assist service. It was not read and not checked for malware.",
             sentNoResult: "Sending the file to the SSRA Assist service was started, but no result came back.",
             maybeRead: "The service may have read the file.",
+            attachmentsOff: "Files and photos cannot be added at the moment. Type your question instead.",
             attachNote: "Attached files stay on this device. One is sent to the SSRA Assist service only if you open it here and press “Read this document”. Do not attach confidential taxpayer records in public chat.",
             noFigures: "SSRA Assist does not compare tax figures in a document and does not calculate tax from them (OQ-017).",
             legibility: {
@@ -2044,6 +2047,7 @@ function renderPwaShellHtml(locale, nonce) {
             notSent: "Malaf de ma rasil le khidma ta SSRA Assist. Ma gara wa ma fatish virus.",
             sentNoResult: "Bada rasil malaf le khidma ta SSRA Assist, lakin natija ma ja.",
             maybeRead: "Yimkin khidma gara malaf.",
+            attachmentsOff: "Hassa ma mumkin khutu malafat wala suwar. Aktib su'al taki.",
             attachNote: "Malafat al-inta khutu bi kun fi jihaz de bes. Malaf bi rasil le khidma ta SSRA Assist bes kan inta aftah hina wa dus “Agra waraga de”. Ma khutu sijillat sirri ta dariba fi wanasa al-amm.",
             noFigures: "SSRA Assist ma bi garin nimar ta dariba fi waraga, wa ma bi ahsib dariba minnu (OQ-017).",
             legibility: {
@@ -2179,6 +2183,7 @@ function renderPwaShellHtml(locale, nonce) {
             notSent: "لم يُرسَل الملف إلى خدمة SSRA Assist، ولم يُقرأ ولم يُفحص بحثاً عن البرامج الضارة.",
             sentNoResult: "بدأ إرسال الملف إلى خدمة SSRA Assist، لكن لم تصل أي نتيجة.",
             maybeRead: "وربما قرأت الخدمة الملف.",
+            attachmentsOff: "لا يمكن إضافة الملفات والصور حالياً. اكتب سؤالك بدلاً من ذلك.",
             attachNote: "تبقى الملفات المرفقة على هذا الجهاز. ولا يُرسَل ملف إلى خدمة SSRA Assist إلا إذا فتحته هنا وضغطت على «اقرأ هذا المستند». لا ترفق سجلات ضريبية سرية في المحادثة العامة.",
             noFigures: "لا يقارن SSRA Assist الأرقام الضريبية في المستند ولا يحسب الضريبة منها (OQ-017).",
             legibility: {
@@ -7053,6 +7058,19 @@ function renderPwaShellHtml(locale, nonce) {
       // Changes when somebody signs out, so that a file that is still being checked is not added then.
       let attachmentsOwner = Symbol("owner");
       let inspectingAttachmentId = null;
+      let attachmentsOn = form?.getAttribute("data-attachments") !== "off";
+
+      // Staff can switch attachments off while this page is open (ADR-059).
+      function switchOffAttachments() {
+        attachmentsOn = false;
+        if (inspectingAttachmentId || addMenuBackdrop?.classList.contains("open")) closeAllModals();
+        composerAddBtn?.classList.add("is-hidden");
+        attachmentsOwner = Symbol("owner");
+        pendingAttachments = [];
+        renderComposerAttachments();
+        if (hintEl) hintEl.textContent = docReadTexts().attachmentsOff;
+        input?.focus();
+      }
 
       function sanitizeAttachmentName(rawName) {
         const normalizedRaw =
@@ -7309,6 +7327,12 @@ function renderPwaShellHtml(locale, nonce) {
         if (!fileList || !fileList.length) return;
         const files = Array.from(fileList);
         const owner = attachmentsOwner;
+        if (!attachmentsOn) await askDocumentReader({ again: true });
+        if (owner !== attachmentsOwner) return;
+        if (!attachmentsOn) {
+          switchOffAttachments();
+          return;
+        }
         const alreadyListed = new Set(pendingAttachments.map((att) => att.id));
         let limitNote = "";
         for (const f of files) {
@@ -7423,8 +7447,8 @@ function renderPwaShellHtml(locale, nonce) {
                   Math.abs(totVal - (subVal + taxVal)) <= 2 ||
                   Math.abs(totVal - (subVal - taxVal)) <= 2;
                 reconNote = balanced
-                  ? "Client-side plain-text arithmetic check: figures balance (server OCR disabled under OQ-017)."
-                  : "Client-side plain-text arithmetic check: variance detected between Subtotal/Tax and Total (server OCR disabled under OQ-017).";
+                  ? "Client-side plain-text arithmetic check: figures balance (this check ran on your device)."
+                  : "Client-side plain-text arithmetic check: variance detected between Subtotal/Tax and Total (this check ran on your device).";
               }
             }
           } catch {
@@ -7448,7 +7472,7 @@ function renderPwaShellHtml(locale, nonce) {
           });
         }
         renderComposerAttachments();
-        askDocumentReader();
+        askDocumentReader({ again: true });
         const results = pendingAttachments
           .filter((att) => !alreadyListed.has(att.id))
           .map((att) => (att.status === "error" ? att.name + " was rejected: " + (att.error || "blocked") : att.name + " attached") + ".");
@@ -7502,18 +7526,50 @@ function renderPwaShellHtml(locale, nonce) {
         return FIRST_BYTES.find(([bytes]) => first.startsWith(bytes))?.[1] || "";
       }
 
+      // One question at a time: an older answer that comes late would undo what a newer one said.
+      let readerQuestion = null;
       async function askDocumentReader({ again = false } = {}) {
         if (documentReader && !again) return;
+        readerQuestion ??= takeReaderAnswer().finally(() => {
+          readerQuestion = null;
+        });
+        await readerQuestion;
+      }
+
+      async function takeReaderAnswer() {
         let answer = null;
+        // The others wait for this question, so a connection that hangs must not hold it forever.
+        const stop = new AbortController();
+        const deadline = setTimeout(() => stop.abort(), 15_000);
         try {
-          const resp = await fetch("/api/documents/capability", { headers: { Accept: "application/json" } });
+          const resp = await fetch("/api/documents/capability", {
+            headers: { Accept: "application/json" },
+            signal: stop.signal,
+          });
           answer = await resp.json();
         } catch {}
+        clearTimeout(deadline);
+        if (answer?.attachments === false) {
+          if (attachmentsOn) switchOffAttachments();
+          return;
+        }
+        if (answer?.attachments === true && !attachmentsOn) {
+          attachmentsOn = true;
+          composerAddBtn?.classList.remove("is-hidden");
+          if (hintEl) hintEl.textContent = "";
+        }
         documentReader = answer?.available === true ? answer : null;
         syncAttachNote();
         const shown = pendingAttachments.find((a) => a.id === inspectingAttachmentId);
         if (shown) updateDocRead(shown);
       }
+
+      // The button for files is hidden while they are off, so nobody can press it to ask again.
+      function askWhetherFilesAreBack() {
+        if (!attachmentsOn && !document.hidden) void askDocumentReader({ again: true });
+      }
+      window.addEventListener("focus", askWhetherFilesAreBack);
+      document.addEventListener("visibilitychange", askWhetherFilesAreBack);
 
       function syncAttachNote() {
         if (!composerAttachPrivacyEl) return;
@@ -7920,6 +7976,7 @@ function renderPwaShellHtml(locale, nonce) {
         e.preventDefault();
         e.stopPropagation();
         composerDragCounter += 1;
+        if (!attachmentsOn) return;
         form.classList.add("composer-drag-active");
         composerDropOverlayEl?.classList.remove("is-hidden");
       });
@@ -8096,6 +8153,7 @@ async function readRequestBody(req, maxBytes = 1_048_576) {
 class InvalidTurnRequestError extends Error {}
 
 const REQUEST_LIMITER = createRequestLimiter();
+const documentSwitches = createDocumentSwitches();
 const BUSY_RETRY_SECONDS = 5;
 const JSON_ONLY = new Set(["application/json"]);
 
@@ -8306,6 +8364,20 @@ function publicDocumentCapability(answer) {
     media_types: knownList(answer.media_types, 20).filter((type) => DOCUMENT_MEDIA_TYPES.has(type)),
     languages: wordsOrOther(answer.languages),
   };
+}
+
+/** Asks the core API whether this deployment reads documents. The switches do not count here. */
+async function askDocumentCapability(traceparent) {
+  try {
+    const upstream = await fetch(`${INTERNAL_API_URL}/v1/documents/capability`, {
+      headers: { Accept: "application/json", traceparent },
+      signal: AbortSignal.timeout(15_000),
+    });
+    known(upstream.status === 200);
+    return publicDocumentCapability(await upstream.json());
+  } catch {
+    return { available: false, closed_because: "unreachable" };
+  }
 }
 
 /**
@@ -10167,16 +10239,64 @@ const server = http.createServer(async (req, res) => {
   };
 
   if (isGetOrHead && pathname === "/api/documents/capability") {
-    try {
-      const upstream = await fetch(`${INTERNAL_API_URL}/v1/documents/capability`, {
-        headers: { Accept: "application/json", traceparent },
-        signal: AbortSignal.timeout(15_000),
-      });
-      known(upstream.status === 200);
-      sendDocumentAnswer(200, publicDocumentCapability(await upstream.json()));
-    } catch {
-      sendDocumentAnswer(503, { available: false, closed_because: "unreachable" });
+    const capability = documentSwitches.allowed("reading")
+      ? await askDocumentCapability(traceparent)
+      : { available: false, closed_because: "switched_off" };
+    sendDocumentAnswer(capability.closed_because === "unreachable" ? 503 : 200, {
+      ...capability,
+      attachments: documentSwitches.allowed("attachments"),
+    });
+    return;
+  }
+
+  // The switches of the admin dashboard (ADR-059). Outside reference mode this server has no staff
+  // sign-in (OQ-014), so nobody can reach them there.
+  if (pathname === "/api/admin/document-switches") {
+    const isChange = method === "POST";
+    const refuse = (status, error) => sendDocumentAnswer(status, { error });
+    if (isChange) {
+      const ownOrigin = `${isHttpsRequest(req) ? "https" : "http"}://${hostHeader}`;
+      if (refuseForeignPost(req, res, secHeaders, "BFF_SWITCH")) return;
+      if (refuseOtherOrigin(req, res, secHeaders, ownOrigin, "BFF_SWITCH")) return;
     }
+    if (!isReferenceMode()) {
+      refuse(403, "STAFF_CONSOLE_REQUIRED");
+      return;
+    }
+    const session = resolveVerifiedKeycloakSession(readKcCookie(req, "ssra_kc_session"));
+    if (!session) {
+      refuse(401, "STAFF_SESSION_REQUIRED");
+      return;
+    }
+    const { role, staffId, displayName } = session.account;
+    const canChange = role === "ssra_admin";
+    if (!canChange && (isChange || role !== "ssra_auditor")) {
+      refuse(403, "ADMIN_ROLE_REQUIRED");
+      return;
+    }
+    if (refuseOverLimit(req, res, secHeaders, "turns")) return;
+    if (isChange) {
+      let wanted;
+      try {
+        wanted = JSON.parse(await readRequestBody(req, 1_024));
+      } catch {}
+      if (!DOCUMENT_SWITCHES.includes(wanted?.name) || typeof wanted.on !== "boolean") {
+        refuse(400, "INVALID_SWITCH");
+        return;
+      }
+      if (documentSwitches.set(wanted.name, wanted.on, displayName)) {
+        const change = { event: "document_switch_changed", switch: wanted.name, on: wanted.on };
+        const at = new Date().toISOString();
+        process.stderr.write(`${JSON.stringify({ ...change, staff_id: staffId, at })}\n`);
+      }
+    }
+    const { available, closed_because, malware_scan } = await askDocumentCapability(traceparent);
+    sendDocumentAnswer(200, {
+      switches: documentSwitches.view(),
+      deployment: { available, closed_because, malware_scan },
+      can_change: canChange,
+      observed_at: new Date().toISOString(),
+    });
     return;
   }
 
@@ -10184,6 +10304,10 @@ const server = http.createServer(async (req, res) => {
     if (refuseForeignPost(req, res, secHeaders, "BFF_DOCUMENT", DOCUMENT_MEDIA_TYPES)) return;
     const refuse = (status, reason, headers) =>
       sendDocumentAnswer(status, { error: "BFF_DOCUMENT_NOT_READ", reason }, headers);
+    if (!documentSwitches.allowed("reading")) {
+      refuse(503, "reading_unavailable");
+      return;
+    }
     if (Number(req.headers["content-length"]) > MAX_DOCUMENT_BYTES) {
       refuse(413, "too_large");
       return;
@@ -10199,6 +10323,11 @@ const server = http.createServer(async (req, res) => {
     try {
       if (refuseOverLimit(req, res, secHeaders, "documents")) return;
       const document = await readRequestBytes(req, MAX_DOCUMENT_BYTES);
+      // Somebody may have switched reading off while the document was on its way.
+      if (!documentSwitches.allowed("reading")) {
+        refuse(503, "reading_unavailable");
+        return;
+      }
       const stated = new URL(req.url, "http://127.0.0.1").searchParams.get("language");
       const language = SUPPORTED_LOCALES.has(stated) ? stated : "en";
       const upstream = await fetch(`${INTERNAL_API_URL}/v1/documents/check?language=${language}`, {
@@ -10437,7 +10566,7 @@ const server = http.createServer(async (req, res) => {
     res,
     200,
     { "Content-Type": "text/html; charset=utf-8", ...secHeaders },
-    renderPwaShellHtml(locale, nonce),
+    renderPwaShellHtml(locale, nonce, { attachmentsOn: documentSwitches.allowed("attachments") }),
   );
 });
 

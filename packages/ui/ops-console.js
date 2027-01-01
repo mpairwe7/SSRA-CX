@@ -1136,6 +1136,40 @@ export function renderOpsDashboardHtml(rawPathname, nonce, publicWebOrigin, opti
     :root[data-theme="high-contrast"] .ops-seg-btn.active { border-color: var(--accent); box-shadow: none; }
     :root[data-theme="high-contrast"] .ops-segmented { box-shadow: inset 0 0 0 1px var(--border-0); }
 
+    /* Switches of the service for documents (ADR-059) */
+    #document-switches { margin-bottom: var(--ops-band); }
+    .ops-switches { margin: 0; padding: 0; list-style: none; }
+    .ops-switch-row { display: flex; align-items: center; justify-content: space-between; gap: 8px 24px; padding: 12px 0; border-top: 1px solid var(--ops-hairline); }
+    .ops-switch-row:first-child { padding-top: 0; border-top: 0; }
+    .ops-switch-copy { min-width: 0; max-width: 65ch; font-size: 0.8125rem; line-height: 1.5; color: var(--text-2); }
+    .ops-switch-copy strong { display: block; font-size: 0.875rem; font-weight: 600; color: var(--text-0); }
+    .ops-switch {
+      flex: none; min-height: 44px; padding: 0 8px; border: 0; border-radius: 999px; background: transparent; color: var(--text-0);
+      font: inherit; font-size: 0.8125rem; font-weight: 500; cursor: pointer; display: inline-flex; align-items: center; gap: 10px;
+    }
+    .ops-switch:hover { background: var(--ghost-hover); }
+    .ops-switch:active { background: var(--ghost-active); }
+    .ops-switch-state { min-width: 3.5em; text-align: end; }
+    .ops-switch-track {
+      box-sizing: border-box; width: 42px; height: 24px; padding: 4px; border: 2px solid var(--text-2); border-radius: 999px;
+      transition: background-color var(--ops-dur-fast) var(--ops-ease), border-color var(--ops-dur-fast) var(--ops-ease);
+    }
+    .ops-switch-track::after {
+      content: ""; display: block; width: 12px; height: 12px; border-radius: 50%; background: var(--text-2);
+      transition: transform var(--ops-dur-fast) var(--ops-ease), background-color var(--ops-dur-fast) var(--ops-ease);
+    }
+    .ops-switch[aria-checked="true"] .ops-switch-track { background: var(--btn-primary-bg); border-color: var(--btn-primary-bg); }
+    .ops-switch[aria-checked="true"] .ops-switch-track::after { background: var(--btn-primary-ink); transform: translateX(18px); }
+    :root[dir="rtl"] .ops-switch[aria-checked="true"] .ops-switch-track::after { transform: translateX(-18px); }
+    .ops-switch[aria-disabled="true"] { cursor: progress; }
+    .ops-switch[aria-disabled="true"] .ops-switch-track { opacity: 0.55; }
+    .ops-switches-foot { margin: 12px 0 0; font-size: 0.75rem; line-height: 1.5; color: var(--text-2); }
+    @media (forced-colors: active) {
+      .ops-switch-track::after { background: ButtonText; }
+      .ops-switch[aria-checked="true"] .ops-switch-track { background: Highlight; border-color: Highlight; forced-color-adjust: none; }
+      .ops-switch[aria-checked="true"] .ops-switch-track::after { background: HighlightText; }
+    }
+
     /* Buttons: pill shaped, ghost hover, spring press */
     .ops-btn {
       min-height: 40px; padding: 0 16px; border-radius: 999px;
@@ -2513,6 +2547,112 @@ export function renderOpsDashboardHtml(rawPathname, nonce, publicWebOrigin, opti
         el.innerHTML = ttPolicy ? ttPolicy.createHTML(htmlStr) : htmlStr;
       }
 
+      // The switches of the service for documents (ADR-059). Unlike the sample flags they are real: the
+      // server keeps them, checks the session and the role, and refuses what is switched off.
+      const DOCUMENT_SWITCH_TEXTS = {
+        attachments: ["Attachments", "Visitors can add files and photos to the chat. Switching this off also stops document reading."],
+        reading: ["Document reading", "Visitors can have a PDF or a photo read: the service looks for names, dates and amounts, and marks what a person must check."],
+      };
+      const DOCUMENT_CLOSED_TEXTS = {
+        off: "The settings of this service keep document reading off. The switch cannot open it.",
+        not_approved: "Document reading waits for the approval of SSRA (OQ-017). The switch cannot open it.",
+        scanner_missing: "Document reading needs a malware scanner, and none is set up (OQ-017). The switch cannot open it.",
+        misconfigured: "The settings for document reading are incomplete. The switch cannot open it.",
+        unreachable: "The document service did not answer, so it is not known whether documents can be read.",
+      };
+      const documentSwitches = { view: null, problem: "", remedy: "", saving: "" };
+      let latestSwitchCall = 0;
+
+      function jubaTime(iso) {
+        const time = new Date(iso);
+        if (Number.isNaN(time.getTime())) return "";
+        return new Intl.DateTimeFormat("en-GB", { timeZone: "Africa/Juba", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", second: "2-digit" }).format(time);
+      }
+
+      function renderDocumentSwitch(item) {
+        const [label, what] = DOCUMENT_SWITCH_TEXTS[item.name];
+        const id = "document-switch-" + item.name;
+        const isSaving = documentSwitches.saving === item.name;
+        const word = isSaving ? "Saving…" : item.on ? "On" : "Off";
+        const changed = item.changed_at ? " Switched " + (item.on ? "on" : "off") + " on " + jubaTime(item.changed_at) + " by " + item.changed_by + "." : "";
+        return '<li class="ops-switch-row"><div class="ops-switch-copy"><strong id="' + id + '-label">' + escapeHtml(label) + '</strong><span id="' + id + '-what">' + escapeHtml(what + changed) + "</span></div>" +
+          (documentSwitches.view.can_change
+            ? '<button type="button" role="switch" class="ops-switch" aria-checked="' + Boolean(item.on) + '" aria-labelledby="' + id + '-label" aria-describedby="' + id + '-what"' + (documentSwitches.saving ? ' aria-disabled="true"' : "") + ' data-document-switch="' + item.name + '"><span class="ops-switch-state" aria-hidden="true">' + word + '</span><span class="ops-switch-track" aria-hidden="true"></span></button>'
+            : '<span class="ops-chip">' + word + " (Read-Only)</span>") +
+          "</li>";
+      }
+
+      function renderDocumentSwitches() {
+        const { view, problem, remedy } = documentSwitches;
+        const known = (view?.switches || []).filter((item) => Object.hasOwn(DOCUMENT_SWITCH_TEXTS, item.name));
+        const isReading = view?.deployment.available === true && known.every((item) => item.on);
+        const closed = view && !view.deployment.available
+          ? DOCUMENT_CLOSED_TEXTS[view.deployment.closed_because] || DOCUMENT_CLOSED_TEXTS.misconfigured
+          : "";
+        return '<div class="ops-panel-head"><h2 id="document-switches-title">Documents</h2>' +
+            (view ? '<div class="ops-panel-end"><span class="ops-chip ' + (isReading ? "good" : "warn") + '">' + (isReading ? "Document reading is allowed" : "Documents are not read now") + "</span></div>" : "") +
+          "</div>" +
+          '<div class="ops-panel-body">' +
+            (problem ? '<p class="ops-panel-note" role="alert">' + escapeHtml(problem) + "</p>" : "") +
+            (view
+              ? (closed ? '<p class="ops-panel-note">' + escapeHtml(closed) + "</p>" : "") +
+                '<ul class="ops-switches" role="list">' + known.map(renderDocumentSwitch).join("") + "</ul>" +
+                '<p class="ops-switches-foot">Checked on ' + escapeHtml(jubaTime(view.observed_at)) + " in Juba. This panel does not check whether the reader itself is running: try a document in the chat. A restart of the service switches both on again. To keep reading off, set <code>SSRA_DOCUMENT_READING=off</code> in the settings.</p>"
+              : problem
+                ? remedy
+                : '<p class="ops-panel-note">Loading the switches…</p>') +
+          "</div>";
+      }
+
+      function showDocumentSwitches() {
+        const panel = document.getElementById("document-switches");
+        if (!panel) return;
+        const focused = panel.contains(document.activeElement) ? document.activeElement : null;
+        const name = focused?.getAttribute("data-document-switch");
+        setSafeHtml(panel, renderDocumentSwitches());
+        if (!focused) return;
+        ((name && panel.querySelector('[data-document-switch="' + name + '"]')) || panel.querySelector("button, a") || mainEl)?.focus();
+      }
+
+      const LOAD_SWITCHES_AGAIN = '<button type="button" class="ops-btn" data-document-switches-retry>Load the switches again</button>';
+
+      function switchesProblem(status, isChange) {
+        if (status === 401) {
+          return ["Your session has ended. Sign in again to see or change the switches.", '<a class="ops-btn" href="/signin?next=' + encodeURIComponent(state.route) + '">Sign in again</a>'];
+        }
+        if (status === 403 || status === 404) return ["These switches are not available on this console or for your role.", ""];
+        return [(isChange ? "The change may not have been saved." : "The switches could not be loaded.") + " Load them again to see their state.", LOAD_SWITCHES_AGAIN];
+      }
+
+      /** Ask for the switches, or change one. The answer shows what the server really did. */
+      async function callDocumentSwitches(change) {
+        latestSwitchCall += 1;
+        const thisCall = latestSwitchCall;
+        documentSwitches.saving = change?.name || "";
+        if (change) showDocumentSwitches();
+        let status = 0;
+        let view = null;
+        try {
+          const resp = await fetch("/api/admin/document-switches", {
+            method: change ? "POST" : "GET",
+            headers: { Accept: "application/json", ...(change ? { "Content-Type": "application/json" } : {}) },
+            body: change ? JSON.stringify(change) : undefined,
+            signal: AbortSignal.timeout(20_000),
+          });
+          status = resp.status;
+          if (resp.ok) view = await resp.json();
+        } catch {}
+        // An older answer must not cover a newer one.
+        if (thisCall !== latestSwitchCall) return;
+        const [problem, remedy] = view ? ["", ""] : switchesProblem(status, Boolean(change));
+        Object.assign(documentSwitches, { view, problem, remedy, saving: "" });
+        showDocumentSwitches();
+        const item = view?.switches.find((known) => known.name === change?.name);
+        if (item) showToast(DOCUMENT_SWITCH_TEXTS[item.name][0] + (item.on ? " is switched on." : " is switched off."));
+      }
+
+      const DOCUMENT_SWITCHES_PANEL = '<section id="document-switches" class="ops-panel" aria-labelledby="document-switches-title"></section>';
+
       let lastRenderedRailKey = "ssra_admin|" + (mainEl?.getAttribute("data-route") || "/admin");
 
       function applyChrome() {
@@ -3208,6 +3348,7 @@ export function renderOpsDashboardHtml(rawPathname, nonce, publicWebOrigin, opti
             title,
             "Manage runtime degradation switches, inspect the 6-step immutable KnowledgeSnapshot release pipeline, and verify all 11 governed MCP servers.",
           ) +
+          DOCUMENT_SWITCHES_PANEL +
           '<div class="ov-cols">' +
             '<section class="ops-panel is-glass" aria-label="Feature flags and degradation ladder">' +
               '<div class="ops-panel-head"><h2>Degradation Ladder (L1–L5) &amp; Feature Flags</h2><span class="ops-chip warn">ILLUSTRATIVE_FALLBACK · Local Preview</span></div>' +
@@ -3326,6 +3467,7 @@ export function renderOpsDashboardHtml(rawPathname, nonce, publicWebOrigin, opti
             ? "Where answers went wrong or triggered escalation across AI chat, voice sessions, and officer handoffs."
             : "How each of the four service streams was rated, what is waiting in the Needs Review queue, who is on duty at Juba HQ, and whether the KnowledgeSnapshot authority manifest is fresh.",
         ) +
+        (isQuality ? "" : DOCUMENT_SWITCHES_PANEL) +
         '<div class="ops-stat-grid cols-3">' +
           renderStatCard({
             label: "AI Answers in Chat (CSAT)",
@@ -3853,6 +3995,10 @@ export function renderOpsDashboardHtml(rawPathname, nonce, publicWebOrigin, opti
         if (state.session) {
           document.title = "SSRA Operations Console — " + title;
           setSafeHtml(mainEl, renderAuthenticatedDashboard(state.route, title, group));
+          if (document.getElementById("document-switches")) {
+            showDocumentSwitches();
+            if (!documentSwitches.saving) callDocumentSwitches();
+          }
           return;
         }
         document.title = "SSRA Operations Console Preview — " + title;
@@ -4030,6 +4176,21 @@ export function renderOpsDashboardHtml(rawPathname, nonce, publicWebOrigin, opti
         }
         if (e.target.closest("#ops-vc-inspect-btn")) {
           inspectOfflineVcInput();
+          return;
+        }
+        const documentSwitch = e.target.closest("[data-document-switch]");
+        if (documentSwitch) {
+          if (documentSwitches.saving) return;
+          callDocumentSwitches({
+            name: documentSwitch.getAttribute("data-document-switch"),
+            on: documentSwitch.getAttribute("aria-checked") !== "true",
+          });
+          return;
+        }
+        if (e.target.closest("[data-document-switches-retry]")) {
+          documentSwitches.problem = "";
+          showDocumentSwitches();
+          callDocumentSwitches();
           return;
         }
         const degBtn = e.target.closest("[data-set-degrade]");

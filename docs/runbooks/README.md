@@ -70,7 +70,7 @@ docker compose --env-file .env.production -f infra/compose/docker-compose.yml -f
 - Each stop leaves the audit event `service.stops.changed`, with the reason.
 - **Valkey does not answer:** the services keep the last known stops for 60 seconds. After that, only public answers without a model work, until Valkey answers again.
 - **Valkey is new or has lost its data:** outside reference mode, also only public answers work. Stop again what has to stay stopped, then run `task switches -- confirm --by NAME`.
-- **The demo on Hugging Face** has no Valkey. To stop it, pause the Space.
+- **The demo on Hugging Face** has no Valkey. To stop it, pause the Space. Attachments and the reading of documents have [switches on the dashboard](./document-reading.md#try-it-in-the-rd-demo).
 
 **Practise it every quarter** on a stack without taxpayer data: stop `ledger.*`, ask for a balance, see the refusal, lift the stop and read the audit event. `services/agent-runtime/tests/test_operator_stops.py` does the same in CI.
 

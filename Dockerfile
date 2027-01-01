@@ -90,6 +90,51 @@ ADD --checksum=sha256:7384027325428d6eda21f47213572541443f5864044295a2e5c07fbaaf
     https://huggingface.co/datasets/Xenova/transformers.js-docs/resolve/542437c29cc5273cfd29e25c77696f2b349badd7/speaker_embeddings.bin \
     /speaker_embeddings.bin
 
+# The reader of documents with its models, for the evaluation in the R&D demo only (ADR-059). The files
+# and digests are those of libs/ssra_documents/src/ssra_documents/models.lock.json, and a test compares
+# them. The reader has packages of its own, as in services/document-reader/Dockerfile.
+FROM scratch AS document_models
+ADD --checksum=sha256:d73e0058b7a8086bbd57f3d10b8bcd4ff95363f67e06e2762b5e814fe9c9410e \
+    https://huggingface.co/PaddlePaddle/PP-OCRv6_small_det_onnx/resolve/28fe5895c24fd108c19eb3e8479f4ab385fbfc62/inference.onnx \
+    /PP-OCRv6_small_det_onnx/inference.onnx
+ADD --checksum=sha256:193f435274bf9f0b5f71a929bbfbcf148282df7e633b34e7c373e8f44741b516 \
+    https://huggingface.co/PaddlePaddle/PP-OCRv6_small_det_onnx/resolve/28fe5895c24fd108c19eb3e8479f4ab385fbfc62/inference.yml \
+    /PP-OCRv6_small_det_onnx/inference.yml
+ADD --checksum=sha256:af9a0a4f317ff0709ce752067807f819cb15d883f8ecad89f28df1c6ee2d9c92 \
+    https://huggingface.co/PaddlePaddle/PP-LCNet_x1_0_doc_ori_onnx/resolve/7330ab7039123e46af2dc03154b9969aa412c61d/inference.onnx \
+    /PP-LCNet_x1_0_doc_ori_onnx/inference.onnx
+ADD --checksum=sha256:9e195eb729a8173588cd0e8a852c8b373aa606e79e77b4ac7d8346f5426caf26 \
+    https://huggingface.co/PaddlePaddle/PP-LCNet_x1_0_doc_ori_onnx/resolve/7330ab7039123e46af2dc03154b9969aa412c61d/inference.yml \
+    /PP-LCNet_x1_0_doc_ori_onnx/inference.yml
+ADD --checksum=sha256:5435fd747c9e0efe15a96d0b378d5bd157e9492ed8fd80edf08f30d02fa24634 \
+    https://huggingface.co/PaddlePaddle/PP-OCRv6_small_rec_onnx/resolve/b8f84f0b80c529de40b4fbb3544b84fa7233a513/inference.onnx \
+    /PP-OCRv6_small_rec_onnx/inference.onnx
+ADD --checksum=sha256:ab078671bb49f06228eadccd34f1bb501e157f7a047095ffb943ba81512c77d1 \
+    https://huggingface.co/PaddlePaddle/PP-OCRv6_small_rec_onnx/resolve/b8f84f0b80c529de40b4fbb3544b84fa7233a513/inference.yml \
+    /PP-OCRv6_small_rec_onnx/inference.yml
+ADD --checksum=sha256:799113ebf267fbe742deb99eb36e8d42c9ddc5291ceacf92add41b4d52a59110 \
+    https://huggingface.co/PaddlePaddle/arabic_PP-OCRv5_mobile_rec_onnx/resolve/14aaedcd75825982689ecf5cd64ab33ee083215a/inference.onnx \
+    /arabic_PP-OCRv5_mobile_rec_onnx/inference.onnx
+ADD --checksum=sha256:21368419e6c016c31db55d316d59e11c128e1913e6e6fe10287084710043d3a6 \
+    https://huggingface.co/PaddlePaddle/arabic_PP-OCRv5_mobile_rec_onnx/resolve/14aaedcd75825982689ecf5cd64ab33ee083215a/inference.yml \
+    /arabic_PP-OCRv5_mobile_rec_onnx/inference.yml
+ADD --checksum=sha256:b5f833dfc5d0eb71da397b4efa06ebeee9b431b690a47d6af40d77d8eabc557f \
+    https://huggingface.co/PaddlePaddle/en_PP-OCRv5_mobile_rec_onnx/resolve/3fafbc3b5dcf93dd72add9f48368be8a3a2cd33b/inference.onnx \
+    /en_PP-OCRv5_mobile_rec_onnx/inference.onnx
+ADD --checksum=sha256:27e91d0582f40168aa218303c76e184bc78fa7a5d105aad0cfbad8458b441067 \
+    https://huggingface.co/PaddlePaddle/en_PP-OCRv5_mobile_rec_onnx/resolve/3fafbc3b5dcf93dd72add9f48368be8a3a2cd33b/inference.yml \
+    /en_PP-OCRv5_mobile_rec_onnx/inference.yml
+
+FROM ${PYTHON_IMAGE} AS document_reader_packages
+COPY services/document-reader/requirements.txt /tmp/requirements.txt
+RUN --mount=type=cache,target=/root/.cache/pip,sharing=locked \
+    python -m venv /opt/reader-venv && \
+    /opt/reader-venv/bin/pip install --disable-pip-version-check --require-hashes --no-deps --only-binary :all: \
+      -r /tmp/requirements.txt && \
+    /opt/reader-venv/bin/pip uninstall --yes pip
+RUN --mount=type=bind,source=infra/docker/assert-cpu-only.sh,target=/tmp/assert-cpu-only.sh \
+    sh /tmp/assert-cpu-only.sh /opt/reader-venv
+
 # Hash-locked CPU ASR virtualenv (faster-whisper + CTranslate2; no torch/CUDA), isolated like the LLM.
 FROM ${PYTHON_IMAGE} AS asr_deps
 COPY services/asr-whisper/requirements.txt /tmp/requirements.txt
@@ -318,12 +363,15 @@ USER 10001:10001
 # Stable target name used by the R&D-only publisher and Space deploy workflow.
 # SpeechT5 ONNX Tier-2 fallback assets and non-overridable pins live exclusively in `space-rd`.
 # The text model is loaded and served, but it does not word the answers (ADR-047).
+# Reading of documents is on here, for evaluation, and in no other target (ADR-059).
 FROM space-with-sunflower AS space-rd
 LABEL ai.ssra.tts.tier2.model.repo="Xenova/speecht5_tts" \
       ai.ssra.tts.tier2.model.revision="1723781b8ce2d02f0400c8337be04ae8ee3d6d56" \
       ai.ssra.tts.tier2.model.sha256="c055656c559c5d17055a87d5c7ec544326b8852d372f171ce27c52945d836465" \
       ai.ssra.tts.tier2.decoder.sha256="6f4967294a9926e68bf5c70efc75186793f48f74ee16df277b6bca31b2bd99a0" \
-      ai.ssra.tts.tier2.model.license="MIT"
+      ai.ssra.tts.tier2.model.license="MIT" \
+      ai.ssra.documents.models.publisher="PaddlePaddle" \
+      ai.ssra.documents.models.license="Apache-2.0"
 ENV SSRA_RUNTIME_MODE=reference \
     SSRA_DEPLOYMENT_STAGE=r-and-d \
     SSRA_SUNFLOWER_ENABLED=1 \
@@ -340,9 +388,17 @@ ENV SSRA_RUNTIME_MODE=reference \
     SSRA_SPEECHT5_TIMEOUT_SECONDS=34 \
     SSRA_LOCAL_TTS_TIER2_TIMEOUT_SECONDS=34 \
     SSRA_LOCAL_TTS_TIER2_ENABLED=1 \
-    SSRA_LOCAL_TTS_TIER2_URL="http://127.0.0.1:8006"
+    SSRA_LOCAL_TTS_TIER2_URL="http://127.0.0.1:8006" \
+    SSRA_DOCUMENT_READING=on \
+    SSRA_DOCUMENT_MAX_PAGES=2 \
+    SSRA_DOCUMENT_GATEWAY_URL="http://127.0.0.1:8090" \
+    SSRA_DOCUMENT_READER_URL="http://127.0.0.1:8007"
 USER 0:0
-RUN install -d /opt/models/speecht5 /usr/share/licenses/speecht5-tts
+RUN install -d /opt/models/speecht5 /opt/models/documents /usr/share/licenses/speecht5-tts \
+      /usr/share/licenses/document-models
+COPY --chown=10001:10001 LICENSE /usr/share/licenses/document-models/LICENSE
+COPY --from=document_reader_packages /opt/reader-venv /opt/reader-venv
+COPY --link --from=document_models --chown=10001:10001 / /opt/models/documents/
 COPY --chown=10001:10001 services/tts-speecht5/LICENSE.speecht5-mit /usr/share/licenses/speecht5-tts/LICENSE
 COPY --link --from=speecht5_model --chown=10001:10001 / /opt/models/speecht5/
 USER 10001:10001
