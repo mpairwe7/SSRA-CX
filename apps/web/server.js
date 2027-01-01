@@ -1908,7 +1908,7 @@ function renderPwaShellHtml(locale, nonce) {
             doNotPay: "Do not pay into an account because a paper names it. Ask in the chat how to check the official payment channels of SSRA.",
             notSent: "The file was not sent to the SSRA Assist service. It was not read and not checked for malware.",
             sentNoResult: "Sending the file to the SSRA Assist service was started, but no result came back.",
-            maybeRead: "The service may have read it.",
+            maybeRead: "The service may have read the file.",
             attachNote: "Attached files stay on this device. One is sent to the SSRA Assist service only if you open it here and press “Read this document”. Do not attach confidential taxpayer records in public chat.",
             noFigures: "SSRA Assist does not compare tax figures in a document and does not calculate tax from them (OQ-017).",
             legibility: {
@@ -1961,7 +1961,7 @@ function renderPwaShellHtml(locale, nonce) {
               unreadable_image: "This picture cannot be opened. Take the photo again, or save it as JPEG.",
               too_large_to_open: "This file gets too large when it is opened. Send fewer pages at a time.",
               unreadable_document: "The document could not be read. Take a clear photo of the page and try that.",
-              time_limit_exceeded: "Reading took too long and was stopped. Try again with fewer pages.",
+              time_limit_exceeded: "Reading took too long, so there is no result. Try again with fewer pages.",
               busy: "Too many documents are being read at the moment.",
               scan_unavailable: "The malware scan is not working at the moment, so nothing was read. Try again later.",
               daily_limit_reached: "No more pages can be read today. Try again tomorrow, or type your question in the chat.",
@@ -2096,7 +2096,7 @@ function renderPwaShellHtml(locale, nonce) {
               unreadable_image: "Sura de ma bi aftah. Sawir tani, aw hafiz zey JPEG.",
               too_large_to_open: "Malaf de bi bigo kabir shadid lamma aftah. Rasil safhat agal.",
               unreadable_document: "Ma gidir agra waraga. Sawir safha be sura wadih wa jarrib tani.",
-              time_limit_exceeded: "Gira'a shil wakit tawil wa wagif. Jarrib tani be safhat agal.",
+              time_limit_exceeded: "Gira'a shil wakit tawil, ashan kida natija mafi. Jarrib tani be safhat agal.",
               busy: "Hassa fi warag ketir fi gira'a.",
               scan_unavailable: "Taftish ta virus ma shagal hassa, ashan kida ma gara haja. Jarrib ba'den.",
               daily_limit_reached: "Al-yom ma mumkin agra safhat tani. Jarrib bukra, aw aktib su'al taki fi wanasa.",
@@ -2231,7 +2231,7 @@ function renderPwaShellHtml(locale, nonce) {
               unreadable_image: "لا يمكن فتح هذه الصورة. التقطها مرة أخرى، أو احفظها بصيغة JPEG.",
               too_large_to_open: "يصبح هذا الملف كبيراً جداً عند فتحه. أرسل صفحات أقل في كل مرة.",
               unreadable_document: "تعذرت قراءة المستند. التقط صورة واضحة للصفحة وجرّبها.",
-              time_limit_exceeded: "استغرقت القراءة وقتاً طويلاً فأُوقفت. حاول مرة أخرى بصفحات أقل.",
+              time_limit_exceeded: "استغرقت القراءة وقتاً طويلاً، لذلك لا توجد نتيجة. حاول مرة أخرى بصفحات أقل.",
               busy: "تُقرأ مستندات كثيرة في هذه اللحظة.",
               scan_unavailable: "فحص البرامج الضارة لا يعمل حالياً، لذلك لم يُقرأ شيء. حاول لاحقاً.",
               daily_limit_reached: "لا يمكن قراءة مزيد من الصفحات اليوم. حاول غداً، أو اكتب سؤالك في المحادثة.",
@@ -7633,7 +7633,7 @@ function renderPwaShellHtml(locale, nonce) {
         else if (read.problem) {
           status = problemText(read, t);
           // Without an answer of the service nobody here knows how far it came.
-          if (read.wasSent && ["stopped", "offline", "other"].includes(read.problem)) status += " " + t.maybeRead;
+          if (read.wasSent && ["stopped", "offline", "time_limit_exceeded", "other"].includes(read.problem)) status += " " + t.maybeRead;
         }
         else if (!canRead) status = t.problems.unsupported_kind;
         docReadStatusEl.textContent = status;

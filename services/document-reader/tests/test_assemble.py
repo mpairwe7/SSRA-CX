@@ -10,6 +10,7 @@ import numpy as np
 import pytest
 from reader.assemble import UnreadablePageError, read_page
 from reader.engine import Line, logical_order
+from ssra_documents.numbers import doubts_about_numbers, page_is_unreliable
 
 
 class SeenText:
@@ -91,10 +92,10 @@ def test_other_numbers_in_the_file_leave_the_page_without_a_second_reading() -> 
     [
         ("go", "no", 1, "other model"),
         ("Rate 18%", "18%", 0, "other model"),
-        ("18% of 20", "18%", 0, None),
-        ("18% of 20", "5%", 1, None),
+        ("18% of 20", "18%", 0, ""),
+        ("18% of 20", "5%", 1, ""),
         ("Do pay SSP 100 now", "Do not pay SSP 100 now", 1, "other model"),
-        ("Beer rate 18%, wine rate 20%", "Beer rate 18%, wine rate 50%", 0, None),
+        ("Beer rate 18%, wine rate 20%", "Beer rate 18%, wine rate 50%", 0, ""),
     ],
 )
 def test_the_file_never_confirms_a_number_that_the_second_model_saw_differently(
@@ -105,6 +106,17 @@ def test_the_file_never_confirms_a_number_that_the_second_model_saw_differently(
     page = read(engine, (stated, 0))
     line = page["lines"][0]
     assert (line["text"], line["second_text"], page["hidden_words"]) == (shown, second, hidden)
+
+
+def test_lines_that_both_others_contradict_still_count_against_the_page() -> None:
+    shown = "Beer rate 18%, wine rate 20%"
+    engine = SeenText(shown, shown, shown, "Rent rate 10%")
+    for i in range(3):
+        engine._lines[i].second_text = "Beer rate 19%, wine rate 20%"
+    lines = read(engine, *(("Beer rate 18%, wine rate 50%", i) for i in range(3)))["lines"]
+    readings = [(line["text"], line["second_text"]) for line in lines]
+    assert all(doubts_about_numbers(rate, readings[0][1], is_value=True) for rate in ("18%", "20%"))
+    assert page_is_unreliable(readings)
 
 
 def test_a_word_that_the_page_does_not_show_counts_as_hidden() -> None:

@@ -31,6 +31,7 @@ def test_the_key_has_no_text_from_outside_the_page() -> None:
         ("SSP 25", "SSP\t100"),
         ("SSP 100", "a refund of -SSP 100"),
         ("SSP 100", "a refund of - SSP 100"),
+        ("SSP 100", "a refund of -  SSP 100"),
         ("SSP 100", "SSP\t100"),
         ("SSP 25100", "SSP 25\t100"),
     ],
@@ -174,6 +175,7 @@ def test_only_the_whole_number_at_its_place_is_right(
         ("-10%", "10%", "10%", 1),
         ("-10%", "10%", "-10%", 0),
         ("a refund of – SSP 100", "SSP", "SSP 100", 1),
+        ("a refund of -  SSP 100", "SSP", "SSP 100", 1),
         ("18%-20%", "20%", "20%", 0),
     ],
 )

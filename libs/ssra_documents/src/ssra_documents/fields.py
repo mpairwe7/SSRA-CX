@@ -146,7 +146,7 @@ _GOES_ON_AFTER_RE = re.compile(rf"{_BETWEEN}(?:\d|{_N}(?![^\W_]))")
 _CURRENCY_FIRST_RE = re.compile(rf"{_MINUS}{_CURRENCY}")
 # `_values_in` puts this in the place of each value that it has found.
 _TAKEN = "\u00b7"
-_DASH_BEFORE_RE = re.compile(r"[\-–−—]\s?\Z")
+_DASH_BEFORE_RE = re.compile(r"[\-–−—]\s{0,3}\Z")
 
 
 def _has_sign_outside(name: FieldName, value: str, before: str, after: str) -> bool:

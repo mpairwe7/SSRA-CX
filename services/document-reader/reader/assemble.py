@@ -26,6 +26,9 @@ _WORD_RE = re.compile(r"[^\W_]+")
 # A number with its percent sign, after each letter that looks like a digit became one.
 _FIGURE_RE = re.compile(r"((?<![^\W_])\d[^\W_]*(?:[.,]\d[^\W_]*)*)\s?(%?)")
 # The minus of a number, also before its currency, and in "2024 -5,000". In "2023 - 2024" it joins two.
+# The second reading of a line whose numbers the file and the second model both contradict. Each may do
+# so at another number, so neither may confirm one. The line still counts as read differently.
+_NOTHING_AGREES = ""
 _MINUS_RE = re.compile(
     r"(?:(?<!\d)(?<!\d\s)[\-–−—]\s?|(?<=\s)[\-–−—])(?:(?:SSP|USD|US\$|\$|£)\s?)?\Z",
     re.IGNORECASE,
@@ -150,15 +153,17 @@ def read_page(
     for line in lines:
         keep_time()
         text = _stated_for(line, stated, used)
-        figures = _figures(line.text)
+        other = None if has_arabic else line.second_text
+        is_doubted = other is not None and _figures(other) != _figures(line.text)
+        is_contradicted = bool(text) and _figures(text) != _figures(line.text)
+        is_disputed = is_doubted and is_contradicted
         if not text or not _is_alike(text, line.text):
             not_shown.append(text)
             # Where the file states other numbers, two models that agree do not settle it.
-            is_contradicted = bool(text) and _figures(text) != figures
-            second = None if has_arabic or is_contradicted else line.second_text
+            second = None if is_contradicted else other
             # A "no" where the page shows "go" has no word that is long enough to be counted below.
             short += not _words(text) and _plain(text) not in _plain(line.text)
-            sources.append((line.text, "ocr_inset", second))
+            sources.append((line.text, "ocr_inset", _NOTHING_AGREES if is_disputed else second))
         elif _says_the_same(text, line.text):
             sources.append((text, "vector_glyph", line.text))
             from_file += 1
@@ -168,12 +173,8 @@ def read_page(
             # model saw another number, the file does not settle it.
             shown = _words(line.text)
             not_shown += [w for w in _words(text) if not any(_is_same_word(w, s) for s in shown)]
-            other = None if has_arabic else line.second_text
-            second = text
-            if other is not None and _figures(other) != figures:
-                # If both contradict the page, each may do so at another number of the line.
-                second = other if _figures(text) == figures else None
-            sources.append((line.text, "ocr_inset", second))
+            second = other if is_doubted else text
+            sources.append((line.text, "ocr_inset", _NOTHING_AGREES if is_disputed else second))
     not_shown += [item["text"] for i, item in enumerate(stated) if i not in used]
     hidden = short + _hidden_words(not_shown, " ".join(line.text for line in lines))
 

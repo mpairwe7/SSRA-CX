@@ -1086,14 +1086,14 @@ test("a reading can be cancelled, and closing the dialog stops it too", async ({
     expect((await failed).url()).toContain("/api/documents/check");
     if (!(await section.isVisible())) await page.locator("[data-inspect-att]").click();
     await expect(section.getByRole("status")).toHaveText(
-      "You stopped the reading, so there is no result. The service may have read it.",
+      "You stopped the reading, so there is no result. The service may have read the file.",
     );
     await expect(readButton).toBeVisible();
   }
   await readButton.click();
   await section.getByRole("button", { name: "Cancel" }).click();
   await expect(readButton).toBeFocused();
-  expect(await receiptOf(page)).toContain("no result came back. The service may have read it.");
+  expect(await receiptOf(page)).toContain("no result came back. The service may have read the file.");
 });
 
 test("the receipt keeps an upload in mind when the next try stops before it", async ({ page }) => {
@@ -1113,7 +1113,7 @@ test("the receipt keeps an upload in mind when the next try stops before it", as
   await section.getByRole("button", { name: "Cancel" }).click();
   await page.evaluate(() => window.dispatchEvent(new Event("photo-is-over")));
   await expect(section.getByRole("status")).toContainText("You stopped the reading");
-  expect(await receiptOf(page)).toContain("The service may have read it.");
+  expect(await receiptOf(page)).toContain("The service may have read the file.");
 });
 
 test("every problem gets a sentence that says what to do next", async ({ page }) => {
@@ -1133,7 +1133,7 @@ test("every problem gets a sentence that says what to do next", async ({ page })
     [422, "unreadable_document", "Take a clear photo of the page"],
     [413, "too_large", "This file is larger than 10.0 MB. Send fewer pages"],
     [415, undefined, "Only PDF, JPEG, PNG, WebP and TIFF files can be read."],
-    [504, "time_limit_exceeded", "Try again with fewer pages."],
+    [504, "time_limit_exceeded", "Try again with fewer pages. The service may have read the file."],
     [503, "scan_unavailable", "The malware scan is not working at the moment"],
     [503, undefined, "Documents cannot be read at the moment."],
     [429, undefined, "Too many documents are being read at the moment. Wait 20 seconds, then try again."],

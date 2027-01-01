@@ -30,7 +30,7 @@ A **number** is each number in the text. A **value** is what a visitor sees: an 
 
 ## How it is measured
 
-- The pages come from SSRA's official PDFs. The PDF states their text, and that text is the key. The reader gets only a picture of the page.
+- The pages come from SSRA's official PDFs. The PDF states their text, and that text is the key. The reader gets only a picture of the page. So this measurement does not cover how the reader compares the picture with text that a PDF states. Only tests check that.
 - A bad photo is made from the same picture: smaller, slanted, blurred, pale, noisy and strongly compressed.
 - The unseen pages were chosen by the SHA-256 of `file:page` among the pages with five values or more, at most eight from a file. Small rules came after the first measurement: for brackets, for Arabic text, for signs and for numbers that changed places. There was no silent mistake on these pages before them or after them.
 - The rules for signs, and for a currency between two numbers, changed once more after the pages were read, so the same readings were scored again. Five unseen pages that were read afresh after that, clean and as bad photos, gave the same counts.

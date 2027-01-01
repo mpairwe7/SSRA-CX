@@ -221,6 +221,7 @@ def test_the_kind_comes_from_the_bytes(first: bytes, kind: str | None) -> None:
         ("(5,000 SSP)", "5,000 SSP"),
         ("Loss (SSP 5,000)", "SSP 5,000"),
         ("Refund - 5,000 SSP", "5,000 SSP"),
+        ("Refund -  5,000 SSP", "5,000 SSP"),
         ("Refund FY 2024 - SSP 5,000", "SSP 5,000"),
         ("Rate - 5%", "5%"),
     ],

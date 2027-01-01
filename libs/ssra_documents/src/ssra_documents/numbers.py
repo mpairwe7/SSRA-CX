@@ -35,9 +35,9 @@ _DOTTED_RE = re.compile(r"(?!\d{1,3}(?:\.\d{3})+$)\d+(?:\.\d+){2,}")
 _LIST_RE = re.compile(r"\d{1,3}(?:,\d{1,3}){2,}")
 # A minus that belongs to a number, as in "-5,000", "- 5,000", "-SSP 5,000" and "2024 -5,000". In
 # "2023-2024" and "2023 - 2024" it joins two.
-_CURRENCY = r"(?:(?:SSP|USD|US\$|\$|£)\s?)?"
+_CURRENCY = r"(?:(?:SSP|USD|US\$|\$|£)\s{0,3})?"
 _MINUS_BEFORE_RE = re.compile(
-    rf"(?:(?:(?<!\w)|(?<=SSP)|(?<=USD))(?<!\d\s)[\-–−—]\s?|(?<=\s)[\-–−—]){_CURRENCY}\Z",
+    rf"(?:(?:(?<!\w)|(?<=SSP)|(?<=USD))(?<!\d\s)[\-–−—]\s{{0,3}}|(?<=\s)[\-–−—]){_CURRENCY}\Z",
     re.IGNORECASE,
 )
 _BRACKET_BEFORE_RE = re.compile(rf"\(\s?{_CURRENCY}\Z", re.IGNORECASE)
@@ -73,7 +73,7 @@ def _is_negative(text: str, start: int, end: int) -> bool:
 
     In accounts, brackets around an amount such as (5,000) are a minus. Those of section (2) are not.
     """
-    before = text[max(0, start - 10) : start]
+    before = text[max(0, start - 12) : start]
     return _MINUS_BEFORE_RE.search(before) is not None or (
         "," in text[start:end]
         and text[end : end + 1] == ")"

@@ -73,7 +73,7 @@ flowchart LR
 
 **The contract (`libs/ssra_documents`)**
 
-- A reading names the digest of the document, the version of the reader, and the name and digest of each model. Each line has its box, its confidence, its source and the second reading.
+- A reading names the digest of the document, the version of the reader, and the name and digest of each model. Each line has its box, its confidence, its source and the second reading. If the text of the file and the second model both contradict the numbers of a line, the second reading is empty: it confirms nothing, and the line counts when the readings of a page differ too often.
 - On a page with Arabic text the second model does not count, and in the whole document each number that was read from a picture has a doubt, because both models for Latin print take the digit `٥` (5) for a 0.
 - A minus counts as part of its number, also before the currency or with a space, and so do brackets around an amount such as (5,000). A value has a doubt when a dash or such brackets stand outside it, as in `Refund - 5,000 SSP`, and when its currency stands between two numbers.
 - A value also gets a doubt when the number on the page goes on beside it, when the calendar lacks the date, or when the second reading has other letters, such as `USD` for `SSP`.

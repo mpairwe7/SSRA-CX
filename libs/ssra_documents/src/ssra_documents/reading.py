@@ -2,7 +2,8 @@
 
 A reading is untrusted data. It states what a page shows, not what is true, and no model of SSRA
 Assist gets it as an instruction. `second_text` is another reading of the same place: for scanned
-text by another model, for text that the file states by the model that looked at the page.
+text by another model, for text that the file states by the model that looked at the page. An empty
+one means that other readings exist and none of them confirms the numbers of the line.
 """
 
 from __future__ import annotations

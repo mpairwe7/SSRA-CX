@@ -88,7 +88,7 @@ def poor_photo(page: np.ndarray, seed: int) -> np.ndarray:
 _PIECE_RE = re.compile(r"\d+(?:[.,]\d+)*|[^\s\d]+")
 _NEXT_GROUP_RE = re.compile(r"(?<=\d) \d{3}(?!\d)")
 # A minus before a value, and not the dash that joins two of them as in `18%-20%`.
-_MINUS_BESIDE_RE = re.compile(r"(?<![^\s(])[-–−‐‑] ?$")
+_MINUS_BESIDE_RE = re.compile(r"(?<![^\s(])[-–−‐‑] {0,3}$")
 # Stands in a key where the number goes on outside the box. No page has this character.
 _GOES_ON = "\ue000"
 
@@ -131,7 +131,7 @@ class Key(NamedTuple):
                 continue
             first = places[0][0]
             if last is None or first < last[1]:
-                lost = last is None and _MINUS_BESIDE_RE.search(self.text, max(0, start - 2), start)
+                lost = last is None and _MINUS_BESIDE_RE.search(self.text, max(0, start - 4), start)
                 pieces.append((first, ("-" if lost else "") + self.text[start:end]))
             else:
                 pieces[-1] = (pieces[-1][0], pieces[-1][1] + self.text[last[0] : end])
@@ -247,7 +247,8 @@ def _stands_at(value: str, stated: str) -> list[int]:
     letters = " *".join(map(re.escape, plain))
     before = r"(?<!\d)(?<!\d[.,/])(?<!\d[.,/] )" if value[0].isdigit() else ""
     if plain[0] != "-":
-        before += "(?<!-)(?<!- )"  # An amount without its minus is another amount.
+        # An amount without its minus is another amount.
+        before += "".join(f"(?<!-{' ' * spaces})" for spaces in range(4))
     after = rf"(?! ?[.,/]?\d|{_GOES_ON})" if value[-1].isdigit() else ""
     text = western_digits(stated).translate(_DASHES).casefold()
     return [found.start() for found in re.finditer(before + letters + after, text)]
