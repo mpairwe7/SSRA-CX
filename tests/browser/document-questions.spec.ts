@@ -579,8 +579,11 @@ test("an answer for one conversation says nothing in another", async ({ page, re
       spoken.push(utterance.text);
     };
   });
-  const replies: Reply[] = [json({ ...READING, sealed_text: "sealed-1" }), refusal(422, "broken_or_unreadable")];
-  for (const reply of replies) {
+  const ends: [Reply, string][] = [
+    [json({ ...READING, sealed_text: "sealed-1" }), "Total SSP 1,5OO"],
+    [refusal(422, "broken_or_unreadable"), "Your question was not answered."],
+  ];
+  for (const [reply, result] of ends) {
     let finish: (() => void) | undefined;
     api.checks.push((res) => {
       finish = () => reply(res);
@@ -598,6 +601,8 @@ test("an answer for one conversation says nothing in another", async ({ page, re
     await expect(page.locator("article.message-row")).toHaveCount(0);
     await expect(composerOf(page)).toHaveValue("");
     expect(await page.evaluate(() => (window as unknown as { spoken: string[] }).spoken)).toEqual([]);
+    await page.locator("#rail-conv-list .rail-item", { hasText: "What does Mary Synthetic owe?" }).first().click();
+    await expect(answersOf(page).last()).toContainText(result);
   }
   expect(await chatTurns(request)).toEqual([]);
 });
