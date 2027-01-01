@@ -27,6 +27,7 @@ from ssra_api.documents import api as documents_api
 from ssra_api.documents.api import router as documents_router
 from ssra_api.documents.application import DocumentChecks
 from ssra_api.documents.application.settings import (
+    MOST_SECONDS,
     ClosedBecause,
     DocumentSettings,
     read_settings,
@@ -39,6 +40,7 @@ from ssra_documents import MAX_DOCUMENT_BYTES, MAX_READING_BYTES, approved_model
 from ssra_documents.legibility import Advice, Legibility
 from ssra_documents.numbers import Doubt
 
+ROOT = Path(__file__).resolve().parents[3]
 PDF = b"%PDF-1.7 synthetic"
 SECRET_TEXT = "Synthetic Trading Company of Juba"
 TOKEN = "synthetic-document-gateway-token-0123456789"
@@ -793,6 +795,17 @@ def test_a_word_is_no_approval(
 ) -> None:
     monkeypatch.setenv("SSRA_DOCUMENT_READING_APPROVAL", approval)
     refused(production.check(), 503, "not_approved")
+
+
+def test_each_service_waits_longer_than_the_one_behind_it() -> None:
+    web = (ROOT / "apps/web/server.js").read_text(encoding="utf-8")
+    entrance = (ROOT / "infra/edge/nginx.conf").read_text(encoding="utf-8")
+    route = entrance.split("location = /api/documents/check", 1)[1].split("}", 1)[0]
+    limit_of_web = re.search(r"DOCUMENT_TIME_LIMIT_MS = ([0-9_]+);", web)
+    limit_of_entrance = re.search(r"proxy_read_timeout (\d+)s;", route)
+    assert limit_of_web is not None and limit_of_entrance is not None
+    here = clamd_module.SCAN_SECONDS + MOST_SECONDS + gateway_module.TRAVEL_SECONDS
+    assert here < int(limit_of_web[1]) / 1000 < int(limit_of_entrance[1])
 
 
 def test_four_checks_run_at_the_same_time_and_the_fifth_is_told_to_wait(reference: Api) -> None:

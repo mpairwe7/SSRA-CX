@@ -55,7 +55,7 @@ DEFAULT_CONCURRENCY = 2
 DEFAULT_TIMEOUT_SECONDS = 90
 # The reader keeps its own time limit. This is for the way of the document and of the reading.
 TRAVEL_SECONDS = 15
-# The web server waits 120 seconds for the scan, the reading and all ways between.
+# The web server waits 150 seconds for the scan, the reading and all ways between.
 LONGEST_SECONDS = 90
 # A photo has one page. A refused one must not use up the pages of a long document.
 _ONE_PAGE = frozenset({DocumentKind.JPEG, DocumentKind.PNG, DocumentKind.WEBP})

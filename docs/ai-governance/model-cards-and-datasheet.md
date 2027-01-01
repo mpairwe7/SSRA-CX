@@ -49,7 +49,7 @@
 - **Hosting:** `services/document-reader` on our own computers, on the processor, without a way out of its network. The image has no weights. Production needs SSRA's approval (OQ-012, OQ-017, OQ-018).
 - **Use:** To help a person see what a paper says. Not for a decision, a proof or a tax figure. No value is ever `auto_use`.
 - **Results:** [How well documents are read](./document-reading-evaluation.md).
-- **Known limits:** Print only, no handwriting. English, Arabic and Juba Arabic. It misreads `ɛ`, `ɔ`, `ɣ` and `ŋ` with high confidence (OQ-028), and the Arabic digit `٥` (5) as 0, so each number on a page with Arabic text goes to a person.
+- **Known limits:** Print only, no handwriting. English, Arabic and Juba Arabic. It misreads `ɛ`, `ɔ`, `ɣ` and `ŋ` with high confidence (OQ-028), and the Arabic digit `٥` (5) as 0, so each number of a document with Arabic text goes to a person.
 
 ### 1.7 Model/UI deployment boundary
 - The October 2026 frontend audit did not change model weights, prompts, retrieval, or output-guard behavior. UI status labels and local role selections are not model evidence or authorization.

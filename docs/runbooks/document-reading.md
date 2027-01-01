@@ -158,7 +158,7 @@ The counter `ssra_document_readings_total` of the gateway has the results `ok`, 
 | `unsupported_kind`, `kind_differs_from_content_type` | 415 | Not PDF, JPEG, PNG, WebP or TIFF, or not what the header says |
 | `malware_found` | 422 | The scanner found malware |
 | `encrypted_or_damaged_pdf`, `no_pages`, `empty_page`, `unreadable_image`, `image_too_large`, `too_large_to_open`, `unreadable_document` | 422 | The reader could not open it safely, or could not read a page in full. A picture that is more than ten times as long as wide is `image_too_large` |
-| `time_limit_exceeded` | 504 | It took longer than `SSRA_DOCUMENT_TIMEOUT_SECONDS`, which is at most 90 |
+| `time_limit_exceeded` | 504 | It took longer than `SSRA_DOCUMENT_TIMEOUT_SECONDS`, which is at most 90. The core API adds 30 seconds for the scan and 20 for the way, the web server waits 150 and the entrance 160 |
 | `busy`, `daily_limit_reached`, `scan_unavailable`, `reading_unavailable` | 503 | See the table above |
 | `idempotency_key_not_supported` | 400 | No answer is kept, so none can be repeated |
 
@@ -171,7 +171,7 @@ The counter `ssra_document_readings_total` of the gateway has the results `ok`, 
 | `part_of_longer_number` | The number seems to go on beside the value, as in `SSP 1 250 000` |
 | `no_such_date` | The calendar does not have this date |
 | `second_reading_differs` | The second model read something else |
-| `no_second_reading` | No second model can confirm it. This is so for every number on a page with Arabic text |
+| `no_second_reading` | No second model can confirm it. This is so for every number of a document with Arabic text |
 | `numbers_of_page_unreliable` | The two models disagree about many numbers of the page |
 | `low_confidence` | The model itself was unsure |
 | `identity_value` | It points to a person, a business or an account |

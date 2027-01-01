@@ -1892,7 +1892,7 @@ function renderPwaShellHtml(locale, nonce) {
             notKept: "The file is not kept.",
             demo: "This is a demo. Do not send real taxpayer papers.",
             preparing: "Making the photo smaller to save data…",
-            reading: "Sending and reading the document. This can take up to two minutes. You can cancel at any time.",
+            reading: "Sending and reading the document. This can take two minutes or more. You can cancel at any time.",
             done: "The document was read.",
             resultTitle: "What was read",
             notVerified: "SSRA has not verified this document. This reading decides nothing.",
@@ -8086,7 +8086,7 @@ const JSON_ONLY = new Set(["application/json"]);
 
 // Document reading (ADR-058). The bytes go to the core API and back comes what was read.
 const MAX_DOCUMENT_BYTES = 10 * 1024 * 1024;
-const DOCUMENT_TIME_LIMIT_MS = 120_000;
+const DOCUMENT_TIME_LIMIT_MS = 150_000; // 30 s for the scan, 90 s for the reading, and the ways.
 const DOCUMENT_BUSY_RETRY_SECONDS = 20;
 const DOCUMENT_MEDIA_TYPES = new Set([
   "application/pdf",

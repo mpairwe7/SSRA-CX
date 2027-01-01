@@ -20,7 +20,7 @@ from ssra_security import (
 from ssra_api.documents.domain import ClosedBecause
 
 DEFAULT_MAX_PAGES = 5
-# The web server waits 120 seconds, and the scan and the ways between need some of them.
+# The web server waits 150 seconds: for the scan (30), the reading, and the ways between (20).
 MOST_SECONDS = 90
 
 

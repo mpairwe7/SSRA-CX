@@ -284,9 +284,13 @@ def test_the_second_reading_must_have_the_letters_of_a_value_too(shown: str, rea
 
 
 def test_a_number_in_an_arabic_document_has_no_second_reading() -> None:
-    assert fields_of(reading("SSP 100"), language="ar")[0].doubts == [Doubt.NO_SECOND_READING]
-    stated = {"text": "SSP 100", "source": "vector_glyph"}
-    assert fields_of(reading(stated), language="ar")[0].doubts == []
+    """Also on a page that has only numbers. The language of the menus says nothing about a paper."""
+    arabic = reading({"text": "المبلغ المطلوب", "script": "arabic", "second_text": None}).pages[0]
+    stated = {"text": "SSP 200", "source": "vector_glyph"}
+    read = reading("SSP 100", stated)
+    assert [f.doubts for f in fields_of(read, language="ar")] == [[], []]
+    both = read.model_copy(update={"pages": [*read.pages, arabic.model_copy(update={"page": 2})]})
+    assert [f.doubts for f in fields_of(both)] == [[Doubt.NO_SECOND_READING], []]
 
 
 def test_more_values_than_fit_are_reported() -> None:

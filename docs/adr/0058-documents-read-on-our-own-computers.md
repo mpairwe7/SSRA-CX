@@ -72,7 +72,7 @@ flowchart LR
 **The contract (`libs/ssra_documents`)**
 
 - A reading names the digest of the document, the version of the reader, and the name and digest of each model. Each line has its box, its confidence, its source and the second reading.
-- On a page with Arabic text no number has a second reading, because both models for Latin print take the digit `٥` (5) for a 0.
+- In a document with Arabic text no number has a second reading, because both models for Latin print take the digit `٥` (5) for a 0.
 - A value also gets a doubt when the number on the page goes on beside it, when the calendar lacks the date, or when the second reading has other letters, such as `USD` for `SSP`.
 - A page that cannot be read in full is refused. An answer with more values than it shows says so.
 - A field is never `auto_use`. A taxpayer number and an account number are always `review_required`. Every other field is at best `use_with_warning`.

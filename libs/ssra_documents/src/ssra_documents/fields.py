@@ -20,7 +20,14 @@ from ssra_documents.numbers import (
     lookalike_words,
     western_digits,
 )
-from ssra_documents.reading import Box, DocumentReading, PageReading, TextLine, TextSource
+from ssra_documents.reading import (
+    Box,
+    DocumentReading,
+    PageReading,
+    Script,
+    TextLine,
+    TextSource,
+)
 
 MAX_FIELDS = 60
 LOWEST_CONFIDENCE = 0.9
@@ -179,9 +186,6 @@ def _doubts(
     doubts = doubts_about_numbers(value, line.second_text, is_value=True)
     if line.second_text is not None and _plain(value) not in _plain(line.second_text):
         doubts.add(Doubt.SECOND_READING_DIFFERS)
-    if language == "ar" and line.source is TextSource.OCR:
-        # The second model takes the Arabic digit five for a zero, as the first one does.
-        doubts.add(Doubt.NO_SECOND_READING)
     if name is FieldName.DATE and Doubt.LOOKALIKE not in doubts and _is_no_date(value):
         doubts.add(Doubt.NO_SUCH_DATE)
     if name in {FieldName.DATE, FieldName.DOCUMENT_REFERENCE, FieldName.TIN}:
@@ -211,6 +215,7 @@ def _suggestion(value: str) -> str | None:
 def extract_fields(reading: DocumentReading, *, language: str) -> tuple[list[ExtractedField], bool]:
     """Return the values that a person may want to use, and whether the document has more of them."""
     fields: list[ExtractedField] = []
+    has_arabic = any(line.script is Script.ARABIC for page in reading.pages for line in page.lines)
     for page in reading.pages:
         for line in page.lines:
             left = line.text
@@ -223,6 +228,10 @@ def extract_fields(reading: DocumentReading, *, language: str) -> tuple[list[Ext
                     left = left[:start] + "\u00b7" * (end - start) + left[end:]
                     value = match.group("value").strip()
                     doubts = _doubts(name, value, line, page, language)
+                    if has_arabic and line.source is TextSource.OCR:
+                        # Both models for Latin print take the Arabic digit five for a zero, also on
+                        # a page of this document that has only numbers.
+                        doubts.add(Doubt.NO_SECOND_READING)
                     if _is_part_of_number(name, value, left[:start], left[end:]):
                         doubts.add(Doubt.PART_OF_NUMBER)
                     fields.append(

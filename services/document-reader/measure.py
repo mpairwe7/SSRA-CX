@@ -28,6 +28,7 @@ from typing import Any
 
 import numpy as np
 import pypdfium2 as pdfium
+import pypdfium2.raw as pdfium_c
 from PIL import Image, ImageEnhance, ImageFilter
 from ssra_documents import DocumentReading, FieldStatus, approved_model_versions, extract_fields
 from ssra_documents.numbers import (
@@ -137,11 +138,14 @@ def _plain_value(text: str) -> str:
     return "".join(western_digits(text).translate(_DASHES).split()).casefold()
 
 
-def _stands_in(value: str, stated: str) -> bool:
-    """Tell whether the page has this value, and not only as a piece of a longer number."""
+def stands_in(value: str, stated: str) -> bool:
+    """Tell whether the page has this value, and not only as a piece of a longer number.
+
+    A space can stand inside a number. A tab in `stated` is the gap between two columns.
+    """
     letters = [re.escape(c) for c in _plain_value(value)]
-    before = r"(?<!\d)(?<!\d[.,/])(?<!\d[.,/]\s)" if value[0].isdigit() else ""
-    after = r"(?!\s?[.,/]?\d)" if value[-1].isdigit() else ""
+    before = r"(?<!\d)(?<!\d[.,/])(?<!\d[.,/] )" if value[0].isdigit() else ""
+    after = r"(?! ?[.,/]?\d)" if value[-1].isdigit() else ""
     text = western_digits(stated).translate(_DASHES).casefold()
     return re.search(before + r"\s*".join(letters) + after, text) is not None
 
@@ -163,7 +167,7 @@ def compare_values(stated: str, reading: dict[str, Any]) -> tuple[Counter[str], 
     found = _values(reading)
     count["values_found"] = (expected & Counter((n, _plain_value(v)) for n, v, _ in found)).total()
     for name, value, has_no_doubt in found:
-        is_right = _stands_in(value, stated)
+        is_right = stands_in(value, stated)
         count["values_read"] += 1
         count["values_right"] += is_right
         count["right_values_but_doubted"] += is_right and not has_no_doubt
@@ -204,10 +208,32 @@ def check_table(reading: dict[str, Any], rows: list[list[str]]) -> tuple[int, li
     return len(rows) - len(wrong), wrong
 
 
+def _stated_text(sheet: pdfium.PdfPage) -> str:
+    """Return the text that the page shows, with a tab where a gap is wider than the letters are high."""
+    left, bottom, right, top = sheet.get_bbox()
+    text_page = sheet.get_textpage()
+    letters: list[str] = []
+    last: tuple[float, float, float, float] | None = None
+    for index in range(text_page.count_chars()):
+        letter = chr(pdfium_c.FPDFText_GetUnicode(text_page, index))
+        if letter.isspace():
+            letters.append(letter)
+            last = None if letter in "\r\n" else last
+            continue
+        box = text_page.get_charbox(index, loose=True)
+        if not (left <= (box[0] + box[2]) / 2 <= right and bottom <= (box[1] + box[3]) / 2 <= top):
+            continue
+        if last and letters[-1] == " " and box[0] - last[2] > last[3] - last[1]:
+            letters[-1] = "\t"
+        letters.append(letter)
+        last = box
+    return "".join(letters)
+
+
 def render(path: Path, page: int) -> tuple[np.ndarray, str]:
     pdf = pdfium.PdfDocument(path)
     sheet = pdf[page - 1]
-    stated = sheet.get_textpage().get_text_bounded().replace("\u00ad", "").replace("\ufffe", "")
+    stated = _stated_text(sheet).replace("\u00ad", "").replace("\ufffe", "")
     return sheet.render(scale=200 / 72, rev_byteorder=True).to_numpy()[:, :, :3].copy(), stated
 
 
