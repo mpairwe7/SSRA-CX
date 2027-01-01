@@ -219,7 +219,7 @@ _JSON = st.recursive(
 
 
 # A busy computer draws the payloads slowly. That says nothing about the ledger.
-@settings(suppress_health_check=[HealthCheck.too_slow])
+@settings(deadline=None, suppress_health_check=[HealthCheck.too_slow])
 @given(payload=st.dictionaries(st.text(st.characters()), _JSON, max_size=5))
 def test_any_payload_keeps_its_digest_through_the_file(
     tmp_path_factory: pytest.TempPathFactory, payload: dict[str, Any]

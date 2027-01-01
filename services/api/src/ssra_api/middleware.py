@@ -224,7 +224,12 @@ def install_api_conventions_middleware(app: FastAPI) -> None:
             req_body_sha256 = ""
             if cache_key:
                 req_body_sha256 = hashlib.sha256(req_bytes).hexdigest()
-                if cache_key in idempotency_cache:
+                # An answer given before does not replace the check of an identity token.
+                credentials = request.headers.get("authorization")
+                may_replay = not credentials or request.app.state.taxpayer_check.still_accepts(
+                    credentials
+                )
+                if may_replay and cache_key in idempotency_cache:
                     stored_sha, status_code, cached_body, media_type = idempotency_cache[cache_key]
                     if stored_sha != req_body_sha256:
                         return _problem_response(

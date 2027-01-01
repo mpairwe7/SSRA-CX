@@ -3,7 +3,8 @@
 
 import { z } from "zod";
 
-export const OPENAPI_CONTRACT_SHA256 = "eb87ca1fb5f1a69531572e7f978aa6fd605ec0b49827d356047cea480b7d631f" as const;
+export const OPENAPI_CONTRACT_SHA256 =
+  "eb87ca1fb5f1a69531572e7f978aa6fd605ec0b49827d356047cea480b7d631f" as const;
 
 export const ApiEndpointPaths = [
   "/healthz",
@@ -37,7 +38,7 @@ export const ApiEndpointPaths = [
   "/v1/knowledge-admin/snapshots/rollback",
   "/v1/knowledge-admin/snapshots/{version}/approve",
   "/v1/knowledge-admin/snapshots/{version}/publish",
-  "/v1/knowledge-admin/snapshots/{version}/submit-review"
+  "/v1/knowledge-admin/snapshots/{version}/submit-review",
 ] as const;
 
 export type ApiEndpointPath = (typeof ApiEndpointPaths)[number];

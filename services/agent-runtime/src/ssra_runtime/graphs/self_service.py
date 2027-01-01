@@ -6,8 +6,8 @@ from typing import Any
 
 from ssra_core import AuthLevel, IntentName, SSRAError
 
-from ssra_runtime.nodes.action_summary import describe_action
-from ssra_runtime.nodes.understand import default_appointment_slot_id
+from ssra_runtime.nodes.action_summary import NO_CONTACT_NAMED, describe_action
+from ssra_runtime.nodes.understand import default_appointment_slot_id, words_for_the_card
 from ssra_runtime.nodes.verifier import verify_plan_outcomes
 from ssra_runtime.schemas import PendingConfirmation, ToolArtifact
 from ssra_runtime.state import ConversationGraphState
@@ -110,9 +110,7 @@ def execute_self_service_subgraph(
         if "cases.create_case" in planned_steps:
             case_args = {
                 "case_type": str(slots.get("case_type", "INQUIRY")),
-                "summary": str(
-                    slots.get("summary", "Follow-up reconciliation case from balance check")
-                ),
+                "summary": words_for_the_card(str(state.get("redacted_user_text", ""))),
             }
             staged_pending = _ask_to_confirm(
                 gateway, state, server="cases", tool="create_case", arguments=case_args
@@ -140,9 +138,7 @@ def execute_self_service_subgraph(
 
     if intent_name == IntentName.REPORT_SCAM:
         args = {
-            "suspected_identifier": str(
-                slots.get("suspected_identifier", "+211-UNVERIFIED-COLLECTOR")
-            ),
+            "suspected_identifier": str(slots.get("suspected_identifier", NO_CONTACT_NAMED)),
             "summary": str(slots.get("summary", "Suspected collector scam report")),
         }
         return {

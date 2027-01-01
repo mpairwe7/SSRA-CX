@@ -56,9 +56,11 @@ from ssra_runtime.guardrails.injection import check_prompt_injection
 from ssra_runtime.memory import SubjectPreferenceMemoryStore
 from ssra_runtime.nodes import (
     ActiveWorkflowCursor,
+    ask_after_the_answer_node,
     compose_node,
     confirm_or_execute_write_node,
     deterministic_router_node,
+    drop_unseen_confirmation,
     egress_node,
     ingress_node,
     input_guard_node,
@@ -500,6 +502,8 @@ class SSRAConversationRuntime:
                 if state.get("validator_feedback") and state.get("answer") is None:
                     state.update(compose_node(state))  # pyright: ignore[reportArgumentType]
                     state.update(output_guard_node(state))  # pyright: ignore[reportArgumentType]
+                state.update(ask_after_the_answer_node(state, self.gateway))  # pyright: ignore[reportArgumentType]
+                state.update(drop_unseen_confirmation(state))  # pyright: ignore[reportArgumentType]
         state.update(egress_node(state, self.audit_ledger))  # pyright: ignore[reportArgumentType]
         with self._writing(safe_thread_id, initial_state.get("subject_ref")):
             cur_intent = state.get("intent")

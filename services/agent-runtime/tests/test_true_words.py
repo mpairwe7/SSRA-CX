@@ -31,6 +31,7 @@ from ssra_runtime.guardrails import validate_neutrality_and_promises
 from ssra_runtime.guardrails.neutrality import NeutralityResult
 from ssra_runtime.main import create_runtime_app
 from ssra_runtime.nodes import guards
+from ssra_runtime.nodes.action_summary import describe_action
 from ssra_runtime.nodes.compose import compose_node
 from ssra_runtime.nodes.confirm import confirm_or_execute_write_node
 from ssra_runtime.nodes.guards import input_guard_node, output_guard_node
@@ -255,10 +256,13 @@ def test_a_report_tool_does_not_say_that_ssra_has_the_report(
     server = create_official_channels_mcp_server()
     subject = "sub_owner"
     token = server.token_service.mint_exchanged_token(
-        audience="mcp-official-channels", auth_level=AuthLevel.T1_TIN_BOUND, subject_ref=subject
+        audience="mcp-official-channels",
+        auth_level=AuthLevel.T1_TIN_BOUND,
+        subject_ref=subject,
+        conversation_id="thr_test",
     )
     confirmed = server.confirmation_manager.issue_token(
-        conversation_id="thr_words", tool_name=tool, arguments=arguments, subject_ref=subject
+        conversation_id="thr_test", tool_name=tool, arguments=arguments, subject_ref=subject
     )
     result = server.handle_call_tool(
         tool_name=tool,
@@ -280,7 +284,7 @@ def test_a_report_tool_does_not_say_that_ssra_has_the_report(
 @pytest.mark.parametrize(
     ("message", "detail"),
     (
-        ("Report a scam: +211 999 000 111 asked me for cash", "a scam"),
+        ("Report a scam: +211 999 000 111 asked me for cash", "Scam report. Contact: "),
         ("Book an appointment at Juba HQ", "JUBA_HQ"),
         ("Open a support case about my tax return", "INQUIRY"),
     ),
@@ -309,9 +313,9 @@ def test_a_long_scam_address_does_not_push_out_the_notice_of_an_sms(address: str
         idempotency_key="i",
         server="official-channels",
         tool="report_scam",
-        arguments={},
+        arguments={"suspected_identifier": address},
         action_digest="d",
-        summary_text="SSRA does not get this yet. Scam report on " + address,
+        summary_text=describe_action("report_scam", {"suspected_identifier": address}),
     )
     state: Any = {
         "tier": RiskTier.T2,
@@ -320,7 +324,7 @@ def test_a_long_scam_address_does_not_push_out_the_notice_of_an_sms(address: str
     }
     text = _text(confirm_or_execute_write_node(state, SSRAConversationRuntime().gateway))
     assert count_sms_segments(text) == 1
-    assert f"SSRA does not get this yet. Scam report on {address[:20]}" in text
+    assert f"SSRA does not get this yet. Not saved. Scam report. Contact: {address[:20]}" in text
     assert text.endswith("... Please confirm to proceed.")
 
 

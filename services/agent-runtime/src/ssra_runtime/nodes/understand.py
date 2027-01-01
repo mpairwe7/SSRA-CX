@@ -20,6 +20,7 @@ from ssra_core import (
 )
 from ssra_security import validate_inter_model_handoff
 
+from ssra_runtime.nodes.action_summary import NO_CONTACT_NAMED
 from ssra_runtime.nodes.amounts import (
     AmountReading,
     HsCodeReading,
@@ -156,16 +157,16 @@ def _extract_scam_suspected_identifier(text: str) -> str:
     acct = _ACCOUNT_NUM_RE.search(text)
     if acct:
         return acct.group(1).rstrip(".,;:)]?!'\"")
-    return "+211-UNVERIFIED-COLLECTOR"
+    return NO_CONTACT_NAMED
 
 
-def _own_words(text: str) -> str:
-    """Return the start of the message for a report or a case, with masked numbers in words.
+def words_for_the_card(text: str) -> str:
+    """Return the start of the message for a report or a case, as one line that a card can show.
 
-    The card shows it. A number in the form of a masked TIN would look there like a taxpayer's record,
-    and the output guard stops such an answer.
+    A number in the form of a masked TIN would look there like a taxpayer's record, and the output
+    guard stops such an answer. So it is put in words.
     """
-    return _MASKED_NUMBER_RE.sub(r"[number ending in \1]", text)[:200]
+    return _MASKED_NUMBER_RE.sub(r"[number ending in \1]", " ".join(text.split()))[:200]
 
 
 def _read_message_amounts(
@@ -574,7 +575,7 @@ def classify_intent_deterministic(
         for w in ("report a scam", "report scam", "fake collector demanded", "scam caller")
     ):
         slots["suspected_identifier"] = _extract_scam_suspected_identifier(normalized_digits_text)
-        slots["summary"] = _own_words(text)
+        slots["summary"] = words_for_the_card(text)
         return Intent(
             intent=IntentName.REPORT_SCAM,
             slots=slots,
@@ -921,7 +922,7 @@ def classify_intent_deterministic(
         )
     ):
         slots["case_type"] = "INQUIRY"
-        slots["summary"] = _own_words(text)
+        slots["summary"] = words_for_the_card(text)
         return Intent(
             intent=IntentName.CREATE_CASE,
             slots=slots,

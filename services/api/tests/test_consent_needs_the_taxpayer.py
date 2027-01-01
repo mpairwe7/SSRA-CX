@@ -1,4 +1,4 @@
-"""Only a taxpayer who proves who they are can change their consents and preferences (ADR-051)."""
+"""Only a taxpayer who proves who they are can change their consents and preferences (ADR-052)."""
 
 from __future__ import annotations
 
@@ -8,6 +8,7 @@ from typing import Any
 import pytest
 from identity_issuer import ISSUER, SyntheticIssuer, write_jwks
 from ssra_api import create_api_app
+from ssra_api.taxpayer_check import TaxpayerCheck
 from ssra_security import CORE_API_AUDIENCE
 from ssra_testing import AsgiTestClient
 
@@ -68,3 +69,21 @@ def test_a_key_file_that_cannot_be_used_stops_the_start(
     (tmp_path / "keys.json").write_text("{}", encoding="utf-8")
     with pytest.raises(ValueError, match="SSRA_IDENTITY_JWKS_FILE"):
         create_api_app()
+
+
+def test_an_earlier_answer_is_repeated_only_while_the_token_is_good(
+    issuer: SyntheticIssuer, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    app = create_api_app()
+    client = AsgiTestClient(app)
+    token = issuer.token(sub=OWNER, aud=CORE_API_AUDIENCE)
+    headers = {"Authorization": f"Bearer {token}", "Idempotency-Key": "retry-1"}
+    replayed = [
+        client.post("/v1/consent", json=CONSENT, headers=headers).headers["X-Idempotency-Replayed"]
+        for _ in range(2)
+    ]
+    assert replayed == ["false", "true"]
+    write_jwks(tmp_path / "keys.json", SyntheticIssuer().jwk())
+    app.state.taxpayer_check = TaxpayerCheck()
+    assert client.post("/v1/consent", json=CONSENT, headers=headers).status_code == 401
+    assert len(app.state.taxpayer_check.audit_ledger.events) == 1

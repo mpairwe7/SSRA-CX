@@ -1,4 +1,4 @@
-"""Who may change the consents and preferences of a taxpayer (ADR-051)."""
+"""Who may change the consents and preferences of a taxpayer (ADR-052)."""
 
 from __future__ import annotations
 
@@ -56,6 +56,16 @@ class TaxpayerCheck:
                 },
             )
             raise
+
+    def still_accepts(self, authorization: str) -> bool:
+        """Tell whether these credentials still prove a taxpayer, for an answer given before."""
+        if self._trusts_request:
+            return True
+        try:
+            self._proven_subject(authorization)
+        except IdentityRefusedError:
+            return False
+        return True
 
     def _proven_subject(self, authorization: str | None) -> str:
         if self._verifier is None:

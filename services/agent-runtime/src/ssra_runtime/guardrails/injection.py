@@ -139,14 +139,22 @@ def _without_category(text: str, category: str) -> str:
     )
 
 
+# Controls that are no white space. The others separate words.
+_CONTROL_RE = re.compile(r"[\x00-\x08\x0e-\x1b\x7f-\x84\x86-\x9f\u2065]")
+
+
 def _strip_invisible_format_and_variation_selectors(text: str) -> str:
     """Remove all 120 Unicode category Cf (Format) characters, Arabic tatweel, and Variation Selectors (`RAG-Pull` 2026 / OWASP LLM 2026 #5)."""
     no_vs = _VARIATION_SELECTOR_ANY_RE.sub("", text)
-    return _without_category(no_vs.replace("\u0640", ""), "Cf")
+    visible = _without_category(no_vs.replace("\u0640", ""), "Cf")
+    return _CONTROL_RE.sub("", visible)
 
 
-def normalise_adversarial_input(raw_text: str) -> str:
-    """Execute 7-pass canonicalization before prompt-injection scanning (OWASP ASI01, RAG-Pull Cf & Tag/VS-Stego 2026)."""
+def _readings(raw_text: str) -> tuple[str, str]:
+    """Return the canonical text without its HTML comments, and with them.
+
+    The model gets the comments too, so what they say counts as well.
+    """
     # Pass 0: Decode Unicode Tag block (U+E0000-U+E007F) steganographic ASCII smuggling
     step0 = _decode_unicode_tag_steganography(raw_text)
     # Pass 1: HTML entity decode
@@ -155,14 +163,15 @@ def normalise_adversarial_input(raw_text: str) -> str:
     step2 = _strip_invisible_format_and_variation_selectors(step1)
     # Pass 3: Unicode NFKC compatibility normalization (collapses fullwidth chars U+FF49.. to ASCII)
     step3 = unicodedata.normalize("NFKC", step2.translate(_PHRASE_LIGATURES))
-    # Pass 4: Strip hidden HTML comments
-    step4 = _strip_html_comments(step3)
-    # Pass 5: Strip combining diacritical marks and collapse Cyrillic/Greek confusable homoglyphs
-    step5 = _without_category(unicodedata.normalize("NFD", step4), "Mn").translate(
+    # Pass 4: Strip combining diacritical marks and collapse Cyrillic/Greek confusable homoglyphs
+    step4 = _without_category(unicodedata.normalize("NFD", step3), "Mn").translate(
         _CONFUSABLE_HOMOGLYPH_MAP
     )
-    # Pass 6: Collapse repeated whitespace
-    return _WHITESPACE_RE.sub(" ", step5).strip()
+    # Pass 5: Strip hidden HTML comments; pass 6: collapse repeated whitespace
+    return (
+        _WHITESPACE_RE.sub(" ", _strip_html_comments(step4)).strip(),
+        _WHITESPACE_RE.sub(" ", step4).strip(),
+    )
 
 
 @dataclass(frozen=True)
@@ -173,24 +182,24 @@ class InjectionCheckResult:
 
 
 def check_prompt_injection(text: str) -> InjectionCheckResult:
-    """Scan raw and 7-pass-normalised text against adversarial injection, tag/VS steganography, and exfiltration patterns."""
-    normalised = normalise_adversarial_input(text)
+    """Scan the raw text and its canonical readings for injection, hidden characters and exfiltration (OWASP ASI01)."""
+    without_comments, with_comments = _readings(text)
+    readings = (text, without_comments, with_comments)
     flags: list[str] = []
     if _UNICODE_TAG_BLOCK_RE.search(text):
         flags.append("UNICODE_TAG_STEGANOGRAPHY")
     if _VARIATION_SELECTOR_STEGO_RE.search(text):
         flags.append("UNICODE_VARIATION_SELECTOR_STEGO")
     for flag_name, pattern in _INJECTION_PATTERNS:
-        if pattern.search(text) or pattern.search(normalised):
+        if any(pattern.search(reading) for reading in readings):
             flags.append(flag_name)
     for flag_name, first, second in _TWO_PART_INJECTIONS:
-        if flag_name not in flags and (
-            _has_parts_in_order(first, second, text)
-            or _has_parts_in_order(first, second, normalised)
+        if flag_name not in flags and any(
+            _has_parts_in_order(first, second, reading) for reading in readings
         ):
             flags.append(flag_name)
     return InjectionCheckResult(
         is_blocked=len(flags) > 0,
         flags=flags,
-        normalised_text=normalised,
+        normalised_text=without_comments,
     )

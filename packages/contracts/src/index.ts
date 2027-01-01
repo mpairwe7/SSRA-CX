@@ -3,7 +3,8 @@
 
 import { z } from "zod";
 
-export const SCHEMA_BUNDLE_SHA256 = "006563484f6bf6b9e8a5208ee619c9b5f8a5fa0dcd7ec945c4760485d031752b" as const;
+export const SCHEMA_BUNDLE_SHA256 =
+  "006563484f6bf6b9e8a5208ee619c9b5f8a5fa0dcd7ec945c4760485d031752b" as const;
 
 export const LocaleCodeSchema = z.enum(["en", "pga", "ar", "din", "nus", "bfa", "zne", "shk"]);
 export type LocaleCode = z.infer<typeof LocaleCodeSchema>;
@@ -191,7 +192,13 @@ export type EnglishRouterEnvelope = z.infer<typeof EnglishRouterEnvelopeSchema>;
 
 export const HandoffTicketSchema = z.object({
   conversation_id: z.string().min(1),
-  reason: z.enum(["USER_REQUEST", "T4_POLICY", "GUARD_FALLBACK", "LOW_CONFIDENCE", "EQ_ESCALATION"]),
+  reason: z.enum([
+    "USER_REQUEST",
+    "T4_POLICY",
+    "GUARD_FALLBACK",
+    "LOW_CONFIDENCE",
+    "EQ_ESCALATION",
+  ]),
   queue: z.enum(["DOMESTIC_TAX", "CUSTOMS", "ETAX_TECH", "SCAM_REPORT"]),
   summary: z.string(),
   citations: z.array(z.string()),

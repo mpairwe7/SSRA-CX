@@ -850,7 +850,11 @@ class StatelessMcpServer:
                 arguments=clean_args,
                 subject_ref=claims.sub,
             )
-            cache_key = f"{self.server_name}:{tool_name}:{claims.sub or 'anon'}:{idempotency_key}"
+            # A repeated call gets the first result, but only in the conversation of that call.
+            cache_key = (
+                f"{self.server_name}:{tool_name}:{claims.sub or 'anon'}:"
+                f"{claims.conversation_id or '-'}:{idempotency_key}"
+            )
             cached_entry = self._idempotency_store.get_idempotent(cache_key)
             if cached_entry is not None:
                 cached_digest, _, cached_envelope = cached_entry

@@ -311,7 +311,7 @@ class ConfirmationTokenManager:
         arguments: dict[str, Any],
         subject_ref: str | None,
         idempotency_key: str,
-        conversation_id: str | None = None,
+        conversation_id: str | None,
         now: datetime | None = None,
     ) -> ConfirmationRecord:
         """Consume a single-use confirmation token atomically after verifying HMAC, TTL, thread, and argument digest."""
@@ -355,7 +355,7 @@ class ConfirmationTokenManager:
                     "confirmation_token tool_name mismatch",
                     status_code=403,
                 )
-            if conversation_id is not None and rec.conversation_id != conversation_id:
+            if rec.conversation_id != conversation_id:
                 raise SSRAError(
                     McpErrorCode.NOT_AUTHORIZED,
                     "confirmation_token conversation_id mismatch (cross-thread replay blocked)",

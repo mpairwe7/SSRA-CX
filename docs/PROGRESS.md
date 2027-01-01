@@ -8,9 +8,11 @@
 ## 0.74 Confirmations That Show Everything & Records With an Owner (2027-01-01)
 
 - **Confirmations (ADR-052; `services/agent-runtime/src/ssra_runtime/nodes/action_summary.py`, `graphs/self_service.py`):** The card is written from the arguments of the tool and names each of them. The token for the tool carries the conversation, and the tool refuses a confirmation from another one.
+- **No confirmation without its card (`nodes/confirm.py`):** Before, the second part of "check my balance and open a case" was prepared without showing it. Now its card follows the answer. If a check stops a card, the confirmation is taken back.
+- **Hidden characters (`libs/ssra_security/src/ssra_security/redaction.py`):** Control characters, soft hyphens and more marks for the writing direction are removed from every message. Rarer separators, such as the vertical tab, become spaces. The check for prompt injection drops the same characters, and also reads what an HTML comment says.
 - **Consent (`mcp-servers/notifications`, `libs/ssra_adapters/src/ssra_adapters/consent.py`):** The tool looks the consent up instead of asking the caller. Outside reference mode it answers 503 (OQ-009).
 - **Receipts (`mcp-servers/payments-info`):** Only the taxpayer who paid sees a receipt. Everybody else gets the answer for an unknown number.
-- **Core API (`services/api/src/ssra_api/taxpayer_check.py`):** The routes that change a consent or a preference need an identity token of the same taxpayer, for the audience `ssra-core-api`.
+- **Core API (`services/api/src/ssra_api/taxpayer_check.py`):** The routes that change a consent or a preference need an identity token of the same taxpayer, for the audience `ssra-core-api`. An earlier answer to the same `Idempotency-Key` is repeated only while the token is good.
 - **Tool lock (`infra/gateway/mcp-tool-hashes.lock.json`):** Also holds the data class and the hints of each tool.
 - **Measured:** The second voice of the demo needs 25 to 33 s for 340 characters since 0.72, with a limit of 34 s ([ADR-050](./adr/0050-uncompressed-decoder-for-the-second-voice.md)).
 - **Not done:** The Core API still answers 503 outside reference mode. It has no key file and no lasting audit log in the production stack. No dependency from outside was added.
