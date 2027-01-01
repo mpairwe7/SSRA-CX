@@ -416,6 +416,23 @@ def _authority(name: str, signed_by: str) -> bytes:
     return certificate.public_bytes(serialization.Encoding.PEM)
 
 
+def test_an_entry_that_cannot_be_looked_at_is_a_fault_and_the_check_goes_on(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    path = _finished_production_file(tmp_path)
+    (tmp_path / "pki/postgres/postgres.key").symlink_to("nowhere")
+    for closed, entry in (("pki/nats", "postgres/postgres.key"), ("pki", "postgres")):
+        (tmp_path / closed).chmod(0)
+        try:
+            assert _check(path, "production") == 1
+        finally:
+            (tmp_path / closed).chmod(0o755)
+        shown = capsys.readouterr().out
+        assert f"SSRA_PKI_DIR: cannot look at {entry} (" in shown
+        assert "SSRA_PKI_DIR: cannot look at nats (Permission denied)" in shown
+        assert "has no folder" not in shown
+
+
 def test_an_authority_without_its_root_is_a_fault(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:

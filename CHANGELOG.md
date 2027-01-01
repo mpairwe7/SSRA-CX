@@ -13,7 +13,7 @@
 - A payment receipt is shown only to the taxpayer who paid. The consent and preference routes of the Core API need an identity token of the same taxpayer when a key file is set.
 - The base and production stacks use images of PostgreSQL, Valkey, NATS and Keycloak that exist. Four of the pinned ones did not, so these stacks could not start (ADR-053). `task images:check` asks the registries.
 - Keycloak accepts the realm files. The national identity provider is switched off until SSRA names its addresses (OQ-005).
-- The data services of the production stack start (ADR-054). PostgreSQL asks every client for a certificate, so the folder `keycloak` of `SSRA_PKI_DIR` needs `client.crt` and `client.key`, with the key in the PKCS #8 form.
+- The data services of the production stack start (ADR-054). PostgreSQL asks every client that comes over the network for a certificate, so the folder `keycloak` of `SSRA_PKI_DIR` needs `client.crt` and `client.key`, with the key in the PKCS #8 form.
 - The folder for the secrets has to belong to group 10001 before the OpenBao agent writes into it. The runbook has the command, and `tools/configure.py check --target production` names files that a service cannot read.
 - `task stack:drill` starts the production data services with synthetic certificates, checks them and removes them again. CI does the same with Docker.
 

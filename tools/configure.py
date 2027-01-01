@@ -237,13 +237,24 @@ def _mount_faults(env: Mapping[str, str], faulty: set[str]) -> list[str]:
     for setting, folder, user, groups in readers():
         value = env.get(setting) or ("/run/ssra-pki" if folder else "")
         path = COMPOSE / value / folder
-        if not value or setting in faulty or not path.exists():
+        if not value or setting in faulty:
             continue
-        if not may(path.stat(), user, groups, 5 if folder else 4):
-            faults.append(f"{setting}: user {user} of a service cannot read {folder or 'it'}")
-        for file in sorted(path.iterdir()) if folder else ():
+        try:
+            if not path.exists():
+                continue
+            files = sorted(path.iterdir()) if folder else []
+            if not may(path.stat(), user, groups, 5 if folder else 4):
+                faults.append(f"{setting}: user {user} of a service cannot read {folder or 'it'}")
+        except OSError as problem:
+            faults.append(f"{setting}: cannot look at {folder or 'it'} ({problem.strerror})")
+            continue
+        for file in files:
             name = f"{folder}/{file.name}"
-            info = file.stat()
+            try:
+                info = file.stat()
+            except OSError as problem:
+                faults.append(f"{setting}: cannot look at {name} ({problem.strerror})")
+                continue
             if file.suffix == ".key":
                 if info.st_uid != user or info.st_mode & 0o077 or not info.st_mode & 0o400:
                     faults.append(f"{setting}: {name} has to belong to user {user} with mode 0400")
@@ -255,6 +266,13 @@ def _mount_faults(env: Mapping[str, str], faulty: set[str]) -> list[str]:
                     "PostgreSQL and Valkey refuse every certificate"
                 )
     return faults
+
+
+def _is_absent(folder: Path) -> bool:
+    try:
+        return not folder.is_dir()
+    except OSError:
+        return False  # It cannot be looked at, which `_mount_faults` says.
 
 
 def _has_a_root(file: Path) -> bool:
@@ -401,7 +419,7 @@ def find_faults(env: Mapping[str, str], target: Target, catalogue: Catalogue) ->
         faults += [
             f"SSRA_PKI_DIR: has no folder {name} with the certificates of that service"
             for name in certificate_folders()
-            if not (COMPOSE / (env.get("SSRA_PKI_DIR") or "/run/ssra-pki") / name).is_dir()
+            if _is_absent(COMPOSE / (env.get("SSRA_PKI_DIR") or "/run/ssra-pki") / name)
         ]
         faults += _mount_faults(env, faulty)
         started = {
