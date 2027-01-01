@@ -31,6 +31,7 @@ from ssra_testing import make_conversation_event
 
 OWNER = "sub_taxpayer_amina_01"
 OFFICER_NOTICE = safety_reply(SafetyReply.OFFICER_NOTICE, LocaleCode.EN)
+MORE_WAS_ASKED = "You asked for more than I answered here. Ask for the rest in a new message."
 
 
 def ask(
@@ -314,6 +315,9 @@ def test_without_the_planner_a_message_has_one_goal_as_before(
     monkeypatch.setattr(understand_module, "evaluate_flag", evaluate)
     turn = ask("Check my balance and my TCC status and call me back", signed_in=True)
     assert planned(turn) == [("get_balance", "ledger.get_balance")]
+    assert turn.verdict is not None and turn.verdict["is_cut"]
+    assert turn.outcome_verified is False
+    assert text_of(turn).endswith(MORE_WAS_ASKED)
 
 
 def test_more_requests_than_a_plan_holds_do_not_push_out_the_officer() -> None:
@@ -481,16 +485,108 @@ def test_a_topic_that_the_search_left_out_is_not_lost_without_a_word(
     turn = ask(question)
     assert turn.answer.abstained is False
     assert turn.outcome_verified is is_answered_in_full
-    says_so = "You asked for more than I answered here. Ask for the rest in a new message."
-    assert text_of(turn).endswith(says_so) is not is_answered_in_full
+    assert text_of(turn).endswith(MORE_WAS_ASKED) is not is_answered_in_full
 
 
 @pytest.mark.parametrize("max_len", (600, 700, 900, 1400))
 def test_several_answers_fit_into_the_message(max_len: int) -> None:
-    turn = ask("What is the PAYE deadline? How do I get a TCC? Then call me back.", max_len=max_len)
+    message = "What is the PAYE deadline? How do I get a TCC? Then call me back."
+    turn = ask(message, max_len=max_len)
     assert len(text_of(turn)) <= max_len
-    assert text_of(turn).endswith(OFFICER_NOTICE)
+    assert OFFICER_NOTICE in text_of(turn)
     assert len([s for s in turn.answer.segments if s.citation_ids]) == 2
+    # An answer that had to be shortened may have lost what was asked.
+    is_shortened = len(text_of(ask(message))) > max_len
+    assert text_of(turn).endswith("Ask for the rest in a new message.") is is_shortened
+
+
+def test_a_shortened_answer_is_not_complete_and_a_whole_one_is() -> None:
+    questions = (
+        "What is the excise rate on motorcycles? What is the PAYE deadline? How do I get a TCC?"
+    )
+    spoken = ask(questions, channel=ChannelName.VOICE, max_len=1000)
+    assert len(text_of(spoken)) <= 1000
+    assert spoken.outcome_verified is False
+    assert text_of(spoken).endswith("Ask for the rest in a new message.")
+    written = ask(questions)
+    assert written.outcome_verified is True
+    assert "Ask for the rest" not in text_of(written)
+
+
+def test_a_card_without_room_for_its_question_is_taken_back() -> None:
+    message = (
+        "Somebody called from 0920000003 and says he is from SSRA, is this number real? "
+        f"Please open a support case for my eTax receipt {'of the payment in Juba ' * 9}"
+    )
+    small, large = (ask(message, signed_in=True, max_len=size) for size in (600, 4096))
+    assert large.pending_confirmation is not None
+    assert large.answer.ui_component is not None
+    assert large.answer.ui_component.name == GenerativeUIComponentName.CONFIRM_ACTION_SHEET
+    assert small.pending_confirmation is None
+    assert (small.answer.ui_component is None) or (
+        small.answer.ui_component.name != GenerativeUIComponentName.CONFIRM_ACTION_SHEET
+    )
+    assert open_goals(small) == {"create_case": "not_run"}
+    assert small.outcome_verified is False
+    assert text_of(small).endswith("Ask for the rest in a new message.")
+
+
+# --- Two requests of one kind -----------------------------------------------------------------------
+def test_two_appointments_are_two_requests() -> None:
+    turn = ask("Book an appointment in Juba. Book an appointment in Wau.", signed_in=True)
+    assert turn.pending_confirmation is not None
+    assert "JUBA_HQ" in text_of(turn)
+    assert list(open_goals(turn).values()) == ["one_write_only"]
+    assert "only one action at a time" in text_of(turn)
+
+
+@pytest.mark.parametrize(
+    ("agreed", "is_everything"),
+    [
+        ("Yes, also book an appointment in Wau.", False),
+        ("Yes, please book the appointment in Juba.", True),
+        ("Yes, book the appointment.", True),
+    ],
+)
+def test_a_yes_with_another_appointment_is_not_everything(agreed: str, is_everything: bool) -> None:
+    runtime = SSRAConversationRuntime()
+    card = ask("Book an appointment in Juba", signed_in=True, runtime=runtime).pending_confirmation
+    assert card is not None
+    done = ask(
+        agreed,
+        signed_in=True,
+        runtime=runtime,
+        confirmation_token=card.token,
+        idempotency_key=card.idempotency_key,
+    )
+    assert "JUBA_HQ" in text_of(done) and "WAU" not in text_of(done)
+    assert done.outcome_verified is is_everything
+    assert text_of(done).endswith(MORE_WAS_ASKED) is not is_everything
+
+
+def test_two_calculations_give_two_estimates() -> None:
+    turn = ask("What is the PAYE on 500,000 SSP? What is the PAYE on 800,000 SSP?")
+    assert tools_of(turn) == ["tax-facts.calculate_paye_estimate"] * 2
+    assert "500000" in text_of(turn) and "800000" in text_of(turn)
+
+
+def test_a_question_does_not_take_the_details_of_the_one_beside_it() -> None:
+    turn = ask("What is PAYE? What is the customs duty on HS 8703.23?")
+    assert set(tools_of(turn)) >= {"knowledge.search_knowledge", "customs.lookup_tariff"}
+    assert "withhold" in text_of(turn) and "8703.23" in text_of(turn)
+
+
+def test_an_answer_from_the_cache_has_the_plan_it_was_made_with() -> None:
+    runtime = SSRAConversationRuntime()
+
+    def again(thread: str) -> RuntimeTurnResponse:
+        return runtime.run_turn(
+            make_conversation_event("What is the PAYE deadline?", thread_id=thread)
+        )
+
+    first, second = again("thr_first"), again("thr_second")
+    assert first.plan is not None and second.plan is not None
+    assert first.plan.digest == second.plan.digest
 
 
 # --- Nothing but the plan runs ----------------------------------------------------------------------

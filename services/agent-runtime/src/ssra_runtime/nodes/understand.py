@@ -104,6 +104,9 @@ _APPOINTMENT_CUES: tuple[str, ...] = (
 )
 
 
+DEFAULT_OFFICE_CODE = "JUBA_HQ"
+
+
 def _extract_appointment_office_code(lower: str) -> str:
     if "nimule" in lower:
         return "NIMULE_CUSTOMS"
@@ -111,7 +114,7 @@ def _extract_appointment_office_code(lower: str) -> str:
         return "WAU_BRANCH"
     if "malakal" in lower:
         return "MALAKAL_BRANCH"
-    return "JUBA_HQ"
+    return DEFAULT_OFFICE_CODE
 
 
 def default_appointment_slot_id() -> str:
@@ -1499,11 +1502,9 @@ def understand_node(state: ConversationGraphState) -> dict[str, Any]:
         channel=channel_str,
         locale=locale.value,
     )
-    found = (
-        find_goals(text, intent_obj, locale=locale)
-        if plans_everything
-        else FoundGoals((FoundGoal(intent_obj, text),))
-    )
+    found = find_goals(text, intent_obj, locale=locale)
+    if not plans_everything:
+        found = FoundGoals((FoundGoal(intent_obj, text),), found.is_cut or len(found.goals) > 1)
     goals = list(found.goals)
     if len(goals) > 1 and state.get("prior_intent"):
         # "What about 600,000? Connect me to an officer." goes on with the turn before, and only the
@@ -1512,7 +1513,9 @@ def understand_node(state: ConversationGraphState) -> dict[str, Any]:
     read = [_part(goal, state, lang_state) for goal in goals]
     parts = [part for part, _ in read]
     drafts = [draft for _, draft in read]
+    is_cut = found.is_cut
     if not plans_everything:
+        is_cut = is_cut or len(drafts[0].steps) > 1
         drafts = [replace(drafts[0], steps=drafts[0].steps[:1])]
     understood: ConversationGraphState = {
         **parts[0],
@@ -1523,5 +1526,5 @@ def understand_node(state: ConversationGraphState) -> dict[str, Any]:
         "workflow_stack": updated_wf_stack,
     }
     has_little_room = state.get("capabilities", ChannelCapabilities()).max_len < ROOM_FOR_SEVERAL
-    planned = build_turn_plan(drafts, holds_one_answer=has_little_room, is_cut=found.is_cut)
+    planned = build_turn_plan(drafts, holds_one_answer=has_little_room, is_cut=is_cut)
     return _with_plan(understood, parts, planned)

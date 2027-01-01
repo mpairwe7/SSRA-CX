@@ -142,8 +142,8 @@ def run_regression_assertions(
         )
         assert t3.status_code == 200
         t3_json = t3.json()
-        # The case waits for the confirmation, so not everything is done yet.
-        assert t3_json["outcome_verified"] is False
+        # The case waits for the confirmation, so there is nothing to verify yet.
+        assert t3_json["outcome_verified"] is None
         assert [step["tool"] for step in t3_json["plan"]["steps"]] == [
             "ledger.get_balance",
             "tcc.get_tcc_status",

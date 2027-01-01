@@ -53,7 +53,8 @@ A person who asked for a balance and for an officer has to learn that only one o
 
 - Each request gets its part of the answer, in the order of the plan, with its own sources.
 - What only an officer may decide comes first, and then nothing else runs in that turn. The one exception is the warning about a possible scam, which stands above it.
-- One message prepares at most one write. The answer names the other one.
+- Two requests of one kind that name different things are two requests: two offices, two amounts, two codes. A request that says the same again is not.
+- One message prepares at most one write, the first one. The answer names the other one. A "yes" that asks for something else as well, such as another office, does what the card says, and the answer says that more was asked.
 - All parts share the limits of one turn: 16 calls and 13 seconds.
 - With more than six requests, or more text than the rules read, the answer says that it did not cover everything.
 
@@ -61,6 +62,8 @@ A person who asked for a balance and for an officer has to learn that only one o
 
 - After the parts, one short paragraph names what was not done and why: no approved source, sign-in needed, limit reached, a read that failed, an officer has to decide first. Each reason stands there once.
 - On SMS, where a message has 160 characters, a shorter form is used. If not every part fits, the turn is not complete.
+- Where there is room for several answers, an answer that had to be shortened may have lost what was asked. Then the turn is not complete either, and the message ends with "Ask for the rest in a new message."
+- A card, a source or a number belongs to the message only if its paragraph is in it. A card without its paragraph is taken back, so nobody agrees to something they did not read.
 - `outcome_verified` is true only if everything that was asked is done. It has no value if a card waits for the person, if an officer has to decide, or if a fixed reply was given.
 
 **A request for a person (`nodes/person_requests.py`)**

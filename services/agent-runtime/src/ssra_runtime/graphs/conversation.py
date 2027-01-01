@@ -76,7 +76,7 @@ from ssra_runtime.nodes.llm_compose import compose_mode
 from ssra_runtime.nodes.planner import MAX_WORKFLOW_STACK_DEPTH
 from ssra_runtime.nodes.understand import CALCULATION_SLOT_KEYS
 from ssra_runtime.plan import PlanRun, StepOutcome
-from ssra_runtime.plan_trace import plan_trace
+from ssra_runtime.plan_trace import plan_trace, rebuild_plan
 from ssra_runtime.replay import ConversationReplayStore, ReconstructedTurnRecord
 from ssra_runtime.safety_replies import SafetyReply, fit_officer_reply, safety_reply
 from ssra_runtime.schemas import PendingConfirmation, RuntimeTurnResponse, ToolArtifact
@@ -1105,6 +1105,7 @@ class SSRAConversationRuntime:
                     citations=cached_citations,
                     pending_confirmation=None,
                     handoff_ticket=None,
+                    plan=rebuild_plan(cached_trace) if cached_trace else None,
                     verdict=cached_verdict,
                     outcome_verified=_outcome_verified(cached_verdict, cached_answer),
                     safety_flags=[],

@@ -27,7 +27,7 @@ _CLAUSE_BREAK_RE = re.compile(
 
 # --- English -------------------------------------------------------------------------------------
 _FILLER = (
-    r"(?:hi|hello|hey|good\s+(?:morning|afternoon|evening)|ok|okay|yes|yeah|no|sorry|stop|please|pls|plz"
+    r"(?:hi|hello|hey|good\s+(?:morning|afternoon|evening)|ok|okay|yes|yeah|no(?!\s+need\b)|sorry|stop|please|pls|plz"
     r"|kindly|sir|madam|dear|so|and|then|also|but|or|now|just|well|first|next|finally|after\s+that)"
 )
 _START = rf"^\W*(?:{_FILLER}\W+)*"
@@ -136,7 +136,8 @@ _NOT_WANTED = (
     r"(?:(?:want|need|wish|like|have|you|anyone|anybody|someone|to|be|ask(?:ing)?|for|really|ever|please)\s+){0,6}"
 )
 # "Do I need to speak to an officer?" and "where can I see an officer?" have an answer of their own.
-_ASKS_ABOUT_IT = r"\b(?:do|does|did|should|if|when|whenever|unless|where|until)\s+"
+# So has "What does 'talk to an officer' mean?", with the words in quotation marks.
+_ASKS_ABOUT_IT = r"\b(?:do|does|did|should|if|when|whenever|unless|where|until)\s+[\"'“”‘’«]?"
 _ADDS_RE = re.compile(r"\s+(?:also|plus)\s+", re.IGNORECASE)
 # "He will look at it and call me" tells what somebody else does.
 _SOMEBODY_ELSE_ACTS_RE = re.compile(
