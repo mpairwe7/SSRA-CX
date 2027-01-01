@@ -32,6 +32,7 @@ class ConversationGraphState(TypedDict, total=False):
     capabilities: ChannelCapabilities
     auth_level: AuthLevel
     subject_ref: str | None
+    step_up_verified_at: float | None  # Unix time, because checkpoints hold JSON values only
     is_anonymous: bool
     raw_user_text: str
     redacted_user_text: str

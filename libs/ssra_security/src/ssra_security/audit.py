@@ -265,6 +265,15 @@ class HashChainedAuditLedger:
         if self._storage_path is not None:
             self._load_persisted_events()
 
+    @classmethod
+    def from_env(cls) -> HashChainedAuditLedger:
+        """Return the log in the file `SSRA_AUDIT_LOG_PATH`, or one in memory without that setting.
+
+        A file belongs to one process: two of them would break its chain of hashes.
+        """
+        path = os.environ.get("SSRA_AUDIT_LOG_PATH", "").strip()
+        return cls(Path(path) if path else None)
+
     def _load_persisted_events(self) -> None:
         if self._storage_path is None or not self._storage_path.exists():
             return

@@ -11,10 +11,11 @@ import yaml
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from cryptography.hazmat.primitives.serialization import Encoding, NoEncryption, PrivateFormat
 from ssra_security import evaluate_sovereign_and_production_readiness, resolve_runtime_secret
+from ssra_security.readiness import GovernedService
 
 _COMPOSE_DIR = Path(__file__).resolve().parents[3] / "infra" / "compose"
 _OPENBAO_AGENT = _COMPOSE_DIR.parent / "openbao" / "openbao-agent.hcl"
-_VARIABLE_RE = re.compile(r"\$\{\w+(?::-(?P<default>[^}]*))?\}")
+_VARIABLE_RE = re.compile(r"\$\{\w+(?::-(?P<default>[^}]*)|:\+[^}]*)?\}")
 
 
 _PRIVATE_KEY_PEM = (
@@ -54,12 +55,69 @@ def _with_mounted_secrets(env: dict[str, str], secrets: set[str], root: Path) ->
 
 @pytest.mark.parametrize("service", ["agentgateway", "agent-runtime"])
 def test_production_overlay_supplies_every_secret_the_readiness_check_demands(
-    service: str, tmp_path: Path
+    service: GovernedService, tmp_path: Path
 ) -> None:
     env, secrets = _service_env(service, "docker-compose.yml", "docker-compose.prod.yml")
     env = _with_mounted_secrets(env, secrets, tmp_path)
     assert env["SSRA_RUNTIME_MODE"] == "production"
-    assert evaluate_sovereign_and_production_readiness(env) == []
+    assert evaluate_sovereign_and_production_readiness(env, service=service) == []
+
+
+def test_only_the_gateway_can_sign_tool_tokens_in_production() -> None:
+    files = ("docker-compose.yml", "docker-compose.prod.yml")
+    services = yaml.safe_load((_COMPOSE_DIR / files[1]).read_text(encoding="utf-8"))["services"]
+    holders = {
+        service
+        for service in services
+        for env, secrets in [_service_env(service, *files)]
+        if "token_exchange_secret" in secrets or any("TOKEN_EXCHANGE" in name for name in env)
+    }
+    assert holders == {"agentgateway"}
+
+
+def test_the_gateway_and_its_callers_use_certificates_in_production() -> None:
+    doc = yaml.safe_load((_COMPOSE_DIR / "docker-compose.prod.yml").read_text(encoding="utf-8"))
+    gateway, runtime = doc["services"]["agentgateway"], doc["services"]["agent-runtime"]
+    assert gateway["command"] == ["python", "-m", "ssra_runtime.gateway_tls"]
+    assert gateway["healthcheck"]["test"] == ["CMD", *gateway["command"], "health"]
+    assert runtime["environment"]["SSRA_AGENTGATEWAY_URL"] == "https://agentgateway:8090"
+    for service in (gateway, runtime):
+        assert service["environment"]["SSRA_GATEWAY_PKI_DIR"] == "/run/pki"
+    scrape = _COMPOSE_DIR / doc["services"]["prometheus"]["volumes"][0].split(":")[0]
+    (job,) = yaml.safe_load(scrape.read_text(encoding="utf-8"))["scrape_configs"]
+    assert job["scheme"] == "https"
+    assert job["tls_config"]["cert_file"] == "/run/pki/client.crt"
+
+
+@pytest.mark.parametrize(
+    ("setting", "value"),
+    [
+        ("SSRA_MCP_TRANSPORT", ""),
+        ("SSRA_MCP_TRANSPORT", "asgi"),
+        ("SSRA_AGENTGATEWAY_URL", ""),
+        ("SSRA_AGENTGATEWAY_URL", "http://agentgateway:8090"),
+        ("SSRA_LLM_GATEWAY_URL", "http://agentgateway:8090/v1"),
+        ("SSRA_DECISION_GATEWAY_URL", "http://agentgateway:8090/v1"),
+        ("SSRA_GATEWAY_PKI_DIR", ""),
+    ],
+)
+def test_the_runtime_does_not_start_beside_the_gateway(
+    setting: str, value: str, tmp_path: Path
+) -> None:
+    env, secrets = _service_env("agent-runtime", "docker-compose.yml", "docker-compose.prod.yml")
+    env = _with_mounted_secrets(env, secrets, tmp_path) | {setting: value}
+    (error,) = evaluate_sovereign_and_production_readiness(env, service="agent-runtime")
+    assert setting in error
+
+
+def test_a_reference_stack_named_staging_may_keep_its_tools_inside(tmp_path: Path) -> None:
+    env, secrets = _service_env("agent-runtime", "docker-compose.yml", "docker-compose.prod.yml")
+    env = _with_mounted_secrets(env, secrets, tmp_path) | {
+        "SSRA_RUNTIME_MODE": "reference",
+        "SSRA_ENV": "staging",
+        "SSRA_MCP_TRANSPORT": "",
+    }
+    assert evaluate_sovereign_and_production_readiness(env, service="agent-runtime") == []
 
 
 @pytest.mark.parametrize(

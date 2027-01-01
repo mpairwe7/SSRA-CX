@@ -480,6 +480,7 @@ services:
       - ../observability/prometheus.yml:/etc/prometheus/prometheus.yml:ro
       - ../observability/recording-rules.yml:/etc/prometheus/recording-rules.yml:ro
       - ../observability/alerting-rules.yml:/etc/prometheus/alerting-rules.yml:ro
+      - ../observability/scrape-agentgateway.yml:/etc/prometheus/scrape-agentgateway.yml:ro
       - ${SSRA_METRICS_TOKEN_FILE:-/dev/null}:/run/secrets/ssra_metrics_token:ro
     ports:
       - "127.0.0.1:9090:9090"

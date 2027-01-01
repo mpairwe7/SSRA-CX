@@ -696,9 +696,19 @@ def test_monitoring_configs_slo_alerts_and_dashboard_agree() -> None:
     assert prom_cfg["alerting"]["alertmanagers"][0]["static_configs"][0]["targets"] == [
         "alertmanager:9093"
     ]
-    api_job = next(j for j in prom_cfg["scrape_configs"] if j["job_name"] == "ssra-api")
+    jobs = [
+        *prom_cfg["scrape_configs"],
+        *(
+            job
+            for name in prom_cfg["scrape_config_files"]
+            for job in yaml.safe_load((OBS_DIR / name).read_text(encoding="utf-8"))[
+                "scrape_configs"
+            ]
+        ),
+    ]
+    api_job = next(j for j in jobs if j["job_name"] == "ssra-api")
     assert api_job["authorization"]["credentials_file"].startswith("/run/secrets/")
-    scraped_jobs = {j["job_name"] for j in prom_cfg["scrape_configs"]}
+    scraped_jobs = {j["job_name"] for j in jobs}
     for alert in alert_rules:
         for job in re.findall(r'job="([^"]+)"', alert["expr"]):
             assert job in scraped_jobs, f"{alert['alert']} watches unscraped job {job!r}"

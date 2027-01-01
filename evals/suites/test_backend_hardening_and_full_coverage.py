@@ -35,6 +35,7 @@ from ssra_core import (
     compute_monthly_filing_deadline,
     execute_with_idempotent_retry,
     juba_now,
+    utc_now,
 )
 from ssra_llm import AnonymousT0SemanticCache, SovereignModelRouter, VllmServingGuard
 from ssra_mcp import (
@@ -535,6 +536,7 @@ def test_mcp_server_base_and_all_11_servers_branches() -> None:
         audience=tcc_srv.audience,
         auth_level=AuthLevel.T3_STEP_UP,
         subject_ref="sub_taxpayer_amina_01",
+        step_up_verified_at=utc_now(),
     )
     tcc_stat = tcc_srv.handle_call_tool(
         tool_name="get_tcc_status", arguments={}, bearer_token=tok_tcc
@@ -582,6 +584,7 @@ def test_mcp_server_base_and_all_11_servers_branches() -> None:
         audience=pay_srv.audience,
         auth_level=AuthLevel.T3_STEP_UP,
         subject_ref="sub_taxpayer_amina_01",
+        step_up_verified_at=utc_now(),
     )
     inst = pay_srv.handle_call_tool(
         tool_name="get_payment_instructions", arguments={}, bearer_token=None

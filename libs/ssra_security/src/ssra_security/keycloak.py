@@ -15,6 +15,7 @@ import hmac
 import json
 import math
 import threading
+from collections.abc import Mapping
 from datetime import UTC, datetime, timedelta
 from typing import Any, Literal
 from urllib.parse import urlparse, urlsplit
@@ -245,9 +246,7 @@ def validate_keycloak_realm_export(
     return True
 
 
-_FORBIDDEN_JWK_PRIVATE_FIELDS: frozenset[str] = frozenset(
-    {"d", "p", "q", "dp", "dq", "qi", "oth", "k"}
-)
+PRIVATE_JWK_FIELDS: frozenset[str] = frozenset({"d", "p", "q", "dp", "dq", "qi", "oth", "k"})
 _MAX_DPOP_PROOF_BYTES = 8192
 
 
@@ -277,7 +276,7 @@ def _canonicalize_htu(uri: str) -> str:
 
 def compute_jwk_thumbprint(jwk: dict[str, Any]) -> str:
     """Compute the RFC 7638 SHA-256 JWK thumbprint for a public EC, OKP, or RSA key."""
-    if _FORBIDDEN_JWK_PRIVATE_FIELDS.intersection(jwk):
+    if PRIVATE_JWK_FIELDS.intersection(jwk):
         raise SSRAError(
             McpErrorCode.NOT_AUTHORIZED,
             "RFC 9449 DPoP JWK must be a public key without private key fields",
@@ -310,6 +309,39 @@ def compute_jwk_thumbprint(jwk: dict[str, Any]) -> str:
     return b64url_encode(hashlib.sha256(raw).digest())
 
 
+def load_ed25519_jwk(jwk: Mapping[str, Any]) -> ed25519.Ed25519PublicKey:
+    """Return the key of an OKP/Ed25519 JWK; raise KeyError, TypeError or ValueError for another."""
+    if jwk.get("kty") != "OKP" or jwk.get("crv") != "Ed25519":
+        raise ValueError("EdDSA requires OKP/Ed25519 JWK")
+    return ed25519.Ed25519PublicKey.from_public_bytes(b64url_decode_strict(jwk["x"]))
+
+
+def load_p256_jwk(jwk: Mapping[str, Any]) -> ec.EllipticCurvePublicKey:
+    """Return the key of an EC/P-256 JWK; raise KeyError, TypeError or ValueError for another."""
+    if jwk.get("kty") != "EC" or jwk.get("crv") != "P-256":
+        raise ValueError("ES256 requires EC/P-256 JWK")
+    x_bytes = b64url_decode_strict(jwk["x"])
+    y_bytes = b64url_decode_strict(jwk["y"])
+    if len(x_bytes) != 32 or len(y_bytes) != 32:
+        raise ValueError("ES256 coordinates must be 32 bytes")
+    return ec.EllipticCurvePublicNumbers(
+        int.from_bytes(x_bytes, "big"),
+        int.from_bytes(y_bytes, "big"),
+        ec.SECP256R1(),
+    ).public_key()
+
+
+def verify_es256(key: ec.EllipticCurvePublicKey, signature: bytes, signing_input: bytes) -> None:
+    """Verify a JWS ES256 signature (`r` and `s`, 32 bytes each); raise if it is not valid."""
+    if len(signature) != 64:
+        raise ValueError("ES256 requires a 64-byte raw signature")
+    der_sig = encode_dss_signature(
+        int.from_bytes(signature[:32], "big"),
+        int.from_bytes(signature[32:], "big"),
+    )
+    key.verify(der_sig, signing_input, ec.ECDSA(hashes.SHA256()))
+
+
 def _verify_dpop_jws_signature(
     *,
     alg: str,
@@ -320,28 +352,10 @@ def _verify_dpop_jws_signature(
     try:
         kty = jwk.get("kty")
         if alg == "EdDSA":
-            if kty != "OKP" or jwk.get("crv") != "Ed25519":
-                raise ValueError("EdDSA requires OKP/Ed25519 JWK")
-            pub_ed = ed25519.Ed25519PublicKey.from_public_bytes(b64url_decode_strict(jwk["x"]))
-            pub_ed.verify(signature, signing_input)
+            load_ed25519_jwk(jwk).verify(signature, signing_input)
             return
         if alg == "ES256":
-            if kty != "EC" or jwk.get("crv") != "P-256" or len(signature) != 64:
-                raise ValueError("ES256 requires EC/P-256 JWK and 64-byte raw signature")
-            x_bytes = b64url_decode_strict(jwk["x"])
-            y_bytes = b64url_decode_strict(jwk["y"])
-            if len(x_bytes) != 32 or len(y_bytes) != 32:
-                raise ValueError("ES256 coordinates must be 32 bytes")
-            pub_ec = ec.EllipticCurvePublicNumbers(
-                int.from_bytes(x_bytes, "big"),
-                int.from_bytes(y_bytes, "big"),
-                ec.SECP256R1(),
-            ).public_key()
-            der_sig = encode_dss_signature(
-                int.from_bytes(signature[:32], "big"),
-                int.from_bytes(signature[32:], "big"),
-            )
-            pub_ec.verify(der_sig, signing_input, ec.ECDSA(hashes.SHA256()))
+            verify_es256(load_p256_jwk(jwk), signature, signing_input)
             return
         if alg in ("RS256", "PS256"):
             if kty != "RSA":

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import pytest
-from ssra_core import AuthLevel, McpErrorCode, SSRAError
+from ssra_core import AuthLevel, McpErrorCode, SSRAError, utc_now
 from ssra_mcp import MCP_PROTOCOL_VERSION
 from ssra_mcp_cases import create_cases_mcp_server
 from ssra_mcp_customs import create_customs_mcp_server
@@ -167,6 +167,7 @@ def test_phase2_customs_cases_and_t3_step_up_controls() -> None:
         audience="mcp-tcc",
         auth_level=AuthLevel.T3_STEP_UP,
         subject_ref="sub_taxpayer_amina_01",
+        step_up_verified_at=utc_now(),
     )
     tcc_args = {"purpose": "TENDER"}
     cfm_tcc = tcc.confirmation_manager.issue_token(
@@ -192,6 +193,7 @@ def test_phase2_customs_cases_and_t3_step_up_controls() -> None:
         audience="mcp-payments-info",
         auth_level=AuthLevel.T3_STEP_UP,
         subject_ref="sub_taxpayer_amina_01",
+        step_up_verified_at=utc_now(),
     )
     pay_args = {"tax_type": "PAYE", "amount_ssp": "25000"}
     cfm_pay = pay_default.confirmation_manager.issue_token(
@@ -493,6 +495,7 @@ def test_mcp_october_2026_qa_audit_hardening_all_phases() -> None:
     from ssra_runtime.gateway_server import create_agentgateway_app
     from ssra_runtime.tools import GovernedMcpGatewayClient
     from ssra_security import (
+        ActorClaim,
         SubjectTokenClaims,
         TokenExchangeService,
         compute_least_privilege_mcp_scope,
@@ -506,7 +509,9 @@ def test_mcp_october_2026_qa_audit_hardening_all_phases() -> None:
                 server_name="ledger",
                 tool_name="get_balance",
                 tier=RiskTier.T1,
-                claims=SubjectTokenClaims(aud="mcp-ledger", sub=None, exp=utc_now()),
+                claims=SubjectTokenClaims(
+                    aud="mcp-ledger", sub=None, act=ActorClaim(sub="x"), exp=utc_now()
+                ),
                 traceparent=None,
             )
         )
@@ -673,7 +678,7 @@ def test_mcp_october_2026_qa_audit_hardening_all_phases() -> None:
         audience="mcp-notifications",
         auth_level=AuthLevel.T1_TIN_BOUND,
         subject_ref="sub_taxpayer_amina_01",
-        caller_workload="untrusted-public-client",
+        actor="untrusted-public-client",
     )
     ntf_args = {"template_id": "ssra_filing_reminder_v1", "consent_verified": True}
     cfm_wl = ntf.confirmation_manager.issue_token(
@@ -730,6 +735,7 @@ def test_mcp_october_2026_qa_audit_hardening_all_phases() -> None:
         audience="mcp-tcc",
         auth_level=AuthLevel.T3_STEP_UP,
         subject_ref="sub_taxpayer_amina_01",
+        step_up_verified_at=utc_now(),
         scope="mcp:tcc:read",
     )
     with pytest.raises(SSRAError) as scope_err:
@@ -1088,6 +1094,7 @@ def test_mcp_october_2026_qa_audit_hardening_all_phases() -> None:
         audience="mcp-payments-info",
         auth_level=AuthLevel.T3_STEP_UP,
         subject_ref="sub_taxpayer_amina_01",
+        step_up_verified_at=utc_now(),
     )
     bad_pay_args = {"tax_type": "PAYE", "amount_ssp": "-100"}
     cfm_bad_pay = pay_enabled.confirmation_manager.issue_token(

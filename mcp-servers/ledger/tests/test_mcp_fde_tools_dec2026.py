@@ -285,6 +285,7 @@ def test_tax_facts_b2b_einvoice_and_eaudit_tools(monkeypatch: pytest.MonkeyPatch
 
     # T0 deterministic B2B e-Invoice works offline even in production mode
     monkeypatch.setenv("SSRA_RUNTIME_MODE", "production")
+    monkeypatch.setenv("SSRA_TOKEN_EXCHANGE_SECRET", "synthetic-token-exchange-key-for-this-test")
     inv_ok = tf.handle_call_tool(
         tool_name="validate_b2b_einvoice",
         arguments={

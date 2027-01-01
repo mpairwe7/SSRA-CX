@@ -23,6 +23,7 @@ from ssra_security.audit import (
     redact_audit_payload,
 )
 from ssra_security.auth import (
+    ActorClaim,
     ConfirmationRecord,
     ConfirmationTokenManager,
     SubjectTokenClaims,
@@ -39,6 +40,14 @@ from ssra_security.encryption import (
 from ssra_security.governance import (
     AiGovernanceComplianceReport,
     evaluate_iso42001_nist_ai600_compliance,
+)
+from ssra_security.identity import (
+    RUNTIME_AUDIENCE,
+    IdentityRefusedError,
+    IdentityTokenVerifier,
+    IdentityVerifier,
+    VerifiedIdentity,
+    identity_tokens_required,
 )
 from ssra_security.keycloak import (
     ALLOWED_IDP_ALIASES,
@@ -122,6 +131,7 @@ __all__ = [
     "MIN_PRODUCTION_SECRET_CHARS",
     "PROTECTED_SECURITY_FLAGS",
     "REQUIRED_KEYCLOAK_CLIENTS",
+    "RUNTIME_AUDIENCE",
     "SOVEREIGN_ENDPOINT_ENV_VARS",
     "SSRA_VC_QR_PREFIX",
     "W3C_VC_V2_CONTEXT",
@@ -129,6 +139,7 @@ __all__ = [
     "A2ATaskLifecycleMachine",
     "A2ATaskState",
     "A2ATaskTransitionRecord",
+    "ActorClaim",
     "AiGovernanceComplianceReport",
     "AuditChainIntegrityError",
     "AuditEvent",
@@ -139,6 +150,9 @@ __all__ = [
     "Ed25519IssuerKeyPair",
     "HashChainedAuditLedger",
     "HttpOpenBaoTransitAdapter",
+    "IdentityRefusedError",
+    "IdentityTokenVerifier",
+    "IdentityVerifier",
     "InMemorySecurityReplayStore",
     "IssuerTrustRegistry",
     "KeycloakOidcClaims",
@@ -157,6 +171,7 @@ __all__ = [
     "VcVerificationResult",
     "VcVerificationStatus",
     "VerifiableCredentialEnvelope",
+    "VerifiedIdentity",
     "assert_sovereign_and_production_readiness",
     "classify_siem_severity",
     "compute_action_digest",
@@ -172,6 +187,7 @@ __all__ = [
     "format_audit_event_as_cef",
     "format_audit_event_as_ocsf",
     "generate_ed25519_issuer_keypair",
+    "identity_tokens_required",
     "is_allowed_sovereign_host",
     "issue_verifiable_credential",
     "mask_tin",

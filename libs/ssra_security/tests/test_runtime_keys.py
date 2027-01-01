@@ -8,7 +8,12 @@ from datetime import datetime, timedelta
 
 import pytest
 from ssra_core import AuthLevel, RiskTier, SSRAError, utc_now
-from ssra_security import ConfirmationTokenManager, SubjectTokenClaims, TokenExchangeService
+from ssra_security import (
+    ActorClaim,
+    ConfirmationTokenManager,
+    SubjectTokenClaims,
+    TokenExchangeService,
+)
 from ssra_security import auth as auth_module
 
 _AUDIENCE = "mcp-ledger"
@@ -48,6 +53,7 @@ def _signed(*, iat: datetime | None, exp: datetime) -> str:
         aud=_AUDIENCE,
         scope="mcp:ledger:read",
         sub="sub_taxpayer_01",
+        act=ActorClaim(sub="ssra-agent-runtime"),
         auth_level=AuthLevel.T1_TIN_BOUND,
         iat=iat,
         exp=exp,

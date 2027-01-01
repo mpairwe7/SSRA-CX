@@ -1,4 +1,11 @@
-"""SSRA Assist Agent Runtime package."""
+"""SSRA Assist Agent Runtime package.
+
+`ssra_runtime.main` starts the runtime's app when it is imported, start-up check included. The
+gateway uses this package too and must not start that app, so its names are loaded on first use.
+"""
+
+from importlib import import_module
+from typing import TYPE_CHECKING, Any
 
 from ssra_runtime.graphs import SSRAConversationRuntime
 from ssra_runtime.guardrails.eq_detector import (
@@ -6,7 +13,6 @@ from ssra_runtime.guardrails.eq_detector import (
     compute_affective_state,
     should_trigger_eq_escalation,
 )
-from ssra_runtime.main import AguiStreamRequest, app, create_runtime_app
 from ssra_runtime.memory import (
     ActiveGoalRecord,
     ConsentedUserPreferences,
@@ -27,6 +33,18 @@ from ssra_runtime.nodes.planner import (
 )
 from ssra_runtime.nodes.verifier import OutcomeVerificationResult, verify_plan_outcomes
 from ssra_runtime.schemas import PendingConfirmation, RuntimeTurnResponse, ToolArtifact
+
+if TYPE_CHECKING:
+    from ssra_runtime.main import AguiStreamRequest, app, create_runtime_app
+
+_IN_MAIN = frozenset({"AguiStreamRequest", "app", "create_runtime_app"})
+
+
+def __getattr__(name: str) -> Any:
+    if name in _IN_MAIN:
+        return getattr(import_module("ssra_runtime.main"), name)
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+
 
 __all__ = [
     "ActiveGoalRecord",

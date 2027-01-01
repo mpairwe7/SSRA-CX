@@ -157,6 +157,12 @@ template {
 }
 
 template {
+  destination = "/run/ssra-pki/prometheus/client.crt"
+  perms       = "0444"
+  contents    = "{{ with pkiCert \"pki_int/issue/ssra-internal-24h\" \"common_name=prometheus\" \"ttl=24h\" }}{{ .Cert }}\n{{ .CA }}{{ .Key | writeToFile \"/run/ssra-pki/prometheus/client.key\" \"65534\" \"65534\" \"0400\" }}{{ .CA | writeToFile \"/run/ssra-pki/prometheus/ca.crt\" \"\" \"\" \"0444\" }}{{ end }}"
+}
+
+template {
   destination = "/run/ssra-pki/loki/loki.crt"
   perms       = "0444"
   contents    = "{{ with pkiCert \"pki_int/issue/ssra-internal-24h\" \"common_name=loki\" \"ttl=24h\" }}{{ .Cert }}\n{{ .CA }}{{ .Key | writeToFile \"/run/ssra-pki/loki/loki.key\" \"10001\" \"10001\" \"0400\" }}{{ .CA | writeToFile \"/run/ssra-pki/loki/ca.crt\" \"\" \"\" \"0444\" }}{{ end }}"

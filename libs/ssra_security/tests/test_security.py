@@ -793,6 +793,7 @@ def test_sovereign_readiness_and_stateless_hmac_confirmation_tokens(tmp_path: Pa
             "SSRA_GATEWAY_INTERNAL_TOKEN": "g" * 32,
             "SSRA_OIDC_SIGNING_PRIVATE_KEY_PEM": _PRIVATE_KEY_PEM,
             "SSRA_AUDIT_LOG_PATH": str(tmp_path / "audit.jsonl"),
+            "SSRA_VALKEY_URL": "rediss://valkey:6379",
         }
     )
     assert prod_ok == []
@@ -952,6 +953,7 @@ def test_p0_fail_closed_crypto_and_realm_split(
                     "SSRA_GATEWAY_INTERNAL_TOKEN_FILE": tmp.name,
                     "SSRA_OIDC_SIGNING_PRIVATE_KEY_PEM": _PRIVATE_KEY_PEM,
                     "SSRA_AUDIT_LOG_PATH": str(tmp_path / "audit.jsonl"),
+                    "SSRA_VALKEY_URL": "rediss://valkey:6379",
                 }
             )
             == []

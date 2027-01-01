@@ -4,16 +4,17 @@ from __future__ import annotations
 
 import json
 import time
+from datetime import timedelta
 from pathlib import Path
 from typing import Any
 
 import pytest
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from cryptography.hazmat.primitives.serialization import Encoding, NoEncryption, PrivateFormat
-from ssra_core import AuthLevel, SSRAError
+from ssra_core import AuthLevel, SSRAError, utc_now
 from ssra_mcp import JSON_SCHEMA_2020_12
 from ssra_runtime.gateway_server import create_agentgateway_app
-from ssra_security import TokenExchangeService
+from ssra_security import ConfirmationTokenManager, TokenExchangeService
 from ssra_testing import AsgiTestClient
 
 _SECRET_VARS = (
@@ -63,6 +64,9 @@ def test_gateway_outside_reference_mode_needs_secrets_and_serves_no_fixtures(
         )
         monkeypatch.setenv(f"{name}_FILE", str(secret_file))
     monkeypatch.setenv("SSRA_AUDIT_LOG_PATH", str(tmp_path / "audit.jsonl"))
+    with pytest.raises(SSRAError, match="SSRA_VALKEY_URL"):
+        create_agentgateway_app()
+    monkeypatch.setenv("SSRA_VALKEY_URL", "rediss://valkey:6379")
     client = AsgiTestClient(create_agentgateway_app())
     res = _call(client, {"name": "get_tax_fact", "arguments": {"fact_key": "paye"}})
     assert res.status_code == 503
@@ -191,6 +195,42 @@ def test_gateway_elicitation_and_tasks_serve_the_subject_of_a_verified_token() -
 
     other_audience = _bearer("sub_owner", audience="mcp-ledger")
     assert _send(client, "tasks/get", task, authorization=other_audience).status_code == 403
+
+
+@pytest.mark.parametrize(
+    ("age_seconds", "answer"), ((200, "UPSTREAM_UNAVAILABLE"), (None, "STEP_UP_REQUIRED"))
+)
+def test_gateway_passes_the_time_of_the_step_up_to_the_tool(
+    age_seconds: int | None, answer: str
+) -> None:
+    """The tool itself stays closed until SSRA confirms the payment system."""
+    at = None if age_seconds is None else utc_now() - timedelta(seconds=age_seconds)
+    token = TokenExchangeService().mint_exchanged_token(
+        audience="mcp-payments-info",
+        auth_level=AuthLevel.T3_STEP_UP,
+        subject_ref="sub_taxpayer_amina_01",
+        step_up_verified_at=at,
+    )
+    arguments = {"tax_type": "PAYE", "amount_ssp": "5000.00"}
+    confirmation = ConfirmationTokenManager().issue_token(
+        conversation_id="thr_pay",
+        tool_name="generate_payment_reference",
+        arguments=arguments,
+        subject_ref="sub_taxpayer_amina_01",
+    )
+    refused = _call(
+        AsgiTestClient(create_agentgateway_app()),
+        {
+            "name": "generate_payment_reference",
+            "arguments": {
+                **arguments,
+                "confirmation_token": confirmation.token,
+                "idempotency_key": confirmation.idempotency_key,
+            },
+        },
+        {"Mcp-Name": "payments-info", "Authorization": f"Bearer {token}"},
+    )
+    assert refused.json()["error"]["code"] == answer
 
 
 def test_gateway_elicitation_takes_no_regular_expression() -> None:

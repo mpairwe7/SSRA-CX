@@ -58,19 +58,27 @@ from ssra_mcp import (
     validate_mcp_transport_headers,
 )
 from ssra_security import (
+    RUNTIME_AUDIENCE,
+    HashChainedAuditLedger,
+    IdentityRefusedError,
+    IdentityTokenVerifier,
     KeycloakOidcSecurityService,
     SecurityReplayStore,
     SubjectTokenClaims,
     ValkeySecurityReplayStore,
+    VerifiedIdentity,
     assert_sovereign_and_production_readiness,
     compute_least_privilege_mcp_scope,
+    identity_tokens_required,
     is_allowed_sovereign_host,
     metrics_scrape_token,
     read_secret_file,
 )
 
 from ssra_runtime.decision_route import register_evidence_decision_route
+from ssra_runtime.refusals import record_refusal
 from ssra_runtime.tools import GovernedMcpGatewayClient
+from ssra_runtime.tools.gateway_link import IDENTITY_TOKEN_HEADER
 
 _SAFE_SUBJECT_REF_RE = re.compile(r"^[A-Za-z0-9_:-]{3,64}$")
 _JUBA_TZ = timezone(timedelta(hours=2))
@@ -128,12 +136,65 @@ def _json_object(parent: dict[str, Any], field: str) -> dict[str, Any]:
 def _is_internal_gateway_authorized(authorization: str | None) -> bool:
     expected = _read_env_or_file("SSRA_GATEWAY_INTERNAL_TOKEN", "SSRA_GATEWAY_INTERNAL_TOKEN_FILE")
     if not expected:
-        return is_reference_mode()
+        return not identity_tokens_required()
     raw_auth = (authorization or "").strip()
     provided = raw_auth[7:].strip() if raw_auth.lower().startswith("bearer ") else ""
     return bool(provided) and hmac.compare_digest(
         provided.encode("utf-8"), expected.encode("utf-8")
     )
+
+
+class _IdentityExchange:
+    """Turns the proof of a taxpayer into the right to call a tool (RFC 8693).
+
+    The runtime shows who it is with the internal token, and for whom it calls with the identity token
+    that the taxpayer's request brought. It cannot state a taxpayer itself.
+    """
+
+    def __init__(self) -> None:
+        self._verifier = IdentityTokenVerifier.from_env(RUNTIME_AUDIENCE)
+        self._ledger = HashChainedAuditLedger.from_env()
+
+    def identify(
+        self,
+        *,
+        authorization: str | None,
+        identity_token: str | None,
+        states_a_taxpayer: bool,
+        server_name: str,
+    ) -> VerifiedIdentity | None:
+        """Return the proven taxpayer, or None for an anonymous call."""
+        try:
+            if not _is_internal_gateway_authorized(authorization):
+                raise SSRAError(
+                    McpErrorCode.NOT_AUTHORIZED,
+                    "The gateway does not know the calling service",
+                    status_code=401,
+                )
+            if states_a_taxpayer:
+                raise IdentityRefusedError(
+                    "NO_TOKEN" if identity_token is None else "CLAIM_MISMATCH"
+                )
+            if identity_token is None:
+                return None
+            if self._verifier is None:
+                raise IdentityRefusedError("NO_VERIFIER")
+            return self._verifier.verify(identity_token, thread_id=None)
+        except SSRAError as exc:
+            is_identity = isinstance(exc, IdentityRefusedError)
+            record_refusal(
+                self._ledger,
+                actor="ssra-agentgateway",
+                action="identity.access.refused",
+                resource=f"mcp://{server_name}",
+                payload={
+                    "error_code": exc.code.value,
+                    "status_code": exc.status_code,
+                    "stage": "token_exchange",
+                    "reason_code": exc.reason_code if is_identity else "UNKNOWN_SERVICE",
+                },
+            )
+            raise
 
 
 def _llm_error(status: int, code: McpErrorCode, message: str) -> JSONResponse:
@@ -176,6 +237,7 @@ def create_agentgateway_app(
         allow_env_http_transport=False, replay_store=effective_replay_store
     )
     oidc_security = KeycloakOidcSecurityService(replay_store=effective_replay_store)
+    identity_exchange = _IdentityExchange() if identity_tokens_required() else None
     tools_list_cache: dict[str, tuple[float, str, dict[str, Any]]] = {}
     state: dict[str, Any] = {"daily_spend_usd": 0.0, "spend_date": _today_juba()}
     record_gateway_spend(daily_spend_usd=0.0, daily_usd_cap=daily_usd_cap)
@@ -331,6 +393,7 @@ def create_agentgateway_app(
         mcp_protocol_version: str | None = Header(default=None, alias="MCP-Protocol-Version"),
         mcp_session_id: str | None = Header(default=None, alias="Mcp-Session-Id"),
         authorization: str | None = Header(default=None, alias="Authorization"),
+        x_ssra_identity_token: str | None = Header(default=None, alias=IDENTITY_TOKEN_HEADER),
         dpop: str | None = Header(default=None, alias="DPoP"),
         if_none_match: str | None = Header(default=None, alias="If-None-Match"),
         x_ssra_auth_level: str = Header(default="ANONYMOUS", alias="X-SSRA-Auth-Level"),
@@ -408,7 +471,23 @@ def create_agentgateway_app(
             dpop_clean = (dpop or "").strip()
             verified_raw_tok: str | None = None
             verified_claims: SubjectTokenClaims | None = None
-            if authorization:
+            step_up_verified_at: datetime | None = None
+            is_proven = False
+            if identity_exchange is not None:
+                proven = await asyncio.to_thread(
+                    identity_exchange.identify,
+                    authorization=authorization,
+                    identity_token=x_ssra_identity_token,
+                    states_a_taxpayer=resolved_auth_level != AuthLevel.ANONYMOUS
+                    or resolved_subject_ref is not None,
+                    server_name=mcp_name,
+                )
+                if proven is not None:
+                    resolved_auth_level = proven.auth_level
+                    resolved_subject_ref = proven.subject_ref
+                    step_up_verified_at = proven.step_up_verified_at
+                    is_proven = True
+            elif authorization:
                 auth_scheme, raw_tok = _parse_mcp_authorization(authorization)
                 if bool(dpop_clean) != (auth_scheme == "dpop"):
                     raise SSRAError(
@@ -452,8 +531,10 @@ def create_agentgateway_app(
                     )
                 resolved_auth_level = claims.auth_level
                 resolved_subject_ref = claims.sub
+                step_up_verified_at = claims.step_up_verified_at
                 verified_raw_tok = raw_tok
                 verified_claims = claims
+                is_proven = True
             elif dpop_clean:
                 raise SSRAError(
                     McpErrorCode.NOT_AUTHORIZED,
@@ -461,7 +542,7 @@ def create_agentgateway_app(
                     status_code=401,
                 )
 
-            if verified_claims is None:
+            if not is_proven:
                 if mcp_method_requires_token(mcp_method):
                     raise missing_mcp_token_error()
                 if mcp_method not in ("server/discover", "tools/list") and (
@@ -589,6 +670,7 @@ def create_agentgateway_app(
                 arguments=arguments,
                 auth_level=resolved_auth_level,
                 subject_ref=resolved_subject_ref,
+                step_up_verified_at=step_up_verified_at,
                 traceparent=traceparent,
             )
             return JSONResponse(

@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import logging
 import re
+from datetime import UTC, datetime
 from typing import Any
 
 from ssra_core import (
@@ -209,6 +210,7 @@ def confirm_or_execute_write_node(
         subject_ref=state.get("subject_ref"),
         confirmation_token=token_in,
     )
+    step_up_time = state.get("step_up_verified_at")
     intent_event_id = audit.record_intent()
     try:
         art = gateway.invoke_tool(
@@ -221,6 +223,9 @@ def confirm_or_execute_write_node(
             },
             auth_level=state.get("auth_level", AuthLevel.ANONYMOUS),
             subject_ref=state.get("subject_ref"),
+            step_up_verified_at=(
+                datetime.fromtimestamp(step_up_time, UTC) if step_up_time else None
+            ),
             budget=budget,
         )
     except Exception as exc:

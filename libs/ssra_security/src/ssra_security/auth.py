@@ -11,13 +11,21 @@ from collections.abc import Callable
 from datetime import datetime, timedelta
 from typing import Any
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from ssra_core import AuthLevel, McpErrorCode, RiskTier, SSRAError, new_id, utc_now
 
 from ssra_security.audit import compute_canonical_digest
 from ssra_security.base64url import b64url_decode_strict, b64url_encode
 from ssra_security.readiness import resolve_runtime_secret
 from ssra_security.replay_store import SecurityReplayStore, ceil_ttl_seconds
+
+
+class ActorClaim(BaseModel):
+    """RFC 8693 `act`: the service that calls for the subject."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    sub: str = Field(min_length=1)
 
 
 class SubjectTokenClaims(BaseModel):
@@ -33,7 +41,7 @@ class SubjectTokenClaims(BaseModel):
         "mcp:tools:read"  # Progressive least-privilege scope (MCP 2026-07-28 Scope Minimization)
     )
     sub: str | None = None  # Opaque subject_ref for T1+
-    caller_workload: str = "ssra-agent-runtime"
+    act: ActorClaim
     auth_level: AuthLevel = AuthLevel.ANONYMOUS
     step_up_verified_at: datetime | None = None
     cnf_jkt: str | None = None  # RFC 9449 DPoP JWK SHA-256 thumbprint binding (ASVS 5.0 V10.3.5 L3)
@@ -417,12 +425,16 @@ class TokenExchangeService:
         subject_ref: str | None = None,
         resource: str | None = None,
         scope: str | None = None,
-        caller_workload: str = "ssra-agent-runtime",
+        actor: str = "ssra-agent-runtime",
         step_up_verified_at: datetime | None = None,
         cnf_jkt: str | None = None,
         ttl_seconds: int = MAX_EXCHANGED_TOKEN_TTL_SECONDS,
     ) -> str:
-        """Mint an RFC 8693 audience-, resource-, least-privilege-scope-, and optional RFC 9449 DPoP-bound JWT."""
+        """Mint an RFC 8693 audience-, resource-, least-privilege-scope-, and optional RFC 9449 DPoP-bound JWT.
+
+        `step_up_verified_at` is when the identity provider checked the caller. Without it, the
+        token opens no T3 tool: "now" would make every step-up look recent.
+        """
         if ttl_seconds > MAX_EXCHANGED_TOKEN_TTL_SECONDS:
             raise ValueError(f"ttl_seconds must not exceed {MAX_EXCHANGED_TOKEN_TTL_SECONDS}")
         now = utc_now()
@@ -435,20 +447,15 @@ class TokenExchangeService:
             resolved_scope = f"mcp:{srv}:read mcp:{srv}:write"
         else:
             resolved_scope = f"mcp:{srv}:read"
-        resolved_step_up = (
-            step_up_verified_at
-            if step_up_verified_at is not None
-            else (now if auth_level == AuthLevel.T3_STEP_UP else None)
-        )
         claims = SubjectTokenClaims(
             jti=new_id("jti"),
             aud=audience,
             resource=resource or f"https://mcp.ssra.gov.ss/servers/{audience}",
             scope=resolved_scope,
             sub=subject_ref,
-            caller_workload=caller_workload,
+            act=ActorClaim(sub=actor),
             auth_level=auth_level,
-            step_up_verified_at=resolved_step_up,
+            step_up_verified_at=step_up_verified_at,
             cnf_jkt=cnf_jkt,
             iat=now,
             exp=now + timedelta(seconds=ttl_seconds),
@@ -477,7 +484,12 @@ class TokenExchangeService:
         ).hexdigest()
         if not hmac.compare_digest(sig.encode("utf-8"), expected_sig.encode("ascii")):
             raise SSRAError(McpErrorCode.NOT_AUTHORIZED, "Invalid token signature", status_code=401)
-        claims = SubjectTokenClaims.model_validate(json.loads(payload_json))
+        try:
+            claims = SubjectTokenClaims.model_validate_json(payload_json)
+        except ValidationError:
+            raise SSRAError(
+                McpErrorCode.NOT_AUTHORIZED, "Token claims are not complete", status_code=401
+            ) from None
         if claims.aud != expected_audience:
             raise SSRAError(
                 McpErrorCode.NOT_AUTHORIZED,
@@ -549,8 +561,11 @@ class TokenExchangeService:
                     "Tier T3 requires fresh step-up authentication",
                     status_code=403,
                 )
-            if (utc_now() - claims.step_up_verified_at) > timedelta(
-                seconds=MAX_STEP_UP_AGE_SECONDS
+            age = utc_now() - claims.step_up_verified_at
+            if not (
+                timedelta(seconds=-MAX_CLOCK_SKEW_SECONDS)
+                <= age
+                <= timedelta(seconds=MAX_STEP_UP_AGE_SECONDS)
             ):
                 raise SSRAError(
                     McpErrorCode.STEP_UP_REQUIRED,

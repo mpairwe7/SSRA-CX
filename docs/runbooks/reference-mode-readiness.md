@@ -26,16 +26,60 @@ Outside reference mode, `agentgateway` and `agent-runtime` do not start without 
 |---|---|
 | `SSRA_CONFIRM_HMAC_SECRET` | Signing confirmation tokens for actions |
 | `SSRA_FLAG_HMAC_SECRET` | Signing feature-flag overrides; an unsigned or altered override is ignored |
-| `SSRA_TOKEN_EXCHANGE_SECRET` | Signing exchanged tokens |
+| `SSRA_TOKEN_EXCHANGE_SECRET` | Signing the tokens for tools; only `agentgateway` needs it |
 | `SSRA_CHANNEL_WEBHOOK_SECRET` | Checking channel webhooks; `channel-gateway` needs it as well |
 | `SSRA_METRICS_TOKEN` | Reading `/metrics` |
 | `SSRA_GATEWAY_INTERNAL_TOKEN` | Calls from the runtime to agentgateway |
 | `SSRA_OIDC_SIGNING_PRIVATE_KEY_PEM` | Signing OIDC client assertions; an unencrypted PEM private key |
 | `SSRA_OPENBAO_TRANSIT_KEY`, or `OPENBAO_ADDR` instead | Encrypting fields |
 
+`SSRA_VALKEY_URL` and `SSRA_AUDIT_LOG_PATH` are needed too. They are no secrets, and the production Compose overlay sets both. `agent-runtime` also needs `SSRA_MCP_TRANSPORT=http`, an `SSRA_AGENTGATEWAY_URL` with `https://`, and `SSRA_GATEWAY_PKI_DIR`. The overlay sets these three as well.
+
 The production Compose overlay reads them from `/run/ssra-secrets/`, where the OpenBao agent writes them ([restore runbook](./dr-restore-drill.md)).
 
 Tools in `tools/` import the synthetic apps. `task` sets `SSRA_RUNTIME_MODE=reference` for them. Set it yourself when you run one by hand.
+
+## Proof of identity
+
+A request acts for a taxpayer only with a signed identity token ([ADR-051](../adr/0051-signed-identity-for-taxpayer-requests.md) lists its claims). Nobody issues one yet (OQ-005, OQ-014). When SSRA has chosen a provider:
+
+1. Set `SSRA_IDENTITY_ISSUER` to the exact `iss` of its tokens.
+2. Write its public keys as a JWKS file. In the production stack, the file is `identity-jwks.json` in the folders `agent-runtime` and `agentgateway` of `SSRA_PKI_DIR`, because both check the token. In another stack, name it in `SSRA_IDENTITY_JWKS_FILE`.
+3. Create the containers of the gateway and the runtime again with the command that starts the production stack ([configuration](./configuration.md)). It has to name the settings file with `--env-file .env.production`. `docker compose restart` keeps the old settings. Neither service starts with only one of the two settings, or with a file that holds a private key.
+
+To replace a key, write a new file and move it over the old one, in both folders. It counts from the next request on. A key that is no longer in the file stops working at once.
+
+With these settings, reference mode asks for a token as well. Leave them out for the demo, the tests and the evaluations.
+
+A refused request has the event `conversation.turn.refused` or `identity.access.refused` in the audit log. The gateway writes `identity.access.refused` with the stage `token_exchange` into its own log. `reason_code` says why:
+
+| `reason_code` | Meaning |
+|---|---|
+| `NO_TOKEN` | The request names a taxpayer and has no token |
+| `NO_VERIFIER` | The request has a token, and no key file is set |
+| `SCHEME`, `MALFORMED`, `CLAIMS` | The header or the token has another form |
+| `UNKNOWN_KEY`, `ALGORITHM`, `SIGNATURE` | No key of the file signed this token |
+| `KEYS_UNAVAILABLE` | The key file is missing or damaged, holds a private key, or has no Ed25519 or P-256 key for signatures. Every token is refused until it is repaired |
+| `ISSUER`, `AUDIENCE` | The token is from another provider or for another service |
+| `EXPIRED`, `LIFETIME`, `ISSUED_LATER` | The token is too old, lives too long, or comes from a clock that is ahead |
+| `THREAD` | The token is for another conversation |
+| `CLAIM_MISMATCH`, `SUBJECT` | The request names another taxpayer or level than the token |
+| `UNKNOWN_SERVICE` | At the gateway: the caller does not know `SSRA_GATEWAY_INTERNAL_TOKEN` |
+
+## Certificates between the gateway and its callers
+
+In production, `agentgateway` answers only over TLS 1.3 to a client with a certificate of the internal authority. The OpenBao agent writes `ca.crt`, `client.crt` and `client.key` into the folders `agentgateway`, `agent-runtime` and `prometheus` of `SSRA_PKI_DIR`, and renews them every day. A renewed certificate, or a new authority, counts after one or two new connections. If the new files do not fit together, the old certificate stays in use for tool calls until they do. A text model gets no request in that time, and answers show the cited passages.
+
+If an authority was replaced because its key leaked, restart both services. Until then they also trust the old one.
+
+To see whether the gateway answers, run its health check:
+
+```bash
+docker compose -f infra/compose/docker-compose.yml -f infra/compose/docker-compose.prod.yml \
+  exec agentgateway python -m ssra_runtime.gateway_tls health; echo $?
+```
+
+`0` means that it answers. For any other number, look at the dates of the certificate in the folder `agentgateway`, and check that `ca.crt` is the same in all three folders.
 
 ## Keys in reference mode
 

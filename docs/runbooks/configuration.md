@@ -69,7 +69,7 @@ Add it to `infra/config/settings.yaml` and run `task gen`. A test fails when the
 | Setting | What it does | Values | Works in |
 |---|---|---|---|
 | `SSRA_RUNTIME_MODE` | `reference` serves synthetic data for tests and the public demo. Anything else, also a missing value, is production, which stays closed until it is approved. The Compose files set it, so it has no place in `.env`. | `production`, `reference` | GPU stack, Space dashboard |
-| `SSRA_ENV` | Name of the environment. A name other than development switches the production start-up checks on. | `development`, `staging`, `production` | GPU stack |
+| `SSRA_ENV` | Name of the environment. A name other than development switches the production start-up checks on, and a request then needs a signed identity token to act for a taxpayer. | `development`, `staging`, `production` | GPU stack |
 | `APP_ENV` | Used when `SSRA_ENV` is empty. | `development`, `staging`, `production` | GPU stack |
 | `SSRA_SOVEREIGN_MODE` | Refuses to start with keys of cloud AI services, or with model addresses outside the local network. The production stack always sets it. | switch | GPU stack |
 | `LOG_FORMAT` | `json` keeps thread, trace and audit ids in each line. | `json`, `text` | GPU stack, base stack, production stack, Space dashboard |
@@ -109,7 +109,7 @@ Never commit these. `python tools/configure.py secrets DIR` makes the random one
 | Setting | What it does | Values | Works in |
 |---|---|---|---|
 | `SSRA_LLM_COMPOSE_MODE` | `off` answers word for word from the approved source. `rephrase` lets the model word the answer. A check of words cannot prove that the meaning is kept. Production waits for OQ-018. | `off`, `rephrase` | GPU stack, base stack, production stack, Space dashboard |
-| `SSRA_LLM_GATEWAY_URL` | Address of the gateway for the text model. The GPU stack sets it. Without it no model is asked. | address | GPU stack, base stack, production stack |
+| `SSRA_LLM_GATEWAY_URL` | Address of the gateway for the text model. The GPU stack sets it. Without it no model is asked. In production it starts with `https://`. | address | GPU stack, base stack, production stack |
 | `SSRA_LLM_UPSTREAM_URL` | Where the gateway finds the text model. | address | GPU stack, base stack, production stack |
 | `SSRA_LLM_UPSTREAM_API_KEY` | Key that the gateway shows to the text model. | secret | GPU stack |
 | `SSRA_LLM_MODEL` | Name of the text model. |  | GPU stack, base stack, production stack |
@@ -130,7 +130,7 @@ Read `docs/runbooks/tax-ontology-and-evidence-decisions.md` first.
 | Setting | What it does | Values | Works in |
 |---|---|---|---|
 | `SSRA_DECISION_MODE` | `shadow` only logs what the check would do. `enforce` lets it drop or reorder sections. Production waits for OQ-026. | `off`, `shadow`, `enforce` | GPU stack, base stack, production stack, Space dashboard |
-| `SSRA_DECISION_GATEWAY_URL` | Address of the gateway for the check. | address | GPU stack, base stack, production stack |
+| `SSRA_DECISION_GATEWAY_URL` | Address of the gateway for the check. In production it starts with `https://`. | address | GPU stack, base stack, production stack |
 | `SSRA_DECISION_UPSTREAM_URL` | Where the gateway finds the decision model. | address | GPU stack, base stack, production stack |
 | `SSRA_DECISION_ALLOW_HOSTED` | `1` allows a decision model outside the local network. Questions then leave the country. Production waits for OQ-004. | switch | GPU stack, base stack, production stack |
 | `SSRA_DECISION_MODEL` | Name of the decision model. |  | GPU stack, base stack, production stack |
@@ -144,8 +144,8 @@ Read `docs/runbooks/tax-ontology-and-evidence-decisions.md` first.
 |---|---|---|---|
 | `SSRA_ENABLE_UPSTREAM_T3_TCC` | `1` opens requests for a tax clearance certificate. Production waits for OQ-001. | `0`, `1` | GPU stack |
 | `SSRA_ENABLE_UPSTREAM_T3_PAYMENT_REF` | `1` opens the making of payment references. Production waits for OQ-006. | `0`, `1` | GPU stack |
-| `SSRA_MCP_TRANSPORT` | `http` sends tool calls through the gateway. | `http` | GPU stack |
-| `SSRA_AGENTGATEWAY_URL` | Address of the gateway for tool calls. | address | GPU stack |
+| `SSRA_MCP_TRANSPORT` | `http` sends tool calls through the gateway. The production stack sets it. | `http` | GPU stack |
+| `SSRA_AGENTGATEWAY_URL` | Address of the gateway for tool calls. The production stack sets it. | address | GPU stack |
 
 ### Voice
 
@@ -199,6 +199,7 @@ Recordings and texts leave the country. The production stack does not pass these
 | `KC_BOOTSTRAP_ADMIN_PASSWORD` | Replaces `KEYCLOAK_ADMIN_PASSWORD` when it is set. | secret | base stack |
 | `KEYCLOAK_ADMIN` | Older name for the first administrator. |  | base stack, production stack |
 | `KEYCLOAK_LOGOUT_PUBLIC_KEY` | Public key with which the web server checks a sign-out that the sign-in service sends. |  | GPU stack |
+| `SSRA_IDENTITY_ISSUER` | Identity provider that signs who a caller is: the exact `iss` of its tokens. Without it, nobody can act for a taxpayer in production. The production stack reads the public keys from `identity-jwks.json` in the folders `agent-runtime` and `agentgateway` of `SSRA_PKI_DIR`. Production waits for OQ-005. | address | GPU stack, production stack |
 | `INTERNAL_API_URL` | Where the web server finds the core API. | address | GPU stack |
 | `INTERNAL_RUNTIME_URL` | Where the web server finds the runtime. | address | GPU stack |
 | `PUBLIC_WEB_URL` | Address of the public page, for links in the staff console. | address | GPU stack |
@@ -237,7 +238,7 @@ The web server applies these to each visitor, except where a line says otherwise
 | `SSRA_MEMORY_VECTOR_BACKEND` | Store for vectors. |  | GPU stack |
 | `SSRA_QDRANT_URL` | Address of Qdrant. | address | GPU stack |
 | `SSRA_REDIS_URL` | Address of Valkey in the GPU stack. |  | GPU stack |
-| `SSRA_VALKEY_URL` | Address of Valkey. Confirmations and tokens can be used once only across several processes when it is set. The production stack sets it. |  | GPU stack |
+| `SSRA_VALKEY_URL` | Address of Valkey. It lets several processes see that a confirmation or a token was used. Production does not start without it. The production stack sets it. |  | GPU stack |
 | `SSRA_AUDIT_LOG_PATH` | File of the audit log. Without it the log is lost at a restart, and production does not start. In the Compose stacks it has to lie in `/var/lib/ssra-audit`, because only that folder is kept. |  | GPU stack, base stack, production stack |
 | `WAL_ARCHIVE_S3_BUCKET` | Has no effect yet. It is meant for copies of the database log outside this computer. Today the log stays on two volumes of the same computer. Production waits for OQ-003. |  | production stack |
 

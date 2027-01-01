@@ -9,6 +9,8 @@ Enforces:
    - Rejects default development HMAC secrets (`ssra-dev-hmac-key`, `dev-insecure-change-me`).
    - Rejects `LLM_TRUST_REMOTE_CODE=true` and `STORE_RAW_PROMPTS=true`.
    - Rejects a missing `SSRA_AUDIT_LOG_PATH`, which would keep the audit ledger in memory only.
+   - Rejects a missing `SSRA_VALKEY_URL`, which would let each process accept a confirmation once.
+   - Rejects an agent-runtime that would run tools in its own process or reach the gateway without TLS.
    - Rejects world-writable (`S_IWOTH`) audit/flag storage directories.
    - Rejects persisted feature-flag overrides that disable protected security controls (`PROTECTED_SECURITY_FLAGS`).
 """
@@ -20,12 +22,16 @@ import os
 import re
 import stat
 from collections.abc import Mapping
+from typing import Literal
 from urllib.parse import urlparse
 
 from cryptography.exceptions import UnsupportedAlgorithm
 from cryptography.hazmat.primitives.serialization import load_pem_private_key
 from ssra_core import McpErrorCode, SSRAError
 from ssra_core.deployment import RuntimeMode
+
+# The two services that check their settings here before they start.
+type GovernedService = Literal["agentgateway", "agent-runtime"]
 
 COMMERCIAL_CLOUD_KEY_ENV_VARS: tuple[str, ...] = (
     "OPENAI_API_KEY",
@@ -56,6 +62,7 @@ SOVEREIGN_ENDPOINT_ENV_VARS: tuple[str, ...] = (
     "SSRA_QDRANT_URL",
     "VLLM_BASE_URL",
     "REASONER_BASE_URL",
+    "SSRA_AGENTGATEWAY_URL",
     "SSRA_LLM_GATEWAY_URL",
     "SSRA_LLM_UPSTREAM_URL",
     "SSRA_DECISION_GATEWAY_URL",
@@ -228,12 +235,39 @@ def _read_env_or_file(env: Mapping[str, str], env_var: str) -> str:
         return ""
 
 
+def _tool_transport_errors(env: Mapping[str, str]) -> list[str]:
+    """The runtime reaches the tools only through the gateway, with a certificate on both sides."""
+    errors: list[str] = []
+    if (env.get("SSRA_MCP_TRANSPORT") or "").strip().lower() != "http":
+        errors.append(
+            "PRODUCTION_SAFETY: SSRA_MCP_TRANSPORT must be http in production, so that every tool call goes through the gateway."
+        )
+    if not (env.get("SSRA_AGENTGATEWAY_URL") or "").strip().startswith("https://"):
+        errors.append(
+            "PRODUCTION_SAFETY: SSRA_AGENTGATEWAY_URL must be the https address of the gateway in production."
+        )
+    errors += [
+        f"PRODUCTION_SAFETY: {name} must be the https address of the gateway in production, or empty."
+        for name in ("SSRA_LLM_GATEWAY_URL", "SSRA_DECISION_GATEWAY_URL")
+        if (url := (env.get(name) or "").strip()) and not url.startswith("https://")
+    ]
+    if not (env.get("SSRA_GATEWAY_PKI_DIR") or "").strip():
+        errors.append(
+            "PRODUCTION_SAFETY: SSRA_GATEWAY_PKI_DIR must name the folder with the certificate for the gateway in production."
+        )
+    return errors
+
+
 def evaluate_sovereign_and_production_readiness(
     env: Mapping[str, str] | None = None,
     *,
+    service: GovernedService = "agentgateway",
     persisted_flag_overrides: Mapping[str, bool] | None = None,
 ) -> list[str]:
-    """Evaluate sovereign air-gap and production safety invariants, returning a list of violation descriptions."""
+    """Evaluate sovereign air-gap and production safety invariants, returning a list of violation descriptions.
+
+    Only the gateway mints tool tokens, so only it needs their secret.
+    """
     active_env = env if env is not None else os.environ
     errors: list[str] = []
 
@@ -274,6 +308,8 @@ def evaluate_sovereign_and_production_readiness(
             "SSRA_METRICS_TOKEN",
             "SSRA_GATEWAY_INTERNAL_TOKEN",
         ):
+            if sec_var == "SSRA_TOKEN_EXCHANGE_SECRET" and service != "agentgateway":
+                continue
             val = _read_env_or_file(active_env, sec_var)
             if (
                 not val
@@ -311,6 +347,13 @@ def evaluate_sovereign_and_production_readiness(
             errors.append(
                 "PRODUCTION_SAFETY: SSRA_AUDIT_LOG_PATH must name a file on durable storage in production."
             )
+        if not (active_env.get("SSRA_VALKEY_URL") or "").strip():
+            errors.append(
+                "PRODUCTION_SAFETY: SSRA_VALKEY_URL must be set in production, or a confirmation could be used once in each process."
+            )
+        runtime_mode = (active_env.get("SSRA_RUNTIME_MODE") or "").strip().lower()
+        if service == "agent-runtime" and runtime_mode != RuntimeMode.REFERENCE.value:
+            errors += _tool_transport_errors(active_env)
         for dir_var in ("SSRA_AUDIT_DIR", "SSRA_DATA_DIR"):
             dir_path = (active_env.get(dir_var) or "").strip()
             if dir_path and _is_world_writable(dir_path):
@@ -335,11 +378,12 @@ def evaluate_sovereign_and_production_readiness(
 def assert_sovereign_and_production_readiness(
     env: Mapping[str, str] | None = None,
     *,
+    service: GovernedService = "agentgateway",
     persisted_flag_overrides: Mapping[str, bool] | None = None,
 ) -> None:
     """Raise `SSRAError` (`503 UPSTREAM_UNAVAILABLE`) when any sovereign or production safety invariant fails."""
     errors = evaluate_sovereign_and_production_readiness(
-        env, persisted_flag_overrides=persisted_flag_overrides
+        env, service=service, persisted_flag_overrides=persisted_flag_overrides
     )
     if errors:
         raise SSRAError(

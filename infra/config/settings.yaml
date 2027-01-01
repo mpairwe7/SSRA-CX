@@ -13,7 +13,7 @@ groups:
   - title: Mode and logs
     settings:
       SSRA_RUNTIME_MODE: {kind: choice, values: [production, reference], space: reference, what: "`reference` serves synthetic data for tests and the public demo. Anything else, also a missing value, is production, which stays closed until it is approved. The Compose files set it, so it has no place in `.env`."}
-      SSRA_ENV: {kind: choice, values: [development, staging, production], local: development, what: "Name of the environment. A name other than development switches the production start-up checks on."}
+      SSRA_ENV: {kind: choice, values: [development, staging, production], local: development, what: "Name of the environment. A name other than development switches the production start-up checks on, and a request then needs a signed identity token to act for a taxpayer."}
       APP_ENV: {kind: choice, values: [development, staging, production], local: development, what: "Used when `SSRA_ENV` is empty."}
       SSRA_SOVEREIGN_MODE: {kind: switch, local: "true", what: "Refuses to start with keys of cloud AI services, or with model addresses outside the local network. The production stack always sets it."}
       LOG_FORMAT: {kind: choice, values: [json, text], local: json, production: json, space: json, what: "`json` keeps thread, trace and audit ids in each line."}
@@ -48,7 +48,7 @@ groups:
   - title: Answers and the text model
     settings:
       SSRA_LLM_COMPOSE_MODE: {kind: choice, values: ["off", rephrase], local: "off", production: "off", space: "off", decision: OQ-018, what: "`off` answers word for word from the approved source. `rephrase` lets the model word the answer. A check of words cannot prove that the meaning is kept."}
-      SSRA_LLM_GATEWAY_URL: {kind: url, what: "Address of the gateway for the text model. The GPU stack sets it. Without it no model is asked."}
+      SSRA_LLM_GATEWAY_URL: {kind: url, what: "Address of the gateway for the text model. The GPU stack sets it. Without it no model is asked. In production it starts with `https://`."}
       SSRA_LLM_UPSTREAM_URL: {kind: url, what: "Where the gateway finds the text model."}
       SSRA_LLM_UPSTREAM_API_KEY: {kind: secret, what: "Key that the gateway shows to the text model."}
       SSRA_LLM_MODEL: {what: "Name of the text model."}
@@ -66,7 +66,7 @@ groups:
     note: "Read `docs/runbooks/tax-ontology-and-evidence-decisions.md` first."
     settings:
       SSRA_DECISION_MODE: {kind: choice, values: ["off", shadow, enforce], local: "off", production: "off", space: "off", decision: OQ-026, what: "`shadow` only logs what the check would do. `enforce` lets it drop or reorder sections."}
-      SSRA_DECISION_GATEWAY_URL: {kind: url, local: "", what: "Address of the gateway for the check."}
+      SSRA_DECISION_GATEWAY_URL: {kind: url, local: "", what: "Address of the gateway for the check. In production it starts with `https://`."}
       SSRA_DECISION_UPSTREAM_URL: {kind: url, local: "", what: "Where the gateway finds the decision model."}
       SSRA_DECISION_ALLOW_HOSTED: {kind: switch, decision: OQ-004, what: "`1` allows a decision model outside the local network. Questions then leave the country."}
       SSRA_DECISION_MODEL: {what: "Name of the decision model."}
@@ -78,8 +78,8 @@ groups:
     settings:
       SSRA_ENABLE_UPSTREAM_T3_TCC: {kind: choice, values: ["0", "1"], decision: OQ-001, what: "`1` opens requests for a tax clearance certificate."}
       SSRA_ENABLE_UPSTREAM_T3_PAYMENT_REF: {kind: choice, values: ["0", "1"], decision: OQ-006, what: "`1` opens the making of payment references."}
-      SSRA_MCP_TRANSPORT: {kind: choice, values: [http], what: "`http` sends tool calls through the gateway."}
-      SSRA_AGENTGATEWAY_URL: {kind: url, what: "Address of the gateway for tool calls."}
+      SSRA_MCP_TRANSPORT: {kind: choice, values: [http], what: "`http` sends tool calls through the gateway. The production stack sets it."}
+      SSRA_AGENTGATEWAY_URL: {kind: url, what: "Address of the gateway for tool calls. The production stack sets it."}
 
   - title: Voice
     settings:
@@ -126,6 +126,7 @@ groups:
       KC_BOOTSTRAP_ADMIN_PASSWORD: {kind: secret, what: "Replaces `KEYCLOAK_ADMIN_PASSWORD` when it is set."}
       KEYCLOAK_ADMIN: {local: admin, what: "Older name for the first administrator."}
       KEYCLOAK_LOGOUT_PUBLIC_KEY: {what: "Public key with which the web server checks a sign-out that the sign-in service sends."}
+      SSRA_IDENTITY_ISSUER: {kind: url, decision: OQ-005, what: "Identity provider that signs who a caller is: the exact `iss` of its tokens. Without it, nobody can act for a taxpayer in production. The production stack reads the public keys from `identity-jwks.json` in the folders `agent-runtime` and `agentgateway` of `SSRA_PKI_DIR`."}
       INTERNAL_API_URL: {kind: url, local: "http://ssra-api:8000", what: "Where the web server finds the core API."}
       INTERNAL_RUNTIME_URL: {kind: url, local: "http://ssra-agent-runtime:8001", what: "Where the web server finds the runtime."}
       PUBLIC_WEB_URL: {kind: url, what: "Address of the public page, for links in the staff console."}
@@ -159,7 +160,7 @@ groups:
       SSRA_MEMORY_VECTOR_BACKEND: {local: qdrant, what: "Store for vectors."}
       SSRA_QDRANT_URL: {kind: url, local: "http://ssra-qdrant:6333", what: "Address of Qdrant."}
       SSRA_REDIS_URL: {local: "redis://ssra-valkey:6379/0", what: "Address of Valkey in the GPU stack."}
-      SSRA_VALKEY_URL: {what: "Address of Valkey. Confirmations and tokens can be used once only across several processes when it is set. The production stack sets it."}
+      SSRA_VALKEY_URL: {what: "Address of Valkey. It lets several processes see that a confirmation or a token was used. Production does not start without it. The production stack sets it."}
       SSRA_AUDIT_LOG_PATH: {production: /var/lib/ssra-audit/audit.jsonl, what: "File of the audit log. Without it the log is lost at a restart, and production does not start. In the Compose stacks it has to lie in `/var/lib/ssra-audit`, because only that folder is kept."}
       WAL_ARCHIVE_S3_BUCKET: {decision: OQ-003, what: "Has no effect yet. It is meant for copies of the database log outside this computer. Today the log stays on two volumes of the same computer."}
 
@@ -220,7 +221,7 @@ groups:
       ORPHEUS_MEMORY: {what: "Memory for the speech output."}
       SSRA_ORPHEUS_BUILD_TARGET: {what: "Build target of the speech output image."}
 
-# Names that our images and start scripts set for themselves. Change them in the image, not in a .env file.
+# Names that our images, start scripts and stacks set for themselves. Change them there, not in a .env file.
 set_by_the_images:
   - APP_VERSION
   - METRICS_MAX_SERIES_PER_METRIC
@@ -270,6 +271,8 @@ set_by_the_images:
   - SSRA_ASR_VAD_MIN_SILENCE_MS
   - SSRA_ASR_VAD_SPEECH_PAD_MS
   - SSRA_DEPLOYMENT_STAGE
+  - SSRA_GATEWAY_PKI_DIR
+  - SSRA_IDENTITY_JWKS_FILE
   - SSRA_LLM_TIMEOUT_COOLDOWN_SECONDS
   - SSRA_SPEECHT5_CHUNK_MAX_CHARS
   - SSRA_SPEECHT5_CPU_THREADS
