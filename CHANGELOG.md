@@ -1,5 +1,9 @@
 # Changelog
 
+## 2027-01-02
+
+- A question in English is no longer answered with the Juba Arabic version of a section. Questions in Arabic that say "tax number" without "TIN" get the section about registration.
+
 ## 2027-01-01
 
 - SSRA Assist can read PDF files and photos on our own computers and show what it read, with a doubt at each number that may be wrong (ADR-058). It is off, except in the public R&D demo (next line). The [runbook](docs/runbooks/document-reading.md) shows how to switch it on, and production also needs SSRA's approval and a ClamAV server.
