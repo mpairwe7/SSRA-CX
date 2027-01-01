@@ -1571,9 +1571,10 @@ def test_compound_legal_query_composes_all_distinct_sections_and_tax_facts() -> 
     assert turn.answer.ui_component is not None
     assert len(turn.answer.ui_component.props.get("citations", [])) == 2
     fact_keys = {
-        str((a.structured_content.get("fact") or {}).get("key", ""))
+        fact["key"]
         for a in turn.artifacts
-        if a.tool == "get_tax_fact"
+        if a.tool == "list_tax_facts"
+        for fact in a.structured_content["facts"]
     }
     assert "paye.filing.deadline_day" in fact_keys
     assert "wht.government_contractors_resident.rate_percent" in fact_keys

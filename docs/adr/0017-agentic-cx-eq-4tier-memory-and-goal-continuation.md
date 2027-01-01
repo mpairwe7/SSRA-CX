@@ -1,6 +1,6 @@
 # ADR-017: October 2026 SSRA Agentic CX Enhancements — Autonomous Goal Planner, Multimodal EQ, 4-Tier Cognitive Memory, `HandoffEnvelope` v2, and Temporal Goal Continuation
 
-- **Status:** Accepted
+- **Status:** Accepted. The plan, the check at the end of a turn and the envelope for the officer (section 4, points 3 and 4) are superseded by [ADR-060](./0060-an-answer-says-what-was-not-done.md).
 - **Date:** 2026-10-20
 - **Deciders:** Founding Principal Architect / Staff Engineer, SSRA Technical Lead, SSRA SecOps
 - **Reversal Cost:** Low–Medium

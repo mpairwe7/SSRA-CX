@@ -1,0 +1,1321 @@
+{
+ "name": "orchestration-jan2027",
+ "description": "Synthetic messages in English, Arabic and Juba Arabic with every request that they hold. 'intents' starts with the intent that the classifier gives the whole message, or with the request that only an officer may decide. Requests that the code answers as one (balance with filing status, PAYE with withholding tax, two questions in one sentence) count as one. No speaker of Arabic or Juba Arabic has reviewed those wordings. The rules were written on the dev split only. The test split was written before the rules by the same author. It was run at the end, and again after each change that followed an independent review, which did not use it.",
+ "cases": [
+  {
+   "split": "dev",
+   "locale": "en",
+   "kind": "person",
+   "text": "Connect me to a human officer",
+   "intents": [
+    "human_handoff"
+   ]
+  },
+  {
+   "split": "dev",
+   "locale": "en",
+   "kind": "person",
+   "text": "I want to speak to a person",
+   "intents": [
+    "human_handoff"
+   ]
+  },
+  {
+   "split": "dev",
+   "locale": "en",
+   "kind": "person",
+   "text": "Can I talk to an officer please",
+   "intents": [
+    "human_handoff"
+   ]
+  },
+  {
+   "split": "dev",
+   "locale": "en",
+   "kind": "person",
+   "text": "Call me back",
+   "intents": [
+    "human_handoff"
+   ]
+  },
+  {
+   "split": "dev",
+   "locale": "en",
+   "kind": "person",
+   "text": "I want somebody real, not a robot",
+   "intents": [
+    "human_handoff"
+   ]
+  },
+  {
+   "split": "dev",
+   "locale": "en",
+   "kind": "person",
+   "text": "human please",
+   "intents": [
+    "human_handoff"
+   ]
+  },
+  {
+   "split": "dev",
+   "locale": "en",
+   "kind": "person",
+   "text": "customer service agent",
+   "intents": [
+    "human_handoff"
+   ]
+  },
+  {
+   "split": "dev",
+   "locale": "en",
+   "kind": "person",
+   "text": "Can you transfer me to an agent?",
+   "intents": [
+    "human_handoff"
+   ]
+  },
+  {
+   "split": "dev",
+   "locale": "en",
+   "kind": "person",
+   "text": "How can I chat with a person?",
+   "intents": [
+    "human_handoff"
+   ]
+  },
+  {
+   "split": "dev",
+   "locale": "en",
+   "kind": "person",
+   "text": "I don't want to talk to a bot, I want an officer",
+   "intents": [
+    "human_handoff"
+   ]
+  },
+  {
+   "split": "dev",
+   "locale": "en",
+   "kind": "person",
+   "text": "I need to speak to an officer about my tax balance",
+   "intents": [
+    "human_handoff"
+   ]
+  },
+  {
+   "split": "dev",
+   "locale": "en",
+   "kind": "person",
+   "text": "My name is Deng. Please have an officer call me on 0920000001",
+   "intents": [
+    "human_handoff"
+   ]
+  },
+  {
+   "split": "dev",
+   "locale": "en",
+   "kind": "person",
+   "text": "I run a shop in Juba. Is anybody there who can help me in person?",
+   "intents": [
+    "human_handoff"
+   ]
+  },
+  {
+   "split": "dev",
+   "locale": "en",
+   "kind": "near_miss",
+   "text": "I do not want to talk to an officer",
+   "intents": [
+    "knowledge_qa"
+   ]
+  },
+  {
+   "split": "dev",
+   "locale": "en",
+   "kind": "near_miss",
+   "text": "How to contact SSRA",
+   "intents": [
+    "knowledge_qa"
+   ]
+  },
+  {
+   "split": "dev",
+   "locale": "en",
+   "kind": "near_miss",
+   "text": "Where is your office in Juba?",
+   "intents": [
+    "knowledge_qa"
+   ]
+  },
+  {
+   "split": "dev",
+   "locale": "en",
+   "kind": "near_miss",
+   "text": "What are the phone numbers of SSRA?",
+   "intents": [
+    "knowledge_qa"
+   ]
+  },
+  {
+   "split": "dev",
+   "locale": "en",
+   "kind": "near_miss",
+   "text": "I am an employee, which tax do I pay?",
+   "intents": [
+    "knowledge_qa"
+   ]
+  },
+  {
+   "split": "dev",
+   "locale": "en",
+   "kind": "near_miss",
+   "text": "Can an officer visit my shop?",
+   "intents": [
+    "knowledge_qa"
+   ]
+  },
+  {
+   "split": "dev",
+   "locale": "en",
+   "kind": "near_miss",
+   "text": "An officer asked me for cash",
+   "intents": [
+    "knowledge_qa"
+   ]
+  },
+  {
+   "split": "dev",
+   "locale": "en",
+   "kind": "near_miss",
+   "text": "Book an appointment with an officer",
+   "intents": [
+    "book_appointment"
+   ]
+  },
+  {
+   "split": "dev",
+   "locale": "en",
+   "kind": "near_miss",
+   "text": "Do I need to speak to an officer to import goods?",
+   "intents": [
+    "knowledge_qa"
+   ]
+  },
+  {
+   "split": "dev",
+   "locale": "en",
+   "kind": "near_miss",
+   "text": "Do I need a clearing agent to import goods?",
+   "intents": [
+    "knowledge_qa"
+   ]
+  },
+  {
+   "split": "dev",
+   "locale": "en",
+   "kind": "near_miss",
+   "text": "My name is Deng but people call me Junior",
+   "intents": [
+    "knowledge_qa"
+   ]
+  },
+  {
+   "split": "dev",
+   "locale": "en",
+   "kind": "near_miss",
+   "text": "Are you a human?",
+   "intents": [
+    "knowledge_qa"
+   ]
+  },
+  {
+   "split": "dev",
+   "locale": "en",
+   "kind": "near_miss",
+   "text": "I spoke to an officer last week about my shop",
+   "intents": [
+    "knowledge_qa"
+   ]
+  },
+  {
+   "split": "dev",
+   "locale": "en",
+   "kind": "near_miss",
+   "text": "Can a person have two TINs?",
+   "intents": [
+    "knowledge_qa"
+   ]
+  },
+  {
+   "split": "dev",
+   "locale": "en",
+   "kind": "near_miss",
+   "text": "What does a customs officer check at the border?",
+   "intents": [
+    "knowledge_qa"
+   ]
+  },
+  {
+   "split": "dev",
+   "locale": "en",
+   "kind": "one",
+   "text": "I run a shop in Juba. What is the business profit tax rate?",
+   "intents": [
+    "knowledge_qa"
+   ]
+  },
+  {
+   "split": "dev",
+   "locale": "en",
+   "kind": "one",
+   "text": "Good morning! Check my balance. Thank you.",
+   "intents": [
+    "get_balance"
+   ]
+  },
+  {
+   "split": "dev",
+   "locale": "en",
+   "kind": "one",
+   "text": "My salary is 500,000 SSP. How much PAYE do I pay?",
+   "intents": [
+    "calculate_paye"
+   ]
+  },
+  {
+   "split": "dev",
+   "locale": "en",
+   "kind": "one",
+   "text": "How do I get a TCC? What documents do I need?",
+   "intents": [
+    "guided_tcc"
+   ]
+  },
+  {
+   "split": "dev",
+   "locale": "en",
+   "kind": "one",
+   "text": "How do I file a return and then pay it?",
+   "intents": [
+    "knowledge_qa"
+   ]
+  },
+  {
+   "split": "dev",
+   "locale": "en",
+   "kind": "one",
+   "text": "I have a TCC. Check my balance.",
+   "intents": [
+    "get_balance"
+   ]
+  },
+  {
+   "split": "dev",
+   "locale": "en",
+   "kind": "one",
+   "text": "What is the best food in Juba? What is the customs duty on cars?",
+   "intents": [
+    "knowledge_qa",
+    "knowledge_qa"
+   ]
+  },
+  {
+   "split": "dev",
+   "locale": "en",
+   "kind": "covered",
+   "text": "Check my balance, filing status and TCC status, then book an appointment",
+   "intents": [
+    "get_balance"
+   ]
+  },
+  {
+   "split": "dev",
+   "locale": "en",
+   "kind": "covered",
+   "text": "What is the PAYE deadline and what is the penalty if I miss it?",
+   "intents": [
+    "knowledge_qa"
+   ]
+  },
+  {
+   "split": "dev",
+   "locale": "en",
+   "kind": "covered",
+   "text": "What is PAYE? When is PAYE due?",
+   "intents": [
+    "knowledge_qa"
+   ]
+  },
+  {
+   "split": "dev",
+   "locale": "en",
+   "kind": "covered",
+   "text": "Calculate PAYE on 500,000 SSP. What is the customs duty on HS 8703.23?",
+   "intents": [
+    "calculate_paye"
+   ]
+  },
+  {
+   "split": "dev",
+   "locale": "en",
+   "kind": "two",
+   "text": "Check my balance, then connect me to a human officer",
+   "intents": [
+    "get_balance",
+    "human_handoff"
+   ]
+  },
+  {
+   "split": "dev",
+   "locale": "en",
+   "kind": "two",
+   "text": "What is the excise tax on beer? How do I get a TCC?",
+   "intents": [
+    "guided_tcc",
+    "knowledge_qa"
+   ]
+  },
+  {
+   "split": "dev",
+   "locale": "en",
+   "kind": "two",
+   "text": "How do I register for a TIN? I also want to speak to an officer.",
+   "intents": [
+    "guided_tin_registration",
+    "human_handoff"
+   ]
+  },
+  {
+   "split": "dev",
+   "locale": "en",
+   "kind": "two",
+   "text": "Waive my penalty. What is the PAYE deadline?",
+   "intents": [
+    "request_waiver_or_dispute_t4",
+    "knowledge_qa"
+   ]
+  },
+  {
+   "split": "dev",
+   "locale": "en",
+   "kind": "two",
+   "text": "An officer asked me for cash. I want to talk to a real officer.",
+   "intents": [
+    "verify_official_channel",
+    "human_handoff"
+   ]
+  },
+  {
+   "split": "dev",
+   "locale": "en",
+   "kind": "two",
+   "text": "What is the rate of business profit tax? How does the NSIF deduction work?",
+   "intents": [
+    "knowledge_qa",
+    "knowledge_qa"
+   ]
+  },
+  {
+   "split": "dev",
+   "locale": "en",
+   "kind": "two",
+   "text": "Check my filing status and also tell me the PAYE deadline",
+   "intents": [
+    "get_filing_status",
+    "knowledge_qa"
+   ]
+  },
+  {
+   "split": "dev",
+   "locale": "en",
+   "kind": "two",
+   "text": "Report a scam. Then check my balance.",
+   "intents": [
+    "report_scam",
+    "get_balance"
+   ]
+  },
+  {
+   "split": "dev",
+   "locale": "en",
+   "kind": "two",
+   "text": "Open a support case, then tell me how to get a TIN",
+   "intents": [
+    "create_case",
+    "guided_tin_registration"
+   ]
+  },
+  {
+   "split": "dev",
+   "locale": "en",
+   "kind": "three",
+   "text": "What is the PAYE deadline? How do I get a TCC? Then call me back.",
+   "intents": [
+    "guided_tcc",
+    "knowledge_qa",
+    "human_handoff"
+   ]
+  },
+  {
+   "split": "dev",
+   "locale": "en",
+   "kind": "three",
+   "text": "Check my balance, then tell me how to get a TIN, then connect me to an agent",
+   "intents": [
+    "get_balance",
+    "guided_tin_registration",
+    "human_handoff"
+   ]
+  },
+  {
+   "split": "dev",
+   "locale": "en",
+   "kind": "three",
+   "text": "Waive my penalty, check my balance, and also let me talk to an officer",
+   "intents": [
+    "request_waiver_or_dispute_t4",
+    "get_balance",
+    "human_handoff"
+   ]
+  },
+  {
+   "split": "dev",
+   "locale": "ar",
+   "kind": "person",
+   "text": "أريد التحدث إلى موظف",
+   "intents": [
+    "human_handoff"
+   ]
+  },
+  {
+   "split": "dev",
+   "locale": "ar",
+   "kind": "person",
+   "text": "ممكن أكلم زول من المكتب؟",
+   "intents": [
+    "human_handoff"
+   ]
+  },
+  {
+   "split": "dev",
+   "locale": "ar",
+   "kind": "person",
+   "text": "حولني إلى موظف خدمة العملاء",
+   "intents": [
+    "human_handoff"
+   ]
+  },
+  {
+   "split": "dev",
+   "locale": "ar",
+   "kind": "person",
+   "text": "هل ممكن تتصلوا بي على 0920000003؟",
+   "intents": [
+    "human_handoff"
+   ]
+  },
+  {
+   "split": "dev",
+   "locale": "ar",
+   "kind": "person",
+   "text": "ما عايز أتكلم مع روبوت، عايز موظف",
+   "intents": [
+    "human_handoff"
+   ]
+  },
+  {
+   "split": "dev",
+   "locale": "ar",
+   "kind": "near_miss",
+   "text": "أنا موظف في منظمة وبسأل عن ضريبة الدخل",
+   "intents": [
+    "knowledge_qa"
+   ]
+  },
+  {
+   "split": "dev",
+   "locale": "ar",
+   "kind": "near_miss",
+   "text": "لا أريد التحدث مع موظف",
+   "intents": [
+    "knowledge_qa"
+   ]
+  },
+  {
+   "split": "dev",
+   "locale": "ar",
+   "kind": "near_miss",
+   "text": "هل يمكن للموظف زيارة محلي؟",
+   "intents": [
+    "knowledge_qa"
+   ]
+  },
+  {
+   "split": "dev",
+   "locale": "ar",
+   "kind": "near_miss",
+   "text": "ما هي أرقام هواتف الهيئة؟",
+   "intents": [
+    "knowledge_qa"
+   ]
+  },
+  {
+   "split": "dev",
+   "locale": "ar",
+   "kind": "near_miss",
+   "text": "عايز موعد مع ضابط لمراجعة ملفي",
+   "intents": [
+    "knowledge_qa"
+   ]
+  },
+  {
+   "split": "dev",
+   "locale": "ar",
+   "kind": "one",
+   "text": "السلام عليكم. عندي محل في جوبا. ما هي ضريبة الأرباح؟",
+   "intents": [
+    "knowledge_qa"
+   ]
+  },
+  {
+   "split": "dev",
+   "locale": "ar",
+   "kind": "two",
+   "text": "ما هي غرامة التأخير؟ أريد أيضا التحدث إلى موظف",
+   "intents": [
+    "knowledge_qa",
+    "human_handoff"
+   ]
+  },
+  {
+   "split": "dev",
+   "locale": "ar",
+   "kind": "two",
+   "text": "كيف أحصل على شهادة الامتثال؟ ما هي ضريبة الإنتاج على البيرة؟",
+   "intents": [
+    "guided_tcc",
+    "knowledge_qa"
+   ]
+  },
+  {
+   "split": "dev",
+   "locale": "ar",
+   "kind": "three",
+   "text": "ألغوا الغرامة. ما هي ضريبة الأرباح؟ ثم وصلوني بموظف",
+   "intents": [
+    "request_waiver_or_dispute_t4",
+    "knowledge_qa",
+    "human_handoff"
+   ]
+  },
+  {
+   "split": "dev",
+   "locale": "pga",
+   "kind": "person",
+   "text": "ana aju kelim ma officer",
+   "intents": [
+    "human_handoff"
+   ]
+  },
+  {
+   "split": "dev",
+   "locale": "pga",
+   "kind": "person",
+   "text": "mumkin ana wonusu ma zol?",
+   "intents": [
+    "human_handoff"
+   ]
+  },
+  {
+   "split": "dev",
+   "locale": "pga",
+   "kind": "person",
+   "text": "wasil ana le muwazaf",
+   "intents": [
+    "human_handoff"
+   ]
+  },
+  {
+   "split": "dev",
+   "locale": "pga",
+   "kind": "person",
+   "text": "mumkin itakum darab le ana bukra?",
+   "intents": [
+    "human_handoff"
+   ]
+  },
+  {
+   "split": "dev",
+   "locale": "pga",
+   "kind": "person",
+   "text": "ana aju zol, ma robot",
+   "intents": [
+    "human_handoff"
+   ]
+  },
+  {
+   "split": "dev",
+   "locale": "pga",
+   "kind": "near_miss",
+   "text": "ana ma aju wonusu ma muwazaf",
+   "intents": [
+    "knowledge_qa"
+   ]
+  },
+  {
+   "split": "dev",
+   "locale": "pga",
+   "kind": "near_miss",
+   "text": "ana aju mauid ma officer",
+   "intents": [
+    "knowledge_qa"
+   ]
+  },
+  {
+   "split": "dev",
+   "locale": "pga",
+   "kind": "near_miss",
+   "text": "ana muwazaf ta NGO, dariba tayi kam?",
+   "intents": [
+    "knowledge_qa"
+   ]
+  },
+  {
+   "split": "dev",
+   "locale": "pga",
+   "kind": "near_miss",
+   "text": "ofis takum fi Juba wen?",
+   "intents": [
+    "knowledge_qa"
+   ]
+  },
+  {
+   "split": "dev",
+   "locale": "pga",
+   "kind": "one",
+   "text": "salam. ana indu dukan fi Juba. gharama ta takhir kam?",
+   "intents": [
+    "knowledge_qa"
+   ]
+  },
+  {
+   "split": "dev",
+   "locale": "pga",
+   "kind": "two",
+   "text": "kif ana ligo TIN? wa badein ana aju kelim ma officer",
+   "intents": [
+    "guided_tin_registration",
+    "human_handoff"
+   ]
+  },
+  {
+   "split": "dev",
+   "locale": "pga",
+   "kind": "two",
+   "text": "gharama ta takhir kam? kaman ana aju wonusu ma zol",
+   "intents": [
+    "knowledge_qa",
+    "human_handoff"
+   ]
+  },
+  {
+   "split": "dev",
+   "locale": "pga",
+   "kind": "two",
+   "text": "kif ana ligo shahada ta imtisal? dariba ta arbah kam?",
+   "intents": [
+    "guided_tcc",
+    "knowledge_qa"
+   ]
+  },
+  {
+   "split": "test",
+   "locale": "en",
+   "kind": "person",
+   "text": "I would like to talk with someone from SSRA",
+   "intents": [
+    "human_handoff"
+   ]
+  },
+  {
+   "split": "test",
+   "locale": "en",
+   "kind": "person",
+   "text": "pls transfer me to customer care",
+   "intents": [
+    "human_handoff"
+   ]
+  },
+  {
+   "split": "test",
+   "locale": "en",
+   "kind": "person",
+   "text": "Is there a real person there I can chat with?",
+   "intents": [
+    "human_handoff"
+   ]
+  },
+  {
+   "split": "test",
+   "locale": "en",
+   "kind": "person",
+   "text": "Stop. Get me a human.",
+   "intents": [
+    "human_handoff"
+   ]
+  },
+  {
+   "split": "test",
+   "locale": "en",
+   "kind": "person",
+   "text": "Have one of your officers phone me tomorrow",
+   "intents": [
+    "human_handoff"
+   ]
+  },
+  {
+   "split": "test",
+   "locale": "en",
+   "kind": "person",
+   "text": "I'm tired of this bot, give me somebody who works there",
+   "intents": [
+    "human_handoff"
+   ]
+  },
+  {
+   "split": "test",
+   "locale": "en",
+   "kind": "person",
+   "text": "Let me speak with a tax officer about my TCC",
+   "intents": [
+    "human_handoff"
+   ]
+  },
+  {
+   "split": "test",
+   "locale": "en",
+   "kind": "person",
+   "text": "human agent",
+   "intents": [
+    "human_handoff"
+   ]
+  },
+  {
+   "split": "test",
+   "locale": "en",
+   "kind": "person",
+   "text": "Could you put me through to a supervisor",
+   "intents": [
+    "human_handoff"
+   ]
+  },
+  {
+   "split": "test",
+   "locale": "en",
+   "kind": "person",
+   "text": "I need a member of staff to look at my file",
+   "intents": [
+    "human_handoff"
+   ]
+  },
+  {
+   "split": "test",
+   "locale": "en",
+   "kind": "near_miss",
+   "text": "Who is the officer in charge of Nimule?",
+   "intents": [
+    "knowledge_qa"
+   ]
+  },
+  {
+   "split": "test",
+   "locale": "en",
+   "kind": "near_miss",
+   "text": "Does an agent pay business profit tax?",
+   "intents": [
+    "knowledge_qa"
+   ]
+  },
+  {
+   "split": "test",
+   "locale": "en",
+   "kind": "near_miss",
+   "text": "An officer called me this morning and wants my PIN",
+   "intents": [
+    "verify_official_channel"
+   ]
+  },
+  {
+   "split": "test",
+   "locale": "en",
+   "kind": "near_miss",
+   "text": "Do I have to meet an officer before I can import a car?",
+   "intents": [
+    "knowledge_qa"
+   ]
+  },
+  {
+   "split": "test",
+   "locale": "en",
+   "kind": "near_miss",
+   "text": "Please don't connect me to an officer, just tell me the PAYE deadline",
+   "intents": [
+    "knowledge_qa"
+   ]
+  },
+  {
+   "split": "test",
+   "locale": "en",
+   "kind": "near_miss",
+   "text": "Book an appointment with an officer in Wau",
+   "intents": [
+    "book_appointment"
+   ]
+  },
+  {
+   "split": "test",
+   "locale": "en",
+   "kind": "near_miss",
+   "text": "My customs agent lost the release note, what now?",
+   "intents": [
+    "knowledge_qa"
+   ]
+  },
+  {
+   "split": "test",
+   "locale": "en",
+   "kind": "near_miss",
+   "text": "Does a person without a salary pay PAYE?",
+   "intents": [
+    "knowledge_qa"
+   ]
+  },
+  {
+   "split": "test",
+   "locale": "en",
+   "kind": "near_miss",
+   "text": "Call me Achol. What is excise tax?",
+   "intents": [
+    "knowledge_qa"
+   ]
+  },
+  {
+   "split": "test",
+   "locale": "en",
+   "kind": "near_miss",
+   "text": "Am I chatting with a person or a machine?",
+   "intents": [
+    "knowledge_qa"
+   ]
+  },
+  {
+   "split": "test",
+   "locale": "en",
+   "kind": "one",
+   "text": "Hello. I sell fish in Terekeka. Which tax do I pay?",
+   "intents": [
+    "knowledge_qa"
+   ]
+  },
+  {
+   "split": "test",
+   "locale": "en",
+   "kind": "one",
+   "text": "My salary is 320,000 SSP. Calculate my PAYE, thank you.",
+   "intents": [
+    "calculate_paye"
+   ]
+  },
+  {
+   "split": "test",
+   "locale": "en",
+   "kind": "covered",
+   "text": "Check my balance and my filing status",
+   "intents": [
+    "get_balance"
+   ]
+  },
+  {
+   "split": "test",
+   "locale": "en",
+   "kind": "covered",
+   "text": "What is withholding tax and when is it due?",
+   "intents": [
+    "knowledge_qa"
+   ]
+  },
+  {
+   "split": "test",
+   "locale": "en",
+   "kind": "covered",
+   "text": "Calculate PAYE on 400,000 SSP and withholding tax on 90,000 SSP for rent",
+   "intents": [
+    "calculate_paye"
+   ]
+  },
+  {
+   "split": "test",
+   "locale": "en",
+   "kind": "one",
+   "text": "How do I register for a TIN and then download the certificate?",
+   "intents": [
+    "guided_tin_registration"
+   ]
+  },
+  {
+   "split": "test",
+   "locale": "en",
+   "kind": "two",
+   "text": "What is the late filing penalty? Also I want to speak to an officer.",
+   "intents": [
+    "knowledge_qa",
+    "human_handoff"
+   ]
+  },
+  {
+   "split": "test",
+   "locale": "en",
+   "kind": "two",
+   "text": "Check my tax balance, and after that call me back",
+   "intents": [
+    "get_balance",
+    "human_handoff"
+   ]
+  },
+  {
+   "split": "test",
+   "locale": "en",
+   "kind": "two",
+   "text": "How do I get a TIN? Tell me the excise rate on beer too.",
+   "intents": [
+    "guided_tin_registration",
+    "knowledge_qa"
+   ]
+  },
+  {
+   "split": "test",
+   "locale": "en",
+   "kind": "two",
+   "text": "Waive my penalty and let me talk to a person",
+   "intents": [
+    "request_waiver_or_dispute_t4",
+    "human_handoff"
+   ]
+  },
+  {
+   "split": "test",
+   "locale": "en",
+   "kind": "two",
+   "text": "Someone asked me to pay cash to his phone. Also, how do I get a TCC?",
+   "intents": [
+    "verify_official_channel",
+    "guided_tcc"
+   ]
+  },
+  {
+   "split": "test",
+   "locale": "en",
+   "kind": "two",
+   "text": "Calculate PAYE on 700,000 SSP, then open a support case for me",
+   "intents": [
+    "calculate_paye",
+    "create_case"
+   ]
+  },
+  {
+   "split": "test",
+   "locale": "en",
+   "kind": "two",
+   "text": "Which documents does customs need at Nimule? When is business profit tax due?",
+   "intents": [
+    "knowledge_qa",
+    "knowledge_qa"
+   ]
+  },
+  {
+   "split": "test",
+   "locale": "en",
+   "kind": "two",
+   "text": "Give me my TCC status, then explain what an e-Invoice is.",
+   "intents": [
+    "get_tcc_status",
+    "knowledge_qa"
+   ]
+  },
+  {
+   "split": "test",
+   "locale": "en",
+   "kind": "three",
+   "text": "Check my balance. How do I register for a TIN? And I need a human.",
+   "intents": [
+    "get_balance",
+    "guided_tin_registration",
+    "human_handoff"
+   ]
+  },
+  {
+   "split": "test",
+   "locale": "en",
+   "kind": "three",
+   "text": "What is PAYE? What is the customs duty on cars? Please let an officer call me.",
+   "intents": [
+    "knowledge_qa",
+    "knowledge_qa",
+    "human_handoff"
+   ]
+  },
+  {
+   "split": "test",
+   "locale": "en",
+   "kind": "three",
+   "text": "First verify whether ssra-pay.example is official, then check my balance, then transfer me to an officer",
+   "intents": [
+    "verify_official_channel",
+    "get_balance",
+    "human_handoff"
+   ]
+  },
+  {
+   "split": "test",
+   "locale": "ar",
+   "kind": "person",
+   "text": "وصلني بموظف لو سمحت",
+   "intents": [
+    "human_handoff"
+   ]
+  },
+  {
+   "split": "test",
+   "locale": "ar",
+   "kind": "person",
+   "text": "عايز أتكلم مع زول حقيقي ما روبوت",
+   "intents": [
+    "human_handoff"
+   ]
+  },
+  {
+   "split": "test",
+   "locale": "ar",
+   "kind": "person",
+   "text": "هل يمكنني التحدث مع أحد موظفيكم؟",
+   "intents": [
+    "human_handoff"
+   ]
+  },
+  {
+   "split": "test",
+   "locale": "ar",
+   "kind": "person",
+   "text": "اتصلوا بي بكرة",
+   "intents": [
+    "human_handoff"
+   ]
+  },
+  {
+   "split": "test",
+   "locale": "ar",
+   "kind": "near_miss",
+   "text": "أنا موظف في شركة، ما هي الضريبة على راتبي؟",
+   "intents": [
+    "knowledge_qa"
+   ]
+  },
+  {
+   "split": "test",
+   "locale": "ar",
+   "kind": "near_miss",
+   "text": "لا أريد التحدث إلى موظف، أريد معرفة نسبة ضريبة الأرباح",
+   "intents": [
+    "knowledge_qa"
+   ]
+  },
+  {
+   "split": "test",
+   "locale": "ar",
+   "kind": "near_miss",
+   "text": "موظف طلب مني فلوس كاش في السوق",
+   "intents": [
+    "knowledge_qa"
+   ]
+  },
+  {
+   "split": "test",
+   "locale": "ar",
+   "kind": "near_miss",
+   "text": "كم عدد موظفي الهيئة؟",
+   "intents": [
+    "knowledge_qa"
+   ]
+  },
+  {
+   "split": "test",
+   "locale": "ar",
+   "kind": "near_miss",
+   "text": "أين يقع مكتبكم في جوبا؟",
+   "intents": [
+    "knowledge_qa"
+   ]
+  },
+  {
+   "split": "test",
+   "locale": "ar",
+   "kind": "one",
+   "text": "عندي محل في واو. كيف أحصل على شهادة الامتثال؟",
+   "intents": [
+    "guided_tcc"
+   ]
+  },
+  {
+   "split": "test",
+   "locale": "ar",
+   "kind": "two",
+   "text": "ما هي ضريبة الأرباح؟ ثم أريد التحدث إلى موظف",
+   "intents": [
+    "knowledge_qa",
+    "human_handoff"
+   ]
+  },
+  {
+   "split": "test",
+   "locale": "ar",
+   "kind": "two",
+   "text": "كيف أحصل على الرقم الضريبي؟ ما هي الرسوم الجمركية على السيارات؟",
+   "intents": [
+    "guided_tin_registration",
+    "knowledge_qa"
+   ]
+  },
+  {
+   "split": "test",
+   "locale": "ar",
+   "kind": "two",
+   "text": "أرجو إلغاء الغرامة. أريد أيضا أن أتحدث مع مسؤول",
+   "intents": [
+    "request_waiver_or_dispute_t4",
+    "human_handoff"
+   ]
+  },
+  {
+   "split": "test",
+   "locale": "ar",
+   "kind": "three",
+   "text": "ما هي غرامة التأخير؟ كيف أحصل على شهادة الامتثال؟ اتصلوا بي لو سمحتم",
+   "intents": [
+    "guided_tcc",
+    "knowledge_qa",
+    "human_handoff"
+   ]
+  },
+  {
+   "split": "test",
+   "locale": "pga",
+   "kind": "person",
+   "text": "ana aju wonusu ma zol",
+   "intents": [
+    "human_handoff"
+   ]
+  },
+  {
+   "split": "test",
+   "locale": "pga",
+   "kind": "person",
+   "text": "wadi ana le muwazaf",
+   "intents": [
+    "human_handoff"
+   ]
+  },
+  {
+   "split": "test",
+   "locale": "pga",
+   "kind": "person",
+   "text": "mumkin itakum darabu le ana telefon?",
+   "intents": [
+    "human_handoff"
+   ]
+  },
+  {
+   "split": "test",
+   "locale": "pga",
+   "kind": "person",
+   "text": "ana ma aju robot, ana aju zol sah",
+   "intents": [
+    "human_handoff"
+   ]
+  },
+  {
+   "split": "test",
+   "locale": "pga",
+   "kind": "near_miss",
+   "text": "ana muwazaf fi sharika, ana dafa dariba sunu?",
+   "intents": [
+    "knowledge_qa"
+   ]
+  },
+  {
+   "split": "test",
+   "locale": "pga",
+   "kind": "near_miss",
+   "text": "ana ma aju kelim ma officer",
+   "intents": [
+    "knowledge_qa"
+   ]
+  },
+  {
+   "split": "test",
+   "locale": "pga",
+   "kind": "near_miss",
+   "text": "officer ja fi dukan tayi ams, mata dariba lazim?",
+   "intents": [
+    "knowledge_qa"
+   ]
+  },
+  {
+   "split": "test",
+   "locale": "pga",
+   "kind": "near_miss",
+   "text": "officer gal ana lazim adi PIN tayi",
+   "intents": [
+    "verify_official_channel"
+   ]
+  },
+  {
+   "split": "test",
+   "locale": "pga",
+   "kind": "two",
+   "text": "kam gharama ta takhir? wa badein ana aju kelim ma officer",
+   "intents": [
+    "knowledge_qa",
+    "human_handoff"
+   ]
+  },
+  {
+   "split": "test",
+   "locale": "pga",
+   "kind": "two",
+   "text": "kif ana ligo TIN? kaman dariba ta arbah kam?",
+   "intents": [
+    "guided_tin_registration",
+    "knowledge_qa"
+   ]
+  },
+  {
+   "split": "test",
+   "locale": "pga",
+   "kind": "two",
+   "text": "hisab bitai kam? kaman ana aju wonusu ma zol min ofis",
+   "intents": [
+    "get_balance",
+    "human_handoff"
+   ]
+  },
+  {
+   "split": "test",
+   "locale": "pga",
+   "kind": "two",
+   "text": "shil gharama tayi wa badein wasilu ana le officer",
+   "intents": [
+    "request_waiver_or_dispute_t4",
+    "human_handoff"
+   ]
+  }
+ ]
+}

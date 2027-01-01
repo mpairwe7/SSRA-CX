@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 import pytest
 from ssra_core import AuthLevel, McpErrorCode, SSRAError, utc_now
 from ssra_mcp import MCP_PROTOCOL_VERSION
@@ -13,6 +15,7 @@ from ssra_mcp_official_channels import create_official_channels_mcp_server
 from ssra_mcp_payments_info import create_payments_info_mcp_server
 from ssra_mcp_tax_facts import create_tax_facts_mcp_server
 from ssra_mcp_tcc import create_tcc_mcp_server
+from ssra_rules import TaxFactsRegistry
 from ssra_security import StopKind
 from ssra_testing import AsgiTestClient
 
@@ -1200,6 +1203,52 @@ def test_a_malformed_date_is_the_callers_error(as_of: str) -> None:
         )
     assert exc.value.code == McpErrorCode.VALIDATION_FAILED
     assert exc.value.status_code == 400
+
+
+def _list_tax_facts(arguments: dict[str, object]) -> dict[str, Any]:
+    result = create_tax_facts_mcp_server().handle_call_tool(
+        tool_name="list_tax_facts", arguments=arguments, bearer_token=None
+    )
+    return result["structuredContent"]
+
+
+def test_named_tax_facts_come_back_complete_and_in_the_order_asked() -> None:
+    keys = [fact.key for fact in reversed(TaxFactsRegistry.from_yaml_file().list_facts())][:25]
+    listed = _list_tax_facts({"keys": keys})["facts"]
+    assert [fact["key"] for fact in listed] == keys
+
+    alone = create_tax_facts_mcp_server().handle_call_tool(
+        tool_name="get_tax_fact", arguments={"key": keys[0]}, bearer_token=None
+    )["structuredContent"]
+    assert listed[0] == {
+        **alone["fact"],
+        "record_id": alone["record_id"],
+        "as_of": alone["as_of"],
+    }
+
+
+def test_a_named_tax_fact_that_does_not_exist_fails_the_call_and_is_named() -> None:
+    with pytest.raises(SSRAError, match=r"no\.such\.fact") as exc:
+        _list_tax_facts({"keys": ["paye.filing.deadline_day", "no.such.fact"]})
+    assert exc.value.code == McpErrorCode.NOT_FOUND
+
+
+@pytest.mark.parametrize(
+    "arguments",
+    [
+        {"keys": []},
+        {"keys": [f"fact.{n}" for n in range(26)]},
+        {"keys": ["paye.filing.deadline_day", "paye.filing.deadline_day"]},
+        {"keys": ["x"]},
+        {"keys": [15]},
+        {"keys": "paye.filing.deadline_day"},
+        {"keys": ["paye.filing.deadline_day"], "prefix": "paye."},
+    ],
+)
+def test_a_malformed_list_of_tax_fact_keys_is_refused(arguments: dict[str, object]) -> None:
+    with pytest.raises(SSRAError, match="Input schema validation failed") as exc:
+        _list_tax_facts(arguments)
+    assert exc.value.code == McpErrorCode.VALIDATION_FAILED
 
 
 @pytest.mark.parametrize(

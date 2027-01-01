@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://ssra.gov.ss/schemas/agent-io.schema.json",
   "title": "AgentIOContracts",
-  "description": "Typed structured I/O contracts for the SSRA Assist LangGraph runtime (Intent, Plan, ToolCall, HandoffTicket, Answer).",
+  "description": "Typed structured I/O contracts for the SSRA Assist LangGraph runtime (Intent, ToolCall, HandoffTicket, HandoffEnvelope, Answer).",
   "type": "object",
   "$defs": {
     "RiskTier": {
@@ -229,6 +229,21 @@
         }
       }
     },
+    "HandoffGoal": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["goal_id", "intent", "state", "reason"],
+      "properties": {
+        "goal_id": { "type": "string", "pattern": "^g[1-6]$" },
+        "intent": { "$ref": "#/$defs/Intent/properties/intent" },
+        "state": { "type": "string", "enum": ["reached", "open"] },
+        "reason": {
+          "type": ["string", "null"],
+          "pattern": "^[a-z_]{1,40}$",
+          "description": "Code that says why the goal is open"
+        }
+      }
+    },
     "HandoffEnvelope": {
       "type": "object",
       "additionalProperties": false,
@@ -242,11 +257,15 @@
         "auth_level",
         "affective_state",
         "verified_tool_artifacts",
+        "plan_digest",
+        "goals",
+        "evidence_ids",
+        "limits_reached",
         "suggested_opener",
         "return_to_ai_eligible"
       ],
       "properties": {
-        "envelope_version": { "type": "string", "enum": ["2.0"] },
+        "envelope_version": { "type": "string", "enum": ["3.0"] },
         "ticket": { "$ref": "#/$defs/HandoffTicket" },
         "source_channel": {
           "type": "string",
@@ -261,7 +280,10 @@
           "type": "string",
           "enum": ["LOCKED", "CODE_SWITCHING", "CANDIDATE_SHIFT", "FALLBACK_EN"]
         },
-        "subject_ref_masked": { "type": ["string", "null"] },
+        "subject_ref_masked": {
+          "type": ["string", "null"],
+          "pattern": "^••••(?:[0-9]{4})?$"
+        },
         "auth_level": {
           "type": "string",
           "enum": ["ANONYMOUS", "OTP_PHONE", "T1_TIN_BOUND", "T3_STEP_UP", "STAFF_PASSKEY"]
@@ -272,6 +294,13 @@
           "type": "array",
           "items": { "type": "object" }
         },
+        "plan_digest": { "type": ["string", "null"], "pattern": "^[0-9a-f]{64}$" },
+        "goals": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/HandoffGoal" }
+        },
+        "evidence_ids": { "type": "array", "items": { "type": "string" } },
+        "limits_reached": { "type": "boolean" },
         "officer_call_brief": { "type": ["object", "null"] },
         "chat_to_call_carryover": { "type": ["object", "null"] },
         "suggested_opener": { "type": "string" },

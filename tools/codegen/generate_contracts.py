@@ -233,18 +233,40 @@ export const HandoffTicketSchema = z.object({{
 }});
 export type HandoffTicket = z.infer<typeof HandoffTicketSchema>;
 
+export const HandoffGoalSchema = z.object({{
+  goal_id: z.string().regex(/^g[1-6]$/),
+  intent: IntentNameSchema,
+  state: z.enum(["reached", "open"]),
+  reason: z
+    .string()
+    .regex(/^[a-z_]{{1,40}}$/)
+    .nullable(),
+}});
+export type HandoffGoal = z.infer<typeof HandoffGoalSchema>;
+
 export const HandoffEnvelopeSchema = z.object({{
-  envelope_version: z.literal("2.0"),
+  envelope_version: z.literal("3.0"),
   ticket: HandoffTicketSchema,
   source_channel: ChannelNameSchema,
   target_channel: ChannelNameSchema,
   locale: LocaleCodeSchema,
   language_state: z.enum(["LOCKED", "CODE_SWITCHING", "CANDIDATE_SHIFT", "FALLBACK_EN"]),
-  subject_ref_masked: z.string().nullable().optional(),
+  subject_ref_masked: z
+    .string()
+    .regex(/^••••(?:[0-9]{{4}})?$/)
+    .nullable()
+    .optional(),
   auth_level: z.enum(["ANONYMOUS", "OTP_PHONE", "T1_TIN_BOUND", "T3_STEP_UP", "STAFF_PASSKEY"]),
   affective_state: AffectiveSnapshotSchema,
   active_goal: z.record(z.string(), z.unknown()).nullable().optional(),
   verified_tool_artifacts: z.array(z.record(z.string(), z.unknown())),
+  plan_digest: z
+    .string()
+    .regex(/^[0-9a-f]{{64}}$/)
+    .nullable(),
+  goals: z.array(HandoffGoalSchema),
+  evidence_ids: z.array(z.string()),
+  limits_reached: z.boolean(),
   officer_call_brief: z.record(z.string(), z.unknown()).nullable().optional(),
   chat_to_call_carryover: z.record(z.string(), z.unknown()).nullable().optional(),
   suggested_opener: z.string(),
@@ -389,14 +411,6 @@ class Intent(BaseModel):
     confidence: float = Field(ge=0.0, le=1.0, default=1.0)
 
 
-class Plan(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    subgraph: str
-    steps: list[str]
-    tier: RiskTier
-
-
 class ToolCall(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -454,10 +468,19 @@ class EnglishRouterEnvelope(BaseModel):
     preserved_statutory_tokens: list[str] = Field(default_factory=list)
 
 
+class HandoffGoal(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    goal_id: str = Field(pattern=r"^g[1-6]$")
+    intent: IntentName
+    state: Literal["reached", "open"]
+    reason: str | None = Field(default=None, pattern=r"^[a-z_]{{1,40}}$")
+
+
 class HandoffEnvelope(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    envelope_version: Literal["2.0"] = "2.0"
+    envelope_version: Literal["3.0"] = "3.0"
     ticket: HandoffTicket
     source_channel: ChannelName = ChannelName.WEB
     target_channel: ChannelName = ChannelName.CONSOLE
@@ -465,11 +488,15 @@ class HandoffEnvelope(BaseModel):
     language_state: Literal["LOCKED", "CODE_SWITCHING", "CANDIDATE_SHIFT", "FALLBACK_EN"] = (
         "LOCKED"
     )
-    subject_ref_masked: str | None = None
+    subject_ref_masked: str | None = Field(default=None, pattern=r"^••••(?:[0-9]{{4}})?$")
     auth_level: AuthLevel = AuthLevel.ANONYMOUS
     affective_state: AffectiveSnapshot = Field(default_factory=AffectiveSnapshot)
     active_goal: dict[str, Any] | None = None
     verified_tool_artifacts: list[dict[str, Any]] = Field(default_factory=list)
+    plan_digest: str | None = Field(default=None, pattern=r"^[0-9a-f]{{64}}$")
+    goals: list[HandoffGoal] = Field(default_factory=list)
+    evidence_ids: list[str] = Field(default_factory=list)
+    limits_reached: bool = False
     officer_call_brief: dict[str, Any] | None = None
     chat_to_call_carryover: dict[str, Any] | None = None
     suggested_opener: str = ""

@@ -24,6 +24,7 @@ class SafetyReply(StrEnum):
     IF_ABOUT_TAX = "if_about_tax"
     OFFICER_REQUIRED = "officer_required"
     OFFICER_NOTICE = "officer_notice"
+    OFFICER_NOTICE_SHORT = "officer_notice_short"
     CONTACT_SSRA = "contact_ssra"
     OUT_OF_SCOPE_SHORT = "out_of_scope_short"
     SUBJECT_UNCLEAR_SHORT = "subject_unclear_short"
@@ -122,6 +123,17 @@ _REPLIES: dict[SafetyReply, dict[LocaleCode, str]] = {
         ),
     },
     SafetyReply.OFFICER_NOTICE: _OFFICER_NOTICE,
+    # For an SMS that must also say that something else stays open.
+    SafetyReply.OFFICER_NOTICE_SHORT: {
+        LocaleCode.EN: (
+            "An SSRA officer has to handle this. "
+            "Please contact SSRA yourself through https://etax.nra.gov.ss/."
+        ),
+        LocaleCode.AR: (
+            "يجب أن ينظر في هذا الأمر موظف من هيئة الإيرادات (SSRA). "
+            "تواصل مع الهيئة بنفسك عبر https://etax.nra.gov.ss/."
+        ),
+    },
     SafetyReply.CONTACT_SSRA: _CONTACT_SSRA,
     # The Arabic of these two waits for a review by a native speaker (OQ-008).
     SafetyReply.OUT_OF_SCOPE_SHORT: {

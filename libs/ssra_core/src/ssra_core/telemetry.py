@@ -126,22 +126,29 @@ class GenAISpanAttributes:
 
     gen_ai_provider_name: str
     gen_ai_request_model: str
-    gen_ai_usage_input_tokens: int
-    gen_ai_usage_output_tokens: int
+    gen_ai_usage_input_tokens: int | None
+    gen_ai_usage_output_tokens: int | None
     ssra_channel: str
     ssra_locale: str
     ssra_intent: str
     ssra_risk_tier: str
     ssra_knowledge_snapshot: str
-    ssra_estimated_cost_usd: float
-    gen_ai_usage_cache_read_input_tokens: int = 0
+    ssra_estimated_cost_usd: float | None
+    gen_ai_usage_cache_read_input_tokens: int | None = None
     gen_ai_response_ttft_ms: float = 0.0
     gen_ai_operation_name: str = "invoke_agent"
     gen_ai_agent_name: str = "ssra-assist"
     gen_ai_conversation_id: str = ""
+    ssra_plan_digest: str | None = None
+    ssra_plan_verdict: str | None = None
+    ssra_plan_goal_count: int | None = None
+    ssra_plan_open_goal_count: int | None = None
 
     def to_otel_dict(self) -> dict[str, Any]:
-        """Serialize GenAI span attributes per OTel `semantic-conventions-genai v0.1.0`."""
+        """Serialize GenAI span attributes per OTel `semantic-conventions-genai v0.1.0`.
+
+        What is not known has no attribute.
+        """
         attrs: dict[str, Any] = {
             "gen_ai.provider.name": self.gen_ai_provider_name,
             "gen_ai.operation.name": self.gen_ai_operation_name,
@@ -157,17 +164,21 @@ class GenAISpanAttributes:
             "ssra.risk_tier": self.ssra_risk_tier,
             "ssra.knowledge_snapshot": self.ssra_knowledge_snapshot,
             "ssra.cost.estimated_usd": self.ssra_estimated_cost_usd,
+            "ssra.plan.digest": self.ssra_plan_digest,
+            "ssra.plan.verdict": self.ssra_plan_verdict,
+            "ssra.plan.goal_count": self.ssra_plan_goal_count,
+            "ssra.plan.open_goal_count": self.ssra_plan_open_goal_count,
         }
         if self.gen_ai_conversation_id:
             attrs["gen_ai.conversation.id"] = self.gen_ai_conversation_id
-        return attrs
+        return {name: value for name, value in attrs.items() if value is not None}
 
 
 def build_genai_span_attributes(
     *,
     model: str,
-    input_tokens: int,
-    output_tokens: int,
+    input_tokens: int | None = None,
+    output_tokens: int | None = None,
     channel: ChannelName,
     locale: LocaleCode,
     intent: IntentName | str,
@@ -179,20 +190,35 @@ def build_genai_span_attributes(
     provider_name: str = "ssra.sovereign.vllm",
     operation_name: str = "invoke_agent",
     conversation_id: str = "",
+    plan_digest: str | None = None,
+    plan_verdict: Literal["complete", "partial", "nothing"] | None = None,
+    plan_goal_count: int | None = None,
+    plan_open_goal_count: int | None = None,
 ) -> GenAISpanAttributes:
-    """Build OpenTelemetry GenAI `v0.1.0` span attributes with sovereign prefix-cache cost attribution."""
+    """Build OpenTelemetry GenAI `v0.1.0` span attributes with sovereign prefix-cache cost attribution.
+
+    The token numbers are what the model reported. Leave them out if nobody counted them, and the span
+    names no cost either.
+    """
     intent_val = intent.value if isinstance(intent, IntentName) else str(intent)
-    bounded_cached = max(0, min(input_tokens, cached_input_tokens))
-    uncached_input = max(0, input_tokens - bounded_cached)
-    token_cost = (
-        (uncached_input * 0.0001) + (bounded_cached * 0.00001) + (max(0, output_tokens) * 0.0003)
-    ) / 1000.0
+    bounded_cached = (
+        None if input_tokens is None else max(0, min(input_tokens, cached_input_tokens))
+    )
     if channel == ChannelName.WHATSAPP:
         channel_cost = 0.005
     elif channel == ChannelName.SMS:
         channel_cost = max(1, sms_segments) * 0.012
     else:
         channel_cost = 0.0
+    estimated_cost: float | None = None
+    if input_tokens is not None and bounded_cached is not None and output_tokens is not None:
+        uncached_input = max(0, input_tokens - bounded_cached)
+        token_cost = (
+            (uncached_input * 0.0001)
+            + (bounded_cached * 0.00001)
+            + (max(0, output_tokens) * 0.0003)
+        ) / 1000.0
+        estimated_cost = round(token_cost + channel_cost, 8)
     return GenAISpanAttributes(
         gen_ai_provider_name=provider_name,
         gen_ai_request_model=model,
@@ -207,7 +233,11 @@ def build_genai_span_attributes(
         ssra_intent=intent_val,
         ssra_risk_tier=tier.value,
         ssra_knowledge_snapshot=knowledge_snapshot,
-        ssra_estimated_cost_usd=round(token_cost + channel_cost, 8),
+        ssra_estimated_cost_usd=estimated_cost,
+        ssra_plan_digest=plan_digest,
+        ssra_plan_verdict=plan_verdict,
+        ssra_plan_goal_count=plan_goal_count,
+        ssra_plan_open_goal_count=plan_open_goal_count,
     )
 
 
@@ -551,6 +581,7 @@ class AgenticCxSpanAttributes:
     goal_step_count: int
     goal_outcome: Literal[
         "autonomous_resolved",
+        "partly_resolved",
         "async_continued",
         "eq_escalated",
         "t4_mandatory_handoff",
@@ -594,6 +625,7 @@ def build_agentic_cx_span_attributes(
     goal_step_count: int = 1,
     goal_outcome: Literal[
         "autonomous_resolved",
+        "partly_resolved",
         "async_continued",
         "eq_escalated",
         "t4_mandatory_handoff",

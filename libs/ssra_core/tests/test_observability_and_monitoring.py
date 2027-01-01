@@ -16,6 +16,7 @@ import re
 import sys
 import time
 from pathlib import Path
+from typing import Any
 from unittest import mock
 
 import pytest
@@ -25,14 +26,19 @@ from ssra_core import (
     ACTIVE_SPAN_ID,
     ACTIVE_TRACE_ID,
     REQUEST_ID,
+    ChannelName,
     ClientError,
+    LocaleCode,
     MetricsStore,
     PIISanitizingFilter,
     RequestContextFilter,
+    RiskTier,
     StructuredJsonFormatter,
     WebVital,
     WebVitalsBatch,
     bucket_quantile,
+    build_agentic_cx_span_attributes,
+    build_genai_span_attributes,
     build_turn_audit_record,
     clear_qdrant_lifecycle_observation,
     configure_structured_logging,
@@ -1117,3 +1123,45 @@ def test_otlp_https_exporter_loads_configured_mtls_material(
     exporter = OtlpHttpTelemetryExporter(endpoint="https://otel-collector:4318", synchronous=True)
     assert exporter.emit_span(name="mtls.test", attributes={}) is True
     assert calls == [("/pki/ca.crt", None, None), (None, "/pki/client.crt", "/pki/client.key")]
+
+
+def _turn_span(**changes: Any) -> dict[str, Any]:
+    return build_genai_span_attributes(
+        model="Sunbird/Sunflower-Qwen3.5-9B",
+        channel=ChannelName.SMS,
+        locale=LocaleCode.EN,
+        intent="get_balance",
+        tier=RiskTier.T1,
+        **changes,
+    ).to_otel_dict()
+
+
+def test_a_turn_without_counted_tokens_sends_no_token_numbers_and_no_cost() -> None:
+    counted = _turn_span(input_tokens=0, output_tokens=0)
+    assert counted["gen_ai.usage.input_tokens"] == 0
+    assert counted["ssra.cost.estimated_usd"] == 0.012
+    for uncounted in (_turn_span(), _turn_span(input_tokens=12, cached_input_tokens=5)):
+        assert not [name for name in uncounted if name.startswith("gen_ai.usage.output")]
+        assert "ssra.cost.estimated_usd" not in uncounted
+        assert None not in uncounted.values()
+    assert not [name for name in _turn_span() if name.startswith("gen_ai.usage")]
+
+
+def test_the_turn_span_names_the_plan_and_how_it_ended() -> None:
+    span = _turn_span(
+        plan_digest="a" * 64, plan_verdict="partial", plan_goal_count=2, plan_open_goal_count=1
+    )
+    assert {name: value for name, value in span.items() if name.startswith("ssra.plan")} == {
+        "ssra.plan.digest": "a" * 64,
+        "ssra.plan.verdict": "partial",
+        "ssra.plan.goal_count": 2,
+        "ssra.plan.open_goal_count": 1,
+    }
+    assert not [name for name in _turn_span() if name.startswith("ssra.plan")]
+    complete = _turn_span(plan_verdict="complete", plan_goal_count=1, plan_open_goal_count=0)
+    assert complete["ssra.plan.open_goal_count"] == 0
+
+
+def test_a_goal_can_end_partly_resolved() -> None:
+    span = build_agentic_cx_span_attributes(goal_id="goal_1", goal_outcome="partly_resolved")
+    assert span.to_otel_dict()["ssra.cx.goal.outcome"] == "partly_resolved"

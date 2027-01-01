@@ -127,7 +127,7 @@ class EpisodicMemoryRecord(BaseModel):
     channel: ChannelName
     locale: LocaleCode
     intent: IntentName
-    outcome_status: Literal["RESOLVED", "PENDING_ASYNC", "ESCALATED"]
+    outcome_status: Literal["RESOLVED", "NOT_RESOLVED", "PENDING_ASYNC", "ESCALATED"]
     redacted_summary: str = Field(max_length=280)
     unresolved_blocker_code: str | None = None
     created_at: datetime
@@ -373,7 +373,7 @@ class SubjectPreferenceMemoryStore:
         channel: ChannelName,
         locale: LocaleCode,
         intent: IntentName,
-        outcome_status: Literal["RESOLVED", "PENDING_ASYNC", "ESCALATED"],
+        outcome_status: Literal["RESOLVED", "NOT_RESOLVED", "PENDING_ASYNC", "ESCALATED"],
         raw_summary: str,
         unresolved_blocker_code: str | None = None,
     ) -> EpisodicMemoryRecord | None:

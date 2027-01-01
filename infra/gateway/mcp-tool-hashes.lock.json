@@ -527,10 +527,10 @@
         "idempotentHint": true,
         "openWorldHint": false
       },
-      "description_sha256": "e72701bd29980b3b7499827629e05f2d9173e06c7b8d83833ff47ae58f84924f",
-      "input_schema_sha256": "c25fa1dc663206e4836285be685b85d0e5effe1c642e266262b6930c54740ca7",
+      "description_sha256": "37bc150516d889ac0fdcf66a861acf5c7e52af4a5c3cba90c3c70d4eb522d3c5",
+      "input_schema_sha256": "617d4b6c381aba3d90e52ad16e23b62cb4ae21552d2cd40d287a9b0c2bd2727d",
       "output_schema_sha256": "4c2966d8b0ae4405ba5da1d864f0a8205eda0772ac0d61dc7467a29596ee724a",
-      "combined_sha256": "64a845bd12e3d52c64489b01e1707f41ab7aa13539823ac4a5dac4e95d9e6cf1"
+      "combined_sha256": "1abfe04779426a5f153a4d57afcff4746a6db2a6f179e5e0c0c86586f2aeae48"
     },
     "tax-facts.validate_b2b_einvoice": {
       "server": "tax-facts",

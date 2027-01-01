@@ -1,7 +1,8 @@
-"""Specialist subgraph: handoff & T4 human-only routing with HandoffEnvelope v2 (Section 4 & 6.1)."""
+"""Specialist subgraph: handoff & T4 human-only routing with HandoffEnvelope v3 (Section 4 & 6.1)."""
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from typing import Any
 
 from ssra_core import (
@@ -14,17 +15,21 @@ from ssra_core import (
     GenerativeUIComponent,
     GenerativeUIComponentName,
     HandoffEnvelope,
+    HandoffGoal,
     HandoffTicket,
     LocaleCode,
     RiskTier,
 )
+from ssra_security import mask_tin
 
+from ssra_runtime.plan import PlanRun, StepOutcome, Verdict
 from ssra_runtime.safety_replies import (
     STEP_UP_SHORT,
     SafetyReply,
     fit_officer_reply,
     safety_reply,
 )
+from ssra_runtime.schemas import ToolArtifact
 from ssra_runtime.state import ConversationGraphState
 
 
@@ -46,8 +51,45 @@ def _build_localized_suggested_opener(locale: LocaleCode) -> str:
     )
 
 
+def _evidence(artifacts: Sequence[ToolArtifact]) -> dict[str, Any]:
+    return {
+        "verified_tool_artifacts": [
+            {"id": a.id, "server": a.server, "tool": a.tool} for a in artifacts
+        ],
+        "evidence_ids": [a.id for a in artifacts],
+    }
+
+
+def complete_envelope(
+    envelope: HandoffEnvelope,
+    run: PlanRun,
+    artifacts: Sequence[ToolArtifact],
+    verdict: Verdict | None = None,
+) -> HandoffEnvelope:
+    """Say how far each goal of the turn got. Call it again when every part has run."""
+    verdict = verdict or run.verdict()
+    return envelope.model_copy(
+        update={
+            **_evidence(artifacts),
+            "plan_digest": run.plan.digest,
+            "goals": [
+                HandoffGoal(
+                    goal_id=goal.goal_id,
+                    intent=goal.intent,
+                    state="open" if goal.open_because else "reached",
+                    reason=goal.open_because,
+                )
+                for goal in verdict.goals
+            ],
+            "limits_reached": any(
+                run.outcome(step) is StepOutcome.OVER_BUDGET for step in run.plan.steps
+            ),
+        }
+    )
+
+
 def execute_handoff_subgraph(state: ConversationGraphState) -> dict[str, Any]:
-    """Build a structured HandoffTicket and HandoffEnvelope v2 for human officer escalation."""
+    """Build a structured HandoffTicket and HandoffEnvelope v3 for human officer escalation."""
     if state.get("answer") is not None:
         return {}
 
@@ -127,22 +169,22 @@ def execute_handoff_subgraph(state: ConversationGraphState) -> dict[str, Any]:
         )
 
     artifacts = state.get("artifacts", [])
+    subject_ref = state.get("subject_ref")
     envelope = HandoffEnvelope(
-        envelope_version="2.0",
         ticket=ticket,
         source_channel=channel,
         target_channel=ChannelName.CONSOLE,
         locale=locale,
         language_state=lang_state,
-        subject_ref_masked=state.get("subject_ref"),
+        subject_ref_masked=mask_tin(subject_ref) if subject_ref else None,
         auth_level=auth_level,
         affective_state=affective,
-        verified_tool_artifacts=[
-            {"id": a.id, "server": a.server, "tool": a.tool} for a in artifacts
-        ],
+        **_evidence(artifacts),
         suggested_opener=_build_localized_suggested_opener(locale),
         return_to_ai_eligible=(tier != RiskTier.T4),
     )
+    if run := state.get("plan_run"):
+        envelope = complete_envelope(envelope, run, artifacts)
 
     return {
         "handoff_state": ticket,

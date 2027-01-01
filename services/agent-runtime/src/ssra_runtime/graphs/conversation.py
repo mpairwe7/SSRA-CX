@@ -1,8 +1,10 @@
 """Supervisor Conversation Graph built on LangGraph 1.2.x (Section 6.1).
 
 Executes the 11-node deterministic shell in strict order:
-1. ingress -> 2. deterministic_router -> 3. input_guard -> 4. understand -> 5. policy_gate
--> 6/7. specialist subgraph + tool_exec -> 10. confirm -> 8. compose -> 9. output_guard -> 11. egress
+1. ingress -> 2. deterministic_router -> 3. input_guard -> 4. understand
+-> for each part of the message (`parts.py`): 5. policy_gate -> 6/7. specialist subgraph + tool_exec
+   -> 10. confirm -> 8. compose -> 9. output_guard
+-> 11. egress
 """
 
 from __future__ import annotations
@@ -13,11 +15,11 @@ import re
 import threading
 import time
 from collections import Counter, OrderedDict
-from collections.abc import Generator, Sequence
+from collections.abc import Generator, Mapping, Sequence
 from contextlib import contextmanager
 from datetime import datetime
 from itertools import islice
-from typing import Any, NamedTuple
+from typing import Any, Literal, NamedTuple
 
 from langgraph.checkpoint.memory import InMemorySaver
 from pydantic import BaseModel
@@ -57,28 +59,24 @@ from ssra_security import (
 )
 
 from ssra_runtime.caller_watch import Signal
-from ssra_runtime.graphs.handoff import execute_handoff_subgraph
-from ssra_runtime.graphs.knowledge_qa import execute_knowledge_qa_subgraph
-from ssra_runtime.graphs.self_service import execute_self_service_subgraph
+from ssra_runtime.graphs.parts import run_parts, was_model_called
 from ssra_runtime.guardrails.injection import check_prompt_injection
 from ssra_runtime.memory import SubjectPreferenceMemoryStore
 from ssra_runtime.nodes import (
     ActiveWorkflowCursor,
-    ask_after_the_answer_node,
-    compose_node,
-    confirm_or_execute_write_node,
     deterministic_router_node,
-    drop_unseen_confirmation,
     egress_node,
     ingress_node,
     input_guard_node,
-    output_guard_node,
     policy_gate_node,
     understand_node,
 )
+from ssra_runtime.nodes.goals import GUIDES
 from ssra_runtime.nodes.llm_compose import compose_mode
 from ssra_runtime.nodes.planner import MAX_WORKFLOW_STACK_DEPTH
 from ssra_runtime.nodes.understand import CALCULATION_SLOT_KEYS
+from ssra_runtime.plan import PlanRun, StepOutcome
+from ssra_runtime.plan_trace import plan_trace, rebuild_plan
 from ssra_runtime.replay import ConversationReplayStore, ReconstructedTurnRecord
 from ssra_runtime.safety_replies import SafetyReply, fit_officer_reply, safety_reply
 from ssra_runtime.schemas import PendingConfirmation, RuntimeTurnResponse, ToolArtifact
@@ -180,6 +178,51 @@ def verify_checkpoint_primitives_only(value: Any) -> bool:
     return False
 
 
+class _Pending(NamedTuple):
+    """An action that waits for the person, and the message that asked for it."""
+
+    confirmation: PendingConfirmation
+    intent: Intent | None
+    tier: RiskTier
+    message_digest: str
+
+
+def _outcome_verified(verdict: Mapping[str, Any] | None, answer: Answer) -> bool | None:
+    """Tell whether everything that was asked is done, or None when there is nothing to verify yet."""
+    if verdict is None or (answer.abstained and not verdict["faults"]):
+        return None
+    waits = [goal["open_because"] == StepOutcome.AWAITS_PERSON for goal in verdict["open_goals"]]
+    if waits and all(waits) and not (verdict["faults"] or verdict["is_cut"]):
+        return None
+    return verdict["status"] == "complete"
+
+
+def _goal_outcome(
+    resp: RuntimeTurnResponse,
+) -> (
+    Literal[
+        "autonomous_resolved",
+        "partly_resolved",
+        "async_continued",
+        "t4_mandatory_handoff",
+        "abstained",
+    ]
+    | None
+):
+    """Return how the turn ended for the statistics, or None for a fixed reply, which has no goal."""
+    open_goals = resp.verdict["open_goals"] if resp.verdict is not None else []
+    if resp.tier == RiskTier.T4:
+        return "t4_mandatory_handoff"
+    if any(goal["open_because"] == StepOutcome.AWAITS_PERSON for goal in open_goals):
+        return "async_continued"
+    if resp.answer.abstained:
+        return "abstained"
+    if resp.verdict is None:
+        return None
+    is_complete = resp.verdict["status"] == "complete" and resp.handoff_ticket is None
+    return "autonomous_resolved" if is_complete else "partly_resolved"
+
+
 class TurnFaithfulness(NamedTuple):
     prometheus_score: float | None
     otel_score: float
@@ -209,7 +252,8 @@ def compute_turn_faithfulness(resp: RuntimeTurnResponse) -> TurnFaithfulness:
     has_citations = bool(resp.citations or resp.answer.citations)
     if not has_citations or seg_ratio == 0.0:
         return TurnFaithfulness(0.0, 0.0, "ungrounded")
-    if resp.outcome_verified:
+    # An answer that serves only some of the requests is still grounded. A faulty tool result is not.
+    if resp.verdict is None or not resp.verdict["faults"]:
         score = round(seg_ratio, 4)
         return TurnFaithfulness(
             score, score, ("grounded" if score >= 1.0 else "partially_grounded")
@@ -257,7 +301,7 @@ class SSRAConversationRuntime:
         self._thread_subject_binding: dict[str, str] = {}
         self._ever_bound = ThreadIdFilter()
         self._running_turns: Counter[str] = Counter()
-        self._pending_by_thread: dict[str, tuple[PendingConfirmation, Intent | None, RiskTier]] = {}
+        self._pending_by_thread: dict[str, _Pending] = {}
         self._workflow_stack_by_thread: dict[str, list[dict[str, Any]]] = {}
         self._checkpoint_state_by_thread: dict[str, dict[str, Any]] = {}
         self._last_cached_snapshot: str | None = None
@@ -396,36 +440,42 @@ class SSRAConversationRuntime:
         self,
         resp: RuntimeTurnResponse,
         *,
-        user_text: str,
         model_route: str,
         snapshot: str,
+        was_model_called: bool = False,
     ) -> None:
         """Emit non-blocking OTel GenAI v0.1.0 invoke_agent span and grounding evaluation event."""
         active_tp = ensure_w3c_traceparent(get_active_traceparent())
+        verdict = resp.verdict or {}
+        # Nobody reports how many tokens a model used, so then the span names no number.
+        tokens = None if was_model_called else 0
         gen_span = build_genai_span_attributes(
             model=model_route,
-            input_tokens=max(1, len(user_text) // 4),
-            output_tokens=max(1, sum(len(s.text) for s in resp.answer.segments) // 4),
+            input_tokens=tokens,
+            output_tokens=tokens,
             channel=resp.channel,
             locale=resp.locale,
             intent=resp.intent.intent if resp.intent else "deterministic",
             tier=resp.tier,
             knowledge_snapshot=snapshot,
             conversation_id=resp.thread_id,
+            plan_digest=resp.plan.digest if resp.plan is not None else None,
+            plan_verdict=verdict.get("status"),
+            plan_goal_count=len(resp.plan.goals) if resp.plan is not None else None,
+            plan_open_goal_count=len(verdict["open_goals"]) if verdict else None,
         )
-        cx_span = build_agentic_cx_span_attributes(
-            goal_id=f"goal_{resp.thread_id}",
-            goal_step_count=max(1, len(resp.artifacts)),
-            goal_outcome=(
-                "t4_mandatory_handoff"
-                if resp.tier == RiskTier.T4
-                else ("abstained" if resp.answer.abstained else "autonomous_resolved")
-            ),
-            locale=resp.locale,
-        )
+        attributes = gen_span.to_otel_dict()
+        if goal_outcome := _goal_outcome(resp):
+            cx_span = build_agentic_cx_span_attributes(
+                goal_id=f"goal_{resp.thread_id}",
+                goal_step_count=max(1, len(resp.artifacts)),
+                goal_outcome=goal_outcome,
+                locale=resp.locale,
+            )
+            attributes |= cx_span.to_otel_dict()
         otlp_exporter.emit_span(
             name="invoke_agent ssra-assist",
-            attributes={**gen_span.to_otel_dict(), **cx_span.to_otel_dict()},
+            attributes=attributes,
             traceparent=active_tp,
         )
         faithfulness = compute_turn_faithfulness(resp)
@@ -499,33 +549,25 @@ class SSRAConversationRuntime:
                 )
             else:
                 state.update(understand_node(state))  # pyright: ignore[reportArgumentType]
-                if state.get("tier") in (RiskTier.T1, RiskTier.T2, RiskTier.T3):
-                    state["is_limited"] = self.gateway.watch.is_limited(
-                        subject_ref=initial_state.get("subject_ref"),
-                        conversation_id=safe_thread_id,
+                run: PlanRun = state["plan_run"]
+                try:
+                    turn = run_parts(
+                        state,  # pyright: ignore[reportArgumentType]
+                        run=run,
+                        parts=state["parts"],
+                        gateway=self.gateway,
+                        audit_ledger=self.audit_ledger,
                     )
-                state.update(policy_gate_node(state))  # pyright: ignore[reportArgumentType]
-                subgraph = state.get("selected_subgraph", "knowledge_qa")
-                if subgraph == "knowledge_qa":
-                    state.update(execute_knowledge_qa_subgraph(state, self.gateway))  # pyright: ignore[reportArgumentType]
-                elif subgraph == "self_service":
-                    state.update(execute_self_service_subgraph(state, self.gateway))  # pyright: ignore[reportArgumentType]
-                    state.update(  # pyright: ignore[reportCallIssue]
-                        confirm_or_execute_write_node(state, self.gateway, self.audit_ledger)  # pyright: ignore[reportArgumentType]
-                    )
-                else:
-                    state.update(execute_handoff_subgraph(state))  # pyright: ignore[reportArgumentType]
-                state.update(compose_node(state))  # pyright: ignore[reportArgumentType]
-                state.update(output_guard_node(state))  # pyright: ignore[reportArgumentType]
-                if state.get("validator_feedback") and state.get("answer") is None:
-                    state.update(compose_node(state))  # pyright: ignore[reportArgumentType]
-                    state.update(output_guard_node(state))  # pyright: ignore[reportArgumentType]
-                state.update(ask_after_the_answer_node(state, self.gateway))  # pyright: ignore[reportArgumentType]
-                state.update(drop_unseen_confirmation(state))  # pyright: ignore[reportArgumentType]
+                except SSRAError as error:
+                    error.plan_trace = plan_trace(run, state.get("budget"))
+                    raise
+                state.update(turn)
         state.update(egress_node(state, self.audit_ledger))  # pyright: ignore[reportArgumentType]
         with self._writing(safe_thread_id, initial_state.get("subject_ref")):
-            cur_intent = state.get("intent")
-            cur_slots = state.get("slots") or {}
+            # The next message may answer the part that asked for an amount.
+            asked_last = state.get("asking_part") or state
+            cur_intent = asked_last.get("intent")
+            cur_slots = asked_last.get("slots") or {}
             prev_slots = dict(prev_chk.get("prior_slots") or {})
             next_prior_slots = {
                 **prev_slots,
@@ -642,6 +684,8 @@ class SSRAConversationRuntime:
             payload["reason_code"] = exc.reason_code
         if refusal is None:
             payload["exception_class"] = type(exc).__name__
+        elif refusal.plan_trace is not None:
+            payload["plan_trace"] = refusal.plan_trace
         self._append_refusal_event(
             action="conversation.turn.refused",
             resource=f"thread://{safe_id}",
@@ -862,7 +906,6 @@ class SSRAConversationRuntime:
             )
             self._emit_turn_telemetry(
                 resp,
-                user_text=user_text,
                 model_route=route_decision.selected_model,
                 snapshot="2026.10.1",
             )
@@ -872,11 +915,13 @@ class SSRAConversationRuntime:
         restored_pending: PendingConfirmation | None = None
         restored_intent: Intent | None = None
         restored_tier: RiskTier | None = None
+        asked_with: str | None = None
+        message_digest = hashlib.sha256(user_text.encode()).hexdigest()
         with self._state_lock:
             if confirmation_token and safe_thread_id in self._pending_by_thread:
-                restored_pending, restored_intent, restored_tier = self._pending_by_thread[
-                    safe_thread_id
-                ]
+                restored_pending, restored_intent, restored_tier, asked_with = (
+                    self._pending_by_thread[safe_thread_id]
+                )
             wf_stack_copy = list(self._workflow_stack_by_thread.get(safe_thread_id, []))
             has_prior_context = bool(
                 wf_stack_copy or self._checkpoint_state_by_thread.get(safe_thread_id)
@@ -937,6 +982,7 @@ class SSRAConversationRuntime:
                 "workflow_stack": [],
             }
             pre_understood = understand_node(pre_state)
+            pre_run = pre_understood.get("plan_run")
             pre_intent = pre_understood.get("intent")
             pre_tier = pre_understood.get("tier", RiskTier.T0)
             pre_slots = pre_understood.get("slots", {})
@@ -948,9 +994,9 @@ class SSRAConversationRuntime:
                 "subject_ref": None,
                 "raw_user_text": user_text,
                 "redacted_user_text": redacted_for_precheck,
-                "intent": pre_intent if isinstance(pre_intent, Intent) else None,
-                "tier": pre_tier if isinstance(pre_tier, RiskTier) else RiskTier.T0,
-                "slots": pre_slots if isinstance(pre_slots, dict) else {},
+                "intent": pre_intent,
+                "tier": pre_tier,
+                "slots": pre_slots,
                 "workflow_stack": [],
             }
             pre_policy = policy_gate_node(pre_policy_state)
@@ -958,9 +1004,11 @@ class SSRAConversationRuntime:
                 pre_policy.get("policy_decision") == "ALLOW"
                 and pre_policy.get("selected_subgraph") == "knowledge_qa"
                 and pre_tier == RiskTier.T0
-                and isinstance(pre_intent, Intent)
+                and pre_intent is not None
                 and pre_intent.intent == IntentName.KNOWLEDGE_QA
                 and not pre_slots.get("hs_code")
+                and pre_run is not None
+                and len(pre_run.plan.goals) == 1
             )
             cached_bundle = (
                 self.semantic_cache.get_bundle(
@@ -986,6 +1034,8 @@ class SSRAConversationRuntime:
                     if cached_bundle.get("intent")
                     else None
                 )
+                cached_trace = cached_bundle.get("plan_trace")
+                cached_verdict = (cached_trace or {}).get("verdict")
                 cached_snap = str(
                     cached_bundle.get("snapshot_version") or active_knowledge_snapshot
                 )
@@ -1006,6 +1056,7 @@ class SSRAConversationRuntime:
                         "knowledge_snapshot": cached_snap,
                         "as_of": today_juba,
                         "cache_hit": True,
+                        "plan_trace": cached_trace,
                     },
                 )
                 self._record_turn(
@@ -1039,6 +1090,7 @@ class SSRAConversationRuntime:
                     abstained=cached_answer.abstained,
                     safety_flags=[],
                     audit_event_hash=aud_ev.hash,
+                    plan_trace=cached_trace,
                 )
                 cached_resp = RuntimeTurnResponse(
                     thread_id=safe_thread_id,
@@ -1053,7 +1105,9 @@ class SSRAConversationRuntime:
                     citations=cached_citations,
                     pending_confirmation=None,
                     handoff_ticket=None,
-                    outcome_verified=True,
+                    plan=rebuild_plan(cached_trace) if cached_trace else None,
+                    verdict=cached_verdict,
+                    outcome_verified=_outcome_verified(cached_verdict, cached_answer),
                     safety_flags=[],
                     audit_event_hash=aud_ev.hash,
                 )
@@ -1064,7 +1118,6 @@ class SSRAConversationRuntime:
                         self._evict_overflow_threads()
                 self._emit_turn_telemetry(
                     cached_resp,
-                    user_text=user_text,
                     model_route="semantic_cache_t0",
                     snapshot=cached_snap,
                 )
@@ -1085,6 +1138,7 @@ class SSRAConversationRuntime:
             "slots": seed_slots,
             "workflow_stack": wf_stack_copy,
             "confirmation_token_in": confirmation_token,
+            "repeats_the_request": asked_with == message_digest,
             "idempotency_key_in": idempotency_key,
             "answer": None,
             "artifacts": [],
@@ -1118,18 +1172,20 @@ class SSRAConversationRuntime:
         out_pending = final_state.get("pending_confirmation")
         with self._writing(safe_thread_id, subject_ref):
             if out_pending is not None:
-                self._pending_by_thread[safe_thread_id] = (
+                self._pending_by_thread[safe_thread_id] = _Pending(
                     out_pending,
                     final_state.get("intent"),
                     final_state.get("tier", RiskTier.T2),
+                    message_digest,
                 )
                 self._evict_overflow_threads()
             else:
                 self._pending_by_thread.pop(safe_thread_id, None)
 
-        verif_dict = final_state.get("outcome_verification") or {}
-        outcome_verified = bool(verif_dict.get("verified", True))
-
+        run = final_state.get("plan_run")
+        trace = final_state.get("plan_trace") or {}
+        answer = final_state["answer"]  # pyright: ignore[reportTypedDictNotRequiredAccess]
+        assert answer is not None
         resp = RuntimeTurnResponse(
             thread_id=safe_thread_id,
             channel=final_state.get("channel", ChannelName.WEB),
@@ -1138,7 +1194,7 @@ class SSRAConversationRuntime:
             tier=final_state.get("tier", RiskTier.T0),
             policy_decision=final_state.get("policy_decision", "ALLOW"),  # type: ignore[arg-type]
             intent=final_state.get("intent"),
-            answer=final_state["answer"],  # type: ignore[arg-type, typeddict-item]
+            answer=answer,
             artifacts=final_state.get("artifacts", []),
             citations=final_state.get("citations", []),
             pending_confirmation=final_state.get("pending_confirmation"),
@@ -1146,28 +1202,33 @@ class SSRAConversationRuntime:
             handoff_envelope=final_state.get("handoff_envelope"),
             affective_state=final_state.get("affective_state"),
             english_router_envelope=final_state.get("english_router_envelope"),
-            plan=final_state.get("plan"),
-            outcome_verified=outcome_verified,
+            plan=run.plan if run is not None else None,
+            verdict=trace.get("verdict"),
+            # What only an officer may decide is not done when the turn ends.
+            outcome_verified=(
+                None
+                if final_state.get("tier") == RiskTier.T4
+                else _outcome_verified(trace.get("verdict"), answer)
+            ),
             safety_flags=final_state.get("safety_flags", []),
             audit_event_hash=final_state.get("audit_event_hash", ""),
         )
-        if resp.intent is not None and resp.intent.intent in (
-            IntentName.GUIDED_TIN_REGISTRATION,
-            IntentName.GUIDED_FILING_AND_PAYMENT,
-            IntentName.GUIDED_TCC,
-        ):
-            step_num = int((final_state.get("slots") or {}).get("guided_step_number", 1))
-            total_s = 3 if resp.intent.intent == IntentName.GUIDED_TIN_REGISTRATION else 2
+        # The guide can be any of the things that the message asked for.
+        guide_part = final_state.get("guide_part") or final_state
+        guide = guide_part.get("intent")
+        if guide is not None and guide.intent in GUIDES:
+            step_num = int((guide_part.get("slots") or {}).get("guided_step_number", 1))
+            total_s = 3 if guide.intent == IntentName.GUIDED_TIN_REGISTRATION else 2
             cursor = ActiveWorkflowCursor(
                 workflow_id=f"wf_{safe_thread_id}",
-                journey_intent=resp.intent.intent,
+                journey_intent=guide.intent,
                 current_step=min(max(1, step_num), total_s),
                 total_steps=total_s,
                 status="COMPLETED" if step_num >= total_s else "PAUSED_FOR_DELEGATION",
             )
             with self._writing(safe_thread_id, subject_ref):
                 stack = self._workflow_stack_by_thread.setdefault(safe_thread_id, [])
-                if stack and stack[-1].get("journey_intent") == resp.intent.intent.value:
+                if stack and stack[-1].get("journey_intent") == guide.intent.value:
                     stack[-1] = cursor.model_dump(mode="json")
                 else:
                     stack.append(cursor.model_dump(mode="json"))
@@ -1175,7 +1236,7 @@ class SSRAConversationRuntime:
                     del stack[:-MAX_WORKFLOW_STACK_DEPTH]
 
         if subject_ref is not None and resp.intent is not None:
-            blockers = verif_dict.get("blocker_codes") or []
+            blockers = (final_state.get("outcome_verification") or {}).get("blocker_codes") or []
             self.preference_store.record_episode(
                 subject_ref=subject_ref,
                 channel=resp.channel,
@@ -1187,22 +1248,18 @@ class SSRAConversationRuntime:
                     else "PENDING_ASYNC"
                     if resp.pending_confirmation is not None
                     else "RESOLVED"
+                    if resp.outcome_verified
+                    else "NOT_RESOLVED"
                 ),
                 raw_summary=" ".join(s.text for s in resp.answer.segments)[:240],
                 unresolved_blocker_code=str(blockers[0]) if blockers else None,
             )
-            if resp.intent.intent in (
-                IntentName.GUIDED_TIN_REGISTRATION,
-                IntentName.GUIDED_FILING_AND_PAYMENT,
-                IntentName.GUIDED_TCC,
-            ):
+            if guide is not None and guide.intent in GUIDES:
                 self.preference_store.upsert_active_goal(
                     subject_ref=subject_ref,
-                    goal_type=resp.intent.intent,
+                    goal_type=guide.intent,
                     current_step_index=1,
-                    total_steps=(
-                        3 if resp.intent.intent == IntentName.GUIDED_TIN_REGISTRATION else 2
-                    ),
+                    total_steps=3 if guide.intent == IntentName.GUIDED_TIN_REGISTRATION else 2,
                     completed_steps=["step_1_guided_briefing"],
                     resume_channel=resp.channel,
                     status="IN_PROGRESS",
@@ -1271,7 +1328,9 @@ class SSRAConversationRuntime:
             and resp.handoff_ticket is None
             and resp.pending_confirmation is None
             and resp.policy_decision == "ALLOW"
-            and outcome_verified
+            and resp.outcome_verified is True
+            and resp.plan is not None
+            and len(resp.plan.goals) == 1
         )
         if is_cacheable_knowledge:
             bundle_payload = (
@@ -1280,6 +1339,8 @@ class SSRAConversationRuntime:
                     "citations": [c.model_dump(mode="json") for c in resp.citations],
                     "artifacts": [a.model_dump(mode="json") for a in resp.artifacts],
                     "intent": resp.intent.model_dump(mode="json") if resp.intent else None,
+                    # The time and the calls that were left belong to the turn that made the answer.
+                    "plan_trace": {**trace, "limits": None},
                     "snapshot_version": active_snapshot,
                     "locale": resp.locale.value,
                 }
@@ -1333,14 +1394,15 @@ class SSRAConversationRuntime:
             abstained=resp.answer.abstained,
             safety_flags=resp.safety_flags,
             audit_event_hash=resp.audit_event_hash,
+            plan_trace=final_state.get("plan_trace"),
         )
         self._emit_turn_telemetry(
             resp,
-            user_text=user_text,
             model_route=str(
                 (final_state.get("generation_trace") or {}).get("model_route")
                 or route_decision.selected_model
             ),
             snapshot=active_snapshot,
+            was_model_called=was_model_called(final_state.get("generation_trace")),
         )
         return resp

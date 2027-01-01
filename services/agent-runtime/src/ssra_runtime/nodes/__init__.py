@@ -17,7 +17,6 @@ from ssra_runtime.nodes.language_state import (
 from ssra_runtime.nodes.planner import (
     ActiveWorkflowCursor,
     build_execution_plan,
-    detect_compound_self_service_steps,
 )
 from ssra_runtime.nodes.policy_gate import evaluate_opa_policy, policy_gate_node
 from ssra_runtime.nodes.router import deterministic_router_node
@@ -33,7 +32,6 @@ __all__ = [
     "classify_intent_deterministic",
     "compose_node",
     "confirm_or_execute_write_node",
-    "detect_compound_self_service_steps",
     "detect_language",
     "deterministic_router_node",
     "drop_unseen_confirmation",

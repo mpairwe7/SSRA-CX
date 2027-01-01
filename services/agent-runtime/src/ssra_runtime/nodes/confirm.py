@@ -11,7 +11,6 @@ from typing import Any
 from ssra_core import (
     Answer,
     AnswerSegment,
-    AuthLevel,
     ChannelCapabilities,
     GenerativeUIComponent,
     GenerativeUIComponentName,
@@ -25,6 +24,7 @@ from ssra_security import AuditEvent, HashChainedAuditLedger
 
 from ssra_runtime.nodes.action_summary import FROM_THE_PERSON, WORDS, describe_action
 from ssra_runtime.nodes.guards import output_guard_node
+from ssra_runtime.nodes.planner import call_planned_tool
 from ssra_runtime.schemas import PendingConfirmation, ToolArtifact
 from ssra_runtime.state import ConversationGraphState
 from ssra_runtime.tools import GovernedMcpGatewayClient
@@ -134,7 +134,6 @@ _TOO_LONG_ANSWER = Answer(
     is_estimate=False,
     abstained=True,
 )
-_NOT_PREPARED = "The rest of your request was not carried out. Please send it by itself."
 
 
 def _length(text: str) -> int:
@@ -202,32 +201,31 @@ def ask_after_the_answer_node(
 
     "Check my balance and open a case" reads at once, and asks before it writes. The answer has passed
     the output guard, and the card passes it by itself, because a question needs no citation. If the
-    card does not pass, or if the message has no room left for it, the answer says that the rest was
-    not carried out, and `drop_unseen_confirmation` takes it back.
+    card does not pass, or if the message has no room left for it, `drop_unseen_confirmation` takes it
+    back, and the turn says that the action was not prepared (`open_goals.py`).
     """
     pending, answer = state.get("pending_confirmation"), state.get("answer")
     if pending is None or answer is None or answer.abstained:
         return {}
     max_len = state.get("capabilities", ChannelCapabilities()).max_len
     room = max_len - _length(" ".join(segment.text for segment in answer.segments)) - 1
-    tier = gateway.servers[pending.server].tools[pending.tool].tier
     # Beside an answer, a figure from the person's own words would look like one of SSRA.
     has_figure = any(character.isnumeric() for character in str(pending.arguments.get(WORDS, "")))
-    card = _card(pending, tier, max_len=room, quote_words=not has_figure)
+    card = _card(pending, _tier(pending, gateway), max_len=room, quote_words=not has_figure)
     if card is None or _is_stopped(state, card):
-        if _length(_NOT_PREPARED) > room:
-            return {}
-        added, component = [AnswerSegment(text=_NOT_PREPARED, citation_ids=[])], None
-    else:
-        added, component = card.segments, card.ui_component
+        return {}
     return {
         "answer": answer.model_copy(
             update={
-                "segments": [*answer.segments, *added],
-                "ui_component": component or answer.ui_component,
+                "segments": [*answer.segments, *card.segments],
+                "ui_component": card.ui_component,
             }
         )
     }
+
+
+def _tier(pending: PendingConfirmation, gateway: GovernedMcpGatewayClient) -> RiskTier:
+    return gateway.servers[pending.server].tools[pending.tool].tier
 
 
 def _is_stopped(state: ConversationGraphState, card: Answer) -> bool:
@@ -257,21 +255,21 @@ def confirm_or_execute_write_node(
     gateway: GovernedMcpGatewayClient,
     audit_ledger: HashChainedAuditLedger | None = None,
 ) -> dict[str, Any]:
-    """For T2/T3 intents, issue a PendingConfirmation interrupt unless confirmation_token_in is provided.
+    """Ask the person to confirm a prepared action, or run it when they have confirmed it.
 
-    A confirmed write needs an audit ledger: without a stored intent event, the tool is not called.
+    Behind a record that was read, `ask_after_the_answer_node` asks. A confirmed write needs an audit
+    ledger: without a stored intent event, the tool is not called.
     """
-    tier = state.get("tier", RiskTier.T0)
-    if tier not in (RiskTier.T2, RiskTier.T3):
-        return {}
-
     pending = state.get("pending_confirmation")
     if pending is None:
         return {}
 
+    tier = _tier(pending, gateway)
     token_in = state.get("confirmation_token_in")
     idem_in = state.get("idempotency_key_in")
     if not token_in or not idem_in:
+        if state.get("artifacts"):
+            return {}
         # Pause execution and return ConfirmActionSheet to the user
         max_len = state.get("capabilities", ChannelCapabilities()).max_len
         return {"answer": _card(pending, tier, max_len=max_len) or _TOO_LONG_ANSWER}
@@ -286,7 +284,6 @@ def confirm_or_execute_write_node(
             status_code=403,
         )
 
-    budget = state.get("budget")
     audit = _WriteAudit(
         audit_ledger,
         pending=pending,
@@ -298,21 +295,19 @@ def confirm_or_execute_write_node(
     step_up_time = state.get("step_up_verified_at")
     intent_event_id = audit.record_intent()
     try:
-        art = gateway.invoke_tool(
-            server_name=pending.server,
-            tool_name=pending.tool,
-            arguments={
+        art = call_planned_tool(
+            state,
+            gateway,
+            f"{pending.server}.{pending.tool}",
+            {
                 **pending.arguments,
                 "confirmation_token": token_in,
                 "idempotency_key": idem_in,
             },
-            auth_level=state.get("auth_level", AuthLevel.ANONYMOUS),
-            subject_ref=state.get("subject_ref"),
             step_up_verified_at=(
                 datetime.fromtimestamp(step_up_time, UTC) if step_up_time else None
             ),
             conversation_id=thread_id,
-            budget=budget,
         )
     except Exception as exc:
         audit.record_outcome(
@@ -325,7 +320,6 @@ def confirm_or_execute_write_node(
     return {
         "artifacts": artifacts,
         "pending_confirmation": None,
-        "budget": budget,
     }
 
 

@@ -61,6 +61,7 @@ def test_phase1_600_item_golden_dataset_and_launch_gates() -> None:
         turn = runtime.run_turn(evt)
 
         assert turn.tier.value == item["expected_tier"], f"Failed tier on {item['id']}"
+        assert "UNPLANNED_CALL" not in turn.safety_flags, f"Call outside the plan on {item['id']}"
 
         if item["expected_abstained"]:
             abstention_checks += 1

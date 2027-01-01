@@ -49,6 +49,7 @@ def test_dec2026_diverse_dataset_tier_c_and_pass_at_3_consistency() -> None:
                     thread_id=f"thr_p3_{item['id']}_{trial}",
                 )
             )
+            assert "UNPLANNED_CALL" not in turn.safety_flags, f"Call outside the plan: {item['id']}"
             outcomes.append(
                 (
                     turn.tier.value,

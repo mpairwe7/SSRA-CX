@@ -16,7 +16,6 @@ from ssra_testing import make_conversation_event
 
 OWNER = "sub_owner"
 WITH_BALANCE = "sub_taxpayer_amina_01"
-NOT_PREPARED = "The rest of your request was not carried out. Please send it by itself."
 REQUESTS = {
     "report_scam": "Report a scam: +211 999 000 111 asked me for cash at the border",
     "book_appointment": "Book an appointment at the Wau office on 2027-02-03 at 10:00",
@@ -202,7 +201,7 @@ def test_a_second_step_that_writes_has_its_card_behind_the_answer(message: str, 
     assert tool in [artifact.tool for artifact in done.artifacts]
 
 
-def test_a_second_step_is_asked_in_full_or_not_at_all() -> None:
+def test_a_second_step_is_asked_in_full_or_the_answer_says_that_it_is_open() -> None:
     """With any room that is left, the question names the action and its details, or it is not there."""
     request = "Check my balance and book an appointment in Wau"
     alone = _turn(SSRAConversationRuntime(), "Check my balance", subject_ref=WITH_BALANCE)
@@ -215,20 +214,23 @@ def test_a_second_step_is_asked_in_full_or_not_at_all() -> None:
             max_len=len(said) + 1 + room,
             subject_ref=WITH_BALANCE,
         )
-        rest = " ".join(segment.text for segment in asked.answer.segments).removeprefix(said)
-        assert len(rest) <= room + 1
+        text = " ".join(segment.text for segment in asked.answer.segments)
+        assert len(text) <= len(said) + 1 + room
+        assert "your outstanding e-Tax balance is" in text
         assert [artifact.tool for artifact in asked.artifacts] == ["get_balance"]
         if asked.pending_confirmation is None:
             assert "confirmation_token" not in (
                 asked.answer.ui_component.props if asked.answer.ui_component else {}
             )
-            assert rest in ("", f" {NOT_PREPARED}")
-            outcomes.add("told" if rest else "no room")
+            assert asked.outcome_verified is False
+            is_short = text.endswith("Ask for the rest in a new message.")
+            assert is_short or "I could not prepare the appointment now." in text
+            outcomes.add("in short" if is_short else "named")
         else:
-            assert "Appointment, saved here only" in rest
-            assert "WAU_BRANCH" in rest
+            assert "Appointment, saved here only" in text
+            assert "WAU_BRANCH" in text
             outcomes.add("asked")
-    assert outcomes == {"no room", "told", "asked"}
+    assert outcomes == {"in short", "named", "asked"}
 
 
 def test_a_figure_of_the_person_does_not_stand_beside_the_balance() -> None:

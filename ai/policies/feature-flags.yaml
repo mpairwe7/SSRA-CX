@@ -33,7 +33,7 @@ flags:
     allowed_locales: ["en", "pga", "ar", "din", "nus", "bfa", "zne", "shk"]
 
   FF_HANDOFF_ENVELOPE_V2_AND_WARM_RETURN:
-    description: "Unified HandoffEnvelope v2 with AffectiveSnapshot trajectory, verified artifacts, and Officer-to-AI warm return"
+    description: "Unified HandoffEnvelope (version 3.0) with goals, AffectiveSnapshot trajectory, verified artifacts, and Officer-to-AI warm return"
     enabled: true
     rollout_pct: 100
     allowed_channels: ["web", "whatsapp", "sms", "ussd", "voice", "console"]

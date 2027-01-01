@@ -26,11 +26,7 @@ from ssra_runtime.nodes.language_state import (
     evaluate_language_state_transition,
     extract_preserved_statutory_tokens,
 )
-from ssra_runtime.nodes.planner import (
-    ActiveWorkflowCursor,
-    build_execution_plan,
-    detect_compound_self_service_steps,
-)
+from ssra_runtime.nodes.planner import ActiveWorkflowCursor, build_execution_plan
 from ssra_runtime.nodes.verifier import OutcomeVerificationResult, verify_plan_outcomes
 from ssra_runtime.schemas import PendingConfirmation, RuntimeTurnResponse, ToolArtifact
 
@@ -65,7 +61,6 @@ __all__ = [
     "build_execution_plan",
     "compute_affective_state",
     "create_runtime_app",
-    "detect_compound_self_service_steps",
     "evaluate_language_state_transition",
     "extract_preserved_statutory_tokens",
     "should_trigger_eq_escalation",

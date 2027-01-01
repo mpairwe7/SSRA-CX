@@ -47,6 +47,8 @@ class SSRAError(Exception):
         self.message = message
         self.status_code = status_code
         self.details = details or {}
+        # How far the plan of the turn got. It is for the audit log, so no answer shows it.
+        self.plan_trace: dict[str, Any] | None = None
 
     def to_problem_details(
         self, *, instance: str | None = None, trace_id: str | None = None

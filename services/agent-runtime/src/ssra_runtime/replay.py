@@ -39,6 +39,7 @@ class ReconstructedTurnRecord(BaseModel):
     abstained: bool
     safety_flags: list[str] = Field(default_factory=list)
     audit_event_hash: str
+    plan_trace: dict[str, Any] | None = None
 
 
 MAX_REPLAY_THREADS = 2048
@@ -75,6 +76,7 @@ class ConversationReplayStore:
         abstained: bool,
         safety_flags: list[str],
         audit_event_hash: str,
+        plan_trace: dict[str, Any] | None = None,
     ) -> ReconstructedTurnRecord:
         with self._lock:
             if thread_id not in self._by_thread and len(self._by_thread) >= MAX_REPLAY_THREADS:
@@ -106,6 +108,7 @@ class ConversationReplayStore:
                 abstained=abstained,
                 safety_flags=safety_flags,
                 audit_event_hash=audit_event_hash,
+                plan_trace=plan_trace,
             )
             history.append(rec)
             if len(history) > MAX_TURNS_PER_THREAD:

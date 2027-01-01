@@ -1,8 +1,7 @@
 """What a turn does with the text of the last helper of a stalled form, sent as a user message.
 
-The helper is a plain string with no action of its own. The runtime takes only the exact keywords
-AGENT, HUMAN and OFFICER as a request for a person, so neither wording of the helper raises a
-handoff ticket.
+The helper is a plain string with no action of its own. Its earlier text asked for a person, which is
+a handoff. The text of today asks how to contact SSRA, and that question has an answer.
 """
 
 from __future__ import annotations
@@ -12,8 +11,6 @@ from ssra_runtime import SSRAConversationRuntime
 from ssra_runtime.graphs.guided_journey import build_journey_stall_scaffolding
 from ssra_runtime.schemas import RuntimeTurnResponse
 from ssra_testing import make_conversation_event
-
-_EARLIER_LABEL = "Talk to an SSRA officer"
 
 
 def _turn(text: str) -> RuntimeTurnResponse:
@@ -32,15 +29,13 @@ def _label() -> str:
     return stall["helper_actions"][-1]
 
 
-def test_the_label_is_routed_like_the_earlier_one() -> None:
-    now, earlier = _turn(_label()), _turn(_EARLIER_LABEL)
-    assert _label() != _EARLIER_LABEL
-    assert (now.policy_decision, now.tier, _ticket(now)) == (
-        earlier.policy_decision,
-        earlier.tier,
-        _ticket(earlier),
-    )
+def test_only_the_earlier_label_asks_for_a_person() -> None:
+    now, earlier = _turn(_label()), _turn("Talk to an SSRA officer")
     assert (now.policy_decision, _ticket(now)) == ("ALLOW", None)
+    assert (earlier.policy_decision, _ticket(earlier)) == (
+        "HANDOFF",
+        ("USER_REQUEST", "DOMESTIC_TAX"),
+    )
 
 
 def test_the_label_gets_a_cited_answer_on_how_to_contact_ssra() -> None:

@@ -4,25 +4,46 @@ from __future__ import annotations
 
 from typing import Any
 
-from ssra_core import AuthLevel, IntentName, SSRAError
+from ssra_core import SSRAError
 
 from ssra_runtime.nodes.action_summary import NO_CONTACT_NAMED, describe_action
+from ssra_runtime.nodes.planner import call_planned_tools, planned_steps
 from ssra_runtime.nodes.understand import default_appointment_slot_id, words_for_the_card
-from ssra_runtime.nodes.verifier import verify_plan_outcomes
-from ssra_runtime.schemas import PendingConfirmation, ToolArtifact
+from ssra_runtime.plan import StepOutcome, outcome_of
+from ssra_runtime.schemas import PendingConfirmation
 from ssra_runtime.state import ConversationGraphState
 from ssra_runtime.tools import GovernedMcpGatewayClient
 
 
+def _write_arguments(tool: str, state: ConversationGraphState) -> dict[str, Any]:
+    slots = state.get("slots", {})
+    match tool:
+        case "official-channels.report_scam":
+            return {
+                "suspected_identifier": str(slots.get("suspected_identifier", NO_CONTACT_NAMED)),
+                "summary": str(slots.get("summary", "Suspected collector scam report")),
+            }
+        case "appointments.book_appointment":
+            return {
+                "office_code": str(slots.get("office_code", "JUBA_HQ")),
+                "slot_id": str(slots.get("slot_id") or default_appointment_slot_id()),
+            }
+        case "cases.create_case":
+            words = words_for_the_card(str(state.get("redacted_user_text", "")))
+            return {
+                "case_type": str(slots.get("case_type", "INQUIRY")),
+                "summary": str(slots.get("summary") or words),
+            }
+        case _:
+            raise ValueError(f"no arguments are known for {tool}")
+
+
 def _ask_to_confirm(
-    gateway: GovernedMcpGatewayClient,
-    state: ConversationGraphState,
-    *,
-    server: str,
-    tool: str,
-    arguments: dict[str, Any],
+    gateway: GovernedMcpGatewayClient, state: ConversationGraphState, planned_tool: str
 ) -> PendingConfirmation:
     """Prepare an action that runs only when this taxpayer confirms it in this conversation."""
+    server, tool = planned_tool.split(".", 1)
+    arguments = _write_arguments(planned_tool, state)
     confirmation = gateway.confirmation_manager.issue_token(
         conversation_id=state.get("thread_id", "thr_default"),
         tool_name=tool,
@@ -44,129 +65,19 @@ def execute_self_service_subgraph(
     state: ConversationGraphState,
     gateway: GovernedMcpGatewayClient,
 ) -> dict[str, Any]:
-    """Execute authenticated T1 read tools (including multi-step compound plans) or issue T2/T3 confirmation interrupts."""
-    intent = state.get("intent")
-    intent_name = intent.intent if intent else IntentName.GET_BALANCE
-    slots = state.get("slots", {})
-    auth_level = state.get("auth_level", AuthLevel.ANONYMOUS)
-    subject_ref = state.get("subject_ref")
-    budget = state.get("budget")
-    plan = state.get("plan")
-    artifacts: list[ToolArtifact] = list(state.get("artifacts", []))
-
-    # Microsoft agent-framework#8132: If resuming a pending confirmation with confirmation_token_in, preserve it for confirm_node
-    existing_pending = state.get("pending_confirmation")
-    if existing_pending is not None and state.get("confirmation_token_in"):
-        return {"pending_confirmation": existing_pending, "artifacts": artifacts, "budget": budget}
-
-    # Multi-step or single-step autonomous execution for T1 read steps
-    if intent_name in (
-        IntentName.GET_BALANCE,
-        IntentName.GET_FILING_STATUS,
-        IntentName.GET_TCC_STATUS,
-    ):
-        planned_steps = list(plan.steps) if plan is not None else []
-        t1_read_steps = [
-            s
-            for s in planned_steps
-            if s
-            in (
-                "ledger.get_balance",
-                "ledger.get_filing_status",
-                "tcc.get_tcc_status",
-                "customs.get_declaration_status",
-            )
-        ]
-        if not t1_read_steps:
-            default_map = {
-                IntentName.GET_BALANCE: "ledger.get_balance",
-                IntentName.GET_FILING_STATUS: (
-                    "customs.get_declaration_status"
-                    if slots.get("include_customs_declaration")
-                    else "ledger.get_filing_status"
-                ),
-                IntentName.GET_TCC_STATUS: "tcc.get_tcc_status",
-            }
-            t1_read_steps = [default_map[intent_name]]
-        failed_steps: list[str] = []
-        for idx, step in enumerate(t1_read_steps):
-            srv, tl = step.split(".", 1)
-            try:
-                art = gateway.invoke_tool(
-                    server_name=srv,
-                    tool_name=tl,
-                    arguments={},
-                    auth_level=auth_level,
-                    subject_ref=subject_ref,
-                    budget=budget,
-                )
-                artifacts.append(art)
-            except SSRAError:
-                if idx == 0:
-                    raise
-                failed_steps.append(step)
-        verification = verify_plan_outcomes(plan, artifacts, failed_steps=failed_steps)
-        staged_pending: PendingConfirmation | None = None
-        if "cases.create_case" in planned_steps:
-            case_args = {
-                "case_type": str(slots.get("case_type", "INQUIRY")),
-                "summary": words_for_the_card(str(state.get("redacted_user_text", ""))),
-            }
-            staged_pending = _ask_to_confirm(
-                gateway, state, server="cases", tool="create_case", arguments=case_args
-            )
-        elif "appointments.book_appointment" in planned_steps:
-            appt_args = {
-                "office_code": str(slots.get("office_code", "JUBA_HQ")),
-                "slot_id": str(slots.get("slot_id") or default_appointment_slot_id()),
-            }
-            staged_pending = _ask_to_confirm(
-                gateway,
-                state,
-                server="appointments",
-                tool="book_appointment",
-                arguments=appt_args,
-            )
-        result: dict[str, Any] = {
-            "artifacts": artifacts,
-            "budget": budget,
-            "outcome_verification": verification.model_dump(mode="json"),
-        }
-        if staged_pending is not None:
-            result["pending_confirmation"] = staged_pending
-        return result
-
-    if intent_name == IntentName.REPORT_SCAM:
-        args = {
-            "suspected_identifier": str(slots.get("suspected_identifier", NO_CONTACT_NAMED)),
-            "summary": str(slots.get("summary", "Suspected collector scam report")),
-        }
-        return {
-            "pending_confirmation": _ask_to_confirm(
-                gateway, state, server="official-channels", tool="report_scam", arguments=args
-            )
-        }
-
-    if intent_name == IntentName.BOOK_APPOINTMENT:
-        args = {
-            "office_code": str(slots.get("office_code", "JUBA_HQ")),
-            "slot_id": str(slots.get("slot_id") or default_appointment_slot_id()),
-        }
-        return {
-            "pending_confirmation": _ask_to_confirm(
-                gateway, state, server="appointments", tool="book_appointment", arguments=args
-            )
-        }
-
-    if intent_name == IntentName.CREATE_CASE:
-        args = {
-            "case_type": str(slots.get("case_type", "INQUIRY")),
-            "summary": str(slots.get("summary", "Taxpayer support case inquiry")),
-        }
-        return {
-            "pending_confirmation": _ask_to_confirm(
-                gateway, state, server="cases", tool="create_case", arguments=args
-            )
-        }
-
-    return {"artifacts": artifacts}
+    """Read the personal records that the plan names, and prepare its one action for a confirmation."""
+    if state.get("pending_confirmation") is not None and state.get("confirmation_token_in"):
+        return {}  # The person has confirmed it, and the confirm node runs it.
+    steps = planned_steps(state)
+    action = next((step.tool for step in steps if step.effect == "write"), None)
+    reads: dict[str, dict[str, Any]] = {step.tool: {} for step in steps if step.effect == "read"}
+    try:
+        artifacts = call_planned_tools(state, gateway, reads)
+    except SSRAError as error:
+        if action is None or outcome_of(error) is StepOutcome.NOT_ALLOWED:
+            raise
+        artifacts = []
+    result: dict[str, Any] = {"artifacts": [*state.get("artifacts", []), *artifacts]}
+    if action is not None:
+        result["pending_confirmation"] = _ask_to_confirm(gateway, state, action)
+    return result

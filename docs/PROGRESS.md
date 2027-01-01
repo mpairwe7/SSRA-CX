@@ -1,6 +1,6 @@
 # SSRA Assist — Delivery Progress Across Phases 0–4 (`docs/PROGRESS.md`)
 
-**Last Updated:** 2027-01-01
+**Last Updated:** 2027-01-02
 
 **Current Status:** Phases 0–4 contain reference implementations; Gates R0 and R1 are approved for non-production remediation. Production readiness remains blocked by provider, staff identity, analytics provenance, durable-state questions, artifact/model trust, and later phase gates. Local verification is separate from production approval.
 **Single Source of Truth:** [`docs/00-master-prompt.md`](./00-master-prompt.md)
@@ -14,6 +14,19 @@
 - **Left as it is:** The English original may still come before a translation, because the translations are shorter. The customs section in Juba Arabic, for example, has no rates. 32 questions in Arabic or Juba Arabic are answered in English for this reason (`OQ-008`, point 10).
 - **Not done:** No speaker has checked the two Arabic search words (`OQ-008`). They are never shown.
 - **Threat-model delta:** None. No text of a source changed.
+
+## 0.83 Every Request Gets an Answer or a Reason (2027-01-02)
+
+- **Requests (ADR-060; `services/agent-runtime/src/ssra_runtime/nodes/{goals,person_requests}.py`):** A message is cut into its requests by rules, without a model. A request for a person is understood in English, Arabic and Juba Arabic. [Results](./ai-governance/orchestration-evaluation.md): 30 of 30 requests for a person and 41 of 42 requests in messages with several, on messages that were not used for the rules.
+- **Plan (`plan.py`, `nodes/planner.py`, `graphs/parts.py`):** A plan that loses a request is not valid, and a call that it does not name stops the turn. Each request passes the policy gate on its own. One message prepares one write at most, and all parts share the limits of one turn.
+- **Answer (`nodes/open_goals.py`):** It names what was not done and why, also on SMS. "Verified" means that everything that was asked is done.
+- **Record (`plan_trace.py`, `graphs/handoff.py`):** The audit event holds the plan, how each step ended and what stayed open, without a word of the person. The officer's envelope (3.0) lists the open goals.
+- **Limits (`tax-facts.list_tax_facts` with `keys`):** An answer about excise rates needs 2 calls, where it needed 16 of 16 before.
+- **Found by an independent review before the merge, and fixed:** Eleven cases, each with a test now. Among them: a request for a waiver beside a question in one sentence was dropped, a victim of fraud who asked for the money back lost the scam warning, words sent together with a confirmation were ignored, a seventh request was cut in silence, and a 160-character SMS did not say that something was left out.
+- **Found by CodeRabbit, and fixed (13 points):** Each was reproduced first, and the ones in the code have a test. The card for a second appointment showed the office of the second request. An answer that had been shortened counted as complete. A card could come without the text that explains it. A question took a detail from the question beside it. "No need to speak to an officer" counted as a request for one. With `FF_AUTONOMOUS_GOAL_PLANNER` off, the answer did not say that more had been asked. "Next step. What is the PAYE deadline?" lost the next step of the guide.
+- **Checked against `main`:** 2,910 turns of the evaluation sets ran through both versions. 20 differ (10 messages, each signed in and not), and each was read: requests for a call back, two reports of a scam, and everyday questions that now get a closer source or a stated limit.
+- **Not done:** Nobody who speaks Arabic or Juba Arabic has reviewed the new wordings (`OQ-008`). Conversations still live in the memory of one process (`OQ-015`).
+- **Threat-model delta:** New row for the plan of a turn. No dependency was added, and no risk tier changed.
 
 ## 0.82 Questions About Attached Files (2027-01-01)
 
