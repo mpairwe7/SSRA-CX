@@ -490,7 +490,7 @@ def test_an_early_end_of_our_own_is_no_fault_of_the_gateway(
         return client.invoke_tool(**SEARCH, budget=budget, call=PlannedCall.alone())
 
     for _ in range(5):
-        with pytest.raises(SSRAError, match="transport error|time of this turn is over"):
+        with pytest.raises(SSRAError, match=r"transport error|time of this turn is over"):
             search(0.1)
     assert search(13.0)
 

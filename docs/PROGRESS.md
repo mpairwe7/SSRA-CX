@@ -26,9 +26,21 @@
 - **Record (`plan_trace.py`, `graphs/handoff.py`):** The audit event holds the plan, how each step ended and what stayed open, without a word of the person. The officer's envelope (3.0) lists the open goals.
 - **Limits (`tax-facts.list_tax_facts` with `keys`):** An answer about excise rates needs 2 calls, where it needed 16 of 16 before.
 - **Found by an independent review before the merge, and fixed:** Eleven cases, each with a test now. Among them: a request for a waiver beside a question in one sentence was dropped, a victim of fraud who asked for the money back lost the scam warning, words sent together with a confirmation were ignored, a seventh request was cut in silence, and a 160-character SMS did not say that something was left out.
+- **Found by CodeRabbit, and fixed (11 points):** Each was reproduced first, and the ones in the code have a test. The card for a second appointment showed the office of the second request. An answer that had been shortened counted as complete. A card could come without the text that explains it. A question took a detail from the question beside it. "No need to speak to an officer" counted as a request for one. With `FF_AUTONOMOUS_GOAL_PLANNER` off, the answer did not say that more had been asked.
 - **Checked against `main`:** 2,910 turns of the evaluation sets ran through both versions. 20 differ (10 messages, each signed in and not), and each was read: requests for a call back, two reports of a scam, and everyday questions that now get a closer source or a stated limit.
 - **Not done:** Nobody who speaks Arabic or Juba Arabic has reviewed the new wordings (`OQ-008`). Conversations still live in the memory of one process (`OQ-015`).
 - **Threat-model delta:** New row for the plan of a turn. No dependency was added, and no risk tier changed.
+
+## 0.82 Questions About Attached Files (2027-01-01)
+
+- **Chat (ADR-061; `apps/web/server.js`):** A visitor attaches up to three files, asks, asks again and compares, as in other chat products. "From your file" shows printed rows with their page and each doubt, "From SSRA" the answer of the assistant. A suggested question never goes to a file.
+- **Rules (`libs/ssra_documents`, `POST /v1/documents/ask`):** Words are compared, and no language model takes part. So the assistant finds and quotes, and does not explain or translate a paper. A demand for cash is always said first.
+- **Nothing is kept (`libs/ssra_security/src/ssra_security/sealing.py`):** The page holds the text of a file in a sealed form that only the process that read it can open, for 60 minutes. Nothing of a file enters a log, a metric or the stored chats, and nothing enters a turn by itself. Only a visitor who presses "Ask SSRA about this account" sends that one number as their own message.
+- **Measured ([results](./ai-governance/document-reading-evaluation.md#questions-about-a-file)):** 76 of 84 test questions were answered fully right. One author wrote rules, papers and questions, so real ones will do worse.
+- **Found while trying it, and fixed:** "Should I pay?" about a letter that demands cash got no warning. "Which dates are in this file?" missed a date without the word "date". On a phone the page showed the end of a long answer and not its beginning, also for answers without a file.
+- **Found by an independent review, and fixed (15 points):** An account or a phone number without its usual label got no warning. "Did SSRA send this?" got the words of the letter as an answer. A new file alone answered "when is PAYE due?". A question that was sent too early went out without its file. Missing pages were named only once. An answer could show up in another conversation. An account number stayed in the stored title. One visitor could take all places for questions.
+- **Not done:** No speaker has checked the new Arabic and Juba Arabic texts and words (`OQ-008`). No real papers were used (`OQ-029`). On a phone with a slow network it was not tried. An explanation of a paper by a language model needs a decision of the product owner (ADR-058).
+- **Threat-model delta:** New row for questions about files, and SEC-16 names the sealed text. No dependency was added, no limit of a server was raised, and no risk tier changed.
 
 ## 0.81 Documents in the R&D Demo & Switches on the Dashboard (2027-01-01)
 

@@ -58,6 +58,7 @@ def _names(text: str, locale: LocaleCode = LocaleCode.EN) -> list[str]:
         "I wish to escalate this to a supervisor",
         "escalate this, please",
         "أحتاج مساعدة من موظف",
+        "No, connect me to an officer",
     ],
 )
 def test_a_request_for_a_person_is_recognised(text: str) -> None:
@@ -70,6 +71,8 @@ def test_a_request_for_a_person_is_recognised(text: str) -> None:
         "I do not want to talk to an officer",
         "Please don't connect me to an officer",
         "There is no need to call me back",
+        "No need to speak to an officer",
+        'What does "connect me to an officer" mean?',
         "How to contact SSRA",
         "Where is your office?",
         "What are the phone numbers of SSRA?",

@@ -200,6 +200,12 @@ class PlanRun:
             if step.step_id not in self._outcomes:
                 self.finish(step, outcome)
 
+    def withdraw(self, goal_id: str) -> None:
+        """Nobody can agree to the action of this goal, because its card is not in the answer."""
+        for step in self.plan.steps_of(goal_id):
+            if self._outcomes.get(step.step_id) is StepOutcome.AWAITS_PERSON:
+                self._outcomes[step.step_id] = StepOutcome.NOT_RUN
+
     def found_no_evidence(self, goal_id: str) -> None:
         """The steps ran, and the answer still had to abstain."""
         self._without_evidence.add(goal_id)

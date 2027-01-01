@@ -128,6 +128,7 @@ const KNOWN_WEB_API_METHODS = Object.freeze({
   "/api/voice/receptionist/turn": "POST",
   "/api/documents/capability": "GET, HEAD",
   "/api/documents/check": "POST",
+  "/api/documents/ask": "POST",
   "/api/admin/document-switches": "GET, HEAD, POST",
   "/api/auth/backchannel-logout": "POST",
 });
@@ -838,10 +839,15 @@ function renderPwaShellHtml(locale, nonce, { attachmentsOn = true } = {}) {
     .scroll-to-latest { position: absolute; bottom: 0.55rem; inset-inline: 0; margin-inline: auto; width: fit-content; min-height: 36px; padding: 0.3rem 0.85rem; border-radius: 999px; background: var(--bg-1); border: 1px solid var(--border-2); color: var(--text-0); font: inherit; font-size: 0.78rem; font-weight: 600; box-shadow: var(--shadow-lg); cursor: pointer; display: inline-flex; align-items: center; gap: 0.35rem; z-index: 8; }
     @media (pointer: coarse) { .scroll-to-latest { min-height: 44px; padding: 0.45rem 0.95rem; } }
     .scroll-to-latest:hover { background: var(--surface-2); }
-    .message-row { display: flex; flex-direction: column; gap: 0.35rem; animation: fadeIn 0.22s var(--cv2-spring) both; content-visibility: auto; contain-intrinsic-size: auto 160px; }
+    /* Without "flex-shrink: 0" a message outside the view gets the height 0, and the answer in view moves up. */
+    .message-row { display: flex; flex-direction: column; gap: 0.35rem; animation: fadeIn 0.22s var(--cv2-spring) both; flex-shrink: 0; content-visibility: auto; contain-intrinsic-size: auto 160px; }
+    /* The newest turn always has its real height, which decides whether the view starts at its top or its end. */
+    .message-row:last-child { content-visibility: visible; }
     @keyframes fadeIn { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: translateY(0); } }
     .message-row-user { align-items: flex-end; }
     .msg-spoken-tag { margin: 0 0 0.15rem; display: inline-flex; align-items: center; gap: 0.3rem; font-size: 0.75rem; font-weight: 600; color: var(--text-2); }
+    .msg-files { margin: 0; padding: 0; list-style: none; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 0.35rem; max-width: min(78%, 640px); }
+    .msg-files li { display: inline-flex; align-items: center; gap: 0.35rem; min-width: 0; padding: 0.3rem 0.6rem; border-radius: 10px; background: var(--surface-1); border: 1px solid var(--border-1); font-size: 0.8rem; color: var(--text-0); overflow-wrap: anywhere; }
     .message-row-assistant { display: grid; grid-template-columns: 32px minmax(0, 1fr); gap: 12px; align-items: flex-start; }
     .avatar.assistant {
       width: 32px; height: 32px; border-radius: 8px; background: var(--grad-primary);
@@ -956,6 +962,7 @@ function renderPwaShellHtml(locale, nonce, { attachmentsOn = true } = {}) {
     .attachment-act-btn { min-width: 28px; min-height: 28px; padding: 0 0.3rem; border-radius: 6px; border: 1px solid var(--border-1); background: var(--surface-2); color: var(--text-0); cursor: pointer; display: inline-flex; align-items: center; justify-content: center; }
     @media (pointer: coarse) { .attachment-act-btn { min-width: 44px; min-height: 44px; } }
     @media (pointer: coarse), (max-width: 480px) {
+      .composer-attachments { max-height: 25dvh; overflow-y: auto; }
       .attachment-chip { display: flex; flex-wrap: wrap; width: 100%; }
       .attachment-name { flex: 1 1 calc(100% - 2rem); max-width: none; white-space: normal; overflow-wrap: anywhere; }
       .attachment-meta { flex: 1 1 5rem; min-width: 0; white-space: normal; }
@@ -987,6 +994,16 @@ function renderPwaShellHtml(locale, nonce, { attachmentsOn = true } = {}) {
     .doc-read-values li { display: flex; flex-direction: column; gap: 0.15rem; padding: 0.5rem 0.65rem; border-radius: 8px; border: 1px solid var(--border-1); background: var(--surface-2); overflow-wrap: anywhere; }
     .doc-read-value { font-size: 1rem; font-weight: 600; color: var(--text-0); }
     .doc-read-verdict { font-weight: 600; color: var(--text-0); }
+    /* An answer from attached files (ADR-061). The answer of SSRA stands under a line of its own. */
+    .file-answer { display: flex; flex-direction: column; gap: 0.55rem; font-size: 0.88rem; line-height: 1.5; overflow-wrap: anywhere; }
+    .file-answer > * { margin: 0; }
+    .file-answer h2, .from-ssra { font-size: 1rem; font-weight: 600; line-height: 1.4; }
+    .file-answer h3 { font-size: 0.92rem; }
+    .file-alarm { padding: 0.5rem 0.65rem; border: 1px solid var(--warning); border-radius: 8px; font-weight: 600; color: var(--warning); }
+    .from-ssra { margin: 0.95rem 0 0.35rem; padding-top: 0.85rem; border-top: 1px solid var(--border-1); }
+    .file-answer + .turn-meta-bar, [data-file-answer] + .turn-meta-bar, [data-file-answer] + .lds { margin-top: 0.75rem; }
+    .next-questions { display: flex; flex-wrap: wrap; gap: 0.45rem; margin-top: 0.75rem; }
+    .next-questions .turn-act-btn { color: var(--text-0); font-size: 0.8rem; text-align: start; }
     .camera-video { width: 100%; max-height: 280px; border-radius: 10px; background: #000; object-fit: cover; }
     .voicemode-circle-btn, .send-circle-btn { width: 40px; height: 40px; min-width: 40px; min-height: 40px; padding: 0; border-radius: 50%; background: var(--grad-primary); border: 1px solid rgba(46, 204, 113, 0.48); color: var(--on-primary); cursor: pointer; display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; }
     .voicemode-circle-btn:not(.is-active):hover:not(:disabled), .send-circle-btn:hover:not(:disabled) { background: var(--grad-primary); filter: brightness(1.08); }
@@ -1887,7 +1904,7 @@ function renderPwaShellHtml(locale, nonce, { attachmentsOn = true } = {}) {
             title: "Document reading",
             button: "Read this document",
             cancel: "Cancel",
-            offer: "If you press the button, this file is sent to the SSRA Assist service. Until then it stays on this device.",
+            offer: "If you press the button or send a question, this file is sent to the SSRA Assist service. Until then it stays on this device.",
             scanned: "The service checks it for malware first.",
             unscanned: "The service does NOT check it for malware.",
             limits: "The service reads at most {pages} pages.",
@@ -1907,13 +1924,78 @@ function renderPwaShellHtml(locale, nonce, { attachmentsOn = true } = {}) {
             check: "Check this against the paper",
             review: "Must be checked by a person",
             probably: "Probably:",
-            doNotPay: "Do not pay into an account because a paper names it. Ask in the chat how to check the official payment channels of SSRA.",
             notSent: "The file was not sent to the SSRA Assist service. It was not read and not checked for malware.",
             sentNoResult: "Sending the file to the SSRA Assist service was started, but no result came back.",
             maybeRead: "The service may have read the file.",
             attachmentsOff: "Files and photos cannot be added at the moment. Type your question instead.",
-            attachNote: "Attached files stay on this device. One is sent to the SSRA Assist service only if you open it here and press “Read this document”. Do not attach confidential taxpayer records in public chat.",
+            attachNote: "When you send your question, each attached file is sent to the SSRA Assist service to be read. It is not kept.",
+            noSecrets: "Do not attach confidential taxpayer records in public chat.",
             noFigures: "SSRA Assist does not compare tax figures in a document and does not calculate tax from them (OQ-017).",
+            chat: {
+              // The core API has to know the words of these questions: libs/ssra_documents, asking.py and words.py.
+              overviewQuestion: "What is in this file?",
+              amountsQuestion: "Which amounts are in this file?",
+              datesQuestion: "Which dates are in this file?",
+              askAccount: "Ask SSRA whether this account is official",
+              cashQuestion: "Does SSRA accept tax in cash?",
+              nothingFromSsra: "SSRA Assist has no approved answer to this question. To ask SSRA yourself, use https://etax.nra.gov.ss/.",
+              accountQuestion: "Verify account {account}. Is it an official SSRA account for tax payment?",
+              next: "Next questions",
+              reading: "Reading {name}…",
+              waiting: "Only a few files can be read at a time. This page tries again in {seconds} seconds.",
+              waitingOne: "Only a few files can be read at a time. This page tries again in 1 second.",
+              looking: "Looking in your file…",
+              isReading: "Reading…",
+              readOnePage: "Read, 1 page",
+              readPages: "Read, {pages} pages",
+              notRead: "Not read",
+              cannotBeRead: "Cannot be read",
+              stillAsked: "Your next questions are asked of each attached file too. Remove a file to ask without it.",
+              files: "Attached files",
+              oneFile: "1 file, not kept",
+              manyFiles: "{count} files, not kept",
+              fromFile: "From your file",
+              fromSsra: "From SSRA",
+              looksLike: "It looks like {document}, because it says:",
+              canAsk: "You can ask what is in the file, or which amounts or dates it names. Try other words too.",
+              canCheck: "Before you pay or sign anything, check with SSRA what the paper says.",
+              more: "The file has more that fits your question. Ask about one part of it.",
+              onlyShows: "SSRA Assist shows what is printed in a file. It cannot explain or translate it.",
+              notChecked: "SSRA has not checked this file. These are the words of the file, not of SSRA.",
+              noText: "Questions about this file cannot be answered, because its text is not clear or too long. Try a clear photo of one page.",
+              notAnswered: "Your question was not answered.",
+              notKept: "An answer from your file was shown here. It was not kept. Attach the file again to ask more about it.",
+              isInChat: "The answer from your file is in the chat.",
+              withoutFile: "SSRA Assist answered your question without this file.",
+              inOtherChat: "An answer arrived in another conversation.",
+            },
+            kinds: {
+              overview: "Printed in the file, among other things:",
+              found: "The file says:",
+              compared: "Compare these lines:",
+              genuine: "Nobody can tell from the picture of a paper whether it is genuine.",
+              not_found: "The file does not seem to say this.",
+              other: "The file says:",
+            },
+            documents: {
+              receipt: "a receipt",
+              invoice: "an invoice",
+              assessment_notice: "a tax assessment notice",
+              payment_slip: "a payment slip",
+              tax_return: "a tax return",
+              certificate: "a certificate",
+              customs_declaration: "a customs declaration",
+              bank_statement: "a bank statement",
+              payslip: "a payslip",
+              contract: "a contract",
+              letter: "a letter",
+            },
+            warnings: {
+              do_not_pay: "Do not pay into an account because a paper names it. Ask in the chat how to check the official payment channels of SSRA.",
+              asks_for_cash: "The file asks for cash. Before you give money to anyone, ask in the chat how tax is paid.",
+              names_a_phone: "The file names a phone number. Do not trust it only because the paper names it. Ask in the chat for the official contact of SSRA.",
+              other: "Check with SSRA before you act on what this file says.",
+            },
             legibility: {
               legible: "The text is clear enough to read.",
               partly_legible: "Only part of the text is clear enough to read.",
@@ -1968,6 +2050,7 @@ function renderPwaShellHtml(locale, nonce, { attachmentsOn = true } = {}) {
               busy: "Too many documents are being read at the moment.",
               scan_unavailable: "The malware scan is not working at the moment, so nothing was read. Try again later.",
               daily_limit_reached: "No more pages can be read today. Try again tomorrow, or type your question in the chat.",
+              sealed_text_unknown: "This file has to be read again before it can answer. Send your question once more.",
               reading_unavailable: "Documents cannot be read at the moment. Try again later, or type your question in the chat.",
               offline: "The connection was lost before a result came back. Check your connection and try again.",
               stopped: "You stopped the reading, so there is no result.",
@@ -2023,7 +2106,7 @@ function renderPwaShellHtml(locale, nonce, { attachmentsOn = true } = {}) {
             title: "Gira'a ta waraga",
             button: "Agra waraga de",
             cancel: "Wagif",
-            offer: "Kan inta dus zirar de, malaf de bi rasil le khidma ta SSRA Assist. Gabli kida huwa bi kun fi jihaz de bes.",
+            offer: "Kan inta dus zirar de aw rasil su'al, malaf de bi rasil le khidma ta SSRA Assist. Gabli kida huwa bi kun fi jihaz de bes.",
             scanned: "Khidma de bi fatish virus awal.",
             unscanned: "Khidma de MA bi fatish virus.",
             limits: "Khidma de bi agra {pages} safhat bes, ma aktar.",
@@ -2043,13 +2126,77 @@ function renderPwaShellHtml(locale, nonce, { attachmentsOn = true } = {}) {
             check: "Garin de ma waraga",
             review: "Lazim zol yashuf de",
             probably: "Yimkin:",
-            doNotPay: "Ma dafa fi hisab ashan waraga bes katibu. As’al fi wanasa keif tashuf mahal rasmi ta dafa le SSRA.",
             notSent: "Malaf de ma rasil le khidma ta SSRA Assist. Ma gara wa ma fatish virus.",
             sentNoResult: "Bada rasil malaf le khidma ta SSRA Assist, lakin natija ma ja.",
             maybeRead: "Yimkin khidma gara malaf.",
             attachmentsOff: "Hassa ma mumkin khutu malafat wala suwar. Aktib su'al taki.",
-            attachNote: "Malafat al-inta khutu bi kun fi jihaz de bes. Malaf bi rasil le khidma ta SSRA Assist bes kan inta aftah hina wa dus “Agra waraga de”. Ma khutu sijillat sirri ta dariba fi wanasa al-amm.",
+            attachNote: "Lamma inta rasil su'al taki, kulu malaf al-inta khutu bi rasil le khidma ta SSRA Assist ashan gira'a. Malaf ma bi hafiz.",
+            noSecrets: "Ma khutu sijillat sirri ta dariba fi wanasa al-amm.",
             noFigures: "SSRA Assist ma bi garin nimar ta dariba fi waraga, wa ma bi ahsib dariba minnu (OQ-017).",
+            chat: {
+              overviewQuestion: "Shunu maktub fi waraga de?",
+              amountsQuestion: "Kam gurush maktub fi waraga de?",
+              datesQuestion: "Tarikh shunu maktub fi waraga de?",
+              askAccount: "As'al SSRA kan hisab de rasmi",
+              cashQuestion: "SSRA bi shilu gurush cash?",
+              nothingFromSsra: "SSRA Assist ma indu ijaba rasmi le su'al de. Kan inta dayir as'al SSRA be nafsak, amshi fi https://etax.nra.gov.ss/.",
+              accountQuestion: "Verify account {account}. De hisab rasmi ta SSRA ashan dafa dariba?",
+              next: "As'ila tani",
+              reading: "Bi agra {name}…",
+              waiting: "Mumkin agra warag shwaya bas fi wakit wahid. Safha de bi jarib tani ba'd {seconds} sawani.",
+              waitingOne: "Mumkin agra warag shwaya bas fi wakit wahid. Safha de bi jarib tani ba'd shwaya.",
+              looking: "Bi fatish fi malaf taki…",
+              isReading: "Bi agra…",
+              readOnePage: "Gara, safha 1",
+              readPages: "Gara, {pages} safhat",
+              notRead: "Ma gara",
+              cannotBeRead: "Ma mumkin agra",
+              stillAsked: "As'ila taki al-jaya bi as'al kulu malaf al-inta khutu kaman. Shil malaf kan inta dayir as'al bidun malaf.",
+              files: "Malafat",
+              oneFile: "Malaf 1, ma hafiz",
+              manyFiles: "{count} malafat, ma hafiz",
+              fromFile: "Min malaf taki",
+              fromSsra: "Min SSRA",
+              looksLike: "Yimkin de {document}, ashan fi maktub:",
+              canAsk: "Inta bi agdar as'al shunu fi malaf, aw kam gurush wa tarikh maktub fi. Jarrib kalimat tani kaman.",
+              canCheck: "Gabli inta dafa aw waggi ayi haja, as'al SSRA an kalam ta waraga de.",
+              more: "Fi malaf de fi haja ziyada le su'al taki. As'al an hita wahid minnu.",
+              onlyShows: "SSRA Assist bi warri bes al-maktub fi malaf. Huwo ma bi agdar sharah wala tarjim.",
+              notChecked: "SSRA lissa ma fatish malaf de. De kalam ta malaf, ma kalam ta SSRA.",
+              noText: "Ma mumkin jawib as'ila an malaf de, ashan kitaba ma wadih aw tawil shadid. Jarrib sura wadih ta safha wahid.",
+              notAnswered: "Su'al taki ma ligo ijaba.",
+              notKept: "Hina kan fi ijaba min malaf taki. Ijaba de ma hafiz. Khutu malaf tani kan inta dayir as'al ziyada.",
+              isInChat: "Ijaba min malaf taki fi wanasa.",
+              withoutFile: "SSRA Assist jawab su'al taki bidun malaf de.",
+              inOtherChat: "Ijaba ja fi wanasa tani.",
+            },
+            kinds: {
+              overview: "Maktub fi malaf de, ma haja tani:",
+              found: "Malaf bi gul:",
+              compared: "Garin kitaba de:",
+              genuine: "Ma fi zol bi agdar arif min sura ta waraga kan waraga de hagigi.",
+              not_found: "Zey malaf de ma bi gul haja de.",
+              other: "Malaf bi gul:",
+            },
+            documents: {
+              receipt: "isal",
+              invoice: "fatura",
+              assessment_notice: "jawab ta rabit ta dariba",
+              payment_slip: "waraga ta dafa",
+              tax_return: "iqrar ta dariba",
+              certificate: "shahada",
+              customs_declaration: "bayan ta jamarik",
+              bank_statement: "kashf hisab ta bank",
+              payslip: "waraga ta mahiya",
+              contract: "agid",
+              letter: "jawab",
+            },
+            warnings: {
+              do_not_pay: "Ma dafa fi hisab ashan waraga bes katibu. As’al fi wanasa keif tashuf mahal rasmi ta dafa le SSRA.",
+              asks_for_cash: "Malaf de dayir cash. Gabli inta adi gurush le ayi zol, as'al fi wanasa keif dafa dariba.",
+              names_a_phone: "Fi nimra ta telefon fi malaf de. Ma sadig nimra de ashan waraga bes katibu. As'al fi wanasa an nimra rasmi ta SSRA.",
+              other: "As'al SSRA gabli ma taamil haja be kalam ta malaf de.",
+            },
             legibility: {
               legible: "Kitaba wadih kifaya ashan gira'a.",
               partly_legible: "Hita bes min kitaba wadih kifaya ashan gira'a.",
@@ -2104,6 +2251,7 @@ function renderPwaShellHtml(locale, nonce, { attachmentsOn = true } = {}) {
               busy: "Hassa fi warag ketir fi gira'a.",
               scan_unavailable: "Taftish ta virus ma shagal hassa, ashan kida ma gara haja. Jarrib ba'den.",
               daily_limit_reached: "Al-yom ma mumkin agra safhat tani. Jarrib bukra, aw aktib su'al taki fi wanasa.",
+              sealed_text_unknown: "Lazim agra malaf de tani gabli ijaba. Rasil su'al taki marra tani.",
               reading_unavailable: "Hassa ma mumkin agra warag. Jarrib ba'den, aw aktib su'al taki fi wanasa.",
               offline: "Shabaka gata gabli natija ja. Shuf shabaka wa jarrib tani.",
               stopped: "Inta wagif gira'a, ashan kida natija mafi.",
@@ -2159,7 +2307,7 @@ function renderPwaShellHtml(locale, nonce, { attachmentsOn = true } = {}) {
             title: "قراءة المستند",
             button: "اقرأ هذا المستند",
             cancel: "إلغاء",
-            offer: "إذا ضغطت على الزر يُرسَل هذا الملف إلى خدمة SSRA Assist. وحتى ذلك الحين يبقى على هذا الجهاز.",
+            offer: "إذا ضغطت على الزر أو أرسلت سؤالاً يُرسَل هذا الملف إلى خدمة SSRA Assist. وحتى ذلك الحين يبقى على هذا الجهاز.",
             scanned: "تفحصه الخدمة أولاً بحثاً عن البرامج الضارة.",
             unscanned: "تنبيه: لا تفحص الخدمة الملف بحثاً عن البرامج الضارة.",
             limits: "أقصى عدد للصفحات التي تقرؤها الخدمة: {pages}.",
@@ -2179,13 +2327,77 @@ function renderPwaShellHtml(locale, nonce, { attachmentsOn = true } = {}) {
             check: "قارن هذه القيمة بالورقة",
             review: "يجب أن يراجعها شخص",
             probably: "على الأرجح:",
-            doNotPay: "لا تدفع إلى حساب لمجرد أن ورقة تذكره. اسأل في المحادثة كيف تتحقق من قنوات الدفع الرسمية لهيئة الإيرادات (SSRA).",
             notSent: "لم يُرسَل الملف إلى خدمة SSRA Assist، ولم يُقرأ ولم يُفحص بحثاً عن البرامج الضارة.",
             sentNoResult: "بدأ إرسال الملف إلى خدمة SSRA Assist، لكن لم تصل أي نتيجة.",
             maybeRead: "وربما قرأت الخدمة الملف.",
             attachmentsOff: "لا يمكن إضافة الملفات والصور حالياً. اكتب سؤالك بدلاً من ذلك.",
-            attachNote: "تبقى الملفات المرفقة على هذا الجهاز. ولا يُرسَل ملف إلى خدمة SSRA Assist إلا إذا فتحته هنا وضغطت على «اقرأ هذا المستند». لا ترفق سجلات ضريبية سرية في المحادثة العامة.",
+            attachNote: "عندما ترسل سؤالك يُرسَل كل ملف مرفق إلى خدمة SSRA Assist لقراءته. ولا يُحتفظ به.",
+            noSecrets: "لا ترفق سجلات ضريبية سرية في المحادثة العامة.",
             noFigures: "لا يقارن SSRA Assist الأرقام الضريبية في المستند ولا يحسب الضريبة منها (OQ-017).",
+            chat: {
+              overviewQuestion: "ماذا يوجد في هذا الملف؟",
+              amountsQuestion: "ما المبالغ المكتوبة في هذا الملف؟",
+              datesQuestion: "ما التواريخ المكتوبة في هذا الملف؟",
+              askAccount: "اسأل SSRA هل هذا الحساب رسمي",
+              cashQuestion: "هل تقبل SSRA دفع الضريبة نقداً (cash)؟",
+              nothingFromSsra: "ليس لدى SSRA Assist إجابة معتمدة عن هذا السؤال. لتسأل SSRA بنفسك، استخدم https://etax.nra.gov.ss/.",
+              accountQuestion: "تحقق من الحساب (verify account) {account}. هل هو حساب رسمي لهيئة الإيرادات (SSRA) لدفع الضرائب؟",
+              next: "أسئلة تالية",
+              reading: "تجري قراءة {name}…",
+              waiting: "لا يمكن قراءة سوى ملفات قليلة في وقت واحد. ستحاول هذه الصفحة مرة أخرى (المدة بالثواني: {seconds}).",
+              waitingOne: "لا يمكن قراءة سوى ملفات قليلة في وقت واحد. ستحاول هذه الصفحة مرة أخرى بعد ثانية.",
+              looking: "يجري البحث في ملفك…",
+              isReading: "تجري القراءة…",
+              readOnePage: "تمت القراءة، صفحة واحدة",
+              readPages: "تمت القراءة، عدد الصفحات: {pages}",
+              notRead: "لم يُقرأ",
+              cannotBeRead: "لا يمكن قراءته",
+              stillAsked: "تُطرح أسئلتك التالية على كل ملف مرفق أيضاً. أزل الملف لتسأل من دونه.",
+              files: "الملفات المرفقة",
+              oneFile: "ملف واحد، لم يُحفظ",
+              manyFiles: "عدد الملفات: {count}، لم تُحفظ",
+              fromFile: "من ملفك",
+              fromSsra: "من SSRA",
+              looksLike: "يبدو أنه {document}، لأن فيه:",
+              canAsk: "يمكنك أن تسأل عما في الملف، أو عن المبالغ أو التواريخ المذكورة فيه. وجرّب كلمات أخرى أيضاً.",
+              canCheck: "قبل أن تدفع أو توقّع أي شيء، تحقق لدى SSRA مما تقوله الورقة.",
+              more: "في الملف المزيد مما يناسب سؤالك. اسأل عن جزء واحد منه.",
+              onlyShows: "يعرض SSRA Assist ما هو مكتوب في الملف فقط، ولا يستطيع شرحه أو ترجمته.",
+              notChecked: "لم تتحقق SSRA من هذا الملف. هذا كلام الملف وليس كلام SSRA.",
+              noText: "لا يمكن الإجابة عن أسئلة حول هذا الملف، لأن نصه غير واضح أو طويل جداً. جرّب صورة واضحة لصفحة واحدة.",
+              notAnswered: "لم تتم الإجابة عن سؤالك.",
+              notKept: "ظهرت هنا إجابة من ملفك ولم تُحفظ. أرفق الملف مرة أخرى لتسأل المزيد عنه.",
+              isInChat: "الإجابة من ملفك موجودة في المحادثة.",
+              withoutFile: "أجاب SSRA Assist عن سؤالك دون هذا الملف.",
+              inOtherChat: "وصلت إجابة في محادثة أخرى.",
+            },
+            kinds: {
+              overview: "مكتوب في الملف، من بين أمور أخرى:",
+              found: "يقول الملف:",
+              compared: "قارن بين هذه السطور:",
+              genuine: "لا يستطيع أحد أن يعرف من صورة ورقة هل هي أصلية.",
+              not_found: "يبدو أن الملف لا يذكر ذلك.",
+              other: "يقول الملف:",
+            },
+            documents: {
+              receipt: "إيصال",
+              invoice: "فاتورة",
+              assessment_notice: "إشعار ربط ضريبي",
+              payment_slip: "قسيمة دفع",
+              tax_return: "إقرار ضريبي",
+              certificate: "شهادة",
+              customs_declaration: "بيان جمركي",
+              bank_statement: "كشف حساب بنكي",
+              payslip: "قسيمة راتب",
+              contract: "عقد",
+              letter: "خطاب",
+            },
+            warnings: {
+              do_not_pay: "لا تدفع إلى حساب لمجرد أن ورقة تذكره. اسأل في المحادثة كيف تتحقق من قنوات الدفع الرسمية لهيئة الإيرادات (SSRA).",
+              asks_for_cash: "يطلب الملف الدفع نقداً. قبل أن تعطي مالاً لأي شخص، اسأل في المحادثة كيف تُدفع الضريبة.",
+              names_a_phone: "يذكر الملف رقم هاتف. لا تثق به لمجرد أن الورقة تذكره. اسأل في المحادثة عن وسائل الاتصال الرسمية لهيئة الإيرادات (SSRA).",
+              other: "تحقق لدى SSRA قبل أن تتصرف بناءً على ما يقوله هذا الملف.",
+            },
             legibility: {
               legible: "النص واضح بما يكفي للقراءة.",
               partly_legible: "جزء فقط من النص واضح بما يكفي للقراءة.",
@@ -2240,6 +2452,7 @@ function renderPwaShellHtml(locale, nonce, { attachmentsOn = true } = {}) {
               busy: "تُقرأ مستندات كثيرة في هذه اللحظة.",
               scan_unavailable: "فحص البرامج الضارة لا يعمل حالياً، لذلك لم يُقرأ شيء. حاول لاحقاً.",
               daily_limit_reached: "لا يمكن قراءة مزيد من الصفحات اليوم. حاول غداً، أو اكتب سؤالك في المحادثة.",
+              sealed_text_unknown: "يجب أن يُقرأ هذا الملف مرة أخرى قبل الإجابة منه. أرسل سؤالك مرة أخرى.",
               reading_unavailable: "لا يمكن قراءة المستندات حالياً. حاول لاحقاً، أو اكتب سؤالك في المحادثة.",
               offline: "انقطع الاتصال قبل وصول النتيجة. تحقق من الاتصال وحاول مرة أخرى.",
               stopped: "أوقفت القراءة، لذلك لا توجد نتيجة.",
@@ -2413,15 +2626,47 @@ function renderPwaShellHtml(locale, nonce, { attachmentsOn = true } = {}) {
           m.toLowerCase() === "support@nra.gov.ss" ? m : "[REDACTED_EMAIL]",
         );
       }
+      // The attached files of each conversation by its id, and under null those of a chat that has not
+      // started (ADR-061). They are in the memory of this page only.
+      const filesByChat = new Map();
+      const openFiles = () => filesByChat.get(state.activeId) ?? [];
+      function dropFiles(chatId) {
+        const files = filesByChat.get(chatId);
+        if (!files) return;
+        filesByChat.delete(chatId);
+        for (const att of files.splice(0)) att.read?.stop?.abort();
+        clearLastReply();
+      }
+      function dropFilesOfGoneChats() {
+        for (const id of filesByChat.keys()) {
+          if (id !== null && !state.conversations.some((c) => c.id === id)) dropFiles(id);
+        }
+      }
+      /** What stays known of a turn about files without the files: only that there were some. */
+      function tracesOfFiles({ files, fromFile }) {
+        return {
+          ...(files?.length ? { file_count: files.length } : {}),
+          ...(fromFile?.answer ? { had_file_answer: true } : {}),
+        };
+      }
       function storableConversation(c) {
         // A question is stored together with its answer. While the answer loads, only this tab has it,
         // so another tab never sends the question back as one of its own turns.
         const isPending = c.turns?.at(-1)?.meta?.kind === "pending";
         const turns = isPending ? c.turns.slice(0, -2) : c.turns || [];
         let at = 0;
+        // An account number of a file is in the question whether it is official, and in the reply.
+        const storableText = (text) =>
+          scrubPiiForStorage((c.accountsFromFiles ?? []).reduce((rest, account) => rest.replaceAll(account, "[REDACTED_ACCOUNT]"), String(text || "")));
+        // A title is short, so it may end in the middle of an account number.
+        const withoutCutAccount = (title) => {
+          const end = /\\d[\\d .-]{4,}$/.exec(title)?.[0];
+          const isPart = end && (c.accountsFromFiles ?? []).some((account) => account.startsWith(end));
+          return isPart ? title.slice(0, -end.length) + "…" : title;
+        };
         return {
           id: c.id,
-          title: scrubPiiForStorage(c.title),
+          title: withoutCutAccount(storableText(c.title)),
           pinned: Boolean(c.pinned),
           isAuthenticated: false,
           updatedAtMs: Number.isFinite(c.updatedAtMs) ? c.updatedAtMs : null,
@@ -2429,16 +2674,17 @@ function renderPwaShellHtml(locale, nonce, { attachmentsOn = true } = {}) {
             .filter((t) => !t.meta?.tier || t.meta.tier === "T0")
             .map((t, i) => {
               // retry_text is the question as typed; it stays in this tab's memory only.
-              const { retry_text: _typed, ...meta } = t.meta || {};
+              const { retry_text: _typed, ...known } = t.meta || {};
+              const meta = { ...known, ...tracesOfFiles(t) };
               // Turns saved by an earlier version have no pair. Their place gives the same one in every tab.
               meta.pair ??= "old-" + i;
               meta.at = at = meta.at ?? at;
               // The payment check card repeats the number that the person asked about.
               if (meta.ui_component?.props?.identifier) {
                 const { props } = meta.ui_component;
-                meta.ui_component = { ...meta.ui_component, props: { ...props, identifier: scrubPiiForStorage(props.identifier) } };
+                meta.ui_component = { ...meta.ui_component, props: { ...props, identifier: storableText(props.identifier) } };
               }
-              return { role: t.role, content: scrubPiiForStorage(t.content), spoken: Boolean(t.spoken), meta };
+              return { role: t.role, content: storableText(t.content), spoken: Boolean(t.spoken), meta };
             }),
         };
       }
@@ -2471,6 +2717,7 @@ function renderPwaShellHtml(locale, nonce, { attachmentsOn = true } = {}) {
         forgetOnServer(asked.map((c) => c.id));
         for (const id of ids) deletedAt.set(deletionMark(id), Date.now());
         state.conversations = state.conversations.filter((c) => !isDeleted(c));
+        dropFilesOfGoneChats();
       }
       // Ids whose copy on the server still has to go. They stay in memory only, because an id opens its
       // thread. The server also forgets an answer that is still being written.
@@ -2577,6 +2824,7 @@ function renderPwaShellHtml(locale, nonce, { attachmentsOn = true } = {}) {
         });
         state.conversations = [...unseen.values(), ...kept];
         if (!state.conversations.some((c) => c.id === state.activeId)) state.activeId = null;
+        dropFilesOfGoneChats();
         rememberStoredChats(raw, stored);
       }
       // Two tabs that save at the same moment can write over each other. The tab whose exchange is
@@ -2623,6 +2871,7 @@ function renderPwaShellHtml(locale, nonce, { attachmentsOn = true } = {}) {
         // Learn every stored id first, so that none of them returns as another tab's new conversation.
         mergeStoredChats({ saving: false });
         deleteConversations(state.conversations.map((c) => c.id));
+        dropFiles(null);
         state.activeId = null;
       }
       window.addEventListener("storage", (e) => {
@@ -2740,9 +2989,6 @@ function renderPwaShellHtml(locale, nonce, { attachmentsOn = true } = {}) {
         lastHeardVoiceTranscript = "";
         lastSpokenAssistantText = "";
         if (inspectingAttachmentId) closeAllModals();
-        attachmentsOwner = Symbol("owner");
-        pendingAttachments = [];
-        renderComposerAttachments();
         callThreadEl?.querySelectorAll(":scope > :not(:first-child)").forEach((row) => row.remove());
         syncComposerRows();
         setVoiceStatus(callReadyText);
@@ -3710,22 +3956,49 @@ function renderPwaShellHtml(locale, nonce, { attachmentsOn = true } = {}) {
       // the message about too many questions has translations, and it names its language.
       const ENGLISH_ATTRS = ' lang="en" dir="ltr"';
       const TRANSLATED_ATTRS = new Map([["pga", ' lang="pga" dir="ltr"'], ["ar", ' lang="ar" dir="rtl"']]);
+      const interfaceLang = () => (LOCALE_UI_STRINGS[state.locale] ? state.locale : "en");
+      const interfaceAttrs = () => TRANSLATED_ATTRS.get(interfaceLang()) || ENGLISH_ATTRS;
+
+      /** The files that went with a question, by name. After a reload only their number is known. */
+      function questionFileLines({ files, meta }) {
+        if (files?.length) return files;
+        const count = Number(meta?.file_count) || 0;
+        const t = docReadTexts().chat;
+        return count ? [count === 1 ? t.oneFile : t.manyFiles.replace("{count}", count)] : [];
+      }
+      function renderQuestionFiles(turn) {
+        const lines = questionFileLines(turn);
+        if (!lines.length) return "";
+        return '<ul class="msg-files" role="list" aria-label="' + escapeHtml(docReadTexts().chat.files) + '"' + interfaceAttrs() + ">" +
+          lines.map((line) => '<li><span aria-hidden="true">' + ICONS.file + "</span><bdi>" + escapeHtml(line) + "</bdi></li>").join("") + "</ul>";
+      }
+
+      /** An answer from files has only its place here. fillFileAnswers puts it in. */
+      function renderFilePart(turn) {
+        if (turn.fromFile) return '<div data-file-answer="' + escapeHtml(turn.meta.at) + '"></div>';
+        if (!turn.meta?.had_file_answer) return "";
+        return '<div class="file-answer"' + interfaceAttrs() + "><p>" + escapeHtml(docReadTexts().chat.notKept) + "</p></div>";
+      }
+
       function renderTurnHtml(turn, index) {
         if (turn.role === "user") {
           const spokenDict = LOCALE_UI_STRINGS[state.locale] || LOCALE_UI_STRINGS.en;
           const spokenHtml = turn.spoken
             ? '<p class="msg-spoken-tag" aria-hidden="true">' + ICONS.mic + " <span>" + escapeHtml(spokenDict.spokenTag || "Spoken") + "</span></p>"
             : "";
-          return '<article class="message-row message-row-user" aria-label="Your question">' + spokenHtml + '<div class="bubble user">' + escapeHtml(turn.content) + "</div></article>";
+          return '<article class="message-row message-row-user" aria-label="Your question">' + spokenHtml + renderQuestionFiles(turn) + '<div class="bubble user">' + escapeHtml(turn.content) + "</div></article>";
         }
         const meta = turn.meta || {};
         if (meta.kind === "pending") {
           const grid = '<span class="lds-grid" aria-hidden="true">' + '<span class="lds-cell"></span>'.repeat(9) + "</span>";
-          return '<article class="message-row message-row-assistant" aria-label="SSRA Assist is replying" aria-busy="true"><div class="avatar assistant" aria-hidden="true">' + ICONS.ssraCrest + '</div><div class="bubble assistant"' + ENGLISH_ATTRS + '><div class="lds">' + grid + '<div class="turn-content-text">' + escapeHtml(turn.content) + "</div></div></div></article>";
+          return '<article class="message-row message-row-assistant" aria-label="SSRA Assist is replying" aria-busy="true"><div class="avatar assistant" aria-hidden="true">' + ICONS.ssraCrest + '</div><div class="bubble assistant"' + (TRANSLATED_ATTRS.get(meta.lang) || ENGLISH_ATTRS) + ">" + renderFilePart(turn) + '<div class="lds">' + grid + '<div class="turn-content-text">' + escapeHtml(turn.content) + "</div></div></div></article>";
         }
         const citationCount = Array.isArray(meta.citations) ? meta.citations.length : 0;
-        const cleanCopy = cleanAnswerTextForCopy(turn.content);
-        const actions = meta.kind === "failure"
+        const isFromFile = Boolean(turn.fromFile?.answer || meta.had_file_answer);
+        const isOnlyFromFile = isFromFile && !turn.content;
+        // The words of a file are not written into HTML, so fillFileAnswers sets what these buttons take.
+        const cleanCopy = turn.fromFile ? "" : screenTextOf(turn, cleanAnswerTextForCopy(turn.content));
+        const actions = isOnlyFromFile && !turn.fromFile ? "" : meta.kind === "failure"
           ? (isFilledText(meta.retry_text) ? '<button type="button" class="turn-act-btn" data-retry-turn="' + index + '">' + ICONS.refresh + " Try again</button>" : "")
           : '<button type="button" class="turn-act-btn" data-speak="' + escapeHtml(cleanCopy) + '">' + ICONS.speaker + " Listen</button>" +
             '<button type="button" class="turn-act-btn" data-copy="' + escapeHtml(cleanCopy) + '">' + ICONS.copy + " Copy</button>" +
@@ -3737,14 +4010,53 @@ function renderPwaShellHtml(locale, nonce, { attachmentsOn = true } = {}) {
         return '<article class="message-row message-row-assistant" aria-label="SSRA Assist response">' +
           '<div class="avatar assistant" aria-hidden="true">' + ICONS.ssraCrest + "</div>" +
           '<div class="bubble assistant"' + (meta.kind === "failure" ? TRANSLATED_ATTRS.get(meta.lang) || ENGLISH_ATTRS : "") + ">" +
-            renderTrustPills(meta) +
-            '<div class="turn-content-text">' + renderStructuredAnswerHtml(turn.content) + "</div>" +
+            renderFilePart(turn) +
+            (isFromFile && turn.content ? '<h2 class="from-ssra"' + interfaceAttrs() + ">" + escapeHtml(docReadTexts().chat.fromSsra) + "</h2>" : "") +
+            (isOnlyFromFile ? "" : renderTrustPills(meta) + '<div class="turn-content-text">' + renderStructuredAnswerHtml(turn.content) + "</div>") +
             (meta.kind === "failure" ? "" : renderPublicCard(meta.ui_component, citationCount)) +
             (meta.needs_sign_in || meta.pending_confirmation ? cardHtml("Secure sign-in needed", "<p>" + escapeHtml(SIGN_IN_NOTICE) + "</p>") : "") +
             renderCitations(meta.citations) +
+            (turn.fromFile ? "<div data-next-questions></div>" : "") +
             (actions ? '<div class="turn-actions" lang="en">' + actions + "</div>" : "") +
           "</div>" +
         "</article>";
+      }
+
+      // The rows of an answer from files that the screen shows one under the other.
+      const fileAnswerLines = (fromFile) =>
+        Array.from(fileAnswer(fromFile).querySelectorAll("h2, h3, p, li > span"), (el) => el.textContent);
+
+      /** What the screen shows of a turn, for Copy, Listen and the report. */
+      function screenTextOf(turn, content = turn.content) {
+        if (turn.role === "user") return [...questionFileLines(turn), content].join("\\n");
+        const t = docReadTexts().chat;
+        const isFromFile = Boolean(turn.fromFile?.answer || turn.meta?.had_file_answer);
+        return [
+          ...(turn.fromFile ? fileAnswerLines(turn.fromFile) : isFromFile ? [t.notKept] : []),
+          ...(content && isFromFile ? ["", t.fromSsra] : []),
+          ...(content ? [content] : []),
+        ].join("\\n");
+      }
+
+      /** Puts the answers from files in their places. Their words are a stranger's, so they never pass through HTML. */
+      function fillFileAnswers() {
+        const turns = state.conversations.find((c) => c.id === state.activeId)?.turns ?? [];
+        msgList.querySelectorAll("[data-file-answer]:empty").forEach((place) => {
+          const turn = turns.find((t) => t.fromFile && String(t.meta.at) === place.dataset.fileAnswer);
+          if (!turn) return;
+          place.append(fileAnswer(turn.fromFile));
+          const bubble = place.parentElement;
+          bubble.querySelector("[data-next-questions]")?.replaceWith(...nextQuestions(turn.fromFile));
+          const shown = screenTextOf(turn, cleanAnswerTextForCopy(turn.content));
+          const speakBtn = bubble.querySelector("[data-speak]");
+          speakBtn?.setAttribute("data-speak", shown);
+          if (turn.fromFile.answer) {
+            const { isInChat } = docReadTexts().chat;
+            speakBtn?.setAttribute("data-speak-without-file", [isInChat, cleanAnswerTextForCopy(turn.content)].filter(Boolean).join(" "));
+          }
+          bubble.querySelector("[data-copy]")?.setAttribute("data-copy", shown);
+        });
+        offerFileQuestions();
       }
 
       function renderConvRow(c) {
@@ -3831,6 +4143,7 @@ function renderPwaShellHtml(locale, nonce, { attachmentsOn = true } = {}) {
         setSafeHtml(holder, htmlList.join(""));
         if (prepend) msgList.prepend(...holder.children);
         else msgList.append(...holder.children);
+        fillFileAnswers();
       }
 
       function prependEarlierTurns(convId) {
@@ -3863,6 +4176,7 @@ function renderPwaShellHtml(locale, nonce, { attachmentsOn = true } = {}) {
         window.clearTimeout(prependTimer);
         const offset = Math.max(0, turnHtml.length - FIRST_PAINT_TURNS);
         setSafeHtml(msgList, turnHtml.slice(offset).join(""));
+        fillFileAnswers();
         renderedTranscript = { convId: conv.id, turnHtml, offset };
         if (offset > 0) prependTimer = window.setTimeout(() => prependEarlierTurns(conv.id), 0);
       }
@@ -3947,6 +4261,7 @@ function renderPwaShellHtml(locale, nonce, { attachmentsOn = true } = {}) {
             lastTurn?.scrollIntoView({ block: lastTurn.offsetHeight > visibleHeight ? "start" : "end" });
           }
         }
+        renderComposerAttachments();
       }
 
       let activeTurnAbortController = null;
@@ -3966,6 +4281,8 @@ function renderPwaShellHtml(locale, nonce, { attachmentsOn = true } = {}) {
       let voiceTurnEpoch = 0;
       let voiceConsecutiveEmptyRetries = 0;
       let lastSpokenAssistantText = "";
+      // What to say instead when no voice of this device is there. Only set if a file was read aloud.
+      let lastSpokenWithoutFile;
       let lastTtsEndedAtMs = 0;
       let ttsKeepAliveTimer = null;
       let postTtsResumeTimer = null;
@@ -4192,17 +4509,36 @@ function renderPwaShellHtml(locale, nonce, { attachmentsOn = true } = {}) {
       }
 
       const announcer = document.getElementById("chat-announcer");
+      let announceTimer = null;
       function announce(message, lang = "en") {
         if (!announcer) return;
+        window.clearTimeout(announceTimer);
         announcer.textContent = "";
         announcer.lang = lang;
-        window.setTimeout(() => {
+        announceTimer = window.setTimeout(() => {
           announcer.textContent = message;
         }, 60);
       }
+      /** Takes the last answer out of the places that said it, because it can quote a file. */
+      function clearLastReply() {
+        stopAssistantSpeechPlayback();
+        syncNarrationBar(false, "");
+        syncComposerRecordingUi();
+        lastSpokenAssistantText = "";
+        window.clearTimeout(announceTimer);
+        if (announcer) announcer.textContent = "";
+        if (hintEl) hintEl.textContent = "";
+      }
       function announceReply(reply) {
-        const text = cleanAnswerTextForCopy(reply.content || "");
-        const summary = text.length > 280 ? text.slice(0, 277) + "…" : text;
+        const text = screenTextOf(reply, cleanAnswerTextForCopy(reply.content));
+        let summary = text.length > 280 ? text.slice(0, 277) + "…" : text;
+        if (reply.fromFile?.answer && summary !== text) {
+          const t = LOCALE_UI_STRINGS[reply.fromFile.lang].docRead;
+          const warnings = reply.fromFile.answer.warnings.map((word) => textFor(t.warnings, word));
+          const rows = showControls(reply.fromFile.answer.quotes.map((quote) => quote.text).join("; "));
+          const begun = rows.length > 200 ? rows.slice(0, 197) + "…" : rows;
+          summary = [...warnings, t.chat.isInChat, begun, reply.content].filter(Boolean).join(" ");
+        }
         // The translated message already says that the question was not answered.
         if (TRANSLATED_ATTRS.has(reply.meta?.lang)) announce(summary, reply.meta.lang);
         else if (reply.meta?.kind === "failure") announce("Not answered. " + summary);
@@ -4268,9 +4604,16 @@ function renderPwaShellHtml(locale, nonce, { attachmentsOn = true } = {}) {
           };
           state.conversations.unshift(conv);
           state.activeId = conv.id;
+          if (filesByChat.has(null)) filesByChat.set(conv.id, filesByChat.get(null));
+          filesByChat.delete(null);
         }
         conv.updatedAtMs = nextVersion(conv);
-        const exchange = { pair: (opts && opts.pair) || newThreadId().slice(-12), at: conv.updatedAtMs };
+        const withoutFiles = Boolean(opts && opts.withoutFiles);
+        const exchange = {
+          pair: (opts && opts.pair) || newThreadId().slice(-12),
+          at: conv.updatedAtMs,
+          ...(withoutFiles ? { without_files: true } : {}),
+        };
         const question = { role: "user", content: trimmed, spoken: isSpoken, meta: { ...exchange } };
         conv.turns.push(question);
         if (callBackdrop?.classList.contains("open")) {
@@ -4295,9 +4638,18 @@ function renderPwaShellHtml(locale, nonce, { attachmentsOn = true } = {}) {
           return;
         }
 
-        conv.turns.push({ role: "assistant", content: "Preparing an answer…", meta: { tier: "T0", kind: "pending", ...exchange } });
+        const PREPARING = "Preparing an answer…";
+        const pending = { role: "assistant", content: PREPARING, meta: { tier: "T0", kind: "pending", ...exchange } };
+        conv.turns.push(pending);
         renderApp();
         announce("Preparing an answer.");
+        const tellProgress = (content, lang = "en") => {
+          pending.content = content;
+          pending.meta.lang = lang;
+          if (state.activeId !== conv.id) return;
+          renderApp();
+          announce(content, lang);
+        };
 
         const payload = {
           message: trimmed,
@@ -4319,13 +4671,14 @@ function renderPwaShellHtml(locale, nonce, { attachmentsOn = true } = {}) {
         voiceTurnEpoch += 1;
         const turnEpoch = voiceTurnEpoch;
         let timedOut = false;
-        const timeoutId = window.setTimeout(() => {
-          timedOut = true;
-          controller.abort();
-        }, TURN_TIMEOUT_MS);
+        let timeoutId = 0;
         syncComposerRecordingUi();
-        let reply;
-        try {
+        /** The reply of SSRA, or null when the conversation was deleted while it was loading. */
+        const askRuntime = async () => {
+          timeoutId = window.setTimeout(() => {
+            timedOut = true;
+            controller.abort();
+          }, TURN_TIMEOUT_MS);
           const res = await fetch("/api/turns", {
             method: "POST",
             headers: { "Content-Type": "application/json", "ngrok-skip-browser-warning": "true" },
@@ -4341,47 +4694,50 @@ function renderPwaShellHtml(locale, nonce, { attachmentsOn = true } = {}) {
             }
           }
           // A deleted conversation's answer must not change the language, speak or show anything.
-          if (!isStillOpen()) return renderApp();
+          if (!isStillOpen()) return null;
           const segments = Array.isArray(data?.answer?.segments) ? data.answer.segments : [];
           const replyText = segments.map((s) => (typeof s?.text === "string" ? s.text : "")).join(" ").trim();
           if (res.status === 429) {
             const { lang, text } = describeTooManyQuestions(res.headers.get("retry-after"));
-            reply = failureTurn(text, trimmed, lang);
-          } else if (!res.ok) {
-            reply = failureTurn(describeHttpFailure(res.status), trimmed);
-          } else if (!replyText) {
-            reply = failureTurn("SSRA Assist sent a reply it couldn’t display, so your question wasn’t answered. You can try again.", trimmed);
-          } else {
-            adoptResponseLocale(
-              data.locale || data.english_router_envelope?.detected_input_language,
-              data.locale_source,
-              explicitSwitchTarget,
-            );
-            const answerCitations = Array.isArray(data.answer.citations) ? data.answer.citations : [];
-            reply = {
-              role: "assistant",
-              content: replyText,
-              meta: {
-                tier: typeof data.tier === "string" ? data.tier : "T0",
-                kind: "answer",
-                outcome_verified: typeof data.outcome_verified === "boolean" ? data.outcome_verified : null,
-                is_estimate: data.answer.is_estimate === true,
-                ui_component: data.answer.ui_component || null,
-                needs_sign_in: Boolean(data.pending_confirmation),
-                citations: answerCitations.length > 0 ? answerCitations : Array.isArray(data.citations) ? data.citations : [],
-                thread_id: typeof data.thread_id === "string" ? data.thread_id : conv.id,
-              },
-            };
-            const isStaleVoiceTurn =
-              turnEpoch !== voiceTurnEpoch ||
-              callStatusPillEl?.getAttribute("data-status") === "ended";
-            if (
-              !isStaleVoiceTurn &&
-              (state.autoNarrate || fromVoiceLoop || voiceContinuousActive) &&
-              "speechSynthesis" in window
-            ) {
-              speakAssistantReply(replyText);
-            }
+            return failureTurn(text, trimmed, lang);
+          }
+          if (!res.ok) return failureTurn(describeHttpFailure(res.status), trimmed);
+          if (!replyText) {
+            return failureTurn("SSRA Assist sent a reply it couldn’t display, so your question wasn’t answered. You can try again.", trimmed);
+          }
+          adoptResponseLocale(
+            data.locale || data.english_router_envelope?.detected_input_language,
+            data.locale_source,
+            explicitSwitchTarget,
+          );
+          const answerCitations = Array.isArray(data.answer.citations) ? data.answer.citations : [];
+          return {
+            role: "assistant",
+            content: replyText,
+            meta: {
+              tier: typeof data.tier === "string" ? data.tier : "T0",
+              kind: "answer",
+              outcome_verified: typeof data.outcome_verified === "boolean" ? data.outcome_verified : null,
+              is_estimate: data.answer.is_estimate === true,
+              ui_component: data.answer.ui_component || null,
+              needs_sign_in: Boolean(data.pending_confirmation),
+              has_no_answer: data.answer.abstained === true && data.policy_decision === "ALLOW",
+              citations: answerCitations.length > 0 ? answerCitations : Array.isArray(data.citations) ? data.citations : [],
+              thread_id: typeof data.thread_id === "string" ? data.thread_id : conv.id,
+            },
+          };
+        };
+        let reply = null;
+        let asked = {};
+        try {
+          if (!withoutFiles) {
+            asked = await askFiles({ conv, question, language: payload.locale, signal: controller.signal, tellProgress });
+          }
+          reply = asked.reply ?? null;
+          pending.fromFile = asked.fromFile;
+          if (!reply && isStillOpen()) {
+            if (pending.content !== PREPARING) tellProgress(PREPARING);
+            reply = await askRuntime();
           }
         } catch (err) {
           if (err && err.name === "AbortError" && !timedOut) {
@@ -4402,26 +4758,57 @@ function renderPwaShellHtml(locale, nonce, { attachmentsOn = true } = {}) {
           renderApp();
           return;
         }
+        // If files were switched off while the answer of SSRA loaded, the pending answer lost its part of
+        // the file. It does not come back, also when files are on again.
+        const { fromFile } = pending;
+        if (fromFile) {
+          if (fromFile.answer && reply.meta.has_no_answer) {
+            // The file has answered, so one sentence says that SSRA has nothing to add.
+            reply.content = LOCALE_UI_STRINGS[fromFile.lang].docRead.chat.nothingFromSsra;
+            reply.meta.ui_component = null;
+          }
+          reply.fromFile = fromFile;
+          conv.accountsFromFiles = [...(conv.accountsFromFiles ?? []), ...accountsIn(fromFile.answer)];
+        }
+        if (reply.meta.kind === "answer") for (const att of asked.files ?? []) att.wasAsked = true;
+        // By voice only the answer of SSRA is said. The words of a file are for the eyes (ADR-061).
+        const spokenText = [reply.fromFile?.answer ? docReadTexts().chat.isInChat : "", reply.content].filter(Boolean).join(" ");
+        const isByVoice = fromVoiceLoop || voiceContinuousActive || Boolean(callBackdrop?.classList.contains("open"));
+        const said = isByVoice ? spokenText : screenTextOf(reply);
+        // The visitor may have opened another conversation, which must not get this one's words.
+        const isOnScreen = state.activeId === conv.id;
+        const isStaleVoiceTurn =
+          turnEpoch !== voiceTurnEpoch || callStatusPillEl?.getAttribute("data-status") === "ended";
+        if (
+          reply.meta.kind === "answer" &&
+          isOnScreen &&
+          !isStaleVoiceTurn &&
+          (state.autoNarrate || fromVoiceLoop || voiceContinuousActive) &&
+          "speechSynthesis" in window
+        ) {
+          speakAssistantReply(said, reply.fromFile?.answer ? { withoutFile: spokenText } : {});
+        }
         conv.updatedAtMs = nextVersion(conv);
         exchange.at = conv.updatedAtMs;
         Object.assign(question.meta, exchange);
         Object.assign(reply.meta, exchange);
         conv.turns[conv.turns.length - 1] = reply;
         if (fromVoiceLoop || voiceContinuousActive || callBackdrop?.classList.contains("open")) {
-          lastSpokenAssistantText = cleanTextForSpeech(reply.content);
+          lastSpokenAssistantText = cleanTextForSpeech(said);
+          lastSpokenWithoutFile = undefined;
         }
         if (callBackdrop?.classList.contains("open")) {
           document.getElementById("call-repeat-btn")?.classList.remove("is-hidden");
           document.getElementById("call-more-detail-btn")?.classList.remove("is-hidden");
           appendCallCaption(
             "assistant",
-            reply.content,
+            said,
             reply.meta?.kind === "failure" ? reply.meta.lang || "en" : undefined,
           );
         }
         if (reply.meta?.kind === "failure") {
           showStatus(
-            restoreDraft(trimmed) && !callBackdrop?.classList.contains("open")
+            isOnScreen && restoreDraft(trimmed) && !callBackdrop?.classList.contains("open")
               ? "Not answered. Your message is back in the box."
               : "Not answered.",
           );
@@ -4430,7 +4817,8 @@ function renderPwaShellHtml(locale, nonce, { attachmentsOn = true } = {}) {
         }
         saveState();
         renderApp();
-        announceReply(reply);
+        if (isOnScreen) announceReply(reply);
+        else announce(docReadTexts().chat.inOtherChat, interfaceLang());
         if (
           turnEpoch === voiceTurnEpoch &&
           voiceContinuousActive &&
@@ -4456,13 +4844,13 @@ function renderPwaShellHtml(locale, nonce, { attachmentsOn = true } = {}) {
           tellStillAnswering("Send your question when it arrives, or select Stop first.");
           return;
         }
-        const blockedAtts = pendingAttachments.filter((a) => a.status === "error");
+        const blockedAtts = openFiles().filter((a) => a.status === "error");
         if (blockedAtts.length > 0) {
           if (hintEl) hintEl.textContent = "One or more attached files failed preflight inspection. Remove rejected files before sending.";
           return;
         }
-        const val = input.value;
-        if (!val.trim() && pendingAttachments.length > 0) {
+        const val = input.value.trim() || (hasNewFile() ? docReadTexts().chat.overviewQuestion : "");
+        if (!val && openFiles().length > 0) {
           if (hintEl) hintEl.textContent = "Type a question about your attached file, or click Inspect to use suggested prompts.";
           input?.focus();
           return;
@@ -4471,9 +4859,6 @@ function renderPwaShellHtml(locale, nonce, { attachmentsOn = true } = {}) {
         input.rows = 1;
         syncComposerRecordingUi();
         sendTurn(val);
-        if (pendingAttachments.length > 0 && hintEl) {
-          hintEl.textContent = "Attached files are not sent with your question.";
-        }
       });
 
       // Grow the composer with its text, wrapped lines included, up to five lines; longer drafts scroll inside.
@@ -4519,7 +4904,7 @@ function renderPwaShellHtml(locale, nonce, { attachmentsOn = true } = {}) {
       document.querySelectorAll(".landing-chip[data-prompt]").forEach((btn) => {
         btn.addEventListener("click", () => {
           const prompt = btn.getAttribute("data-prompt");
-          sendTurn(prompt);
+          sendTurn(prompt, { withoutFiles: true });
         });
       });
 
@@ -4591,7 +4976,7 @@ function renderPwaShellHtml(locale, nonce, { attachmentsOn = true } = {}) {
         if (retryBtn) {
           const conv = state.conversations.find((c) => c.id === state.activeId);
           const index = Number(retryBtn.getAttribute("data-retry-turn"));
-          const { retry_text: retryText, pair } = conv?.turns[index]?.meta || {};
+          const { retry_text: retryText, pair, without_files: withoutFiles } = conv?.turns[index]?.meta || {};
           if (!conv || !retryText || conv.turns[index - 1]?.role !== "user") return;
           if (activeTurnAbortController) {
             tellStillAnswering("Try this question again when the answer arrives.");
@@ -4603,7 +4988,7 @@ function renderPwaShellHtml(locale, nonce, { attachmentsOn = true } = {}) {
             syncComposerRows();
           }
           input?.focus();
-          sendTurn(retryText, { pair });
+          sendTurn(retryText, { pair, withoutFiles });
           return;
         }
         const speakBtn = e.target.closest("[data-speak]");
@@ -4619,7 +5004,8 @@ function renderPwaShellHtml(locale, nonce, { attachmentsOn = true } = {}) {
             return;
           }
           setSafeHtml(speakBtn, ICONS.stop + " Stop Audio");
-          speakAssistantReply(speakBtn.getAttribute("data-speak") || "");
+          const withoutFile = speakBtn.getAttribute("data-speak-without-file");
+          speakAssistantReply(speakBtn.getAttribute("data-speak") || "", withoutFile === null ? {} : { withoutFile });
           return;
         }
         const copyBtn = e.target.closest("[data-copy]");
@@ -4908,6 +5294,7 @@ function renderPwaShellHtml(locale, nonce, { attachmentsOn = true } = {}) {
         } else if (SELECTABLE_LOCALES.has(code)) {
           state.localeExplicit = true;
           applyLocaleStrings(code);
+          renderComposerAttachments();
           try {
             window.history?.replaceState?.(null, "", "/" + state.locale);
           } catch {}
@@ -5011,6 +5398,8 @@ function renderPwaShellHtml(locale, nonce, { attachmentsOn = true } = {}) {
         }).then((confirmed) => {
           if (confirmed !== true) return;
           deleteConversations([state.activeId]);
+          // The page goes to the chat that has not started. Files that wait there go too.
+          dropFiles(null);
           state.activeId = null;
           saveState();
           renderApp();
@@ -5759,6 +6148,7 @@ function renderPwaShellHtml(locale, nonce, { attachmentsOn = true } = {}) {
         narrationBarEl.classList.toggle("is-hidden", !active || showVoiceDock);
         if (!active) {
           narrationPaused = false;
+          if (narrationSentenceEl) narrationSentenceEl.textContent = "";
           return;
         }
         if (narrationLabelEl) narrationLabelEl.textContent = narrationPaused ? "Paused" : "Reading aloud";
@@ -5793,7 +6183,7 @@ function renderPwaShellHtml(locale, nonce, { attachmentsOn = true } = {}) {
         }
         const isThinking = Boolean(activeTurnAbortController);
         const hasTypedText = Boolean(input && input.value.trim().length > 0);
-        const showSubmitInPrimarySlot = isThinking || hasTypedText;
+        const showSubmitInPrimarySlot = isThinking || hasTypedText || hasNewFile();
         if (composerVoiceModeBtn) {
           const vmOn = Boolean(voiceContinuousActive);
           composerVoiceModeBtn.classList.toggle("is-hidden", showSubmitInPrimarySlot);
@@ -5999,8 +6389,18 @@ function renderPwaShellHtml(locale, nonce, { attachmentsOn = true } = {}) {
         }, POST_TTS_ECHO_COOLDOWN_MS);
       }
 
-      function speakAssistantReply(replyText) {
+      /** A voice that speaks without sending the text to a service on the internet, if there is one. */
+      function voiceOnThisDevice(lang) {
+        return window.speechSynthesis.getVoices?.().find(
+          (voice) => voice.localService && (!lang || voice.lang.toLowerCase().startsWith(lang.slice(0, 2).toLowerCase())),
+        );
+      }
+
+      /** Reads a reply aloud. What a file says is read only by a voice of this device. */
+      function speakAssistantReply(text, { withoutFile } = {}) {
         if (!("speechSynthesis" in window)) return;
+        const ownVoice = withoutFile === undefined ? undefined : voiceOnThisDevice(speechUtterance("").lang);
+        const replyText = withoutFile === undefined || ownVoice ? text : withoutFile;
         // Pause SpeechRecognition before TTS begins so the mic never records the assistant's own voice.
         stopActiveSpeechRecognition();
         stopAssistantSpeechPlayback();
@@ -6008,8 +6408,10 @@ function renderPwaShellHtml(locale, nonce, { attachmentsOn = true } = {}) {
           window.speechSynthesis.resume();
         }
         const u = speechUtterance(replyText);
+        if (ownVoice) u.voice = ownVoice;
         activeUtterance = u;
         lastSpokenAssistantText = cleanTextForSpeech(replyText);
+        lastSpokenWithoutFile = ownVoice ? withoutFile : undefined;
         assistantCurrentlySpeaking = true;
         narrationPaused = false;
         syncNarrationBar(true, lastSpokenAssistantText);
@@ -6314,7 +6716,7 @@ function renderPwaShellHtml(locale, nonce, { attachmentsOn = true } = {}) {
           "system",
           "An SSRA officer has to handle this. This assistant cannot pass your request to an officer yet. Please contact SSRA yourself through https://etax.nra.gov.ss/.",
         );
-        sendTurn("How to contact SSRA", { fromVoiceLoop: voiceContinuousActive });
+        sendTurn("How to contact SSRA", { fromVoiceLoop: voiceContinuousActive, withoutFiles: true });
       });
 
       callHangupBtn?.addEventListener("click", () => {
@@ -6343,7 +6745,7 @@ function renderPwaShellHtml(locale, nonce, { attachmentsOn = true } = {}) {
         voiceTurnEpoch += 1;
         if (activeTurnAbortController) activeTurnAbortController.abort();
         appendCallCaption("system", "Repeating last answer…");
-        speakAssistantReply(lastSpokenAssistantText);
+        speakAssistantReply(lastSpokenAssistantText, { withoutFile: lastSpokenWithoutFile });
       });
 
       callMoreDetailBtn?.addEventListener("click", () => {
@@ -7034,7 +7436,7 @@ function renderPwaShellHtml(locale, nonce, { attachmentsOn = true } = {}) {
         btn.addEventListener("click", () => {
           const q = btn.getAttribute("data-voice-q");
           closeAllModals();
-          sendTurn(q, { fromVoiceLoop: voiceContinuousActive });
+          sendTurn(q, { fromVoiceLoop: voiceContinuousActive, withoutFiles: true });
         });
       });
 
@@ -7054,9 +7456,6 @@ function renderPwaShellHtml(locale, nonce, { attachmentsOn = true } = {}) {
       const docModalPreflightEl = document.getElementById("doc-modal-preflight-note");
       const docModalPromptsEl = document.getElementById("doc-modal-prompts");
       const docModalReportBtn = document.getElementById("doc-modal-report-btn");
-      let pendingAttachments = [];
-      // Changes when somebody signs out, so that a file that is still being checked is not added then.
-      let attachmentsOwner = Symbol("owner");
       let inspectingAttachmentId = null;
       let attachmentsOn = form?.getAttribute("data-attachments") !== "off";
 
@@ -7065,9 +7464,13 @@ function renderPwaShellHtml(locale, nonce, { attachmentsOn = true } = {}) {
         attachmentsOn = false;
         if (inspectingAttachmentId || addMenuBackdrop?.classList.contains("open")) closeAllModals();
         composerAddBtn?.classList.add("is-hidden");
-        attachmentsOwner = Symbol("owner");
-        pendingAttachments = [];
-        renderComposerAttachments();
+        for (const id of filesByChat.keys()) dropFiles(id);
+        for (const turn of state.conversations.flatMap((c) => c.turns)) {
+          Object.assign(turn.meta, tracesOfFiles(turn));
+          delete turn.files;
+          delete turn.fromFile;
+        }
+        renderApp();
         if (hintEl) hintEl.textContent = docReadTexts().attachmentsOff;
         input?.focus();
       }
@@ -7260,91 +7663,110 @@ function renderPwaShellHtml(locale, nonce, { attachmentsOn = true } = {}) {
         return { ok: findings.length === 0, findings };
       }
 
-      function renderComposerAttachments() {
-        if (!composerAttachmentsEl) return;
-        const hasAny = pendingAttachments.length > 0;
-        composerAttachmentsEl.classList.toggle("is-hidden", !hasAny);
-        composerAttachPrivacyEl?.classList.toggle("is-hidden", !hasAny);
-        syncAttachNote();
-        if (!hasAny) {
-          setSafeHtml(composerAttachmentsEl, "");
-          return;
-        }
-        const chipsHtml = pendingAttachments
-          .map((att) => {
-            const metaText =
-              att.status === "error"
-                ? escapeHtml(att.error || "Rejected")
-                : escapeHtml(formatDocCategory(att.docType) + " · " + formatBytes(att.sizeBytes));
-            const inspectBtn =
-              '<button type="button" class="attachment-act-btn" data-inspect-att="' +
-              escapeHtml(att.id) +
-              '" aria-label="Inspect ' +
-              escapeHtml(att.name) +
-              '" title="Inspect document">' +
-              ICONS.eye +
-              "</button>" +
-              (att.status === "ready"
-                ? '<button type="button" class="attachment-act-btn" data-report-att="' +
-                  escapeHtml(att.id) +
-                  '" aria-label="Download inspection receipt for ' +
-                  escapeHtml(att.name) +
-                  '" title="Download inspection receipt">' +
-                  ICONS.download +
-                  "</button>"
-                : "");
-            return (
-              '<div class="attachment-chip' +
-              (att.status === "error" ? " attachment-chip-error" : "") +
-              '" data-testid="attachment-chip">' +
-              '<span aria-hidden="true">' +
-              ICONS.file +
-              "</span>" +
-              '<span class="attachment-name" title="' +
-              escapeHtml(att.name) +
-              '">' +
-              escapeHtml(att.name) +
-              "</span>" +
-              '<span class="attachment-meta">' +
-              metaText +
-              "</span>" +
-              inspectBtn +
-              '<button type="button" class="attachment-act-btn" data-remove-att="' +
-              escapeHtml(att.id) +
-              '" aria-label="Remove ' +
-              escapeHtml(att.name) +
-              '" title="Remove attachment">' +
-              ICONS.close +
-              "</button>" +
-              "</div>"
-            );
-          })
-          .join("");
-        setSafeHtml(composerAttachmentsEl, chipsHtml);
+      function attachmentChipHtml(att) {
+        const actionBtn = (attribute, icon, label, title) =>
+          '<button type="button" class="attachment-act-btn" ' + attribute + '="' + escapeHtml(att.id) +
+          '" aria-label="' + label + " " + escapeHtml(att.name) + '" title="' + title + '">' + icon + "</button>";
+        return (
+          '<div class="attachment-chip' + (att.status === "error" ? " attachment-chip-error" : "") + '" data-testid="attachment-chip">' +
+          '<span aria-hidden="true">' + ICONS.file + "</span>" +
+          '<span class="attachment-name" title="' + escapeHtml(att.name) + '">' + escapeHtml(att.name) + "</span>" +
+          '<span class="attachment-meta"></span>' +
+          actionBtn("data-inspect-att", ICONS.eye, "Inspect", "Inspect document") +
+          (att.status === "ready"
+            ? actionBtn("data-report-att", ICONS.download, "Download inspection receipt for", "Download inspection receipt")
+            : "") +
+          actionBtn("data-remove-att", ICONS.close, "Remove", "Remove attachment") +
+          "</div>"
+        );
       }
 
-      async function handleAttachFiles(fileList) {
+      function attachmentStateText(att) {
+        const t = docReadTexts().chat;
+        const { stop, reading, problem } = att.read || {};
+        if (att.status === "error") return att.error || "Rejected";
+        if (stop) return t.isReading;
+        if (reading) return reading.pages_read === 1 ? t.readOnePage : t.readPages.replace("{pages}", reading.pages_read);
+        if (problem) return t.notRead;
+        if (documentReader && !canBeRead(att)) return t.cannotBeRead;
+        return formatDocCategory(att.docType) + " · " + formatBytes(att.sizeBytes);
+      }
+
+      /** What happens to the attached files, in plain words, before the visitor sends anything. */
+      function attachNote(files) {
+        if (!documentReader) return files.length ? closedAttachNote : "";
+        const t = docReadTexts();
+        const ready = files.filter((att) => att.status === "ready");
+        const isWaiting = ready.some((att) => canBeRead(att) && !att.read?.reading && !isOfNoUse(att));
+        return [
+          ...(isWaiting ? [t.attachNote, document.getElementById("rnd-disclosure") ? t.demo : t.noSecrets] : []),
+          ...(ready.some((att) => !canBeRead(att)) ? [t.problems.unsupported_kind] : []),
+          ...(!isWaiting && ready.some((att) => att.read?.reading?.sealed_text) ? [t.chat.stillAsked] : []),
+        ].join(" ");
+      }
+
+      /** Shows the buttons with questions about files only while there is a file to ask. */
+      function offerFileQuestions() {
+        const areThere = openFiles().some(canBeRead);
+        msgList?.querySelectorAll("[data-about-files]").forEach((button) => button.classList.toggle("is-hidden", !areThere));
+      }
+
+      let shownAttachmentIds = "";
+      function renderComposerAttachments() {
+        if (!composerAttachmentsEl) return;
+        const files = openFiles();
+        const ids = files.map((att) => att.id).join();
+        if (ids !== shownAttachmentIds) setSafeHtml(composerAttachmentsEl, files.map(attachmentChipHtml).join(""));
+        shownAttachmentIds = ids;
+        // While a file is read only these words change, so the focus stays on the button that has it.
+        composerAttachmentsEl.querySelectorAll(".attachment-meta").forEach((el, i) => {
+          el.textContent = attachmentStateText(files[i]);
+        });
+        composerAttachmentsEl.classList.toggle("is-hidden", !files.length);
+        const note = attachNote(files);
+        if (composerAttachPrivacyEl) composerAttachPrivacyEl.textContent = note;
+        composerAttachPrivacyEl?.classList.toggle("is-hidden", !note);
+        // With a new file the message may stay empty: then the question is what the file holds.
+        if (input) input.required = !hasNewFile();
+        offerFileQuestions();
+        syncComposerRecordingUi();
+      }
+
+      // A question that is sent while a file is still being added waits for it.
+      let filesBeingAdded = null;
+      function handleAttachFiles(fileList) {
+        const isAdded = Promise.allSettled([filesBeingAdded, addFiles(fileList)]).then(() => {
+          if (filesBeingAdded === isAdded) filesBeingAdded = null;
+        });
+        filesBeingAdded = isAdded;
+        return isAdded;
+      }
+
+      async function addFiles(fileList) {
         if (!fileList || !fileList.length) return;
         const files = Array.from(fileList);
-        const owner = attachmentsOwner;
+        if (!filesByChat.has(state.activeId)) filesByChat.set(state.activeId, []);
+        const attached = openFiles();
+        // Somebody signed out, or the chat was deleted, while this was waiting.
+        const isGone = () => !Array.from(filesByChat.values()).includes(attached);
         if (!attachmentsOn) await askDocumentReader({ again: true });
-        if (owner !== attachmentsOwner) return;
+        if (isGone()) return;
         if (!attachmentsOn) {
           switchOffAttachments();
           return;
         }
-        const alreadyListed = new Set(pendingAttachments.map((att) => att.id));
+        const alreadyListed = new Set(attached.map((att) => att.id));
         let limitNote = "";
         for (const f of files) {
-          if (pendingAttachments.length >= MAX_ATTACHMENTS) {
-            limitNote = "Up to 3 attachments allowed per turn.";
+          if (attached.length >= MAX_ATTACHMENTS) {
+            limitNote = "A conversation takes up to 3 files. Remove one to add another.";
             break;
           }
           const safeName = sanitizeAttachmentName(f.name);
           const lower = safeName.toLowerCase();
           const attId = "att_" + Math.random().toString(36).slice(2, 10);
           if (f.size > MAX_ATTACHMENT_BYTES) {
-            pendingAttachments.push({
+            attached.push({
               id: attId,
               name: safeName,
               sizeBytes: f.size,
@@ -7357,7 +7779,7 @@ function renderPwaShellHtml(locale, nonce, { attachmentsOn = true } = {}) {
             continue;
           }
           if (lower.endsWith(".xlsm") || lower.endsWith(".docm") || lower.endsWith(".pptm") || lower.endsWith(".xls")) {
-            pendingAttachments.push({
+            attached.push({
               id: attId,
               name: safeName,
               sizeBytes: f.size,
@@ -7454,9 +7876,9 @@ function renderPwaShellHtml(locale, nonce, { attachmentsOn = true } = {}) {
           } catch {
             findings = ["Could not read file bytes for local preflight."];
           }
-          if (owner !== attachmentsOwner) return;
+          if (isGone()) return;
           const cls = classifyAttachmentName(safeName);
-          pendingAttachments.push({
+          attached.push({
             id: attId,
             name: safeName,
             sizeBytes: f.size,
@@ -7473,14 +7895,15 @@ function renderPwaShellHtml(locale, nonce, { attachmentsOn = true } = {}) {
         }
         renderComposerAttachments();
         askDocumentReader({ again: true });
-        const results = pendingAttachments
+        const results = attached
           .filter((att) => !alreadyListed.has(att.id))
           .map((att) => (att.status === "error" ? att.name + " was rejected: " + (att.error || "blocked") : att.name + " attached") + ".");
         if (hintEl) hintEl.textContent = [...results, limitNote].filter(Boolean).join(" ");
       }
 
-      // Document reading (ADR-058). A file leaves this device only when its button is pressed. What was
-      // read comes from a stranger's paper: it is shown as plain text and never goes into the chat.
+      // Document reading (ADR-058). A file leaves this device only when its button is pressed or a question
+      // is sent with it (ADR-061). What was read comes from a stranger's paper: it is shown as plain text,
+      // and SSRA is asked only with words that the visitor typed or chose.
       const docReadSection = document.getElementById("doc-read-section");
       const docReadTitleEl = document.getElementById("doc-read-title");
       const docReadFactsEl = document.getElementById("doc-read-facts");
@@ -7500,6 +7923,22 @@ function renderPwaShellHtml(locale, nonce, { attachmentsOn = true } = {}) {
         503: "reading_unavailable",
         504: "time_limit_exceeded",
       };
+      // Another try cannot help here, so such a file is not sent a second time.
+      const LASTING_PROBLEMS = new Set([
+        "too_large",
+        "unsupported_kind",
+        "malware_found",
+        "encrypted_or_damaged_pdf",
+        "no_pages",
+        "empty_page",
+        "image_too_large",
+        "unreadable_image",
+        "too_large_to_open",
+        "unreadable_document",
+      ]);
+      const MAX_TRIES_WHEN_BUSY = 4;
+      const LONGEST_BUSY_WAIT_SECONDS = 60;
+      const MAX_FILE_QUESTION_LENGTH = 4096; // As many as a message to SSRA Assist may have.
       const FIRST_BYTES = [
         ["%PDF-", "application/pdf"],
         ["\\xff\\xd8\\xff", "image/jpeg"],
@@ -7559,8 +7998,8 @@ function renderPwaShellHtml(locale, nonce, { attachmentsOn = true } = {}) {
           if (hintEl) hintEl.textContent = "";
         }
         documentReader = answer?.available === true ? answer : null;
-        syncAttachNote();
-        const shown = pendingAttachments.find((a) => a.id === inspectingAttachmentId);
+        renderComposerAttachments();
+        const shown = openFiles().find((a) => a.id === inspectingAttachmentId);
         if (shown) updateDocRead(shown);
       }
 
@@ -7571,9 +8010,15 @@ function renderPwaShellHtml(locale, nonce, { attachmentsOn = true } = {}) {
       window.addEventListener("focus", askWhetherFilesAreBack);
       document.addEventListener("visibilitychange", askWhetherFilesAreBack);
 
-      function syncAttachNote() {
-        if (!composerAttachPrivacyEl) return;
-        composerAttachPrivacyEl.textContent = documentReader ? docReadTexts().attachNote : closedAttachNote;
+      function canBeRead(att) {
+        return att.status === "ready" && Boolean(documentReader?.media_types.includes(att.mediaType));
+      }
+      /** A file that gave no text for questions, or that no further try can read. */
+      function isOfNoUse({ read }) {
+        return Boolean(read?.reading ? !read.reading.sealed_text : LASTING_PROBLEMS.has(read?.problem));
+      }
+      function hasNewFile() {
+        return openFiles().some((att) => canBeRead(att) && !att.wasAsked && !isOfNoUse(att));
       }
 
       // Characters that are not seen but change the order of the text around them are written out.
@@ -7603,11 +8048,15 @@ function renderPwaShellHtml(locale, nonce, { attachmentsOn = true } = {}) {
         return field.status === "use_with_warning" && isExplained ? t.check : t.review;
       }
 
+      function doubtsOf(field, t) {
+        return field.doubts.filter((word) => Object.hasOwn(t.doubts, word)).map((word) => t.doubts[word]);
+      }
+
       function notesOn(field, t) {
         return [
-          ...field.doubts.filter((word) => Object.hasOwn(t.doubts, word)).map((word) => t.doubts[word]),
+          ...doubtsOf(field, t),
           // A letter with a wrong account is how impostors collect money.
-          ...(field.name === "account_number" ? [t.doNotPay] : []),
+          ...(field.name === "account_number" ? [t.warnings.do_not_pay] : []),
         ];
       }
 
@@ -7668,7 +8117,7 @@ function renderPwaShellHtml(locale, nonce, { attachmentsOn = true } = {}) {
         docReadResultEl.replaceChildren();
         docReadFactsEl.replaceChildren();
         if (!isShown) return;
-        const canRead = Boolean(documentReader?.media_types.includes(att.mediaType));
+        const canRead = canBeRead(att);
         const isOffered = canRead && !read.stop && !read.reading && read.problem !== "malware_found";
         docReadTitleEl.textContent = t.title;
         setSafeHtml(docReadBtn, ICONS.eye + " <span>" + escapeHtml(t.button) + "</span>");
@@ -7739,12 +8188,19 @@ function renderPwaShellHtml(locale, nonce, { attachmentsOn = true } = {}) {
         return att.file;
       }
 
+      function problemOf(resp, answer) {
+        return {
+          problem: answer?.reason || PROBLEM_BY_STATUS[resp.status] || "other",
+          retryAfter: resp.headers.get("retry-after"),
+        };
+      }
+
       async function askForReading(att, stop) {
         const body = await fileToSend(att);
         if (stop.signal.aborted) return { problem: "stopped" };
         if (body.size > documentReader.max_bytes) return { problem: "too_large" };
-        att.read = { stop, isSending: true, wasSent: true };
-        updateDocRead(att);
+        Object.assign(att.read, { isSending: true, wasSent: true });
+        showReadingState(att);
         const resp = await fetch("/api/documents/check?language=" + encodeURIComponent(state.locale), {
           method: "POST",
           headers: { "Content-Type": body === att.file ? att.mediaType : "image/jpeg", Accept: "application/json" },
@@ -7755,27 +8211,308 @@ function renderPwaShellHtml(locale, nonce, { attachmentsOn = true } = {}) {
         const answer = await resp.json().catch(() => null);
         if (stop.signal.aborted) return { problem: "stopped" };
         if (resp.ok && answer) return { reading: answer, wasMadeSmaller: body !== att.file };
-        return {
-          problem: answer?.reason || PROBLEM_BY_STATUS[resp.status] || "other",
-          retryAfter: resp.headers.get("retry-after"),
-        };
+        return problemOf(resp, answer);
       }
 
-      async function readDocument(att) {
-        const stop = new AbortController();
-        att.read = { stop, wasSent: att.read?.wasSent };
-        showDocRead(att);
-        docReadCancelBtn.focus();
-        let outcome;
-        try {
-          outcome = await askForReading(att, stop);
-        } catch {
-          outcome = { problem: stop.signal.aborted ? "stopped" : "offline" };
-        }
-        att.read = { ...outcome, wasSent: att.read.wasSent };
+      function showReadingState(att) {
+        renderComposerAttachments();
         if (inspectingAttachmentId === att.id) updateDocRead(att);
-        // The service may have been closed since this page asked it.
-        if (outcome.problem === "reading_unavailable") askDocumentReader({ again: true });
+      }
+
+      /** Has a file read and keeps the result with it. Who asks during the reading waits for the same one. */
+      function takeReading(att) {
+        if (att.read?.stop) return att.read.isDone;
+        const stop = new AbortController();
+        const read = { stop, wasSent: att.read?.wasSent };
+        att.read = read;
+        read.isDone = askForReading(att, stop)
+          .catch(() => ({ problem: stop.signal.aborted ? "stopped" : "offline" }))
+          .then(async (outcome) => {
+            att.read = { ...outcome, wasSent: read.wasSent };
+            showReadingState(att);
+            // The service may have been closed since this page asked it.
+            if (outcome.problem === "reading_unavailable") await askDocumentReader({ again: true });
+          });
+        showReadingState(att);
+        return read.isDone;
+      }
+
+      // The reading that the dialog started. Closing the dialog stops it, and no other.
+      let dialogReading = null;
+      function readDocument(att) {
+        takeReading(att);
+        dialogReading = att.read.stop;
+        docReadCancelBtn.focus();
+      }
+
+      function pause(ms, signal) {
+        return new Promise((resolve) => {
+          const timer = window.setTimeout(resolve, ms);
+          signal.addEventListener("abort", () => { window.clearTimeout(timer); resolve(); }, { once: true });
+        });
+      }
+
+      /** Reads a file for a question. A busy reader is asked again after the time that it names. */
+      async function readForQuestion(att, { isWanted, signal, tellProgress }) {
+        const t = docReadTexts().chat;
+        const stopReading = () => att.read?.stop?.abort();
+        signal.addEventListener("abort", stopReading);
+        for (let tries = 1; isWanted(att); tries += 1) {
+          // The marks keep a name in another script in its place.
+          tellProgress(t.reading.replace("{name}", "\\u2068" + att.name + "\\u2069"), interfaceLang());
+          await takeReading(att);
+          const seconds = Number.parseInt(att.read.retryAfter, 10) || 10;
+          if (att.read.problem !== "busy" || tries === MAX_TRIES_WHEN_BUSY || seconds > LONGEST_BUSY_WAIT_SECONDS) break;
+          tellProgress(seconds === 1 ? t.waitingOne : t.waiting.replace("{seconds}", seconds), interfaceLang());
+          for (let left = seconds; left > 0 && isWanted(att); left -= 1) await pause(1000, signal);
+        }
+        signal.removeEventListener("abort", stopReading);
+      }
+
+      /** Each file keeps its place in the question, so that "the second file" stays the second. */
+      async function postFileQuestion(question, language, files, usable, signal) {
+        try {
+          const resp = await fetch("/api/documents/ask", {
+            method: "POST",
+            headers: { "Content-Type": "application/json", Accept: "application/json" },
+            body: JSON.stringify({
+              // Who writes a long story asks at its end.
+              question: Array.from(question).slice(-MAX_FILE_QUESTION_LENGTH).join(""),
+              language,
+              just_attached: usable.some((att) => !att.wasAsked),
+              files: files.map((att) => (usable.includes(att) ? att.read.reading.sealed_text : null)),
+            }),
+            signal,
+          });
+          const answer = await resp.json().catch(() => null);
+          return resp.ok && answer ? { answer } : problemOf(resp, answer);
+        } catch (err) {
+          if (signal.aborted) throw err;
+          return { problem: "offline" };
+        }
+      }
+
+      function whyNotUsed(att, t) {
+        if (!canBeRead(att)) return t.problems.unsupported_kind;
+        if (!att.read?.reading) return problemText(att.read, t);
+        return att.read.reading.advice.includes("no_text_found") ? t.advice.no_text_found : t.chat.noText;
+      }
+
+      /** What to know about a reading. Each answer says that pages are missing or hard to read. */
+      function notesOnReading({ reading }, t, { isShort }) {
+        return [
+          ...(reading.legibility === "legible" ? [] : [textFor({ ...t.legibility, other: t.legibility.not_legible }, reading.legibility)]),
+          ...(reading.pages_read < reading.page_count ? [t.pages.replace("{read}", reading.pages_read).replace("{count}", reading.page_count)] : []),
+          ...(isShort ? [] : reading.advice).filter((word) => word !== "more_values_than_shown").map((word) => textFor(t.advice, word)),
+        ];
+      }
+
+      /**
+       * Asks the files of a conversation (ADR-061). Returns their part of the answer as fromFile, and
+       * a reply when SSRA is not to be asked too: the files are the whole answer, or there is none.
+       */
+      async function askFiles({ conv, question, language, signal, tellProgress }) {
+        if (filesBeingAdded) await filesBeingAdded;
+        const attached = filesByChat.get(conv.id) ?? [];
+        if (!attached.length) return {};
+        if (readerQuestion) await readerQuestion;
+        if (!documentReader) {
+          if (hintEl && attachmentsOn) hintEl.textContent = "Attached files are not sent with your question.";
+          return {};
+        }
+        const lang = interfaceLang();
+        const t = docReadTexts();
+        const fail = (text, fromFile, canRetry = true) => ({
+          reply: failureTurn(text, canRetry ? question.content : "", lang),
+          fromFile,
+        });
+        const files = attached.filter((att) => att.status === "ready");
+        question.files = files.filter((att) => canBeRead(att) && !att.wasAsked).map((att) => att.name);
+        const toAsk = files.filter((att) => canBeRead(att) && !isOfNoUse(att));
+        const isWanted = (att) => !signal.aborted && attached.includes(att);
+        let usable = toAsk;
+        let outcome = {};
+        // Twice, because the service forgets its key when it starts anew. This page still has the files.
+        for (let round = 1; round <= 2; round += 1) {
+          for (const att of usable) {
+            if (!att.read?.reading) await readForQuestion(att, { isWanted, signal, tellProgress });
+          }
+          usable = usable.filter((att) => isWanted(att) && att.read?.reading?.sealed_text);
+          outcome = {};
+          if (!usable.length) break;
+          tellProgress(t.chat.looking, lang);
+          outcome = await postFileQuestion(question.content, language, files, usable, signal);
+          if (outcome.problem !== "sealed_text_unknown") break;
+          for (const att of usable) att.read = { wasSent: true };
+        }
+        if (signal.aborted) {
+          const isMaybeRead = files.some(({ read }) => read?.problem === "stopped" && read.wasSent);
+          return fail(t.problems.stopped + (isMaybeRead ? " " + t.maybeRead : ""));
+        }
+        if (outcome.problem === "reading_unavailable") await askDocumentReader({ again: true });
+        // Files were switched off in between, and perhaps on again.
+        if (filesByChat.get(conv.id) !== attached) return fail(t.problems.reading_unavailable);
+
+        const isNew = files.some((att) => !att.wasAsked);
+        // "Not found" can be about a file that was not read, so then each of them is named again.
+        const isToBeNamed = (att) => toAsk.includes(att) || !att.wasAsked || outcome.answer?.kind === "not_found";
+        const problems = files
+          .filter((att) => attached.includes(att) && !usable.includes(att) && isToBeNamed(att))
+          .map((att) => ({ name: att.name, text: whyNotUsed(att, t) }));
+        if (outcome.problem) return fail(problemText(outcome, t), { lang, problems });
+        if (!usable.length) {
+          const left = toAsk.filter((att) => attached.includes(att));
+          // No further try can read them, so SSRA answers without them. About "What is in this file?",
+          // the question of the page for an empty message, SSRA has nothing to say.
+          const isForSsra =
+            !toAsk.length || (left.length > 0 && left.every(isOfNoUse) && question.content !== t.chat.overviewQuestion);
+          const fromFile = problems.length ? { lang, problems, isLeftOut: isForSsra } : undefined;
+          if (isForSsra) return { fromFile, files };
+          return fail(t.chat.notAnswered, fromFile, left.some((att) => !isOfNoUse(att)));
+        }
+        const { answer } = outcome;
+        if (answer.about === "ssra") return { fromFile: problems.length ? { lang, problems } : undefined, files };
+        const notes = usable.flatMap((att) =>
+          notesOnReading(att.read, t, { isShort: att.hadNotes && answer.kind !== "not_found" }).map((text) => ({ name: att.name, text })),
+        );
+        for (const att of usable) att.hadNotes = true;
+        const fromFile = {
+          lang,
+          isNew,
+          asked: question.content,
+          names: files.map((att) => att.name),
+          notes,
+          problems,
+          answer,
+        };
+        if (answer.about === "both") return { fromFile, files };
+        return { reply: { role: "assistant", content: "", meta: { tier: "T0", kind: "answer", citations: [] } }, fromFile, files };
+      }
+
+      function addVerdict(parent, quote, t) {
+        const verdicts = quote.values.map((value) => verdictOf(value, t));
+        if (quote.is_doubted || verdicts.length) {
+          addText(parent, "span", verdicts.includes(t.review) ? t.review : t.check, "doc-read-verdict");
+        }
+      }
+
+      /** One printed row of a file, with what is to be said about it. */
+      function addQuote(list, quote, t) {
+        const item = addText(list, "li", "");
+        addText(item, "span", t.page.replace("{page}", quote.page));
+        addReadValue(addText(item, "span", "", "doc-read-value"), quote.text);
+        addVerdict(item, quote, t);
+        const said = new Set();
+        for (const value of quote.values) {
+          const text = [textFor(t.names, value.name) + ":", ...doubtsOf(value, t)].join(" ");
+          if (!value.suggestion && (said.has(text) || !doubtsOf(value, t).length)) continue;
+          said.add(text);
+          const line = addText(item, "span", text + (value.suggestion ? " " + t.probably + " " : ""));
+          if (value.suggestion) addReadValue(line, value.suggestion);
+        }
+      }
+
+      function accountValues(answer) {
+        const values = (answer?.quotes ?? []).flatMap((quote) => quote.values);
+        return Array.from(new Set(values.filter(({ name }) => name === "account_number").map(({ value }) => value)));
+      }
+
+      /** The accounts that may stand in a question of the visitor: short, and digits more than letters. */
+      function accountsIn(answer) {
+        const count = (text, kind) => text.match(kind)?.length ?? 0;
+        return accountValues(answer).filter(
+          (account) => /^[\\p{L}\\p{N} .\\/-]{4,40}$/u.test(account) && count(account, /\\p{N}/gu) > count(account, /\\p{L}/gu),
+        );
+      }
+
+      /** What files say, as elements. Each word of a file goes in as text, isolated and never as a link. */
+      function fileAnswer({ lang, isNew, asked, names, notes, problems, isLeftOut, answer }) {
+        const t = LOCALE_UI_STRINGS[lang].docRead;
+        const box = document.createElement("div");
+        box.className = "file-answer";
+        markLanguage(box, lang);
+        const addAbout = ({ name, text }) => {
+          const line = addText(box, "p", "");
+          addReadValue(line, name);
+          line.append(": " + text);
+        };
+        if (answer) {
+          addText(box, "h2", t.chat.fromFile);
+          const warnings = new Set([...(accountValues(answer).length ? ["do_not_pay"] : []), ...answer.warnings]);
+          // Who holds a letter that demands cash has to read this before anything that the letter says.
+          if (warnings.delete("asks_for_cash")) addText(box, "p", t.warnings.asks_for_cash, "file-alarm");
+          const guesses = isNew || answer.kind === "overview" ? answer.looks_like : [];
+          const guessOn = (file) => guesses.find((g) => g.file === file && Object.hasOwn(t.documents, g.document));
+          const addGuess = (file) => {
+            const guess = guessOn(file);
+            if (!guess) return;
+            const line = addText(box, "p", t.chat.looksLike.replace("{document}", t.documents[guess.document]) + " ");
+            addReadValue(line, guess.quote.text);
+            line.append(" ");
+            addVerdict(line, guess.quote, t);
+          };
+          const areSeveral = names.length > 1;
+          if (!areSeveral) addGuess(0);
+          addText(box, "p", textFor(t.kinds, answer.kind));
+          if (answer.kind === "genuine") addText(box, "p", t.chat.canCheck);
+          if (answer.kind === "not_found") addText(box, "p", t.chat.canAsk);
+          names.forEach((name, file) => {
+            const quotes = answer.quotes.filter((quote) => quote.file === file);
+            if (areSeveral && (quotes.length || guessOn(file))) {
+              addReadValue(addText(box, "h3", ""), name);
+              addGuess(file);
+            }
+            if (!quotes.length) return;
+            const list = addText(box, "ul", "", "doc-read-values");
+            list.setAttribute("role", "list");
+            quotes.forEach((quote) => addQuote(list, quote, t));
+          });
+          if (answer.more) addText(box, "p", t.chat.more);
+          if (answer.kind === "overview" && asked !== t.chat.overviewQuestion) addText(box, "p", t.chat.onlyShows);
+          // A letter with a wrong account is how impostors collect money.
+          for (const word of warnings) addText(box, "p", textFor(t.warnings, word));
+          for (const note of notes) areSeveral ? addAbout(note) : addText(box, "p", note.text);
+          addText(box, "p", t.chat.notChecked, "doc-read-verdict");
+        }
+        problems.forEach(addAbout);
+        if (isLeftOut) addText(box, "p", t.chat.withoutFile);
+        return box;
+      }
+
+      /** Buttons for the next question. An account number of a file goes to SSRA only by such a press. */
+      function nextQuestions({ lang, isNew, asked, answer }) {
+        if (!answer) return [];
+        const t = LOCALE_UI_STRINGS[lang].docRead.chat;
+        const group = document.createElement("div");
+        group.className = "next-questions";
+        group.setAttribute("role", "group");
+        group.setAttribute("aria-label", t.next);
+        markLanguage(group, lang);
+        const addButton = (label, question, opts = { aboutFiles: true }) => {
+          const button = addText(group, "button", label, "turn-act-btn");
+          button.type = "button";
+          button.toggleAttribute("data-about-files", Boolean(opts.aboutFiles));
+          button.addEventListener("click", () => sendTurn(question, opts));
+          return button;
+        };
+        const isAsked = (question) => question === asked || (question === t.overviewQuestion && answer.kind === "overview");
+        if (isNew || answer.kind === "not_found") {
+          for (const question of [t.overviewQuestion, t.amountsQuestion, t.datesQuestion]) {
+            if (!isAsked(question)) addButton(question, question);
+          }
+        }
+        if (answer.kind === "genuine" || answer.warnings.includes("asks_for_cash")) {
+          addButton(t.cashQuestion, t.cashQuestion, { withoutFiles: true });
+        }
+        const [account, another] = accountsIn(answer);
+        if (account) {
+          const button = addButton(t.askAccount, t.accountQuestion.replace("{account}", account), { withoutFiles: true });
+          if (another) {
+            button.append(": ");
+            addReadValue(button, account);
+          }
+        }
+        return group.children.length ? [group] : [];
       }
 
       /** The last part of the receipt: what the service did with the file, or that it did nothing. */
@@ -7830,7 +8567,7 @@ function renderPwaShellHtml(locale, nonce, { attachmentsOn = true } = {}) {
       }
 
       function openDocInspectionModal(attId, triggerEl) {
-        const att = pendingAttachments.find((a) => a.id === attId);
+        const att = openFiles().find((a) => a.id === attId);
         if (!att || !docModalBackdrop) return;
         inspectingAttachmentId = att.id;
         if (docModalTitleEl) docModalTitleEl.textContent = att.name;
@@ -7913,14 +8650,15 @@ function renderPwaShellHtml(locale, nonce, { attachmentsOn = true } = {}) {
         if (entry?.backdrop === docModalBackdrop) {
           entry.onClose = () => {
             inspectingAttachmentId = null;
-            att.read?.stop?.abort();
-            docReadResultEl.replaceChildren();
+            dialogReading?.abort();
+            // The name of a file can be the name of a person, so the closed dialog keeps nothing of it.
+            [docReadResultEl, docModalTitleEl, docModalBadgesEl, docModalPreflightEl].forEach((el) => el?.replaceChildren());
           };
         }
       }
 
       function downloadAttachmentReceipt(attId) {
-        const att = pendingAttachments.find((a) => a.id === attId);
+        const att = openFiles().find((a) => a.id === attId);
         if (!att) return;
         const receipt = buildInspectionReceiptText(att);
         try {
@@ -8039,7 +8777,9 @@ function renderPwaShellHtml(locale, nonce, { attachmentsOn = true } = {}) {
         const removeBtn = e.target.closest("[data-remove-att]");
         if (removeBtn) {
           const rid = removeBtn.getAttribute("data-remove-att");
-          pendingAttachments = pendingAttachments.filter((a) => a.id !== rid);
+          const files = openFiles();
+          const [removed] = files.splice(files.findIndex((a) => a.id === rid), 1);
+          removed.read?.stop?.abort();
           renderComposerAttachments();
           composerAddBtn?.focus();
         }
@@ -8055,15 +8795,15 @@ function renderPwaShellHtml(locale, nonce, { attachmentsOn = true } = {}) {
         if (promptBtn) {
           const q = promptBtn.getAttribute("data-doc-prompt");
           closeAllModals();
-          if (q) sendTurn(q);
+          if (q) sendTurn(q, { withoutFiles: true });
         }
       });
       docReadBtn?.addEventListener("click", () => {
-        const att = pendingAttachments.find((a) => a.id === inspectingAttachmentId);
+        const att = openFiles().find((a) => a.id === inspectingAttachmentId);
         if (att) readDocument(att);
       });
       docReadCancelBtn?.addEventListener("click", () => {
-        pendingAttachments.find((a) => a.id === inspectingAttachmentId)?.read?.stop?.abort();
+        openFiles().find((a) => a.id === inspectingAttachmentId)?.read?.stop?.abort();
       });
       docModalReportBtn?.addEventListener("click", () => {
         if (inspectingAttachmentId) downloadAttachmentReceipt(inspectingAttachmentId);
@@ -8072,7 +8812,7 @@ function renderPwaShellHtml(locale, nonce, { attachmentsOn = true } = {}) {
       document.getElementById("export-conv-report-btn")?.addEventListener("click", () => {
         setHeaderKebabMenu(false, false);
         const activeConv = state.conversations.find((c) => c.id === state.activeId);
-        const turns = activeConv?.turns || [];
+        const turns = (activeConv?.turns || []).map((t) => ({ ...t, content: screenTextOf(t) }));
         const canonical = JSON.stringify(turns.map((t) => ({ role: t.role, content: t.content })));
         let h1 = 0xdeadbeef ^ canonical.length;
         let h2 = 0x41c6ce57 ^ canonical.length;
@@ -8159,6 +8899,11 @@ const JSON_ONLY = new Set(["application/json"]);
 
 // Document reading (ADR-058). The bytes go to the core API and back comes what was read.
 const MAX_DOCUMENT_BYTES = 10 * 1024 * 1024;
+// A question about files that were read (ADR-061). The page sends their sealed texts with it.
+const MAX_FILE_QUESTION_BYTES = 1024 * 1024;
+const MAX_SEALED_TEXT_LENGTH = 300_000;
+const MAX_ASKED_FILES = 3;
+const FILE_QUESTION_TIME_LIMIT_MS = 30_000;
 const DOCUMENT_TIME_LIMIT_MS = 150_000; // 30 s for the scan, 90 s for the reading, and the ways.
 const DOCUMENT_BUSY_RETRY_SECONDS = 20;
 const DOCUMENT_MEDIA_TYPES = new Set([
@@ -8168,7 +8913,7 @@ const DOCUMENT_MEDIA_TYPES = new Set([
   "image/webp",
   "image/tiff",
 ]);
-const DOCUMENT_STATUSES = new Set([413, 415, 422, 429, 503, 504]); // Any other error becomes 502.
+const DOCUMENT_STATUSES = new Set([409, 413, 415, 422, 429, 503, 504]); // Any other becomes 502.
 // Why a document was not read. The page has a sentence for each of these words.
 const DOCUMENT_REASONS = new Set([
   "too_large",
@@ -8186,6 +8931,7 @@ const DOCUMENT_REASONS = new Set([
   "scan_unavailable",
   "reading_unavailable",
   "time_limit_exceeded",
+  "sealed_text_unknown",
 ]);
 
 function sendTooManyRequests(res, secHeaders, error, retryAfterSeconds) {
@@ -8344,8 +9090,14 @@ const knownWord = (value) => knownMatch(WORD_RE, value);
 // For words that only explain a value. An odd one must not hide the value or the whole reading.
 const wordOrOther = (value) => (typeof value === "string" && WORD_RE.test(value) ? value : "other");
 const knownCount = (value) => known(Number.isSafeInteger(value) && value > 0, value);
+// The API counts letters, and JavaScript counts an emoji twice.
 const knownText = (value, maxLength) =>
-  known(typeof value === "string" && value.length <= maxLength, value);
+  known(
+    typeof value === "string" &&
+      (value.length <= maxLength ||
+        (value.length <= 2 * maxLength && [...value].length <= maxLength)),
+    value,
+  );
 const knownList = (value, maxLength) =>
   known(Array.isArray(value) && value.length <= maxLength, value);
 const wordsOrOther = (value) => knownList(value, 50).map(wordOrOther);
@@ -8380,6 +9132,21 @@ async function askDocumentCapability(traceparent) {
   }
 }
 
+function publicValue(value) {
+  return {
+    name: wordOrOther(value?.name),
+    value: knownText(value.value, 500),
+    status: wordOrOther(value.status),
+    doubts: wordsOrOther(value.doubts),
+    suggestion: value.suggestion == null ? null : knownText(value.suggestion, 500),
+  };
+}
+
+const isSealedText = (value) =>
+  typeof value === "string" &&
+  value.length <= MAX_SEALED_TEXT_LENGTH &&
+  /^[A-Za-z0-9_-]+$/.test(value);
+
 /**
  * The parts of a reading that the page shows. The confidence of the model stays here, because people
  * take such a number for certainty. So do the positions on the page and the list of models.
@@ -8394,16 +9161,70 @@ function publicDocumentReading(answer) {
     page_count: knownCount(answer.page_count),
     pages_read: knownCount(answer.pages_read),
     fields: knownList(answer.fields, 200).map((field) => ({
-      name: wordOrOther(field?.name),
-      value: knownText(field.value, 500),
-      status: wordOrOther(field.status),
+      ...publicValue(field),
       page: knownCount(field.page),
-      doubts: wordsOrOther(field.doubts),
-      suggestion: field.suggestion == null ? null : knownText(field.suggestion, 500),
     })),
     reader_version: knownText(answer.reader_version, 40),
+    // Without it the page shows the reading, and only questions about the file cannot be answered.
+    sealed_text: isSealedText(answer.sealed_text) ? answer.sealed_text : null,
     // The page promises that the file is not kept, so an answer that does not say so is not shown.
     kept: known(answer.kept === false, false),
+  };
+}
+
+const MAX_FILE_QUESTION_LENGTH = 4_096;
+
+/** The known parts of a question about files, or `null` when it is not such a question. */
+function publicFileQuestion(text) {
+  let asked;
+  try {
+    asked = JSON.parse(text);
+  } catch {
+    return null;
+  }
+  const { question, language, just_attached, files } = asked ?? {};
+  const isQuestion =
+    typeof question === "string" &&
+    question.trim() !== "" &&
+    [...question].length <= MAX_FILE_QUESTION_LENGTH;
+  const areFiles =
+    Array.isArray(files) &&
+    files.length >= 1 &&
+    files.length <= MAX_ASKED_FILES &&
+    files.some(isSealedText) &&
+    // The page sends null in the place of a file that could not be read.
+    files.every((file) => file === null || isSealedText(file));
+  if (!isQuestion || !areFiles) return null;
+  return {
+    question,
+    language: SUPPORTED_LOCALES.has(language) ? language : "en",
+    just_attached: just_attached === true,
+    files,
+  };
+}
+
+/** The parts of an answer from files that the page shows. The page inserts them as plain text. */
+function publicFileAnswer(answer, fileCount) {
+  const fileOf = ({ file }) => known(Number.isInteger(file) && file >= 0 && file < fileCount, file);
+  const publicQuote = (quote) => ({
+    file: fileOf(quote),
+    page: knownCount(quote.page),
+    text: knownText(quote.text, 400),
+    is_doubted: quote.is_doubted !== false,
+    values: knownList(quote.values, 200).map(publicValue),
+  });
+  return {
+    kind: wordOrOther(answer.kind),
+    // When in doubt the visitor gets both answers.
+    about: ["paper", "ssra"].includes(answer.about) ? answer.about : "both",
+    looks_like: knownList(answer.looks_like, fileCount).map((guess) => ({
+      file: fileOf(guess),
+      document: wordOrOther(guess.document),
+      quote: publicQuote(guess.quote),
+    })),
+    quotes: knownList(answer.quotes, 12).map(publicQuote),
+    more: answer.more === true,
+    warnings: wordsOrOther(answer.warnings),
   };
 }
 
@@ -10238,6 +11059,35 @@ const server = http.createServer(async (req, res) => {
     res.end(method === "HEAD" ? undefined : JSON.stringify(body));
   };
 
+  const refuseDocument = (status, reason, headers) =>
+    sendDocumentAnswer(status, { error: "BFF_DOCUMENT_NOT_READ", reason }, headers);
+
+  /** Passes on the known parts of what the core API answered, and never its words about an error. */
+  const passOnDocumentAnswer = async (upstream, knownParts) => {
+    const answer = await upstream.json().catch((err) => {
+      if (err instanceof SyntaxError) return null;
+      throw err;
+    });
+    if (upstream.status === 200) {
+      sendDocumentAnswer(200, knownParts(answer));
+    } else if (DOCUMENT_STATUSES.has(upstream.status)) {
+      const { "Retry-After": wait } = upstreamResponseHeaders(upstream, "");
+      refuseDocument(
+        upstream.status,
+        DOCUMENT_REASONS.has(answer?.reason) ? answer.reason : undefined,
+        wait ? { "Retry-After": wait } : {},
+      );
+    } else {
+      refuseDocument(502);
+    }
+  };
+
+  const refuseFailedDocument = (err) => {
+    if (err?.message === "PAYLOAD_TOO_LARGE") refuseDocument(413, "too_large");
+    else if (err?.name === "TimeoutError") refuseDocument(504, "time_limit_exceeded");
+    else refuseDocument(502);
+  };
+
   if (isGetOrHead && pathname === "/api/documents/capability") {
     const capability = documentSwitches.allowed("reading")
       ? await askDocumentCapability(traceparent)
@@ -10302,14 +11152,12 @@ const server = http.createServer(async (req, res) => {
 
   if (method === "POST" && pathname === "/api/documents/check") {
     if (refuseForeignPost(req, res, secHeaders, "BFF_DOCUMENT", DOCUMENT_MEDIA_TYPES)) return;
-    const refuse = (status, reason, headers) =>
-      sendDocumentAnswer(status, { error: "BFF_DOCUMENT_NOT_READ", reason }, headers);
     if (!documentSwitches.allowed("reading")) {
-      refuse(503, "reading_unavailable");
+      refuseDocument(503, "reading_unavailable");
       return;
     }
     if (Number(req.headers["content-length"]) > MAX_DOCUMENT_BYTES) {
-      refuse(413, "too_large");
+      refuseDocument(413, "too_large");
       return;
     }
     // The place is taken before the document arrives, so that only so many are in memory.
@@ -10325,7 +11173,7 @@ const server = http.createServer(async (req, res) => {
       const document = await readRequestBytes(req, MAX_DOCUMENT_BYTES);
       // Somebody may have switched reading off while the document was on its way.
       if (!documentSwitches.allowed("reading")) {
-        refuse(503, "reading_unavailable");
+        refuseDocument(503, "reading_unavailable");
         return;
       }
       const stated = new URL(req.url, "http://127.0.0.1").searchParams.get("language");
@@ -10340,28 +11188,58 @@ const server = http.createServer(async (req, res) => {
         body: document,
         signal: AbortSignal.any([visitor.signal, AbortSignal.timeout(DOCUMENT_TIME_LIMIT_MS)]),
       });
-      const answer = await upstream.json().catch((err) => {
-        if (err instanceof SyntaxError) return null;
-        throw err;
-      });
-      if (upstream.status === 200) {
-        sendDocumentAnswer(200, publicDocumentReading(answer));
-      } else if (DOCUMENT_STATUSES.has(upstream.status)) {
-        const { "Retry-After": wait } = upstreamResponseHeaders(upstream, "");
-        refuse(
-          upstream.status,
-          DOCUMENT_REASONS.has(answer?.reason) ? answer.reason : undefined,
-          wait ? { "Retry-After": wait } : {},
-        );
-      } else {
-        refuse(502);
-      }
+      await passOnDocumentAnswer(upstream, publicDocumentReading);
     } catch (err) {
-      if (err?.message === "PAYLOAD_TOO_LARGE") refuse(413, "too_large");
-      else if (err?.name === "TimeoutError") refuse(504, "time_limit_exceeded");
-      else refuse(502);
+      refuseFailedDocument(err);
     } finally {
       releaseSlot();
+    }
+    return;
+  }
+
+  // A question about files that were read before (ADR-061). Neither the question nor the answer is kept
+  // or written into the log, and no language model sees them.
+  if (method === "POST" && pathname === "/api/documents/ask") {
+    const ownOrigin = `${isHttpsRequest(req) ? "https" : "http"}://${hostHeader}`;
+    if (refuseForeignPost(req, res, secHeaders, "BFF_DOCUMENT")) return;
+    if (refuseOtherOrigin(req, res, secHeaders, ownOrigin, "BFF_DOCUMENT")) return;
+    if (!documentSwitches.allowed("reading")) {
+      refuseDocument(503, "reading_unavailable");
+      return;
+    }
+    if (refuseOverLimit(req, res, secHeaders, "turns")) return;
+    const visitor = new AbortController();
+    res.on("close", () => visitor.abort());
+    let releaseSlot;
+    try {
+      const asked = publicFileQuestion(await readRequestBody(req, MAX_FILE_QUESTION_BYTES));
+      if (!asked) {
+        refuseDocument(422);
+        return;
+      }
+      // Somebody may have switched reading off while the question was on its way.
+      if (!documentSwitches.allowed("reading")) {
+        refuseDocument(503, "reading_unavailable");
+        return;
+      }
+      releaseSlot = REQUEST_LIMITER.takeSlot(req, "fileQuestions");
+      if (!releaseSlot) {
+        sendTooManyRequests(res, secHeaders, "BFF_BUSY", BUSY_RETRY_SECONDS);
+        return;
+      }
+      const upstream = await fetch(`${INTERNAL_API_URL}/v1/documents/ask`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Accept: "application/json", traceparent },
+        body: JSON.stringify(asked),
+        signal: AbortSignal.any([visitor.signal, AbortSignal.timeout(FILE_QUESTION_TIME_LIMIT_MS)]),
+      });
+      await passOnDocumentAnswer(upstream, (answer) =>
+        publicFileAnswer(answer, asked.files.length),
+      );
+    } catch (err) {
+      refuseFailedDocument(err);
+    } finally {
+      releaseSlot?.();
     }
     return;
   }

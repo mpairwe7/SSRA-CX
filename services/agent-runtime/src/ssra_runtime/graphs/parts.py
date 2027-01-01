@@ -9,7 +9,7 @@ from __future__ import annotations
 import logging
 import re
 from collections.abc import Iterable, Mapping
-from typing import Any, cast
+from typing import Any, NamedTuple, cast
 
 from ssra_core import (
     Answer,
@@ -112,7 +112,11 @@ def run_parts(
             for goal in run.plan.goals:
                 run.found_no_evidence(goal.goal_id)
             turn["verdict"] = run.verdict(faults)
-        _apply(turn, drop_unseen_confirmation(turn))
+        if withdrawn := drop_unseen_confirmation(turn):
+            _apply(turn, withdrawn)
+            for goal in run.plan.goals:
+                run.withdraw(goal.goal_id)
+            turn["verdict"] = run.verdict(faults)
     _complete_envelope(turn, run)
     return turn
 
@@ -350,7 +354,7 @@ def _joined_answer(
 ) -> tuple[Answer | None, bool]:
     """Return the answer of the turn, or None when the answer of its only part says everything.
 
-    The second value tells whether the message has room for every part.
+    The second value tells whether the message has room for every part, in full.
     """
     locale = turn.get("locale", LocaleCode.EN)
     max_len = turn.get("capabilities", ChannelCapabilities()).max_len
@@ -419,7 +423,7 @@ def _joined_answer(
         if (answer := result.get("answer")) is not None and not result.get("retrieval_diagnostics")
         for number in answer.numbers
     }
-    segments, fits = _fitted(
+    fitted = _fitted(
         paragraphs,
         closing,
         say_ask_for_the_rest(locale),
@@ -428,7 +432,8 @@ def _joined_answer(
         keeps_its_length=keeps_its_length,
         figures=figures,
     )
-    return _join(shown, segments), fits
+    visible = [answer for answer in shown if answer.segments in paragraphs[: fitted.paragraphs]]
+    return _join(visible, fitted.segments), fitted.is_whole
 
 
 def _is_a_warning(result: ConversationGraphState) -> bool:
@@ -486,6 +491,14 @@ def _guarded(turn: ConversationGraphState, answer: Answer) -> dict[str, Any]:
 
 
 # --- Room -------------------------------------------------------------------------------------------
+class _Fitted(NamedTuple):
+    segments: list[AnswerSegment]
+    paragraphs: int
+    """How many of the paragraphs are in the message."""
+    is_whole: bool
+    """False if something is missing that the person has to ask for again."""
+
+
 def _fitted(
     paragraphs: list[list[AnswerSegment]],
     closing: str,
@@ -495,12 +508,13 @@ def _fitted(
     max_len: int,
     keeps_its_length: set[str],
     figures: set[str],
-) -> tuple[list[AnswerSegment], bool]:
+) -> _Fitted:
     """Put the paragraphs and the closing sentences into one message of at most *max_len*.
 
     Answers with a source are shortened when they must be. What is said about open requests is not, but
     *shorter* has other words for some texts. In a message with little room, a figure of a record or of an
-    estimate counts more than what stays open. The second value tells whether every paragraph is in it.
+    estimate counts more than what stays open. Where there is room for several answers, one that had to be
+    shortened may have lost what was asked, so the message then says to ask again.
     """
     has_room = max_len >= ROOM_FOR_SEVERAL
 
@@ -540,17 +554,25 @@ def _fitted(
         [s.model_copy(update={"text": shorter.get(s.text, s.text)}) for s in block]
         for block in paragraphs
     ]
-    last_words = short_closing if closing else ""
-    whole = (
-        joined(closing, may_cut=has_room)
-        or joined(last_words)
-        or joined(last_words, blocks=in_short)
-        or joined("")
-    )
-    if whole is not None:
-        return whole, True
+    everything = joined(closing, may_cut=False)
+    if everything is not None:
+        return _Fitted(everything, len(paragraphs), True)
+    if has_room:
+        says_it = short_closing in closing
+        long_closing = closing if says_it else f"{closing} {short_closing}".strip()
+        attempts = (
+            (long_closing, paragraphs),
+            (short_closing, paragraphs),
+            (short_closing, in_short),
+        )
+    else:
+        last_words = short_closing if closing else ""
+        attempts = ((last_words, paragraphs), (last_words, in_short), ("", paragraphs))
+    for last, blocks in attempts:
+        if (shortened := joined(last, blocks=blocks)) is not None:
+            return _Fitted(shortened, len(paragraphs), not has_room)
     first_only = joined(short_closing, blocks=paragraphs[:1]) or paragraphs[0]
-    return first_only, len(paragraphs) == 1
+    return _Fitted(first_only, 1, len(paragraphs) == 1)
 
 
 def _share(lengths: list[int], room: int) -> int | None:

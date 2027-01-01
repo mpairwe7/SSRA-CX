@@ -8,9 +8,9 @@ because a request that nobody made is worse than one that is missed.
 from __future__ import annotations
 
 import re
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from dataclasses import dataclass, field
-from typing import NamedTuple
+from typing import Any, NamedTuple
 
 from ssra_core import Intent, IntentName, LocaleCode, RiskTier
 from ssra_mcp_knowledge.adapters import decompose_compound_legal_query
@@ -189,6 +189,8 @@ class _Reading:
     is_question: bool = False
     topics: frozenset[str] | None = None
     """The tax topics of a knowledge question, or None when it does not seem to be about tax."""
+    details: Mapping[str, Any] = field(default_factory=dict[str, Any])
+    """The office, the time, the code or the amount that the part itself names."""
 
 
 @dataclass
@@ -196,10 +198,12 @@ class _Goal:
     intent: Intent
     topics: frozenset[str] = frozenset()
     parts: list[int] = field(default_factory=list[int])
+    details: dict[str, Any] = field(default_factory=dict[str, Any])
 
     def add(self, index: int, reading: _Reading) -> None:
         self.parts.append(index)
         self.topics |= reading.topics or frozenset()
+        self.details |= reading.details
 
 
 def may_ask(words: str, *, locale: LocaleCode) -> bool:
@@ -226,6 +230,31 @@ def _classify(words: str, locale: LocaleCode) -> Intent:
     routed = _routed(collapse_spaced_tax_acronyms(words), locale)
     return validate_inter_model_handoff(
         classify_intent_deterministic(routed, locale, own_words=words)
+    )
+
+
+def _details(intent: Intent, words: str) -> dict[str, Any]:
+    found: dict[str, Any] = {
+        key: intent.slots[key]
+        for key in ("hs_code", "amount_ssp", "cif_value_usd")
+        if key in intent.slots
+    }
+    if intent.intent == IntentName.BOOK_APPOINTMENT:
+        from ssra_runtime.nodes.understand import DEFAULT_OFFICE_CODE, default_appointment_slot_id
+
+        # Juba and the next free morning are filled in when the words name no office and no time.
+        office, slot = intent.slots.get("office_code"), intent.slots.get("slot_id")
+        if office != DEFAULT_OFFICE_CODE or "juba" in words.lower():
+            found["office_code"] = office
+        if slot != default_appointment_slot_id():
+            found["slot_id"] = slot
+    return found
+
+
+def _is_another(reading: _Reading, known: Intent, details: Mapping[str, Any]) -> bool:
+    """Tell whether the same is asked for again, for example at another office or with another amount."""
+    return reading.intent.intent == known.intent and any(
+        key in details and details[key] != value for key, value in reading.details.items()
     )
 
 
@@ -369,7 +398,7 @@ def _read(text: str, part: _Part, locale: LocaleCode, *, is_first: bool) -> _Rea
         is_goal = is_question and topics is not None
     else:
         is_goal = asks
-    return _Reading(intent, is_goal, is_question, topics)
+    return _Reading(intent, is_goal, is_question, topics, _details(intent, words))
 
 
 def _read_all(text: str, parts: list[_Part], locale: LocaleCode) -> list[_Reading]:
@@ -447,6 +476,8 @@ def _steps(intent: Intent, words: str, locale: LocaleCode) -> frozenset[Request]
 def _same_request(
     text: str, part: _Part, reading: _Reading, goal: _Goal, parts: list[_Part]
 ) -> bool:
+    if _is_another(reading, goal.intent, goal.details):
+        return False
     words = text[part.start : part.end]
     if (
         goal.intent.intent == IntentName.VERIFY_OFFICIAL_CHANNEL
@@ -492,7 +523,7 @@ def asks_for_more(text: str, done: Intent, *, locale: LocaleCode) -> bool:
         same.add(IntentName.VERIFY_OFFICIAL_CHANNEL)
     return any(
         reading.is_goal
-        and reading.intent.intent not in same
+        and (reading.intent.intent not in same or _is_another(reading, done, done.slots))
         # "Yes, please open the support case" confirms in words that no rule knows.
         and (
             reading.intent.intent != IntentName.KNOWLEDGE_QA
@@ -526,6 +557,7 @@ def find_goals(text: str, primary: Intent, *, locale: LocaleCode) -> FoundGoals:
         is_planned = (
             (name != IntentName.KNOWLEDGE_QA or "hs_code" in reading.intent.slots)
             and primary.intent != IntentName.KNOWLEDGE_QA
+            and not _is_another(reading, primary, first.details)
             and _steps(reading.intent, text[parts[index].start : parts[index].end], locale)
             <= planned
         )
@@ -573,6 +605,19 @@ def find_goals(text: str, primary: Intent, *, locale: LocaleCode) -> FoundGoals:
         if len(kinds) == 1 and not kinds.isdisjoint(GUIDES):
             first.intent = readings[own].intent
     _give_the_rest(goals, readings)
+    tells_of_a_fraud = first.intent.intent in {
+        IntentName.VERIFY_OFFICIAL_CHANNEL,
+        IntentName.REPORT_SCAM,
+    }
+    if (
+        first.parts
+        and not tells_of_a_fraud
+        and any(goal.details for goal in goals if goal is not first)
+    ):
+        # The classifier read the whole message, so the first request may hold a detail of another one.
+        alone = _classify(_words_of(text, sorted(first.parts), parts), locale)
+        if alone.intent == first.intent.intent:
+            first.intent = alone
     goals.sort(key=lambda goal: goal.intent.intent != IntentName.REQUEST_WAIVER_OR_DISPUTE_T4)
     return FoundGoals(
         tuple(

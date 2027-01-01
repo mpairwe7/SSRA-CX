@@ -94,6 +94,7 @@ from ssra_security.replay_store import (
     SharedState,
     ValkeySecurityReplayStore,
 )
+from ssra_security.sealing import SealBrokenError, TextSealer
 from ssra_security.siem import (
     OcsfSecurityEvent,
     SiemSeverity,
@@ -193,6 +194,7 @@ __all__ = [
     "ParRequestRecord",
     "PlannedCall",
     "RedactionResult",
+    "SealBrokenError",
     "SecurityReplayStore",
     "SharedState",
     "SiemSeverity",
@@ -203,6 +205,7 @@ __all__ = [
     "StopSwitches",
     "Stops",
     "SubjectTokenClaims",
+    "TextSealer",
     "TokenExchangeService",
     "ValkeySecurityReplayStore",
     "VcCredentialType",

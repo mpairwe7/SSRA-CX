@@ -1,6 +1,16 @@
 {
   "components": {
     "schemas": {
+      "About": {
+        "description": "Whom the question is for: the file alone, the file and SSRA, or SSRA alone.",
+        "enum": [
+          "paper",
+          "both",
+          "ssra"
+        ],
+        "title": "About",
+        "type": "string"
+      },
       "Advice": {
         "enum": [
           "no_text_found",
@@ -186,6 +196,17 @@
         ],
         "title": "AnalyzeDocumentResponse",
         "type": "object"
+      },
+      "AnswerKind": {
+        "enum": [
+          "overview",
+          "found",
+          "compared",
+          "genuine",
+          "not_found"
+        ],
+        "title": "AnswerKind",
+        "type": "string"
       },
       "ApproveSnapshotRequest": {
         "additionalProperties": false,
@@ -546,6 +567,54 @@
         "title": "DeletePreferencesResponse",
         "type": "object"
       },
+      "DocumentAnswer": {
+        "additionalProperties": false,
+        "properties": {
+          "about": {
+            "$ref": "#/components/schemas/About"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/AnswerKind"
+          },
+          "looks_like": {
+            "items": {
+              "$ref": "#/components/schemas/NamedPaper"
+            },
+            "maxItems": 3,
+            "title": "Looks Like",
+            "type": "array"
+          },
+          "more": {
+            "title": "More",
+            "type": "boolean"
+          },
+          "quotes": {
+            "items": {
+              "$ref": "#/components/schemas/Quote"
+            },
+            "maxItems": 12,
+            "title": "Quotes",
+            "type": "array"
+          },
+          "warnings": {
+            "items": {
+              "$ref": "#/components/schemas/PaperWarning"
+            },
+            "title": "Warnings",
+            "type": "array"
+          }
+        },
+        "required": [
+          "kind",
+          "about",
+          "looks_like",
+          "quotes",
+          "more",
+          "warnings"
+        ],
+        "title": "DocumentAnswer",
+        "type": "object"
+      },
       "DocumentCapability": {
         "additionalProperties": false,
         "description": "Whether documents are checked here. It names no setting, host or token.",
@@ -611,7 +680,7 @@
       },
       "DocumentCheck": {
         "additionalProperties": false,
-        "description": "What the document shows, not what is true. Apart from the values it has none of the text.",
+        "description": "What the document shows, not what is true.\n\nApart from the values it has none of the text. `sealed_text` has the printed rows, and only this\nprocess can open it, for an hour.",
         "properties": {
           "advice": {
             "items": {
@@ -665,6 +734,18 @@
           "reading_id": {
             "title": "Reading Id",
             "type": "string"
+          },
+          "sealed_text": {
+            "anyOf": [
+              {
+                "maxLength": 300000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sealed Text"
           }
         },
         "required": [
@@ -677,7 +758,8 @@
           "pages_read",
           "fields",
           "reader_version",
-          "models"
+          "models",
+          "sealed_text"
         ],
         "title": "DocumentCheck",
         "type": "object"
@@ -1232,6 +1314,31 @@
         "title": "ModelVersion",
         "type": "object"
       },
+      "NamedPaper": {
+        "additionalProperties": false,
+        "description": "What a file calls itself at its top, with the row that says so.",
+        "properties": {
+          "document": {
+            "$ref": "#/components/schemas/PaperName"
+          },
+          "file": {
+            "exclusiveMaximum": 3.0,
+            "minimum": 0.0,
+            "title": "File",
+            "type": "integer"
+          },
+          "quote": {
+            "$ref": "#/components/schemas/Quote"
+          }
+        },
+        "required": [
+          "file",
+          "document",
+          "quote"
+        ],
+        "title": "NamedPaper",
+        "type": "object"
+      },
       "OfficerResolutionResponse": {
         "additionalProperties": false,
         "description": "Serialized officer resolution artifact attached on warm hand-back to AI.",
@@ -1261,6 +1368,32 @@
         ],
         "title": "OfficerResolutionResponse",
         "type": "object"
+      },
+      "PaperName": {
+        "enum": [
+          "receipt",
+          "invoice",
+          "assessment_notice",
+          "payment_slip",
+          "tax_return",
+          "certificate",
+          "customs_declaration",
+          "bank_statement",
+          "payslip",
+          "contract",
+          "letter"
+        ],
+        "title": "PaperName",
+        "type": "string"
+      },
+      "PaperWarning": {
+        "enum": [
+          "do_not_pay",
+          "asks_for_cash",
+          "names_a_phone"
+        ],
+        "title": "PaperWarning",
+        "type": "string"
       },
       "PreferencesResponse": {
         "additionalProperties": false,
@@ -1389,6 +1522,93 @@
           "language_quality"
         ],
         "title": "QaScoreRequest",
+        "type": "object"
+      },
+      "Quote": {
+        "additionalProperties": false,
+        "description": "A printed row of one file, unchanged.",
+        "properties": {
+          "file": {
+            "exclusiveMaximum": 3.0,
+            "minimum": 0.0,
+            "title": "File",
+            "type": "integer"
+          },
+          "is_doubted": {
+            "title": "Is Doubted",
+            "type": "boolean"
+          },
+          "page": {
+            "title": "Page",
+            "type": "integer"
+          },
+          "text": {
+            "maxLength": 400,
+            "minLength": 1,
+            "title": "Text",
+            "type": "string"
+          },
+          "values": {
+            "items": {
+              "$ref": "#/components/schemas/QuotedValue"
+            },
+            "title": "Values",
+            "type": "array"
+          }
+        },
+        "required": [
+          "file",
+          "page",
+          "text",
+          "is_doubted",
+          "values"
+        ],
+        "title": "Quote",
+        "type": "object"
+      },
+      "QuotedValue": {
+        "additionalProperties": false,
+        "description": "A value in a quote. `suggestion` is for a person to confirm and never replaces `value`.",
+        "properties": {
+          "doubts": {
+            "items": {
+              "$ref": "#/components/schemas/Doubt"
+            },
+            "title": "Doubts",
+            "type": "array"
+          },
+          "name": {
+            "$ref": "#/components/schemas/FieldName"
+          },
+          "status": {
+            "$ref": "#/components/schemas/FieldStatus"
+          },
+          "suggestion": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Suggestion"
+          },
+          "value": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Value",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "value",
+          "status",
+          "doubts",
+          "suggestion"
+        ],
+        "title": "QuotedValue",
         "type": "object"
       },
       "RegionalLanguageInsightResponse": {
@@ -2986,6 +3206,98 @@
         "summary": "Takeover Conversation",
         "tags": [
           "conversations"
+        ]
+      }
+    },
+    "/v1/documents/ask": {
+      "post": {
+        "description": "Answer a question with printed rows of the documents. No model takes part, and nothing is stored.\n\nEach refusal apart from 422 has a fixed word in `reason`.",
+        "operationId": "ask_about_documents_v1_documents_ask_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "description": "A question about documents that were checked before, with the `sealed_text` of each.\n\nA document without such a text has null in its place, so that \"the second file\" stays the second.",
+                "properties": {
+                  "files": {
+                    "items": {
+                      "anyOf": [
+                        {
+                          "maxLength": 300000,
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "maxItems": 3,
+                    "minItems": 1,
+                    "title": "Files",
+                    "type": "array"
+                  },
+                  "just_attached": {
+                    "default": false,
+                    "title": "Just Attached",
+                    "type": "boolean"
+                  },
+                  "language": {
+                    "$ref": "#/components/schemas/LocaleCode"
+                  },
+                  "question": {
+                    "maxLength": 4096,
+                    "minLength": 1,
+                    "title": "Question",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "question",
+                  "language",
+                  "files"
+                ],
+                "title": "DocumentQuestion",
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DocumentAnswer"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "description": "An Idempotency-Key was sent, but no answer is kept."
+          },
+          "409": {
+            "description": "A sealed text is too old, altered or from another process."
+          },
+          "413": {
+            "description": "The request is too large."
+          },
+          "422": {
+            "description": "The body is no question about one to three documents."
+          },
+          "503": {
+            "description": "Closed or busy."
+          },
+          "504": {
+            "description": "The request took too long to arrive."
+          }
+        },
+        "summary": "Ask About Documents",
+        "tags": [
+          "documents"
         ]
       }
     },
