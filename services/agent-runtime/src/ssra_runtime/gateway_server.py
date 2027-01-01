@@ -10,6 +10,7 @@ Enforces:
   refused), minimal sanitized body, forced model, `max_tokens` cap, sovereign-only upstream
   (`SSRA_LLM_UPSTREAM_URL`), and upstream error text never echoed back
 - Typed evidence decisions (`/v1/evidence-decisions`, ADR-041): see `ssra_runtime.decision_route`
+- Document readings (`/v1/document-readings`, ADR-058): see `ssra_runtime.document_route`
 """
 
 from __future__ import annotations
@@ -80,6 +81,7 @@ from ssra_security import (
 )
 
 from ssra_runtime.decision_route import register_evidence_decision_route
+from ssra_runtime.document_route import register_document_route
 from ssra_runtime.schemas import TurnBudget
 from ssra_runtime.spending import DailySpending, TokenPrices
 from ssra_runtime.tools import GovernedMcpGatewayClient
@@ -251,6 +253,7 @@ def create_agentgateway_app(
     daily_usd_cap: float | None = None,
     llm_transport: httpx.AsyncBaseTransport | None = None,
     decision_transport: httpx.AsyncBaseTransport | None = None,
+    document_transport: httpx.AsyncBaseTransport | None = None,
     replay_store: SharedState | None = None,
     stop_switches: StopSwitches | None = None,
 ) -> FastAPI:
@@ -271,10 +274,8 @@ def create_agentgateway_app(
     if identity_exchange is not None:
         gateway.watch.audit_ledger = identity_exchange.audit_ledger
     tools_list_cache: dict[str, tuple[float, str, dict[str, Any]]] = {}
-    spending = DailySpending(
-        effective_replay_store or InMemorySecurityReplayStore(),
-        daily_usd_cap=daily_usd_cap,
-    )
+    counters: SharedState = effective_replay_store or InMemorySecurityReplayStore()
+    spending = DailySpending(counters, daily_usd_cap=daily_usd_cap)
 
     async def _is_model_stopped(model: str) -> bool:
         stops = await asyncio.to_thread(gateway.stop_switches.current)
@@ -286,6 +287,12 @@ def create_agentgateway_app(
         is_authorized=_is_internal_gateway_authorized,
         spending=spending,
         transport=decision_transport,
+    )
+    register_document_route(
+        app,
+        is_model_stopped=_is_model_stopped,
+        state=counters,
+        transport=document_transport,
     )
 
     @app.middleware("http")

@@ -1429,3 +1429,64 @@ describe("chat-ui promises no officer contact and states no unconfirmed hours (O
     }
   });
 });
+
+describe("the format check of a PDF looks at the whole file", () => {
+  const ascii = (text: string) => new TextEncoder().encode(text);
+  /** A PDF of `size` bytes with `text` at `at`, filled with a byte that stands in no name. */
+  function pdfWith(text: string, at: number, size: number): Uint8Array {
+    const bytes = new Uint8Array(size).fill(0x20);
+    bytes.set(ascii("%PDF-1.7\n"));
+    bytes.set(ascii(text), at);
+    return bytes;
+  }
+  const MIB = 1024 * 1024;
+
+  it("finds a name at the end of a large file", () => {
+    for (const [text, finding] of [
+      ["<< /S /Launch >>", "PDF contains active or embedded content (/Launch)."],
+      ["<< /JS (app.alert(1)) >>", "PDF contains active or embedded content (/JS)."],
+      ["/Encrypt 5 0 R", "Encrypted or password-protected PDF documents are not accepted."],
+    ] as const) {
+      const size = 5 * MIB;
+      const result = inspectPdfBytesClientPreflight(pdfWith(text, size - text.length, size));
+      expect(result).toEqual({
+        ok: false,
+        encrypted: text.startsWith("/Encrypt"),
+        findings: [finding],
+      });
+    }
+  });
+
+  it("finds a name wherever it is cut by a border between two parts", () => {
+    const escaped = "/#45#6d#62#65#64#64#65#64#46#69#6c#65#73 1 0 R";
+    for (const text of ["/EmbeddedFiles 1 0 R", "x /JS (1)", escaped]) {
+      for (let before = 0; before <= text.length; before += 1) {
+        const result = inspectPdfBytesClientPreflight(pdfWith(text, MIB - before, 2 * MIB));
+        expect(result.findings, `${text} at -${before}`).toHaveLength(1);
+      }
+    }
+  });
+
+  it("reads a name that is written with #xx", () => {
+    for (const [text, name] of [
+      ["/J#61vaScript (1)", "/JavaScript"],
+      ["/#4C#61unch", "/Launch"],
+      ["/#4a#53 (1)", "/JS"],
+      ["/#58FA 1 0 R", "/XFA"],
+    ]) {
+      expect(inspectPdfBytesClientPreflight(ascii(`%PDF-1.7\n<< ${text} >>`)).findings).toEqual([
+        `PDF contains active or embedded content (${name}).`,
+      ]);
+    }
+    expect(
+      inspectPdfBytesClientPreflight(ascii("%PDF-1.7\n<< /#45ncrypt 5 0 R >>")).encrypted,
+    ).toBe(true);
+  });
+
+  it("does not take the bytes of a picture for the short name /JS", () => {
+    const bytes = pdfWith("", 100, 4_096);
+    bytes.set([0xd8, 0x07, 0x91, 0xff, 0x2f, 0x4a, 0x53, 0x9c, 0x01], 100);
+    bytes.set([0xd8, 0x07, 0x91, 0xff, 0x2f, 0x4a, 0x53, 0x28, 0x01], 200);
+    expect(inspectPdfBytesClientPreflight(bytes).ok).toBe(true);
+  });
+});

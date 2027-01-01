@@ -1,0 +1,57 @@
+"""The reader has its own packages, which the workspace does not install.
+
+uv run --no-project --with-requirements services/document-reader/requirements.txt \
+    --with ./libs/ssra_documents --with pytest==9.2.0 pytest services/document-reader/tests
+"""
+
+from __future__ import annotations
+
+import sys
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[3]
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+try:
+    import onnxruntime  # noqa: F401
+    import pypdfium2  # noqa: F401
+    import scipy  # noqa: F401
+except ImportError:
+    collect_ignore_glob = ["test_*.py"]
+
+
+def pdf_with(content: bytes, *, turned: int = 0, size: tuple[int, int] = (595, 842)) -> bytes:
+    """Build a PDF of one page with this content stream."""
+    objects = [
+        b"<< /Type /Catalog /Pages 2 0 R >>",
+        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 %d %d] /Rotate %d /Contents 4 0 R "
+        b"/Resources << /Font << /F1 << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> >> >> >>"
+        % (*size, turned),
+        b"<< /Length %d >>\nstream\n%s\nendstream" % (len(content), content),
+    ]
+    out = b"%PDF-1.4\n"
+    places = []
+    for number, body in enumerate(objects, start=1):
+        places.append(len(out))
+        out += b"%d 0 obj\n%s\nendobj\n" % (number, body)
+    start = len(out)
+    out += b"xref\n0 5\n0000000000 65535 f \n"
+    out += b"".join(b"%010d 00000 n \n" % place for place in places)
+    return out + b"trailer << /Size 5 /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n" % start
+
+
+def text_at(x: int, y: int, text: str, *, before: str = "", size: float = 14) -> bytes:
+    return f"{before} BT /F1 {size} Tf {x} {y} Td ({text}) Tj ET\n".encode()
+
+
+@pytest.fixture(scope="session")
+def models_folder() -> Path:
+    import os
+
+    folder = os.environ.get("SSRA_DOCUMENT_MODELS_DIR")
+    if not folder:
+        pytest.skip("SSRA_DOCUMENT_MODELS_DIR names no folder with the models")
+    return Path(folder)

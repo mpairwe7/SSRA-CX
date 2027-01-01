@@ -9,24 +9,29 @@ from __future__ import annotations
 
 import re
 from collections import Counter
+from collections.abc import Iterable
 from enum import StrEnum
 
 LOOKALIKES = str.maketrans("oOlIiızZsSB|", "001111225581")
 _EASTERN_DIGITS = str.maketrans("٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹٫٬", "01234567890123456789.,")
 
+MOST_DIFFERING_SHARE = 0.1
+
 NUMBER_RE = re.compile(r"\d+(?:[.,]\d+)*")
 # A whole word of digits and letters that look like digits, with at least one of each. "4x4" and
 # "B2B" are no such words, because other letters stand in them or no digit does.
 _MIXED_RE = re.compile(
-    r"(?<![^\W_])(?=[^\s]*\d)(?=[^\s]*[oOlIiızZsSB|])"
-    r"[\doOlIiızZsSB|]+(?:[.,][\doOlIiızZsSB|]+)*(?![^\W_])"
+    r"(?<![^\W_])(?<![|.,])(?=[^\s]{0,60}\d)(?=[^\s]{0,60}[oOlIiızZsSB|])"
+    r"[\doOlIiızZsSB|]{1,30}(?:[.,][\doOlIiızZsSB|]{1,30}){0,8}(?![^\W_])"
 )
 # Ordinary words that match by accident: units and ordinals such as "5s", "1990s" or "1B", sections
 # such as "S.9", and codes such as "B737" or "B2B".
 _ORDINARY_RE = re.compile(r"\d+[sBSz]|\d{1,3}[lI]|[sSIiB]\.\d+|[BSZI]\d+|[A-Z]\d[A-Z]")
-_PLAIN_RE = re.compile(r"\d+(?:\.\d+)?")
-_GROUPED_RE = re.compile(r"\d{1,3}(?:,\d{3})+(?:\.\d+)?")
-_DOTTED_RE = re.compile(r"\d+(?:\.\d+){2,}")
+# A point followed by exactly three digits is a comma that was misread more often than a fraction.
+_FRACTION = r"(?:\.(?!\d{3}(?!\d))\d+)?"
+_PLAIN_RE = re.compile(rf"\d+{_FRACTION}")
+_GROUPED_RE = re.compile(rf"\d{{1,3}}(?:,\d{{3}})+{_FRACTION}")
+_DOTTED_RE = re.compile(r"(?!\d{1,3}(?:\.\d{3})+$)\d+(?:\.\d+){2,}")
 _LIST_RE = re.compile(r"\d{1,3}(?:,\d{1,3}){2,}")
 
 
@@ -42,6 +47,9 @@ class Doubt(StrEnum):
     LANGUAGE = "language_not_supported"
     IRREGULAR_TABLE = "irregular_table"
     HIDDEN_TEXT = "hidden_text_on_page"
+    UNRELIABLE_PAGE = "numbers_of_page_unreliable"
+    PART_OF_NUMBER = "part_of_longer_number"
+    NO_SUCH_DATE = "no_such_date"
 
 
 def western_digits(text: str) -> str:
@@ -60,24 +68,31 @@ def lookalike_words(text: str, *, is_value: bool = False) -> list[tuple[str, str
     return [
         (word, word.translate(LOOKALIKES))
         for word in _MIXED_RE.findall(western_digits(text))
-        if is_value or not _ORDINARY_RE.fullmatch(word)
+        if word != word.translate(LOOKALIKES) and (is_value or not _ORDINARY_RE.fullmatch(word))
     ]
 
 
-def is_well_grouped(number: str) -> bool:
+def is_well_grouped(number: str, *, is_value: bool = False) -> bool:
     """Tell whether commas and points stand where people write them.
 
-    `100,50` is two numbers whose space was lost, or a number with a lost digit.
+    `100,50` is two numbers whose space was lost, or a number with a lost digit. `151,732.662` has a
+    point where the page has a comma. A list such as `12,13,14` stands in running text only. As an
+    amount, `75,000,00` is a number with a lost digit.
     """
-    return any(
-        pattern.fullmatch(number) for pattern in (_PLAIN_RE, _GROUPED_RE, _DOTTED_RE, _LIST_RE)
+    patterns = (
+        (_PLAIN_RE, _GROUPED_RE) if is_value else (_PLAIN_RE, _GROUPED_RE, _DOTTED_RE, _LIST_RE)
     )
+    return any(pattern.fullmatch(number) for pattern in patterns)
 
 
 def doubts_about_numbers(
     text: str, second_text: str | None, *, is_value: bool = False
 ) -> set[Doubt]:
-    """Return why the numbers in one piece of text may be wrong. Nothing is corrected silently."""
+    """Return why the numbers in one piece of text may be wrong. Nothing is corrected silently.
+
+    `second_text` is the second reading of the whole line. For a value from that line (`is_value`) it
+    may hold further numbers. Numbers are compared whole: 1,000 is not in 11,000.
+    """
     found = numbers_in(text)
     mixed = lookalike_words(text, is_value=is_value)
     doubts: set[Doubt] = set()
@@ -85,10 +100,28 @@ def doubts_about_numbers(
         doubts.add(Doubt.LOOKALIKE)
     if not found and not mixed:
         return doubts
-    if any(not is_well_grouped(number) for number in found):
+    if any(not is_well_grouped(number, is_value=is_value) for number in found):
         doubts.add(Doubt.GROUPING)
     if second_text is None:
         doubts.add(Doubt.NO_SECOND_READING)
-    elif Counter(found) != Counter(numbers_in(second_text)):
+        return doubts
+    first, second = Counter(found), Counter(numbers_in(second_text))
+    if first - second or (not is_value and second - first):
         doubts.add(Doubt.SECOND_READING_DIFFERS)
     return doubts
+
+
+def page_is_unreliable(readings: Iterable[tuple[str, str | None]]) -> bool:
+    """Tell whether the two readings of a page disagree so often that their agreement proves nothing.
+
+    Both models see the same pixels. Where the print is too small for them, they often differ, and now
+    and then they make the same mistake. On SSRA's tiniest printed table, photographed badly, they
+    differed in three of four numbers and were wrong together in one of twelve (ADR-058).
+    """
+    with_numbers = differing = 0
+    for text, second_text in readings:
+        if second_text is None or not (numbers_in(text) or numbers_in(second_text)):
+            continue
+        with_numbers += 1
+        differing += Counter(numbers_in(text)) != Counter(numbers_in(second_text))
+    return differing >= 3 and differing > MOST_DIFFERING_SHARE * with_numbers

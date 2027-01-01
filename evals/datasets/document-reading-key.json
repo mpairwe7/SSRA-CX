@@ -1,0 +1,227 @@
+{
+  "about": "Answer key for services/document-reader/measure.py (ADR-058). The PDF states the text of the pages of `native`, `second` and `unseen`, and that text is the key. The first rules were made on `native` and then measured once on `second`. The pages of `unseen` were chosen on 2027-01-01, after the rules for whole values were added, by the SHA-256 of `file:page` among all other pages that have at least five values such as amounts, rates and dates, at most eight a file, without scans. Do not tune a rule on them: choose new ones after a rule changes. The cells of `scan` were typed from the picture of the page by the coding agent on 2027-01-01. Nobody at SSRA has checked them.",
+  "native": {
+    "FINANCIAL_Act_FY_2023_2024_MAIL_97b32cab38.pdf": [
+      9,
+      24,
+      40,
+      61,
+      75,
+      90,
+      110,
+      130
+    ],
+    "TAXATION_ACT_2021_R_E_CONSOLIDATED_f4f9ed8876.pdf": [
+      20,
+      35,
+      55,
+      70,
+      80
+    ],
+    "CUSTOMS_SERVICE_ACT_2013_R_E_2022_68bd20069c.pdf": [
+      30,
+      60,
+      100
+    ],
+    "MoFP_2024_25_Execution_Report_v3.pdf": [
+      3,
+      5,
+      8,
+      10
+    ]
+  },
+  "second": {
+    "CUSTOMS_SERVICE_ACT_2013_R_E_2022_68bd20069c.pdf": [
+      14
+    ],
+    "CUSTOM_ACT_2012_f340b570f0.pdf": [
+      3
+    ],
+    "FINAL_STAFF_CODE_OF_CONDUCT_AND_ETHICS_NRA_2022_87da2139b2.pdf": [
+      2
+    ],
+    "FINANCIAL_Act_FY_2023_2024_MAIL_97b32cab38.pdf": [
+      15,
+      105,
+      145
+    ],
+    "Financial_Act_2017_2018_82c06b5491.pdf": [
+      28,
+      43,
+      74
+    ],
+    "MoFP_2024_25_Execution_Report_v3.pdf": [
+      2
+    ],
+    "NRA_SCHEME_OF_SERVICE_MANUAL_37ebe0f60e.pdf": [
+      2,
+      6,
+      14
+    ],
+    "NRA_Staff_Regulations_2022_Final_300ae6890e.pdf": [
+      84
+    ],
+    "Regulations_2012_05491867ea.pdf": [
+      22,
+      40,
+      53
+    ],
+    "SOUTH_SUDAN_REVENUE_AUTHORIRTY_ACT_2023_final_copy_677778ef23.pdf": [
+      6
+    ],
+    "SSRA_ACT_2016_R_E_2024_v2_1_2b72639cb9.pdf": [
+      59
+    ],
+    "South_Sudan_Taxation_Act_2009_fc9418fd5d.pdf": [
+      2,
+      15
+    ],
+    "TAXATION_ACT_2021_R_E_CONSOLIDATED_f4f9ed8876.pdf": [
+      6,
+      7,
+      75
+    ]
+  },
+  "unseen": {
+    "FINANCIAL_Act_FY_2023_2024_MAIL_97b32cab38.pdf": [
+      36,
+      47,
+      48,
+      69,
+      126,
+      160,
+      164,
+      165
+    ],
+    "Financial_Act_2017_2018_82c06b5491.pdf": [
+      8,
+      26,
+      29,
+      35,
+      62,
+      70,
+      73,
+      83
+    ],
+    "MoFP_2024_25_Execution_Report_v3.pdf": [
+      4,
+      7
+    ],
+    "South_Sudan_Taxation_Act_2009_fc9418fd5d.pdf": [
+      49
+    ],
+    "TAXATION_ACT_2021_R_E_CONSOLIDATED_f4f9ed8876.pdf": [
+      36,
+      40,
+      102,
+      107,
+      108
+    ]
+  },
+  "scan": {
+    "file": "Financial_Act_2024_2025_464925c180.pdf",
+    "page": 40,
+    "rows": [
+      [
+        "Monthly income does not exceed SSP 20,000",
+        "0%"
+      ],
+      [
+        "Monthly income exceeds SSP 20,001 but does not exceed SSP 40,000",
+        "5%"
+      ],
+      [
+        "Monthly income exceeds SSP 40,001 but does not exceed SSP 57,000",
+        "10%"
+      ],
+      [
+        "Monthly income exceeds SSP 57,001 but does not exceed SSP 90,000",
+        "15%"
+      ],
+      [
+        "Monthly income exceeds SSP 90,001",
+        "20%"
+      ],
+      [
+        "Pension income",
+        "10%"
+      ],
+      [
+        "Dividends",
+        "10%",
+        "10%"
+      ],
+      [
+        "Interest",
+        "10%",
+        "10%"
+      ],
+      [
+        "Royalties",
+        "10%",
+        "10%"
+      ],
+      [
+        "Rent",
+        "20%",
+        "20%"
+      ],
+      [
+        "Government contract payment to a resident",
+        "5%",
+        "15%"
+      ],
+      [
+        "Government contract payment a Non-Resident",
+        "5%",
+        "20%"
+      ],
+      [
+        "Mobile Money commission given to dealers",
+        "10%"
+      ],
+      [
+        "Technical/consultancy fees",
+        "20%",
+        "20%"
+      ],
+      [
+        "Lottery and other gaming winnings",
+        "20%",
+        "20%"
+      ],
+      [
+        "Annual turnover does not exceed SSP 2,000,000",
+        "NIL"
+      ],
+      [
+        "Annual turnover exceeds SSP 2,000,000 but does not exceed SSP 4,000,000",
+        "SSP 400,000"
+      ],
+      [
+        "Annual turnover exceeds SSP 4,000,000 but does not exceed SSP 7,000,000",
+        "SSP 800,000"
+      ],
+      [
+        "Annual turnover exceeds SSP 7,000,000",
+        "SSP 1200,000"
+      ],
+      [
+        "Imported goods",
+        "18%"
+      ],
+      [
+        "Locally manufactured goods",
+        "18%"
+      ],
+      [
+        "Hotel, bar and restaurant services",
+        "18%"
+      ],
+      [
+        "Telecommunication services",
+        "18%"
+      ]
+    ]
+  }
+}

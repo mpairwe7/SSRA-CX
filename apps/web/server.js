@@ -125,6 +125,8 @@ const KNOWN_WEB_API_METHODS = Object.freeze({
   "/api/voice/tts": "POST",
   "/api/voice/asr": "POST",
   "/api/voice/receptionist/turn": "POST",
+  "/api/documents/capability": "GET, HEAD",
+  "/api/documents/check": "POST",
   "/api/auth/backchannel-logout": "POST",
 });
 // Mirrors the runtime's thread-id rule so malformed ids fail here with a 400.
@@ -293,6 +295,7 @@ function renderPwaShellHtml(locale, nonce) {
   <script nonce="${nonce}">${renderThemeBootstrapScript()}</script>
   <meta name="description" content="${IS_RND_DEPLOYMENT ? "R&D reference demo for SSRA Assist. Not an official SSRA service; do not enter real taxpayer or confidential data." : "SSRA Assist multilingual reference application."}" />
   <title>${IS_RND_DEPLOYMENT ? "SSRA Assist — R&D Reference Demo" : "SSRA Assist — South Sudan Revenue Authority"}</title>
+  <meta name="format-detection" content="telephone=no, date=no, address=no, email=no" />
   <link rel="manifest" href="/manifest.webmanifest" />
   <link rel="preload" href="/fonts/IBMPlexSans-Regular.woff2" as="font" type="font/woff2" crossorigin />
   <link rel="preload" href="/fonts/IBMPlexSans-SemiBold.woff2" as="font" type="font/woff2" crossorigin />
@@ -969,8 +972,19 @@ function renderPwaShellHtml(locale, nonce) {
     .doc-modal-section { display: flex; flex-direction: column; gap: 0.35rem; padding: 0.65rem 0.75rem; border-radius: 10px; background: var(--surface-1); border: 1px solid var(--border-1); font-size: 0.82rem; color: var(--text-1); line-height: 1.45; }
     .doc-modal-section-title { margin: 0; font-size: 0.78rem; font-weight: 600; text-transform: uppercase; color: var(--text-0); }
     .doc-modal-prompts-list { display: flex; flex-direction: column; gap: 0.35rem; }
-    .doc-modal-prompt-btn { display: inline-flex; align-items: center; gap: 0.45rem; width: 100%; min-height: 40px; padding: 0.4rem 0.65rem; border-radius: 8px; border: 1px solid var(--border-1); background: var(--surface-2); color: var(--text-0); font: inherit; font-size: 0.8rem; cursor: pointer; text-align: start; }
+    .doc-modal-prompt-btn { display: inline-flex; align-items: center; gap: 0.45rem; width: 100%; min-height: 44px; padding: 0.4rem 0.65rem; border-radius: 8px; border: 1px solid var(--border-1); background: var(--surface-2); color: var(--text-0); font: inherit; font-size: 0.8rem; cursor: pointer; text-align: start; }
     .doc-modal-footer { display: flex; align-items: center; justify-content: flex-end; gap: 0.5rem; flex-wrap: wrap; padding-top: 0.4rem; border-top: 1px solid var(--border-1); }
+    .doc-read-facts { margin: 0; padding-inline-start: 1.1rem; display: flex; flex-direction: column; gap: 0.25rem; }
+    .doc-read-facts:empty, .doc-read-status:empty { display: none; }
+    .doc-read-status { margin: 0; font-weight: 600; color: var(--text-0); }
+    .doc-read-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+    .doc-read-result { display: flex; flex-direction: column; gap: 0.45rem; }
+    .doc-read-result p, .doc-read-result h4 { margin: 0; }
+    .doc-read-result h4 { font-size: 0.95rem; color: var(--text-0); }
+    .doc-read-values { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 0.35rem; }
+    .doc-read-values li { display: flex; flex-direction: column; gap: 0.15rem; padding: 0.5rem 0.65rem; border-radius: 8px; border: 1px solid var(--border-1); background: var(--surface-2); overflow-wrap: anywhere; }
+    .doc-read-value { font-size: 1rem; font-weight: 600; color: var(--text-0); }
+    .doc-read-verdict { font-weight: 600; color: var(--text-0); }
     .camera-video { width: 100%; max-height: 280px; border-radius: 10px; background: #000; object-fit: cover; }
     .voicemode-circle-btn, .send-circle-btn { width: 40px; height: 40px; min-width: 40px; min-height: 40px; padding: 0; border-radius: 50%; background: var(--grad-primary); border: 1px solid rgba(46, 204, 113, 0.48); color: var(--on-primary); cursor: pointer; display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; }
     .voicemode-circle-btn:not(.is-active):hover:not(:disabled), .send-circle-btn:hover:not(:disabled) { background: var(--grad-primary); filter: brightness(1.08); }
@@ -1447,7 +1461,7 @@ function renderPwaShellHtml(locale, nonce) {
             <div id="composer-drop-overlay" class="composer-drop-overlay is-hidden" aria-hidden="true"><span id="composer-drop-text">Drop files or screenshots to inspect (PDF, DOCX, XLSX, CSV, TXT, or image)</span></div>
             <!-- Composer Attachment Chips & Privacy Note (ChatInput.tsx pattern) -->
             <div id="composer-attachments" class="composer-attachments is-hidden" aria-label="Attached documents"></div>
-            <p id="composer-attachment-privacy" class="composer-attachment-privacy is-hidden" role="note">Files are checked locally for format safety. Server-side OCR and malware scanning remain disabled under OQ-017; do not attach confidential taxpayer records in public chat.</p>
+            <p id="composer-attachment-privacy" class="composer-attachment-privacy is-hidden" role="note">Files are checked on this device for their format only. Server-side OCR and malware scanning remain disabled under OQ-017; do not attach confidential taxpayer records in public chat.</p>
             <input id="composer-file-input" type="file" multiple accept=".pdf,.docx,.xlsx,.csv,.txt,image/*" class="sr-only" aria-hidden="true" tabindex="-1" />
             <input id="composer-camera-input" type="file" accept="image/*" capture="environment" class="sr-only" aria-hidden="true" tabindex="-1" />
             <label for="ssra-chat-input" class="sr-only">Ask SSRA Assist</label>
@@ -1659,6 +1673,16 @@ function renderPwaShellHtml(locale, nonce) {
         <h3 class="doc-modal-section-title">Client-Side Security Preflight</h3>
         <p id="doc-modal-preflight-note" class="composer-attachment-privacy"></p>
       </section>
+      <section id="doc-read-section" class="doc-modal-section is-hidden" aria-labelledby="doc-read-title">
+        <h3 id="doc-read-title" class="doc-modal-section-title"></h3>
+        <ul id="doc-read-facts" class="doc-read-facts" role="list"></ul>
+        <p id="doc-read-status" class="doc-read-status" role="status" tabindex="-1"></p>
+        <div class="doc-read-actions">
+          <button type="button" id="doc-read-btn" class="icon-btn is-hidden" aria-describedby="doc-read-status"></button>
+          <button type="button" id="doc-read-cancel-btn" class="icon-btn is-hidden"></button>
+        </div>
+        <div id="doc-read-result" class="doc-read-result"></div>
+      </section>
       <section class="doc-modal-section" aria-label="Analysis status">
         <h3 class="doc-modal-section-title">Analysis &amp; Reconciliation Status (OQ-017)</h3>
         <p id="doc-modal-oq017-note" class="composer-attachment-privacy">Automated OCR extraction, malware scanning, and tax figure reconciliation are unavailable until SSRA approves OQ-017 providers and legal snapshot rules. Do not upload confidential taxpayer records in public chat.</p>
@@ -1857,6 +1881,95 @@ function renderPwaShellHtml(locale, nonce) {
           tooManyQuestions: "Too many questions were sent in a short time, so this one wasn’t answered.",
           waitSeconds: "Wait {seconds} seconds, then try again.",
           waitMoment: "Wait a moment, then try again.",
+          docRead: {
+            title: "Document reading",
+            button: "Read this document",
+            cancel: "Cancel",
+            offer: "If you press the button, this file is sent to the SSRA Assist service. Until then it stays on this device.",
+            scanned: "The service checks it for malware first.",
+            unscanned: "The service does NOT check it for malware.",
+            limits: "The service reads at most {pages} pages.",
+            notKept: "The file is not kept.",
+            demo: "This is a demo. Do not send real taxpayer papers.",
+            preparing: "Making the photo smaller to save data…",
+            reading: "Sending and reading the document. This can take up to two minutes. You can cancel at any time.",
+            done: "The document was read.",
+            resultTitle: "What was read",
+            notVerified: "SSRA has not verified this document. This reading decides nothing.",
+            pages: "Pages read: {read} of {count}.",
+            page: "Page {page}",
+            madeSmaller: "The photo was made smaller before it was sent.",
+            scanFoundNothing: "The malware scan found nothing. That does not prove that the file is harmless.",
+            notScanned: "The file was NOT checked for malware.",
+            noValues: "No amounts, dates or numbers were found.",
+            check: "Check this against the paper",
+            review: "Must be checked by a person",
+            probably: "Probably:",
+            doNotPay: "Do not pay into an account because a paper names it. Ask in the chat how to check the official payment channels of SSRA.",
+            notSent: "The file was not sent to the SSRA Assist service. It was not read and not checked for malware.",
+            sentNotRead: "Sending the file to the SSRA Assist service was started, but it was not read.",
+            attachNote: "Attached files stay on this device. One is sent to the SSRA Assist service only if you open it here and press “Read this document”. Do not attach confidential taxpayer records in public chat.",
+            noFigures: "SSRA Assist does not compare tax figures in a document and does not calculate tax from them (OQ-017).",
+            legibility: {
+              legible: "The text is clear enough to read.",
+              partly_legible: "Only part of the text is clear enough to read.",
+              not_legible: "The text is not clear enough to read.",
+            },
+            advice: {
+              no_text_found: "No text was found. Take a photo of the whole printed side of the paper in daylight.",
+              blurred: "The picture is blurred. Hold the phone still and straight over the page, then take the photo again.",
+              faint_or_dark: "The text is too faint or too dark. Take the photo again in daylight, without a shadow on the page.",
+              small_print: "The print is too small in the photo. Take the photo closer, one part of the page at a time.",
+              language_not_supported: "The reader was tested only with English, Arabic and Juba Arabic. Compare every value with the paper.",
+              hidden_text: "The file holds text that the page does not show. Compare every value with the page itself.",
+              more_pages_than_read: "Not all pages were read. Send the other pages as a separate file.",
+              more_values_than_shown: "The document has more values than this list. Look for the others in the document.",
+              other: "Compare every value with the paper.",
+            },
+            names: {
+              tin: "Taxpayer number, TIN",
+              account_number: "Account number",
+              document_reference: "Document number",
+              amount: "Amount",
+              rate: "Rate",
+              date: "Date",
+              other: "Value",
+            },
+            doubts: {
+              lookalike_letters: "It has letters that look like digits, such as O and 0.",
+              unusual_grouping: "The commas or points stand in unusual places.",
+              second_reading_differs: "Two readings gave different results.",
+              no_second_reading: "It was read only once, so there is nothing to compare it with.",
+              low_confidence: "The text is hard to read here.",
+              identity_value: "It points to a person, a business or an account.",
+              language_not_supported: "The reader was not tested in this language.",
+              irregular_table: "It stands in a table with an irregular form.",
+              hidden_text_on_page: "This page holds text that it does not show.",
+              numbers_of_page_unreliable: "Two readings of this page differ often. Trust no number on it without a look at the paper.",
+              part_of_longer_number: "It may be only a piece of a longer number.",
+              no_such_date: "The calendar has no such date.",
+            },
+            problems: {
+              too_large: "This file is larger than {size}. Send fewer pages or a smaller picture.",
+              unsupported_kind: "Only PDF, JPEG, PNG, WebP and TIFF files can be read. Save the document as one of these, or take a photo of it.",
+              malware_found: "The malware scan refused this file, so it was not read. Do not open it and do not send it to anyone.",
+              encrypted_or_damaged_pdf: "This PDF has a password or is damaged. Save a copy without a password, or take a photo of the page.",
+              no_pages: "This file has no pages. Choose another file.",
+              empty_page: "A page of this file is empty. Choose another file, or take the photo again.",
+              image_too_large: "This picture is too large, or too long and narrow. Choose a smaller picture, or take the photo again.",
+              unreadable_image: "This picture cannot be opened. Take the photo again, or save it as JPEG.",
+              too_large_to_open: "This file gets too large when it is opened. Send fewer pages at a time.",
+              unreadable_document: "The document could not be read. Take a clear photo of the page and try that.",
+              time_limit_exceeded: "Reading took too long and was stopped. Try again with fewer pages.",
+              busy: "Too many documents are being read at the moment.",
+              scan_unavailable: "The malware scan is not working at the moment, so nothing was read. Try again later.",
+              daily_limit_reached: "No more pages can be read today. Try again tomorrow, or type your question in the chat.",
+              reading_unavailable: "Documents cannot be read at the moment. Try again later, or type your question in the chat.",
+              offline: "The connection was lost before the document was read. Check your connection and try again.",
+              stopped: "You stopped the reading. The document was not read.",
+              other: "Something went wrong and the document was not read. Try again in a few minutes.",
+            },
+          },
           chipTexts: [
             "How do I register for a TIN step by step?",
             "How much is PAYE salary tax on 250,000 SSP per month?",
@@ -1902,6 +2015,95 @@ function renderPwaShellHtml(locale, nonce) {
           tooManyQuestions: "Nas rasal as'ila ketir fi wakit gisayir, ashan kida su'al de ma ligo ijaba.",
           waitSeconds: "Intazir {seconds} sawani, ba'den jarrib tani.",
           waitMoment: "Intazir shwaya, ba'den jarrib tani.",
+          docRead: {
+            title: "Gira'a ta waraga",
+            button: "Agra waraga de",
+            cancel: "Wagif",
+            offer: "Kan inta dus zirar de, malaf de bi rasil le khidma ta SSRA Assist. Gabli kida huwa bi kun fi jihaz de bes.",
+            scanned: "Khidma de bi fatish virus awal.",
+            unscanned: "Khidma de MA bi fatish virus.",
+            limits: "Khidma de bi agra {pages} safhat bes, ma aktar.",
+            notKept: "Malaf ma bi hafiz.",
+            demo: "De demo bes. Ma rasil warag hagigi ta nas al-bi dafa dariba.",
+            preparing: "Bi sagir sura ashan wafir data…",
+            reading: "Bi rasil wa bi agra waraga. Mumkin shil dagigaten. Inta bi agdar wagif ayi wakit.",
+            done: "Gira'a ta waraga khalas.",
+            resultTitle: "Al-haja al-gara",
+            notVerified: "SSRA lissa ma akkid waraga de. Gira'a de ma bi garrir haja.",
+            pages: "Safhat al-gara: {read} min {count}.",
+            page: "Safha {page}",
+            madeSmaller: "Sura bigo sagir gabli ma rasil.",
+            scanFoundNothing: "Taftish ta virus ma ligo haja. Lakin de ma bi akkid malaf de kwes.",
+            notScanned: "MA fatish virus fi malaf de.",
+            noValues: "Ma ligo gurush, tarik aw nimra.",
+            check: "Garin de ma waraga",
+            review: "Lazim zol yashuf de",
+            probably: "Yimkin:",
+            doNotPay: "Ma dafa fi hisab ashan waraga bes katibu. As’al fi wanasa keif tashuf mahal rasmi ta dafa le SSRA.",
+            notSent: "Malaf de ma rasil le khidma ta SSRA Assist. Ma gara wa ma fatish virus.",
+            sentNotRead: "Bada rasil malaf le khidma ta SSRA Assist, lakin ma gara.",
+            attachNote: "Malafat al-inta khutu bi kun fi jihaz de bes. Malaf bi rasil le khidma ta SSRA Assist bes kan inta aftah hina wa dus “Agra waraga de”. Ma khutu sijillat sirri ta dariba fi wanasa al-amm.",
+            noFigures: "SSRA Assist ma bi garin nimar ta dariba fi waraga, wa ma bi ahsib dariba minnu (OQ-017).",
+            legibility: {
+              legible: "Kitaba wadih kifaya ashan gira'a.",
+              partly_legible: "Hita bes min kitaba wadih kifaya ashan gira'a.",
+              not_legible: "Kitaba ma wadih kifaya ashan gira'a.",
+            },
+            advice: {
+              no_text_found: "Ma ligo kitaba. Sawir wijj ta waraga kulu fi nur ta nahar.",
+              blurred: "Sura ma wadih. Amsik telefon sabit wa adil fog waraga, ba'den sawir tani.",
+              faint_or_dark: "Kitaba khafif shadid aw dalam. Sawir tani fi nur ta nahar, bidun dull fog waraga.",
+              small_print: "Kitaba sagir shadid fi sura. Garib telefon wa sawir hita hita ta safha.",
+              language_not_supported: "Gira'a de jarrabu bil Inglizi, Arabi wa Arabi Juba bes. Garin kulu nimra ma waraga.",
+              hidden_text: "Fi malaf de fi kitaba al-ma bi zahir fi safha. Garin kulu nimra ma safha zatu.",
+              more_pages_than_read: "Ma gara safhat kulu. Rasil safhat al-baagi fi malaf tani.",
+              more_values_than_shown: "Waraga indu nimrat ziyada min lista de. Shuf al-baagi fi waraga zatu.",
+              other: "Garin kulu nimra ma waraga.",
+            },
+            names: {
+              tin: "Nimra ta dariba, TIN",
+              account_number: "Nimra ta hisab",
+              document_reference: "Nimra ta waraga",
+              amount: "Gurush",
+              rate: "Nisba",
+              date: "Tarik",
+              other: "Nimra",
+            },
+            doubts: {
+              lookalike_letters: "Fi huruf al-bi shabih nimra, zey O wa 0.",
+              unusual_grouping: "Fasla aw nugta fi mahal ma adi.",
+              second_reading_differs: "Gira'a itnin jabu natija muktalif.",
+              no_second_reading: "Gara marra wahid bes, ma fi gira'a tani ashan garin.",
+              low_confidence: "Kitaba hina saab le gira'a.",
+              identity_value: "De hagg zol, sharika aw hisab.",
+              language_not_supported: "Gira'a de ma jarrabu bi lugha de.",
+              irregular_table: "De fi jadwal al-ma munazzam.",
+              hidden_text_on_page: "Fi kitaba fi safha de al-ma bi zahir.",
+              numbers_of_page_unreliable: "Gira'a itnin ta safha de muktalif ketir. Ma sadig ayi nimra fiha gabli ma tashuf waraga.",
+              part_of_longer_number: "Mumkin de hita bes min nimra tawil.",
+              no_such_date: "Tarik de ma fi fi kalendar.",
+            },
+            problems: {
+              too_large: "Malaf de akbar min {size}. Rasil safhat agal aw sura asgar.",
+              unsupported_kind: "Bi agra malafat ta PDF, JPEG, PNG, WebP wa TIFF bes. Hafiz waraga zey wahid minnum, aw sawir waraga.",
+              malware_found: "Taftish ta virus rafad malaf de, ashan kida ma gara. Ma aftah wa ma rasil le ayi zol.",
+              encrypted_or_damaged_pdf: "PDF de indu password aw kharban. Hafiz nuskha bidun password, aw sawir safha.",
+              no_pages: "Malaf de ma indu safhat. Ikhtar malaf tani.",
+              empty_page: "Fi safha fadi fi malaf de. Ikhtar malaf tani, aw sawir tani.",
+              image_too_large: "Sura de kabir shadid, aw tawil wa dayyig shadid. Ikhtar sura asgar, aw sawir tani.",
+              unreadable_image: "Sura de ma bi aftah. Sawir tani, aw hafiz zey JPEG.",
+              too_large_to_open: "Malaf de bi bigo kabir shadid lamma aftah. Rasil safhat agal.",
+              unreadable_document: "Ma gidir agra waraga. Sawir safha be sura wadih wa jarrib tani.",
+              time_limit_exceeded: "Gira'a shil wakit tawil wa wagif. Jarrib tani be safhat agal.",
+              busy: "Hassa fi warag ketir fi gira'a.",
+              scan_unavailable: "Taftish ta virus ma shagal hassa, ashan kida ma gara haja. Jarrib ba'den.",
+              daily_limit_reached: "Al-yom ma mumkin agra safhat tani. Jarrib bukra, aw aktib su'al taki fi wanasa.",
+              reading_unavailable: "Hassa ma mumkin agra warag. Jarrib ba'den, aw aktib su'al taki fi wanasa.",
+              offline: "Shabaka gata gabli gira'a khalas. Shuf shabaka wa jarrib tani.",
+              stopped: "Inta wagif gira'a. Waraga ma gara.",
+              other: "Fi haja galat, waraga ma gara. Jarrib tani ba'd dagayig.",
+            },
+          },
           chipTexts: [
             "Kif ana aml tasjil ta TIN khatwa bi khatwa?",
             "Kam dariba ta PAYE ala ماهية 250,000 SSP fi al-shahar?",
@@ -1947,6 +2149,95 @@ function renderPwaShellHtml(locale, nonce) {
           tooManyQuestions: "أُرسلت أسئلة كثيرة خلال وقت قصير، لذلك لم تتم الإجابة عن هذا السؤال.",
           waitSeconds: "انتظر (المدة بالثواني: {seconds})، ثم حاول مرة أخرى.",
           waitMoment: "انتظر قليلاً، ثم حاول مرة أخرى.",
+          docRead: {
+            title: "قراءة المستند",
+            button: "اقرأ هذا المستند",
+            cancel: "إلغاء",
+            offer: "إذا ضغطت على الزر يُرسَل هذا الملف إلى خدمة SSRA Assist. وحتى ذلك الحين يبقى على هذا الجهاز.",
+            scanned: "تفحصه الخدمة أولاً بحثاً عن البرامج الضارة.",
+            unscanned: "تنبيه: لا تفحص الخدمة الملف بحثاً عن البرامج الضارة.",
+            limits: "أقصى عدد للصفحات التي تقرؤها الخدمة: {pages}.",
+            notKept: "لا يُحتفظ بالملف.",
+            demo: "هذه نسخة تجريبية. لا ترسل أوراقاً حقيقية لدافعي الضرائب.",
+            preparing: "يجري تصغير الصورة لتوفير البيانات…",
+            reading: "يجري إرسال المستند وقراءته. قد يستغرق ذلك دقيقتين. يمكنك الإلغاء في أي وقت.",
+            done: "تمت قراءة المستند.",
+            resultTitle: "ما تمت قراءته",
+            notVerified: "لم تتحقق هيئة الإيرادات (SSRA) من هذا المستند. هذه القراءة لا تقرر شيئاً.",
+            pages: "الصفحات المقروءة: {read} من {count}.",
+            page: "الصفحة {page}",
+            madeSmaller: "صُغّرت الصورة قبل إرسالها.",
+            scanFoundNothing: "لم يجد فحص البرامج الضارة شيئاً. وهذا لا يثبت أن الملف غير ضار.",
+            notScanned: "تنبيه: لم يُفحص الملف بحثاً عن البرامج الضارة.",
+            noValues: "لم يُعثر على مبالغ أو تواريخ أو أرقام.",
+            check: "قارن هذه القيمة بالورقة",
+            review: "يجب أن يراجعها شخص",
+            probably: "على الأرجح:",
+            doNotPay: "لا تدفع إلى حساب لمجرد أن ورقة تذكره. اسأل في المحادثة كيف تتحقق من قنوات الدفع الرسمية لهيئة الإيرادات (SSRA).",
+            notSent: "لم يُرسَل الملف إلى خدمة SSRA Assist، ولم يُقرأ ولم يُفحص بحثاً عن البرامج الضارة.",
+            sentNotRead: "بدأ إرسال الملف إلى خدمة SSRA Assist، لكنه لم يُقرأ.",
+            attachNote: "تبقى الملفات المرفقة على هذا الجهاز. ولا يُرسَل ملف إلى خدمة SSRA Assist إلا إذا فتحته هنا وضغطت على «اقرأ هذا المستند». لا ترفق سجلات ضريبية سرية في المحادثة العامة.",
+            noFigures: "لا يقارن SSRA Assist الأرقام الضريبية في المستند ولا يحسب الضريبة منها (OQ-017).",
+            legibility: {
+              legible: "النص واضح بما يكفي للقراءة.",
+              partly_legible: "جزء فقط من النص واضح بما يكفي للقراءة.",
+              not_legible: "النص غير واضح بما يكفي للقراءة.",
+            },
+            advice: {
+              no_text_found: "لم يُعثر على نص. صوّر الوجه المطبوع من الورقة كاملاً في ضوء النهار.",
+              blurred: "الصورة مهزوزة. ثبّت الهاتف فوق الصفحة مباشرة، ثم التقط الصورة مرة أخرى.",
+              faint_or_dark: "النص باهت أو داكن أكثر من اللازم. التقط الصورة مرة أخرى في ضوء النهار ومن دون ظل على الصفحة.",
+              small_print: "الكتابة صغيرة جداً في الصورة. التقط الصورة من مسافة أقرب، جزءاً من الصفحة في كل مرة.",
+              language_not_supported: "اختُبر القارئ بالإنجليزية والعربية وعربي جوبا فقط. قارن كل قيمة بالورقة.",
+              hidden_text: "يحتوي الملف على نص لا يظهر في الصفحة. قارن كل قيمة بالصفحة نفسها.",
+              more_pages_than_read: "لم تُقرأ كل الصفحات. أرسل الصفحات الباقية في ملف منفصل.",
+              more_values_than_shown: "في المستند قيم أكثر مما في هذه القائمة. ابحث عن الباقي في المستند نفسه.",
+              other: "قارن كل قيمة بالورقة.",
+            },
+            names: {
+              tin: "الرقم الضريبي، TIN",
+              account_number: "رقم الحساب",
+              document_reference: "رقم المستند",
+              amount: "المبلغ",
+              rate: "النسبة",
+              date: "التاريخ",
+              other: "قيمة",
+            },
+            doubts: {
+              lookalike_letters: "فيها حروف تشبه الأرقام، مثل O و0.",
+              unusual_grouping: "الفواصل أو النقاط في مواضع غير معتادة.",
+              second_reading_differs: "أعطت قراءتان نتيجتين مختلفتين.",
+              no_second_reading: "قُرئت مرة واحدة فقط، فلا توجد قراءة أخرى للمقارنة.",
+              low_confidence: "النص هنا صعب القراءة.",
+              identity_value: "تدل على شخص أو شركة أو حساب.",
+              language_not_supported: "لم يُختبر القارئ بهذه اللغة.",
+              irregular_table: "تقع في جدول غير منتظم.",
+              hidden_text_on_page: "في هذه الصفحة نص لا يظهر.",
+              numbers_of_page_unreliable: "اختلفت قراءتا هذه الصفحة كثيراً. لا تثق بأي رقم فيها قبل النظر إلى الورقة.",
+              part_of_longer_number: "قد تكون جزءاً فقط من رقم أطول.",
+              no_such_date: "لا يوجد هذا التاريخ في التقويم.",
+            },
+            problems: {
+              too_large: "هذا الملف أكبر من {size}. أرسل صفحات أقل أو صورة أصغر.",
+              unsupported_kind: "يمكن قراءة ملفات PDF وJPEG وPNG وWebP وTIFF فقط. احفظ المستند بإحدى هذه الصيغ أو التقط صورة له.",
+              malware_found: "رفض فحص البرامج الضارة هذا الملف، لذلك لم يُقرأ. لا تفتحه ولا ترسله إلى أحد.",
+              encrypted_or_damaged_pdf: "ملف PDF هذا محمي بكلمة مرور أو تالف. احفظ نسخة بلا كلمة مرور، أو التقط صورة للصفحة.",
+              no_pages: "لا توجد صفحات في هذا الملف. اختر ملفاً آخر.",
+              empty_page: "توجد صفحة فارغة في هذا الملف. اختر ملفاً آخر، أو التقط الصورة مرة أخرى.",
+              image_too_large: "هذه الصورة كبيرة جداً، أو طويلة وضيقة جداً. اختر صورة أصغر، أو التقط الصورة مرة أخرى.",
+              unreadable_image: "لا يمكن فتح هذه الصورة. التقطها مرة أخرى، أو احفظها بصيغة JPEG.",
+              too_large_to_open: "يصبح هذا الملف كبيراً جداً عند فتحه. أرسل صفحات أقل في كل مرة.",
+              unreadable_document: "تعذرت قراءة المستند. التقط صورة واضحة للصفحة وجرّبها.",
+              time_limit_exceeded: "استغرقت القراءة وقتاً طويلاً فأُوقفت. حاول مرة أخرى بصفحات أقل.",
+              busy: "تُقرأ مستندات كثيرة في هذه اللحظة.",
+              scan_unavailable: "فحص البرامج الضارة لا يعمل حالياً، لذلك لم يُقرأ شيء. حاول لاحقاً.",
+              daily_limit_reached: "لا يمكن قراءة مزيد من الصفحات اليوم. حاول غداً، أو اكتب سؤالك في المحادثة.",
+              reading_unavailable: "لا يمكن قراءة المستندات حالياً. حاول لاحقاً، أو اكتب سؤالك في المحادثة.",
+              offline: "انقطع الاتصال قبل قراءة المستند. تحقق من الاتصال وحاول مرة أخرى.",
+              stopped: "أوقفت القراءة. لم يُقرأ المستند.",
+              other: "حدث خطأ ولم يُقرأ المستند. حاول مرة أخرى بعد بضع دقائق.",
+            },
+          },
           chipTexts: [
             "كيف أسجل الرقم الضريبي TIN خطوة بخطوة؟",
             "كم تبلغ ضريبة الدخل PAYE على راتب شهري 250,000 جنيه؟",
@@ -4171,7 +4462,7 @@ function renderPwaShellHtml(locale, nonce) {
         syncComposerRecordingUi();
         sendTurn(val);
         if (pendingAttachments.length > 0 && hintEl) {
-          hintEl.textContent = "Local preflight only: attached files stay on your device and are not uploaded in public chat.";
+          hintEl.textContent = "Attached files are not sent with your question.";
         }
       });
 
@@ -6892,6 +7183,29 @@ function renderPwaShellHtml(locale, nonce) {
         };
       }
 
+      // The same check as findPdfNames in packages/chat-ui/src/document-analysis.ts, which says why
+      // the short name /JS has a rule of its own.
+      const PDF_SCAN_CHUNK_BYTES = 1024 * 1024;
+      const PDF_SCAN_OVERLAP_BYTES = 64;
+      function findPdfNames(uint8) {
+        const decoder = new TextDecoder("latin1");
+        const found = new Set();
+        for (let start = 0; start < uint8.byteLength; start += PDF_SCAN_CHUNK_BYTES) {
+          const text = decoder
+            .decode(uint8.subarray(start, start + PDF_SCAN_CHUNK_BYTES + PDF_SCAN_OVERLAP_BYTES))
+            .replace(/#([0-9A-Fa-f]{2})/g, (_, hex) => String.fromCharCode(Number.parseInt(hex, 16)));
+          for (const [name] of text.matchAll(
+            /\\/(?:JavaScript|Launch|SubmitForm|ImportData|GoToR|RichMedia|EmbeddedFiles|XFA|Encrypt)\\b/g,
+          )) {
+            found.add(name);
+          }
+          for (const { index } of text.matchAll(/\\/JS[\\0\\t\\n\\f\\r (<%]/g)) {
+            if (/^[\\t\\n\\f\\r -~]{4}$/.test(text.slice(Math.max(0, index - 4), index))) found.add("/JS");
+          }
+        }
+        return found;
+      }
+
       function inspectPdfPreflight(uint8) {
         if (!uint8 || !uint8.byteLength) return { ok: false, findings: ["Empty PDF file."] };
         let off = 0;
@@ -6908,16 +7222,13 @@ function renderPwaShellHtml(locale, nonce) {
         if (!magicOk) {
           return { ok: false, findings: ["File content does not match the .pdf header (%PDF- required)."] };
         }
-        const sample = new TextDecoder("latin1").decode(uint8.subarray(0, Math.min(uint8.byteLength, 256 * 1024)));
+        const names = findPdfNames(uint8);
         const findings = [];
-        if (/\\/Encrypt\\b/.test(sample)) {
+        if (names.delete("/Encrypt")) {
           findings.push("Encrypted or password-protected PDF documents are not accepted.");
         }
-        const badTokens = sample.match(
-          /\\/(?:JavaScript|JS|Launch|SubmitForm|ImportData|GoToR|RichMedia|EmbeddedFiles|XFA)\\b/g,
-        );
-        if (badTokens && badTokens.length) {
-          findings.push("PDF contains active or embedded content (" + Array.from(new Set(badTokens)).join(", ") + ").");
+        if (names.size) {
+          findings.push("PDF contains active or embedded content (" + Array.from(names).join(", ") + ").");
         }
         return { ok: findings.length === 0, findings };
       }
@@ -6927,6 +7238,7 @@ function renderPwaShellHtml(locale, nonce) {
         const hasAny = pendingAttachments.length > 0;
         composerAttachmentsEl.classList.toggle("is-hidden", !hasAny);
         composerAttachPrivacyEl?.classList.toggle("is-hidden", !hasAny);
+        syncAttachNote();
         if (!hasAny) {
           setSafeHtml(composerAttachmentsEl, "");
           return;
@@ -7028,9 +7340,11 @@ function renderPwaShellHtml(locale, nonce) {
           let status = "ready";
           let errText = "";
           let reconNote = "";
+          let mediaType = "";
           try {
             const buf = await f.arrayBuffer();
             const uint8 = new Uint8Array(buf);
+            mediaType = readableMediaType(uint8);
             if (window.crypto?.subtle?.digest) {
               const digestBuf = await window.crypto.subtle.digest("SHA-256", buf);
               shaHex = Array.from(new Uint8Array(digestBuf), (b) => b.toString(16).padStart(2, "0")).join("");
@@ -7118,16 +7432,307 @@ function renderPwaShellHtml(locale, nonce) {
             findings,
             reconNote,
             prompts: cls.prompts,
+            file: f,
+            mediaType,
           });
         }
         renderComposerAttachments();
+        askDocumentReader();
         const results = pendingAttachments
           .filter((att) => !alreadyListed.has(att.id))
           .map((att) => (att.status === "error" ? att.name + " was rejected: " + (att.error || "blocked") : att.name + " attached") + ".");
         if (hintEl) hintEl.textContent = [...results, limitNote].filter(Boolean).join(" ");
       }
 
+      // Document reading (ADR-058). A file leaves this device only when its button is pressed. What was
+      // read comes from a stranger's paper: it is shown as plain text and never goes into the chat.
+      const docReadSection = document.getElementById("doc-read-section");
+      const docReadTitleEl = document.getElementById("doc-read-title");
+      const docReadFactsEl = document.getElementById("doc-read-facts");
+      const docReadStatusEl = document.getElementById("doc-read-status");
+      const docReadBtn = document.getElementById("doc-read-btn");
+      const docReadCancelBtn = document.getElementById("doc-read-cancel-btn");
+      const docReadResultEl = document.getElementById("doc-read-result");
+      const docStatusNoteEl = document.getElementById("doc-modal-oq017-note");
+      const closedAttachNote = composerAttachPrivacyEl?.textContent || "";
+      const closedStatusNote = docStatusNoteEl?.textContent || "";
+      const MAX_PHOTO_SIDE_PX = 2400;
+      const PHOTO_JPEG_QUALITY = 0.82;
+      const PROBLEM_BY_STATUS = {
+        413: "too_large",
+        415: "unsupported_kind",
+        429: "busy",
+        503: "reading_unavailable",
+        504: "time_limit_exceeded",
+      };
+      const FIRST_BYTES = [
+        ["%PDF-", "application/pdf"],
+        ["\\xff\\xd8\\xff", "image/jpeg"],
+        ["\\x89PNG\\r\\n\\x1a\\n", "image/png"],
+        ["II*\\0", "image/tiff"],
+        ["MM\\0*", "image/tiff"],
+      ];
+      // What the service says about itself while it is open. Null when it is closed or has not answered.
+      let documentReader = null;
+
+      function docReadTexts() {
+        return (LOCALE_UI_STRINGS[state.locale] || LOCALE_UI_STRINGS.en).docRead;
+      }
+
+      // The service sends fixed words. A word that this page does not know gets the general text.
+      function textFor(texts, word) {
+        return Object.hasOwn(texts, word) ? texts[word] : texts.other;
+      }
+
+      // The service looks at the first bytes too, and not at the name of the file.
+      function readableMediaType(uint8) {
+        const first = String.fromCharCode(...uint8.subarray(0, 12));
+        if (first.startsWith("RIFF") && first.endsWith("WEBP")) return "image/webp";
+        return FIRST_BYTES.find(([bytes]) => first.startsWith(bytes))?.[1] || "";
+      }
+
+      async function askDocumentReader({ again = false } = {}) {
+        if (documentReader && !again) return;
+        let answer = null;
+        try {
+          const resp = await fetch("/api/documents/capability", { headers: { Accept: "application/json" } });
+          answer = await resp.json();
+        } catch {}
+        documentReader = answer?.available === true ? answer : null;
+        syncAttachNote();
+        const shown = pendingAttachments.find((a) => a.id === inspectingAttachmentId);
+        if (shown) updateDocRead(shown);
+      }
+
+      function syncAttachNote() {
+        if (!composerAttachPrivacyEl) return;
+        composerAttachPrivacyEl.textContent = documentReader ? docReadTexts().attachNote : closedAttachNote;
+      }
+
+      // Characters that are not seen but change the order of the text around them are written out.
+      function showControls(text) {
+        return String(text).replace(
+          /[\\u0000-\\u001f\\u007f-\\u009f\\u061c\\u200b-\\u200f\\u2028-\\u202e\\u2060-\\u2069\\ufeff]/g,
+          (c) => "[U+" + c.charCodeAt(0).toString(16).toUpperCase().padStart(4, "0") + "]",
+        );
+      }
+
+      function addText(parent, tag, text, className = "") {
+        const el = document.createElement(tag);
+        el.textContent = text;
+        el.className = className;
+        parent.append(el);
+        return el;
+      }
+
+      function addReadValue(parent, value) {
+        addText(parent, "bdi", showControls(value)).dir = "auto";
+      }
+
+      // Only a person can say that a value is right. So every status but one means "must be checked by
+      // a person", and so does a doubt that this page does not know yet.
+      function verdictOf(field, t) {
+        const isExplained = field.doubts.every((word) => Object.hasOwn(t.doubts, word));
+        return field.status === "use_with_warning" && isExplained ? t.check : t.review;
+      }
+
+      function notesOn(field, t) {
+        return [
+          ...field.doubts.filter((word) => Object.hasOwn(t.doubts, word)).map((word) => t.doubts[word]),
+          // A letter with a wrong account is how impostors collect money.
+          ...(field.name === "account_number" ? [t.doNotPay] : []),
+        ];
+      }
+
+      /** What a reading says apart from its values, as sentences. */
+      function readingFacts({ reading, wasMadeSmaller }, t) {
+        return [
+          textFor({ ...t.legibility, other: t.legibility.not_legible }, reading.legibility),
+          ...reading.advice.map((word) => textFor(t.advice, word)),
+          t.pages.replace("{read}", reading.pages_read).replace("{count}", reading.page_count),
+          reading.malware_scan === "clamd" ? t.scanFoundNothing : t.notScanned,
+          ...(wasMadeSmaller ? [t.madeSmaller] : []),
+        ];
+      }
+
+      function showReading(read, t) {
+        const title = addText(docReadResultEl, "h4", t.resultTitle);
+        title.id = "doc-read-result-title";
+        title.tabIndex = -1;
+        addText(docReadResultEl, "p", t.notVerified, "doc-read-verdict");
+        const facts = addText(docReadResultEl, "ul", "", "doc-read-facts");
+        facts.setAttribute("role", "list");
+        readingFacts(read, t).forEach((fact) => addText(facts, "li", fact));
+        if (!read.reading.fields.length) {
+          addText(docReadResultEl, "p", t.noValues);
+          return;
+        }
+        const values = addText(docReadResultEl, "ul", "", "doc-read-values");
+        values.setAttribute("role", "list");
+        values.setAttribute("aria-labelledby", title.id);
+        read.reading.fields.forEach((field) => {
+          const item = addText(values, "li", "");
+          addText(item, "span", textFor(t.names, field.name) + " · " + t.page.replace("{page}", field.page));
+          addReadValue(addText(item, "span", "", "doc-read-value"), field.value);
+          addText(item, "span", verdictOf(field, t), "doc-read-verdict");
+          if (field.suggestion) {
+            addReadValue(addText(item, "span", t.probably + " "), field.suggestion);
+          }
+          const notes = notesOn(field, t).join(" ");
+          if (notes) addText(item, "span", notes);
+        });
+      }
+
+      function problemText({ problem, retryAfter }, t) {
+        const dict = LOCALE_UI_STRINGS[state.locale] || LOCALE_UI_STRINGS.en;
+        const text = textFor(t.problems, problem).replace("{size}", formatBytes(documentReader?.max_bytes));
+        if (problem !== "busy") return text;
+        const seconds = Number.parseInt(retryAfter, 10);
+        return text + " " + (seconds > 1 ? dict.waitSeconds.replace("{seconds}", seconds) : dict.waitMoment);
+      }
+
+      /** Shows where the reading of this attachment stands: offered, running, done or failed. */
+      function showDocRead(att) {
+        const t = docReadTexts();
+        const read = att.read || {};
+        const isShown = att.status === "ready" && Boolean(documentReader || att.read);
+        docReadSection.classList.toggle("is-hidden", !isShown);
+        docStatusNoteEl.textContent = documentReader || att.read ? t.noFigures : closedStatusNote;
+        docReadResultEl.replaceChildren();
+        docReadFactsEl.replaceChildren();
+        if (!isShown) return;
+        const canRead = Boolean(documentReader?.media_types.includes(att.mediaType));
+        const isOffered = canRead && !read.stop && !read.reading && read.problem !== "malware_found";
+        docReadTitleEl.textContent = t.title;
+        setSafeHtml(docReadBtn, ICONS.eye + " <span>" + escapeHtml(t.button) + "</span>");
+        setSafeHtml(docReadCancelBtn, ICONS.stop + " <span>" + escapeHtml(t.cancel) + "</span>");
+        docReadBtn.classList.toggle("is-hidden", !isOffered);
+        docReadCancelBtn.classList.toggle("is-hidden", !read.stop);
+        if (isOffered) {
+          [
+            t.offer,
+            documentReader.malware_scan === "clamd" ? t.scanned : t.unscanned,
+            t.limits.replace("{pages}", documentReader.max_pages) + " " + t.notKept,
+            ...(document.getElementById("rnd-disclosure") ? [t.demo] : []),
+          ].forEach((fact) => addText(docReadFactsEl, "li", fact));
+        }
+        let status = "";
+        if (read.stop) status = read.isSending ? t.reading : t.preparing;
+        else if (read.reading) status = t.done;
+        else if (read.problem) status = problemText(read, t);
+        else if (!canRead) status = t.problems.unsupported_kind;
+        docReadStatusEl.textContent = status;
+        if (read.reading) showReading(read, t);
+      }
+
+      /** Shows the state and keeps the keyboard focus, or moves it on when its place is gone. */
+      function updateDocRead(att) {
+        const focused = document.activeElement;
+        const hadFocus = docReadSection.contains(focused);
+        showDocRead(att);
+        const isInView = (el) => el?.isConnected && !el.closest(".is-hidden");
+        if (!hadFocus || isInView(focused)) return;
+        [
+          docReadCancelBtn,
+          document.getElementById("doc-read-result-title"),
+          docReadBtn,
+          docReadStatusEl,
+          document.getElementById("close-doc-modal-btn"),
+        ].find(isInView).focus();
+      }
+
+      /** The photo as a smaller JPEG, because many visitors pay for each megabyte. */
+      async function smallerPhoto(file) {
+        const picture = await createImageBitmap(file);
+        const scale = Math.min(1, MAX_PHOTO_SIDE_PX / Math.max(picture.width, picture.height));
+        const canvas = document.createElement("canvas");
+        canvas.width = Math.max(1, Math.round(picture.width * scale));
+        canvas.height = Math.max(1, Math.round(picture.height * scale));
+        const paint = canvas.getContext("2d");
+        // JPEG has no transparency. Without the white, such places become black.
+        paint.fillStyle = "#fff";
+        paint.fillRect(0, 0, canvas.width, canvas.height);
+        paint.imageSmoothingQuality = "high";
+        paint.drawImage(picture, 0, 0, canvas.width, canvas.height);
+        picture.close();
+        return new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", PHOTO_JPEG_QUALITY));
+      }
+
+      async function fileToSend(att) {
+        if (!["application/pdf", "image/tiff"].includes(att.mediaType)) {
+          try {
+            const photo = await smallerPhoto(att.file);
+            if (photo && photo.size < att.file.size) return photo;
+          } catch {} // A browser that cannot do this sends the photo as it is.
+        }
+        return att.file;
+      }
+
+      async function askForReading(att, stop) {
+        const body = await fileToSend(att);
+        if (stop.signal.aborted) return { problem: "stopped" };
+        if (body.size > documentReader.max_bytes) return { problem: "too_large" };
+        att.read = { stop, isSending: true, wasSent: true };
+        updateDocRead(att);
+        const resp = await fetch("/api/documents/check?language=" + encodeURIComponent(state.locale), {
+          method: "POST",
+          headers: { "Content-Type": body === att.file ? att.mediaType : "image/jpeg", Accept: "application/json" },
+          body,
+          signal: stop.signal,
+        });
+        // A server on the way may answer with a page of its own instead of JSON.
+        const answer = await resp.json().catch(() => null);
+        if (stop.signal.aborted) return { problem: "stopped" };
+        if (resp.ok && answer) return { reading: answer, wasMadeSmaller: body !== att.file };
+        return {
+          problem: answer?.reason || PROBLEM_BY_STATUS[resp.status] || "other",
+          retryAfter: resp.headers.get("retry-after"),
+        };
+      }
+
+      async function readDocument(att) {
+        const stop = new AbortController();
+        att.read = { stop };
+        showDocRead(att);
+        docReadCancelBtn.focus();
+        let outcome;
+        try {
+          outcome = await askForReading(att, stop);
+        } catch {
+          outcome = { problem: stop.signal.aborted ? "stopped" : "offline" };
+        }
+        att.read = { ...outcome, wasSent: att.read.wasSent };
+        if (inspectingAttachmentId === att.id) updateDocRead(att);
+        // The service may have been closed since this page asked it.
+        if (outcome.problem === "reading_unavailable") askDocumentReader({ again: true });
+      }
+
+      /** The last part of the receipt: what the service did with the file, or that it did nothing. */
+      function readingReceiptLines(att) {
+        const t = docReadTexts();
+        const read = att.read || {};
+        if (!read.reading) return [read.wasSent ? t.sentNotRead : t.notSent];
+        return [
+          t.done + " " + t.notKept,
+          "Reading ID        : " + read.reading.reading_id,
+          "Reader Version    : " + showControls(read.reading.reader_version),
+          "SHA-256 As Sent   : " + read.reading.document_sha256,
+          "",
+          ...readingFacts(read, t),
+          "",
+          ...(read.reading.fields.length ? [t.resultTitle + ":"] : [t.noValues]),
+          ...read.reading.fields.flatMap((field, i) => [
+            i + 1 + ". " + textFor(t.names, field.name) + " (" + t.page.replace("{page}", field.page) + "): " + showControls(field.value),
+            "   " + [verdictOf(field, t) + ".", ...notesOn(field, t)].join(" "),
+            ...(field.suggestion ? ["   " + t.probably + " " + showControls(field.suggestion)] : []),
+          ]),
+          "",
+          t.notVerified,
+        ];
+      }
+
       function buildInspectionReceiptText(att) {
+        const isClosed = !documentReader && !att.read;
         const lines = [
           "========================================================================",
           "SOUTH SUDAN REVENUE AUTHORITY (SSRA) — ATTACHMENT PREFLIGHT RECEIPT",
@@ -7137,12 +7742,16 @@ function renderPwaShellHtml(locale, nonce) {
           "Detected Category : " + formatDocCategory(att.docType) + " (" + att.docType + ")",
           "File Size         : " + formatBytes(att.sizeBytes) + " (" + att.sizeBytes + " bytes)",
           "SHA-256 Digest    : " + (att.sha256Hex || "local_preflight"),
-          "Client Preflight  : " + (att.status === "ready" ? "PASSED" : "BLOCKED"),
+          "Client Preflight  : " + (att.status === "ready" ? "PASSED (format check only)" : "BLOCKED"),
           "Preflight Notes   : " + (att.findings && att.findings.length ? att.findings.join("; ") : "Client-side extension and header preflight passed."),
           "------------------------------------------------------------------------",
-          "GOVERNANCE & TRUTHFULNESS NOTICE (OQ-017):",
-          "Server-side OCR extraction, malware scanning, and automated tax figure",
-          "reconciliation are disabled until SSRA approves OQ-017 providers.",
+          ...(isClosed
+            ? [
+                "GOVERNANCE & TRUTHFULNESS NOTICE (OQ-017):",
+                "Server-side OCR extraction, malware scanning, and automated tax figure",
+                "reconciliation are disabled until SSRA approves OQ-017 providers.",
+              ]
+            : [docReadTexts().title + ":", ...readingReceiptLines(att), docReadTexts().noFigures]),
           "Official e-Tax portal: https://etax.nra.gov.ss/",
           "========================================================================",
         ];
@@ -7172,7 +7781,7 @@ function renderPwaShellHtml(locale, nonce) {
           docModalPreflightEl.textContent =
             att.findings && att.findings.length
               ? att.findings.join(" ")
-              : "Client-side extension, filename BiDi, and header preflight passed.";
+              : "Client-side extension, filename BiDi, and header preflight passed. This is a format check only and does not show that the file is harmless.";
         }
         const reconEl = document.getElementById("doc-modal-recon-note");
         if (reconEl) {
@@ -7226,7 +7835,17 @@ function renderPwaShellHtml(locale, nonce) {
               .join(""),
           );
         }
+        showDocRead(att);
+        askDocumentReader();
         openModal(docModalBackdrop, document.getElementById("close-doc-modal-btn"), triggerEl || composerAddBtn);
+        const entry = modalStack[modalStack.length - 1];
+        if (entry?.backdrop === docModalBackdrop) {
+          entry.onClose = () => {
+            inspectingAttachmentId = null;
+            att.read?.stop?.abort();
+            docReadResultEl.replaceChildren();
+          };
+        }
       }
 
       function downloadAttachmentReceipt(attId) {
@@ -7367,6 +7986,13 @@ function renderPwaShellHtml(locale, nonce) {
           if (q) sendTurn(q);
         }
       });
+      docReadBtn?.addEventListener("click", () => {
+        const att = pendingAttachments.find((a) => a.id === inspectingAttachmentId);
+        if (att) readDocument(att);
+      });
+      docReadCancelBtn?.addEventListener("click", () => {
+        pendingAttachments.find((a) => a.id === inspectingAttachmentId)?.read?.stop?.abort();
+      });
       docModalReportBtn?.addEventListener("click", () => {
         if (inspectingAttachmentId) downloadAttachmentReceipt(inspectingAttachmentId);
       });
@@ -7435,7 +8061,7 @@ function renderPwaShellHtml(locale, nonce) {
   return compactHtmlAssetBlocks(rawHtml);
 }
 
-async function readRequestBody(req, maxBytes = 1_048_576) {
+async function readRequestBytes(req, maxBytes) {
   const chunks = [];
   let total = 0;
   for await (const chunk of req) {
@@ -7445,13 +8071,49 @@ async function readRequestBody(req, maxBytes = 1_048_576) {
     }
     chunks.push(chunk);
   }
-  return Buffer.concat(chunks).toString("utf-8");
+  return Buffer.concat(chunks);
+}
+
+async function readRequestBody(req, maxBytes = 1_048_576) {
+  return (await readRequestBytes(req, maxBytes)).toString("utf-8");
 }
 
 class InvalidTurnRequestError extends Error {}
 
 const REQUEST_LIMITER = createRequestLimiter();
 const BUSY_RETRY_SECONDS = 5;
+const JSON_ONLY = new Set(["application/json"]);
+
+// Document reading (ADR-058). The bytes go to the core API and back comes what was read.
+const MAX_DOCUMENT_BYTES = 10 * 1024 * 1024;
+const DOCUMENT_TIME_LIMIT_MS = 120_000;
+const DOCUMENT_BUSY_RETRY_SECONDS = 20;
+const DOCUMENT_MEDIA_TYPES = new Set([
+  "application/pdf",
+  "image/jpeg",
+  "image/png",
+  "image/webp",
+  "image/tiff",
+]);
+const DOCUMENT_STATUSES = new Set([413, 415, 422, 429, 503, 504]); // Any other error becomes 502.
+// Why a document was not read. The page has a sentence for each of these words.
+const DOCUMENT_REASONS = new Set([
+  "too_large",
+  "unsupported_kind",
+  "malware_found",
+  "encrypted_or_damaged_pdf",
+  "no_pages",
+  "empty_page",
+  "image_too_large",
+  "unreadable_image",
+  "too_large_to_open",
+  "unreadable_document",
+  "busy",
+  "daily_limit_reached",
+  "scan_unavailable",
+  "reading_unavailable",
+  "time_limit_exceeded",
+]);
 
 function sendTooManyRequests(res, secHeaders, error, retryAfterSeconds) {
   res.writeHead(429, {
@@ -7538,13 +8200,19 @@ function renderSignInLimitHtml(nonce, retryAfterSeconds) {
 </html>`;
 }
 
+function mediaTypeOf(req) {
+  return String(req.headers["content-type"] ?? "")
+    .split(";")[0]
+    .trim()
+    .toLowerCase();
+}
+
 /**
- * Answers and returns true unless the body is JSON and no browser says that another site sent it.
- * Clients that are not browsers send no `Sec-Fetch-Site`.
+ * Answers and returns true unless the body has one of the types and no browser says that another
+ * site sent it. Clients that are not browsers send no `Sec-Fetch-Site`.
  */
-function refuseForeignPost(req, res, secHeaders, errorPrefix) {
-  const contentType = String(req.headers["content-type"] ?? "").toLowerCase();
-  if (!contentType.startsWith("application/json")) {
+function refuseForeignPost(req, res, secHeaders, errorPrefix, mediaTypes = JSON_ONLY) {
+  if (!mediaTypes.has(mediaTypeOf(req))) {
     res.writeHead(415, { "Content-Type": "application/json", ...secHeaders });
     res.end(JSON.stringify({ error: `${errorPrefix}_UNSUPPORTED_MEDIA_TYPE` }));
     return true;
@@ -7587,6 +8255,69 @@ function sanitizeBrowserTurnBody(rawBodyStr) {
     auth_level: "ANONYMOUS",
     subject_ref: null,
   });
+}
+
+/** The core API answered in a form that the page does not know. */
+class UnknownAnswerError extends Error {}
+
+function known(isKnown, value) {
+  if (!isKnown) throw new UnknownAnswerError();
+  return value;
+}
+const knownMatch = (pattern, value) =>
+  known(typeof value === "string" && pattern.test(value), value);
+const WORD_RE = /^[a-z][a-z0-9_]{0,59}$/;
+const knownWord = (value) => knownMatch(WORD_RE, value);
+// For words that only explain a value. An odd one must not hide the value or the whole reading.
+const wordOrOther = (value) => (typeof value === "string" && WORD_RE.test(value) ? value : "other");
+const knownCount = (value) => known(Number.isSafeInteger(value) && value > 0, value);
+const knownText = (value, maxLength) =>
+  known(typeof value === "string" && value.length <= maxLength, value);
+const knownList = (value, maxLength) =>
+  known(Array.isArray(value) && value.length <= maxLength, value);
+const wordsOrOther = (value) => knownList(value, 50).map(wordOrOther);
+
+function publicDocumentCapability(answer) {
+  if (answer.available !== true) {
+    const reason = answer.closed_because;
+    return { available: false, closed_because: reason == null ? null : knownWord(reason) };
+  }
+  return {
+    available: true,
+    closed_because: null,
+    malware_scan: knownWord(answer.malware_scan),
+    max_bytes: Math.min(knownCount(answer.max_bytes), MAX_DOCUMENT_BYTES),
+    max_pages: knownCount(answer.max_pages),
+    media_types: knownList(answer.media_types, 20).filter((type) => DOCUMENT_MEDIA_TYPES.has(type)),
+    languages: wordsOrOther(answer.languages),
+  };
+}
+
+/**
+ * The parts of a reading that the page shows. The confidence of the model stays here, because people
+ * take such a number for certainty. So do the positions on the page and the list of models.
+ */
+function publicDocumentReading(answer) {
+  return {
+    reading_id: knownMatch(/^[A-Za-z0-9_-]{1,64}$/, answer.reading_id),
+    document_sha256: knownMatch(/^[0-9a-f]{64}$/, answer.document_sha256),
+    malware_scan: knownWord(answer.malware_scan),
+    legibility: knownWord(answer.legibility),
+    advice: wordsOrOther(answer.advice),
+    page_count: knownCount(answer.page_count),
+    pages_read: knownCount(answer.pages_read),
+    fields: knownList(answer.fields, 200).map((field) => ({
+      name: wordOrOther(field?.name),
+      value: knownText(field.value, 500),
+      status: wordOrOther(field.status),
+      page: knownCount(field.page),
+      doubts: wordsOrOther(field.doubts),
+      suggestion: field.suggestion == null ? null : knownText(field.suggestion, 500),
+    })),
+    reader_version: knownText(answer.reader_version, 40),
+    // The page promises that the file is not kept, so an answer that does not say so is not shown.
+    kept: known(answer.kept === false, false),
+  };
 }
 
 const MAX_FORGOTTEN_THREADS = 50;
@@ -9406,6 +10137,87 @@ const server = http.createServer(async (req, res) => {
       res.end(JSON.stringify({ error: "BFF_VOICE_PROXY_ERROR" }));
     } finally {
       releaseSlot?.();
+    }
+    return;
+  }
+
+  const sendDocumentAnswer = (status, body, headers = {}) => {
+    res.writeHead(status, {
+      ...secHeaders,
+      ...headers,
+      "Content-Type": "application/json",
+      "Cache-Control": "no-store",
+    });
+    res.end(method === "HEAD" ? undefined : JSON.stringify(body));
+  };
+
+  if (isGetOrHead && pathname === "/api/documents/capability") {
+    try {
+      const upstream = await fetch(`${INTERNAL_API_URL}/v1/documents/capability`, {
+        headers: { Accept: "application/json", traceparent },
+        signal: AbortSignal.timeout(15_000),
+      });
+      known(upstream.status === 200);
+      sendDocumentAnswer(200, publicDocumentCapability(await upstream.json()));
+    } catch {
+      sendDocumentAnswer(503, { available: false, closed_because: "unreachable" });
+    }
+    return;
+  }
+
+  if (method === "POST" && pathname === "/api/documents/check") {
+    if (refuseForeignPost(req, res, secHeaders, "BFF_DOCUMENT", DOCUMENT_MEDIA_TYPES)) return;
+    const refuse = (status, reason, headers) =>
+      sendDocumentAnswer(status, { error: "BFF_DOCUMENT_NOT_READ", reason }, headers);
+    if (Number(req.headers["content-length"]) > MAX_DOCUMENT_BYTES) {
+      refuse(413, "too_large");
+      return;
+    }
+    // The place is taken before the document arrives, so that only so many are in memory.
+    const releaseSlot = REQUEST_LIMITER.takeSlot(req, "documents");
+    if (!releaseSlot) {
+      sendTooManyRequests(res, secHeaders, "BFF_BUSY", DOCUMENT_BUSY_RETRY_SECONDS);
+      return;
+    }
+    const visitor = new AbortController();
+    res.on("close", () => visitor.abort());
+    try {
+      if (refuseOverLimit(req, res, secHeaders, "documents")) return;
+      const document = await readRequestBytes(req, MAX_DOCUMENT_BYTES);
+      const stated = new URL(req.url, "http://127.0.0.1").searchParams.get("language");
+      const language = SUPPORTED_LOCALES.has(stated) ? stated : "en";
+      const upstream = await fetch(`${INTERNAL_API_URL}/v1/documents/check?language=${language}`, {
+        method: "POST",
+        headers: {
+          "Content-Type": mediaTypeOf(req),
+          Accept: "application/json",
+          traceparent,
+        },
+        body: document,
+        signal: AbortSignal.any([visitor.signal, AbortSignal.timeout(DOCUMENT_TIME_LIMIT_MS)]),
+      });
+      const answer = await upstream.json().catch((err) => {
+        if (err instanceof SyntaxError) return null;
+        throw err;
+      });
+      if (upstream.status === 200) {
+        sendDocumentAnswer(200, publicDocumentReading(answer));
+      } else if (DOCUMENT_STATUSES.has(upstream.status)) {
+        const { "Retry-After": wait } = upstreamResponseHeaders(upstream, "");
+        refuse(
+          upstream.status,
+          DOCUMENT_REASONS.has(answer?.reason) ? answer.reason : undefined,
+          wait ? { "Retry-After": wait } : {},
+        );
+      } else {
+        refuse(502);
+      }
+    } catch (err) {
+      if (err?.message === "PAYLOAD_TOO_LARGE") refuse(413, "too_large");
+      else if (err?.name === "TimeoutError") refuse(504, "time_limit_exceeded");
+      else refuse(502);
+    } finally {
+      releaseSlot();
     }
     return;
   }

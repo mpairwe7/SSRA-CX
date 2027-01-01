@@ -2,6 +2,12 @@
 
 ## 2027-01-01
 
+- SSRA Assist can read PDF files and photos on our own computers and show what it read, with a doubt at each number that may be wrong (ADR-058). It is off. The [runbook](docs/runbooks/document-reading.md) shows how to switch it on, and production also needs SSRA's approval and a ClamAV server.
+- `GET /v1/documents/capability` and `POST /v1/documents/check` are new. The two document routes under `/v1/identity-link/` are deprecated and still answer 503.
+- `infra/compose/docker-compose.documents.yml` adds the reader to a stack. It needs two new secrets and the model files, which `tools/fetch_document_models.py` downloads.
+- The entrance accepts files of up to 11 MiB at `/api/documents/check` only. Its memory for waiting uploads grows from 32 to 256 MB.
+- ONNX Runtime no longer reports its use to Microsoft. Version 1.32.0 does so by default, and the images of the demo and of the voice had it. Whoever runs one of them with other settings has to keep `ORT_DISABLE_TELEMETRY=1`.
+- `knowledge/corpus/pdfs/pdf-manifest.json` names the pages that are pictures, and files that are the same. `extraction_mode` has the new value `MIXED_OCR_REQUIRED`.
 - The second voice of the public demo has a smaller decoder (ADR-056). On a laptop a reply of 340 characters took 12.9 s instead of 19.7 s, and a speech recogniser understood all 90 English test takes, as before. On the demo it took 12.4 to 20.4 s instead of 25 to 33 s (34 requests after two deployments). Where a long sentence is cut, the voice repeated words in about one of six takes. With the fix, none of 126 takes did.
 - A signed channel message has to state its time in `X-Hub-Timestamp`, and the signature covers it. Before, a message without a time passed, and a recorded one could be sent again. `verify_webhook_hmac` always needs `timestamp_header`, and `require_timestamp` is gone.
 - `task switches` stops a tool, a channel or a model in a running stack, without a restart (ADR-055). After an installation outside reference mode, run its `confirm` once. Until then only public answers work.

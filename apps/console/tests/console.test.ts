@@ -36,6 +36,7 @@ import {
   computeConsoleCredentialSha256Hex,
   DEGRADATION_STEP_LABELS,
   EVAL_METRIC_PLAIN_LABELS,
+  type ExtractedDocumentField,
   evaluateAuditorQaRubricSubmission,
   evaluateAuthorityStatusResponse,
   formatSafeTimestamp,
@@ -617,8 +618,11 @@ describe("@ssra/console ASVS L3 Passkey & Knowledge Release Workflow", () => {
         source: "ocr_inset",
         status: "review_required",
         page: 2,
+        doubts: ["low_confidence"],
+        suggestion: null,
       },
       "override_value",
+      { reviewerRef: "stf_01", decidedAt: new Date("2026-12-30T08:00:00Z") },
       "SSP 180,000",
     );
     expect(resolvedField.status).toBe("auto_use");
@@ -647,6 +651,8 @@ describe("@ssra/console ASVS L3 Passkey & Knowledge Release Workflow", () => {
           source: "vector_glyph",
           status: "auto_use",
           page: 2,
+          doubts: [],
+          suggestion: null,
         },
         {
           id: "f2",
@@ -656,6 +662,8 @@ describe("@ssra/console ASVS L3 Passkey & Knowledge Release Workflow", () => {
           source: "ocr_inset",
           status: "review_required",
           page: 2,
+          doubts: ["low_confidence"],
+          suggestion: null,
         },
       ],
     });
@@ -976,8 +984,11 @@ describe("@ssra/console ASVS L3 Passkey & Knowledge Release Workflow", () => {
         source: "ocr_inset",
         status: "review_required",
         page: 1,
+        doubts: [],
+        suggestion: null,
       },
       "override_value",
+      { reviewerRef: "stf_01", decidedAt: new Date("2026-12-30T08:00:00Z") },
       "\u202ESSRA Treasury\u202C",
     );
     expect(bidiField.value).toBe("SSRA Treasury");
@@ -1336,5 +1347,105 @@ describe("@ssra/console names no officer queue as live (OQ-010)", () => {
     expect(DEGRADATION_STEP_LABELS[5]).toBe(
       "Level 5 — Static Approved FAQs + Officer Callback Intake (planned, not built)",
     );
+  });
+});
+
+describe("a decision about a read value keeps what the machine had read", () => {
+  const read: ExtractedDocumentField = {
+    id: "p1-f1",
+    name: "amount",
+    value: "SSP 1,5OO",
+    confidence: 0.97,
+    source: "ocr_inset",
+    status: "review_required",
+    page: 1,
+    doubts: ["lookalike_letters"],
+    suggestion: "SSP 1,500",
+  };
+  const first = { reviewerRef: "stf_01", decidedAt: new Date("2026-12-30T08:00:00Z") };
+  const second = { reviewerRef: "stf_02", decidedAt: new Date("2026-12-30T09:30:00Z") };
+  const canComplete = (...fields: ExtractedDocumentField[]) =>
+    buildStaffDocumentInspectionViewerState({
+      documentName: "receipt.pdf",
+      pageCount: 1,
+      currentPage: 1,
+      zoomLevel: 100,
+      fields,
+    }).canCompleteDocumentReview;
+
+  it("records who decided, when, and the reading as it was", () => {
+    const corrected = resolveExtractedFieldReview(read, "override_value", first, " SSP 1,500 ");
+    expect(corrected).toEqual({
+      ...read,
+      value: "SSP 1,500",
+      source: "manual",
+      status: "auto_use",
+      review: {
+        decision: "override_value",
+        reviewer_ref: "stf_01",
+        decided_at: "2026-12-30T08:00:00.000Z",
+        original_value: "SSP 1,5OO",
+        original_confidence: 0.97,
+        original_source: "ocr_inset",
+        original_status: "review_required",
+      },
+    });
+    const confirmed = resolveExtractedFieldReview(read, "confirm_extracted", first);
+    expect(confirmed.value).toBe("SSP 1,5OO");
+    expect(confirmed.source).toBe("ocr_inset");
+    expect(confirmed.status).toBe("auto_use");
+    expect(confirmed.confidence).toBe(0.97);
+    expect(confirmed.review?.decision).toBe("confirm_extracted");
+  });
+
+  it("takes back an earlier decision when a later one is incomplete", () => {
+    const corrected = resolveExtractedFieldReview(read, "override_value", first, "SSP 1,600");
+    expect(resolveExtractedFieldReview(corrected, "override_value", first, " ")).toEqual(read);
+  });
+
+  it("keeps the first reading through a second decision", () => {
+    const corrected = resolveExtractedFieldReview(read, "override_value", first, "SSP 1,600");
+    const again = resolveExtractedFieldReview(corrected, "override_value", second, "SSP 1,500");
+    expect(again.value).toBe("SSP 1,500");
+    expect(again.confidence).toBe(0.97);
+    expect(again.review).toEqual({
+      ...corrected.review,
+      reviewer_ref: "stf_02",
+      decided_at: "2026-12-30T09:30:00.000Z",
+    });
+    // To confirm means the value that was read, not the value that the first person typed.
+    const restored = resolveExtractedFieldReview(corrected, "confirm_extracted", second);
+    expect([restored.value, restored.source]).toEqual(["SSP 1,5OO", "ocr_inset"]);
+  });
+
+  it("leaves the field to be reviewed when a decision is not complete", () => {
+    const usable: ExtractedDocumentField = { ...read, status: "use_with_warning" };
+    for (const undecided of [
+      resolveExtractedFieldReview(usable, "confirm_extracted", {
+        ...first,
+        reviewerRef: " \u200F ",
+      }),
+      resolveExtractedFieldReview(usable, "confirm_extracted", {
+        ...first,
+        decidedAt: new Date("no time"),
+      }),
+      resolveExtractedFieldReview(usable, "override_value", first),
+      resolveExtractedFieldReview(usable, "override_value", first, " \u202E "),
+    ]) {
+      expect(undecided).toEqual(read);
+      expect(undecided.review).toBeUndefined();
+    }
+  });
+
+  it("completes only when no field is open and a person decided each identity value", () => {
+    const amount: ExtractedDocumentField = { ...read, status: "use_with_warning" };
+    expect(canComplete(amount)).toBe(true);
+    expect(canComplete(amount, read)).toBe(false);
+    for (const name of ["tin", "account_number"]) {
+      const identity: ExtractedDocumentField = { ...read, name, status: "auto_use" };
+      expect(canComplete(amount, identity), name).toBe(false);
+      const decided = resolveExtractedFieldReview(identity, "confirm_extracted", first);
+      expect(canComplete(amount, decided), name).toBe(true);
+    }
   });
 });

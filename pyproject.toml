@@ -163,6 +163,7 @@ modules = [
     "ssra_api.consent",
     "ssra_api.analytics_api",
     "ssra_api.admin",
+    "ssra_api.documents",
 ]
 
 [[tool.importlinter.contracts]]
@@ -177,6 +178,7 @@ source_modules = [
     "ssra_api.consent.domain",
     "ssra_api.analytics_api.domain",
     "ssra_api.admin.domain",
+    "ssra_api.documents.domain",
 ]
 forbidden_modules = [
     "ssra_api.conversations.api",
@@ -195,4 +197,6 @@ forbidden_modules = [
     "ssra_api.analytics_api.infrastructure",
     "ssra_api.admin.api",
     "ssra_api.admin.infrastructure",
+    "ssra_api.documents.api",
+    "ssra_api.documents.infrastructure",
 ]

@@ -3,7 +3,14 @@
 from __future__ import annotations
 
 import pytest
-from ssra_documents import Doubt, doubts_about_numbers, is_well_grouped, lookalike_words, numbers_in
+from ssra_documents import (
+    Doubt,
+    doubts_about_numbers,
+    is_well_grouped,
+    lookalike_words,
+    numbers_in,
+    page_is_unreliable,
+)
 
 
 @pytest.mark.parametrize(
@@ -24,7 +31,8 @@ def test_a_number_with_lookalike_letters_is_found_and_not_corrected(read: str, m
 
 
 @pytest.mark.parametrize(
-    "text", ["B2B invoice", "4x4 vehicle", "B737-800", "in the 1990s", "S.9", "Boeing"]
+    "text",
+    ["B2B invoice", "4x4 vehicle", "B737-800", "in the 1990s", "S.9", "Boeing", "49.SCHEDULES"],
 )
 def test_ordinary_words_are_no_misread_numbers(text: str) -> None:
     assert lookalike_words(text) == []
@@ -34,12 +42,16 @@ def test_inside_a_value_every_mixture_counts() -> None:
     assert lookalike_words("SSP S00", is_value=True) == [("S00", "500")]
 
 
-@pytest.mark.parametrize("number", ["7", "20,000", "1,200,000.50", "2207.10.30", "34.5", "1,2,4"])
+@pytest.mark.parametrize(
+    "number", ["7", "20,000", "1,200,000.50", "2207.10.30", "34.5", "1,2,4", "0.1234"]
+)
 def test_usual_grouping_is_accepted(number: str) -> None:
     assert is_well_grouped(number)
 
 
-@pytest.mark.parametrize("number", ["100,50", "1200,000", "20,0000", "1,00.5"])
+@pytest.mark.parametrize(
+    "number", ["100,50", "1200,000", "20,0000", "1,00.5", "151,732.662", "430.612.290", "50.761"]
+)
 def test_unusual_grouping_is_doubted_even_if_both_readings_agree(number: str) -> None:
     assert not is_well_grouped(number)
     assert doubts_about_numbers(number, number) == {Doubt.GROUPING}
@@ -60,3 +72,10 @@ def test_eastern_digits_are_numbers_too() -> None:
 
 def test_text_without_numbers_is_not_doubted() -> None:
     assert doubts_about_numbers("Commissioner General", None) == set()
+
+
+def test_a_page_whose_readings_often_differ_is_unreliable_as_a_whole() -> None:
+    same, other = ("SSP 1,000", "SSP 1,000"), ("SSP 1,000", "SSP 7,000")
+    assert page_is_unreliable([same] * 20 + [other] * 3)
+    assert not page_is_unreliable([same] * 40 + [other] * 3)
+    assert not page_is_unreliable([same, other, other, ("no number", "none"), ("7", None)])

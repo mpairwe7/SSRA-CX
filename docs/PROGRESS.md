@@ -5,6 +5,23 @@
 **Current Status:** Phases 0–4 contain reference implementations; Gates R0 and R1 are approved for non-production remediation. Production readiness remains blocked by provider, staff identity, analytics provenance, durable-state questions, artifact/model trust, and later phase gates. Local verification is separate from production approval.
 **Single Source of Truth:** [`docs/00-master-prompt.md`](./00-master-prompt.md)
 
+## 0.80 Documents Are Read on Our Own Computers (2027-01-01)
+
+- **Reader (ADR-058; `services/document-reader`, `libs/ssra_documents`):** Reads PDF files and photos with five pinned models, without a hosted service. Two models read each number, and rules doubt what does not fit. No value is ever used without a person.
+- **Path (`services/api/src/ssra_api/documents`, `services/agent-runtime/src/ssra_runtime/document_route.py`):** The core API scans a file with the operator's ClamAV and asks the gateway, and only the gateway can reach the reader. No model sees the text. Nothing is stored.
+- **Switched off:** Production needs the reference of SSRA's approval, a scanner and TLS (`OQ-017`). The public demo does not have the reader.
+- **Page (`apps/web/server.js`):** A visitor can have an attached file read, in English, Juba Arabic or Arabic. The page shows each value with its doubts and says that it decides nothing. An account number comes with a warning not to pay because a paper names it.
+- **Officers (`apps/console/src/document-inspection.ts`):** A decision about a field keeps what the machine had read, who decided and when. Before, it overwrote the confidence with 1.0. There is still no page for it (`OQ-014`).
+- **Knowledge (`tools/draft_from_readings.py`, `tools/download_official_pdfs.py`):** A scan can become a draft with marks at each doubt. The list of official PDFs now says for each page whether it is text or a picture. Before, only the first five pages counted.
+- **Measured ([results](./ai-governance/document-reading-evaluation.md)):** On 24 pages that nobody had seen before, 2 of 1,223 numbers were wrong without a doubt on clean pages, and none of 1,212 on bad photos.
+- **Tried together:** Page, web server, core API, gateway and reader ran on one computer with the real models. A scanned notice and a made-up receipt were read, and a picture that fills the memory, a broken PDF, a wrong type, the EICAR test file and a wrong token were refused. The scanner was a stand-in.
+- **Drill (`tools/drill_documents.py`, `task documents:drill`, CI job `document-reader`):** Starts reader, gateway, core API and Valkey with the three Compose files of production, synthetic certificates and a stand-in for the scanner. It passed with Podman 5.4.2. These are the first services of this repository that were started with the production files.
+- **Reports to Microsoft:** ONNX Runtime sends them by default since version 1.29. The images for the demo and the voice had 1.32.0, so they probably sent some. It is switched off in each image now, and `task lint` checks it.
+- **Dependencies (verified 2027-01-01, each older than 7 days):** `numpy 2.5.5` (BSD-3-Clause, 2026-11-15), `onnxruntime 1.32.0` (MIT, 2026-11-13), `pillow 13.0.0` (MIT-CMU, 2026-10-16), `pypdfium2 5.16.0` (BSD-3-Clause and Apache-2.0, 2026-12-21) and `scipy 1.18.1` (BSD-3-Clause, 2026-08-21), with hashes in `services/document-reader/requirements.txt`. Pillow has an [open notice](./runbooks/dependency-security-exceptions.md) that does not reach the reader.
+- **Not done:** No real papers were measured (`OQ-029`). A real ClamAV server was not started. In production no visitor reaches the page before `OQ-015` is settled, because the web server waits for the core API and the runtime. Nobody has checked the new Arabic and Juba Arabic texts (`OQ-008`). The models come from Baidu, and SSRA has to decide about that (`OQ-012`).
+- **Later:** [What can go wrong, and what to do](./ai-governance/document-reading-future-concerns.md).
+- **Threat-model delta:** Files of strangers are opened for the first time. New rows for the reader, ASI01, ASI06 and SEC-16 name the controls.
+
 ## 0.79 TLS at the Entrance & Networks That Follow the Connections (2027-01-01)
 
 - **Visitors (ADR-057; `infra/edge/nginx.conf`, `trusted-proxies.conf`):** The limits of the entrance count each visitor, also behind a load balancer that the operator names. Nobody else can state an address. An IPv6 network of 64 bits has one limit.

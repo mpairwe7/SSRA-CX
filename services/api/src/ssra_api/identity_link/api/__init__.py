@@ -91,14 +91,15 @@ async def verify_otp(body: VerifyOtpRequest) -> VerifyOtpResponse:
 @router.post(
     "/document-precheck",
     response_model=DocumentPrecheckResponse,
-    responses={503: {"description": "Malware scanning and OCR providers are not configured."}},
+    responses={503: {"description": "Closed for good. Use `/v1/documents/check`."}},
+    deprecated=True,
 )
 async def document_precheck(body: DocumentPrecheckRequest) -> DocumentPrecheckResponse:
-    """Fail closed rather than report a clean scan without a real scanner and OCR provider."""
+    """Stay closed: a size and a digest are not enough to scan. Use `/v1/documents/check`."""
     del body
     raise SSRAError(
         McpErrorCode.UPSTREAM_UNAVAILABLE,
-        "Document precheck is unavailable until approved malware scanning and OCR providers are configured (OQ-017).",
+        "This route stays closed. /v1/documents/check scans and reads the document itself (OQ-017).",
         status_code=503,
     )
 
@@ -106,13 +107,14 @@ async def document_precheck(body: DocumentPrecheckRequest) -> DocumentPrecheckRe
 @router.post(
     "/documents/analyze",
     response_model=AnalyzeDocumentResponse,
-    responses={503: {"description": "Approved OCR and legal guidance sources are not configured."}},
+    responses={503: {"description": "Closed for good. Use `/v1/documents/check`."}},
+    deprecated=True,
 )
 async def analyze_document(body: AnalyzeDocumentRequest) -> AnalyzeDocumentResponse:
-    """Fail closed until OCR provenance and approved legal guidance are available."""
+    """Stay closed: the text here is the sender's own. Use `/v1/documents/check`."""
     del body
     raise SSRAError(
         McpErrorCode.UPSTREAM_UNAVAILABLE,
-        "Document analysis is unavailable until OCR provenance, approved legal sources, and numeric validation are configured (OQ-017).",
+        "This route stays closed. /v1/documents/check scans and reads the document itself (OQ-017).",
         status_code=503,
     )

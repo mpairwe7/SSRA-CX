@@ -40,6 +40,18 @@ updates:
         patterns:
           - "*"
 
+  # The document reader has packages of its own (ADR-058).
+  - package-ecosystem: "pip"
+    directory: "/services/document-reader"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+      time: "02:20"
+      timezone: "Africa/Juba"
+    cooldown:
+      default-days: 7
+    open-pull-requests-limit: 5
+
   # Digest-pinned base images (FROM ... @sha256) across every Dockerfile.
   - package-ecosystem: "docker"
     directories:

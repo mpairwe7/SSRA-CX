@@ -1,5 +1,6 @@
 """The contract and the rules for what was read from a document (ADR-058)."""
 
+from ssra_documents.drafts import KnowledgeDraft, draft_as_markdown, make_draft
 from ssra_documents.fields import (
     SUPPORTED_LANGUAGES,
     ExtractedField,
@@ -14,6 +15,7 @@ from ssra_documents.numbers import (
     is_well_grouped,
     lookalike_words,
     numbers_in,
+    page_is_unreliable,
 )
 from ssra_documents.reading import (
     MAX_DOCUMENT_BYTES,
@@ -46,6 +48,7 @@ __all__ = [
     "ExtractedField",
     "FieldName",
     "FieldStatus",
+    "KnowledgeDraft",
     "Legibility",
     "PageReading",
     "Table",
@@ -53,10 +56,13 @@ __all__ = [
     "approved_model_versions",
     "document_legibility",
     "doubts_about_numbers",
+    "draft_as_markdown",
     "extract_fields",
     "is_well_grouped",
     "lookalike_words",
+    "make_draft",
     "numbers_in",
+    "page_is_unreliable",
     "page_legibility",
     "sniff_kind",
 ]

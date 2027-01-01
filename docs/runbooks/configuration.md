@@ -57,6 +57,8 @@ The Compose files read `.env` in the main folder. The GPU stack passes every lin
    docker compose --env-file .env.production -f infra/compose/docker-compose.yml -f infra/compose/docker-compose.prod.yml --profile prod up -d --wait
    ```
 
+   Use Docker Compose for this. podman-compose 1.3.0 does not know the form `${NAME:+text}`, which two services need.
+
    Prometheus and Alertmanager start with it. Send a test alert and see it arrive before you rely on it.
 7. Say that nothing has to be stopped. Until then, only public answers work ([what the command does](./README.md#2-emergency-kill-switches-model-tool-channel)):
 
@@ -232,6 +234,27 @@ Read `docs/runbooks/tax-ontology-and-evidence-decisions.md` first.
 | `SSRA_DECISION_TIMEOUT_SECONDS` | How long an answer may wait for the check. | number | GPU stack, base stack, production stack |
 | `SSRA_DECISION_UPSTREAM_API_KEY` or `SSRA_DECISION_UPSTREAM_API_KEY_FILE` | Key of the decision service. | secret | GPU stack |
 
+### Reading of documents (ADR-058)
+
+Used only with the overlay `infra/compose/docker-compose.documents.yml`. Production also needs the approval of SSRA and a malware scanner. Steps: [document reading](./document-reading.md).
+
+| Setting | What it does | Values | Works in |
+|---|---|---|---|
+| `SSRA_DOCUMENT_READING` | `on` lets visitors have a document read. It is read and not kept. Production waits for OQ-017. | `off`, `on` | GPU stack, documents overlay, Space dashboard |
+| `SSRA_DOCUMENT_READING_APPROVAL` | Reference of the written approval by SSRA, at least six characters with a digit. Without it, `on` has no effect in production. Production waits for OQ-017. |  | GPU stack, documents overlay |
+| `SSRA_DOCUMENT_SCANNER_ADDRESS` | `host:port` of a ClamAV server (`clamd`) in the local network. Without it the route stays closed in production. In reference mode the answer then says that the file was not scanned. Production waits for OQ-017. |  | GPU stack, documents overlay |
+| `SSRA_DOCUMENT_SCANNER_MAX_AGE_DAYS` | Oldest virus list that is accepted, in days. Default 3. | integer | GPU stack, documents overlay |
+| `SSRA_DOCUMENT_GATEWAY_URL` | Address of the gateway for the core API. | address | GPU stack, documents overlay |
+| `SSRA_DOCUMENT_GATEWAY_TOKEN` or `SSRA_DOCUMENT_GATEWAY_TOKEN_FILE` | The core API shows it to the gateway. It opens the document route only. | secret | GPU stack, documents overlay |
+| `SSRA_DOCUMENT_READER_TOKEN` or `SSRA_DOCUMENT_READER_TOKEN_FILE` | The gateway shows it to the document reader. | secret | documents overlay |
+| `SSRA_DOCUMENT_READER_URL` | Where the gateway finds the document reader. Only addresses of the local network are accepted. In the overlay the default is its own reader. | address | GPU stack, documents overlay |
+| `SSRA_DOCUMENT_MAX_PAGES` | Pages that are read of one document, at most 20. Default 5. | integer | GPU stack, documents overlay |
+| `SSRA_DOCUMENT_PAGES_PER_DAY` | Pages that all visitors together may have read in a day. Default 2000. | integer | GPU stack, documents overlay |
+| `SSRA_DOCUMENT_CONCURRENCY` | Documents that one gateway process passes on at the same time. Default 2. One reader reads one document at a time. | integer | GPU stack, documents overlay |
+| `SSRA_DOCUMENT_TIMEOUT_SECONDS` | How long one document may take. Default 90. | integer | GPU stack, documents overlay |
+| `SSRA_DOCUMENT_READER_THREADS` | Processor threads of the reader. Default 2. | integer | documents overlay |
+| `SSRA_DOCUMENT_MODELS_HOST_DIR` | Folder on this computer with the model files. `python tools/fetch_document_models.py DIR` fills it. |  | documents overlay |
+
 ### Tools that act for a taxpayer
 
 | Setting | What it does | Values | Works in |
@@ -321,6 +344,8 @@ The web server applies these to each visitor, except where a line says otherwise
 | `SSRA_LIMIT_SIGN_IN_PER_MINUTE` | Sign-in requests for each minute after that. Default 60. | integer | GPU stack, base stack, production stack, Space dashboard |
 | `SSRA_LIMIT_FORGET_BURST` | Requests to delete a conversation, and feedback on answers, that may come at once. Default 20. | integer | GPU stack, base stack, production stack, Space dashboard |
 | `SSRA_LIMIT_FORGET_PER_MINUTE` | The same, for each minute after that. Default 30. | integer | GPU stack, base stack, production stack, Space dashboard |
+| `SSRA_LIMIT_DOCUMENTS_BURST` | Documents that one visitor may send at once. | integer | GPU stack, base stack, production stack |
+| `SSRA_LIMIT_DOCUMENTS_PER_MINUTE` | Documents that one visitor may send in a minute after that. | integer | GPU stack, base stack, production stack |
 
 ### Data stores
 

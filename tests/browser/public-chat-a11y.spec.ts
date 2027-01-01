@@ -1,4 +1,5 @@
-import { expect, test, type Page } from "@playwright/test";
+import { readFile } from "node:fs/promises";
+import { expect, test, type Locator, type Page, type Request, type Route } from "@playwright/test";
 
 // Replies come from the synthetic runtime; these tests check interaction semantics only.
 async function ask(page: Page, message: string): Promise<void> {
@@ -865,3 +866,425 @@ test("sovereign MediaRecorder dictation posts audio to /api/voice/asr without br
   ).toBe(false);
 });
 
+
+// Document reading. Both API routes are answered here, so the values are synthetic.
+const PDF_FILE = {
+  buffer: Buffer.from("%PDF-1.7\n1 0 obj << /Type /Catalog >> endobj"),
+  mimeType: "application/pdf",
+  name: "bank_receipt.pdf",
+};
+const DOCUMENT_TYPES = ["application/pdf", "image/jpeg", "image/png", "image/webp", "image/tiff"];
+const OPEN_READER = {
+  available: true,
+  closed_because: null,
+  languages: ["ar", "en", "pga"],
+  malware_scan: "not_performed",
+  max_bytes: 10 * 1024 * 1024,
+  max_pages: 5,
+  media_types: DOCUMENT_TYPES,
+};
+const HOSTILE_VALUE = `<img src=x onerror="document.title='run'">`;
+const READING = {
+  advice: ["faint_or_dark", "small_print", "more_pages_than_read", "more_values_than_shown"],
+  document_sha256: "ab".repeat(32),
+  fields: [
+    { doubts: [], name: "amount", page: 1, status: "use_with_warning", suggestion: null, value: "SSP 1,500" },
+    {
+      doubts: ["lookalike_letters", "second_reading_differs"],
+      name: "date",
+      page: 2,
+      status: "review_required",
+      suggestion: "12/10/2025",
+      value: "12/1O/2025",
+    },
+    { doubts: ["identity_value"], name: "tin", page: 2, status: "review_required", suggestion: null, value: HOSTILE_VALUE },
+    { doubts: ["numbers_of_page_unreliable", "part_of_longer_number"], name: "rate", page: 3, status: "review_required", suggestion: null, value: "18%" },
+    // Words of a later version of the service.
+    { doubts: ["a_new_doubt"], name: "a_new_name", page: 3, status: "use_with_warning", suggestion: null, value: "77" },
+    { doubts: [], name: "document_reference", page: 2, status: "auto_use", suggestion: null, value: "AB\u202E12\u2069 https://example.invalid" },
+    { doubts: ["identity_value"], name: "account_number", page: 2, status: "review_required", suggestion: null, value: "0099887766" },
+  ],
+  kept: false,
+  legibility: "partly_legible",
+  malware_scan: "not_performed",
+  page_count: 7,
+  pages_read: 5,
+  reader_version: "1.0.0",
+  reading_id: `rdg_${"0".repeat(32)}`,
+};
+
+/** Answers the two routes and returns the documents that the page has sent. */
+async function stubDocuments(
+  page: Page,
+  { capability = OPEN_READER, reply }: { capability?: object; reply?: (route: Route) => Promise<void> } = {},
+): Promise<Request[]> {
+  const sent: Request[] = [];
+  await page.route("**/api/documents/capability", (route) => route.fulfill({ json: capability }));
+  await page.route("**/api/documents/check?**", async (route) => {
+    sent.push(route.request());
+    await (reply?.(route) ?? route.fulfill({ json: READING }));
+  });
+  return sent;
+}
+
+async function openDocument(page: Page, file = PDF_FILE): Promise<Locator> {
+  const answered = page.waitForResponse("**/api/documents/capability");
+  await page.locator("#composer-file-input").setInputFiles(file);
+  await answered;
+  await page.locator("[data-inspect-att]").last().click();
+  const dialog = page.locator("#doc-inspect-modal-backdrop");
+  await expect(dialog).toHaveClass(/open/);
+  return dialog;
+}
+
+async function receiptOf(page: Page): Promise<string> {
+  const download = page.waitForEvent("download");
+  await page.locator("#doc-modal-report-btn").click();
+  return readFile(await (await download).path(), "utf8");
+}
+
+test("a closed document service shows no button and the receipt says that reading is off", async ({ page }) => {
+  const sent = await stubDocuments(page, { capability: { available: false, closed_because: "not_approved" } });
+  await page.goto("/en");
+  const dialog = await openDocument(page);
+  await expect(dialog.getByRole("button", { name: "Read this document" })).toHaveCount(0);
+  await expect(dialog.locator("#doc-read-section")).toBeHidden();
+  await expect(dialog.locator("#doc-modal-oq017-note")).toContainText("are unavailable until SSRA approves OQ-017");
+  expect(await receiptOf(page)).toContain("are disabled until SSRA approves OQ-017 providers.");
+  expect(sent).toHaveLength(0);
+});
+
+test("a document is sent only after the press, and what was read is shown as plain text", async ({ page }) => {
+  let finish = () => {};
+  const isFinished = new Promise<void>((resolve) => {
+    finish = resolve;
+  });
+  const sent = await stubDocuments(page, {
+    reply: async (route) => {
+      await isFinished;
+      await route.fulfill({ json: READING });
+    },
+  });
+  await page.goto("/en");
+  const dialog = await openDocument(page);
+  const section = dialog.locator("#doc-read-section");
+  await expect(section).toContainText("this file is sent to the SSRA Assist service");
+  await expect(section).toContainText("The service does NOT check it for malware.");
+  await expect(section).toContainText("The file is not kept.");
+  await expect(section).not.toContainText("This is a demo.");
+  await expect(page.locator("#doc-modal-oq017-note")).toContainText("does not compare tax figures");
+  expect(await receiptOf(page)).toContain("The file was not sent to the SSRA Assist service.");
+  expect(sent).toHaveLength(0);
+
+  const readButton = section.getByRole("button", { name: "Read this document" });
+  await readButton.focus();
+  await page.keyboard.press("Enter");
+  await expect(section.getByRole("button", { name: "Cancel" })).toBeFocused();
+  await expect(section.getByRole("status")).toContainText("Sending and reading the document.");
+  await expect(readButton).toBeHidden();
+  finish();
+
+  await expect(section.getByRole("heading", { name: "What was read" })).toBeFocused();
+  expect(sent).toHaveLength(1);
+  expect(new URL(sent[0]?.url() ?? "").searchParams.get("language")).toBe("en");
+  expect(sent[0]?.headers()["content-type"]).toBe("application/pdf");
+  expect(sent[0]?.postDataBuffer()?.equals(PDF_FILE.buffer)).toBe(true);
+
+  await expect(section).toContainText("SSRA has not verified this document. This reading decides nothing.");
+  await expect(section).toContainText("Only part of the text is clear enough to read.");
+  await expect(section).toContainText("Take the photo again in daylight");
+  await expect(section).toContainText("Take the photo closer, one part of the page at a time.");
+  await expect(section).toContainText("Look for the others in the document.");
+  await expect(section).toContainText("Pages read: 5 of 7.");
+  await expect(section).toContainText("The file was NOT checked for malware.");
+  const values = section.getByRole("list", { name: "What was read" }).getByRole("listitem");
+  await expect(values).toHaveCount(READING.fields.length);
+  await expect(values.nth(0)).toContainText("Amount · Page 1");
+  await expect(values.nth(0)).toContainText("SSP 1,500");
+  await expect(values.nth(0)).toContainText("Check this against the paper");
+  await expect(values.nth(1)).toContainText("Must be checked by a person");
+  await expect(values.nth(1)).toContainText("It has letters that look like digits, such as O and 0.");
+  await expect(values.nth(1)).toContainText("Two readings gave different results.");
+  await expect(values.nth(1)).toContainText("Probably: 12/10/2025");
+  await expect(values.nth(3)).toContainText("Trust no number on it without a look at the paper.");
+  await expect(values.nth(3)).toContainText("It may be only a piece of a longer number.");
+  // A word that the page does not know hides nothing. It means that a person must look.
+  await expect(values.nth(4)).toHaveText("Value · Page 377Must be checked by a person");
+  // The service never decides that a value needs no check, whatever word it sends.
+  await expect(values.nth(5)).toContainText("Must be checked by a person");
+  await expect(values.nth(6)).toContainText("Do not pay into an account because a paper names it.");
+  await expect(section).not.toContainText("confiden");
+
+  await expect(values.nth(2).locator("bdi")).toHaveText(HOSTILE_VALUE);
+  await expect(values.nth(5).locator("bdi")).toHaveText("AB[U+202E]12[U+2069] https://example.invalid");
+  await expect(values.locator("bdi[dir=auto]")).toHaveCount(READING.fields.length + 1);
+  await expect(section.locator("img, a, script")).toHaveCount(0);
+  await expect(page).not.toHaveTitle("run");
+
+  const receipt = await receiptOf(page);
+  for (const line of [
+    `Reading ID        : ${READING.reading_id}`,
+    "Reader Version    : 1.0.0",
+    `SHA-256 As Sent   : ${READING.document_sha256}`,
+    "The file was NOT checked for malware.",
+    "1. Amount (Page 1): SSP 1,500",
+    "   Check this against the paper",
+    "2. Date (Page 2): 12/1O/2025",
+    "   Must be checked by a person. It has letters that look like digits",
+    `3. Taxpayer number, TIN (Page 2): ${HOSTILE_VALUE}`,
+    "AB[U+202E]12[U+2069] https://example.invalid",
+    "SSRA has not verified this document. This reading decides nothing.",
+  ]) {
+    expect(receipt).toContain(line);
+  }
+  expect(receipt).not.toContain("disabled until SSRA approves");
+
+  await page.keyboard.press("Escape");
+  // The next person at a shared phone finds no value in the closed dialog.
+  await expect(page.locator("#doc-read-result")).toBeEmpty();
+  await expect(page.getByRole("textbox", { name: "Ask SSRA Assist" })).toHaveValue("");
+  await expect(page.locator("article.message-row")).toHaveCount(0);
+  await page.locator("[data-inspect-att]").click();
+  await expect(values).toHaveCount(READING.fields.length);
+  expect(sent).toHaveLength(1);
+});
+
+test("the R&D demo asks for no real papers, and a scan is named only when there is one", async ({ page }) => {
+  await stubDocuments(page, {
+    capability: { ...OPEN_READER, malware_scan: "clamd" },
+    reply: (route) => route.fulfill({ json: { ...READING, fields: [], malware_scan: "clamd" } }),
+  });
+  await page.goto("/en");
+  // The label that the server writes into the page of the R&D demo.
+  await page.evaluate(() => {
+    const label = document.createElement("p");
+    label.id = "rnd-disclosure";
+    document.querySelector("#main-content")?.prepend(label);
+  });
+  const section = (await openDocument(page)).locator("#doc-read-section");
+  await expect(section).toContainText("This is a demo. Do not send real taxpayer papers.");
+  await expect(section).toContainText("The service checks it for malware first.");
+  await section.getByRole("button", { name: "Read this document" }).click();
+  await expect(section).toContainText("The malware scan found nothing. That does not prove that the file is harmless.");
+  await expect(section).toContainText("No amounts, dates or numbers were found.");
+});
+
+test("a reading can be cancelled, and closing the dialog stops it too", async ({ page }) => {
+  const sent = await stubDocuments(page, { reply: () => new Promise(() => {}) });
+  await page.goto("/en");
+  const section = (await openDocument(page)).locator("#doc-read-section");
+  const readButton = section.getByRole("button", { name: "Read this document" });
+  for (const stop of [
+    () => section.getByRole("button", { name: "Cancel" }).click(),
+    () => page.keyboard.press("Escape"),
+  ]) {
+    const before = sent.length;
+    await readButton.click();
+    await expect.poll(() => sent.length).toBe(before + 1);
+    const failed = page.waitForEvent("requestfailed");
+    await stop();
+    expect((await failed).url()).toContain("/api/documents/check");
+    if (!(await section.isVisible())) await page.locator("[data-inspect-att]").click();
+    await expect(section.getByRole("status")).toHaveText("You stopped the reading. The document was not read.");
+    await expect(readButton).toBeVisible();
+  }
+  await readButton.click();
+  await section.getByRole("button", { name: "Cancel" }).click();
+  await expect(readButton).toBeFocused();
+  expect(await receiptOf(page)).toContain("but it was not read.");
+});
+
+test("every problem gets a sentence that says what to do next", async ({ page }) => {
+  let answer: { json?: object; status: number; headers?: Record<string, string> } = { status: 500 };
+  await stubDocuments(page, { reply: (route) => route.fulfill(answer) });
+  await page.goto("/en");
+  const section = (await openDocument(page)).locator("#doc-read-section");
+  const status = section.getByRole("status");
+  const readButton = section.getByRole("button", { name: "Read this document" });
+  for (const [code, reason, text] of [
+    [422, "encrypted_or_damaged_pdf", "Save a copy without a password"],
+    [422, "no_pages", "Choose another file."],
+    [422, "empty_page", "Choose another file"],
+    [422, "image_too_large", "Choose a smaller picture"],
+    [422, "unreadable_image", "Take the photo again, or save it as JPEG."],
+    [422, "too_large_to_open", "Send fewer pages at a time."],
+    [422, "unreadable_document", "Take a clear photo of the page"],
+    [413, "too_large", "This file is larger than 10.0 MB. Send fewer pages"],
+    [415, undefined, "Only PDF, JPEG, PNG, WebP and TIFF files can be read."],
+    [504, "time_limit_exceeded", "Try again with fewer pages."],
+    [503, "scan_unavailable", "The malware scan is not working at the moment"],
+    [503, undefined, "Documents cannot be read at the moment."],
+    [429, undefined, "Too many documents are being read at the moment. Wait 20 seconds, then try again."],
+    [422, undefined, "Something went wrong and the document was not read."],
+    [422, "constructor", "Something went wrong and the document was not read."],
+    [502, undefined, "Something went wrong and the document was not read."],
+    [422, "malware_found", "Do not open it and do not send it to anyone."],
+  ] as const) {
+    answer = { headers: { "Retry-After": "20" }, json: { error: "BFF_DOCUMENT_NOT_READ", reason }, status: code };
+    await readButton.click();
+    await expect(status, `${code} ${reason}`).toContainText(text);
+  }
+  await expect(readButton).toBeHidden();
+  await expect(status).toBeFocused();
+});
+
+test("a lost connection is named, and a file of another kind has no button", async ({ page }) => {
+  await stubDocuments(page, { reply: (route) => route.abort("connectionreset") });
+  await page.goto("/en");
+  const section = (await openDocument(page)).locator("#doc-read-section");
+  await section.getByRole("button", { name: "Read this document" }).click();
+  await expect(section.getByRole("status")).toContainText("Check your connection and try again.");
+  await page.keyboard.press("Escape");
+
+  await page.locator("#composer-file-input").setInputFiles({
+    buffer: Buffer.from("Subtotal: SSP 10"),
+    mimeType: "text/plain",
+    name: "notes.txt",
+  });
+  await expect(page.getByTestId("attachment-chip")).toHaveCount(2);
+  await page.locator("[data-inspect-att]").last().click();
+  await expect(section).toContainText("Only PDF, JPEG, PNG, WebP and TIFF files can be read.");
+  await expect(section.getByRole("button")).toHaveCount(0);
+});
+
+test("a large photo is made smaller before it is sent, and a small file is not touched", async ({ page }) => {
+  const sent = await stubDocuments(page);
+  await page.goto("/en");
+  const makePhoto = (width: number, height: number, type: string) =>
+    page.evaluate(
+      async ([w, h, t]) => {
+        const canvas = document.createElement("canvas");
+        canvas.width = w;
+        canvas.height = h;
+        const paint = canvas.getContext("2d");
+        for (let i = 0; paint && i < 400; i += 1) {
+          paint.fillStyle = `hsl(${i * 37} 80% 50%)`;
+          paint.fillRect((i * 97) % w, (i * 61) % h, 120, 90);
+        }
+        return canvas.toDataURL(t, 1).split(",")[1] ?? "";
+      },
+      [width, height, type] as const,
+    );
+  const photo = Buffer.from(await makePhoto(3600, 1800, "image/jpeg"), "base64");
+  const section = (await openDocument(page, { buffer: photo, mimeType: "image/jpeg", name: "photo.jpg" })).locator(
+    "#doc-read-section",
+  );
+  await section.getByRole("button", { name: "Read this document" }).click();
+  await expect(section).toContainText("The photo was made smaller before it was sent.");
+  const body = sent[0]?.postDataBuffer() ?? Buffer.alloc(0);
+  expect(body.length).toBeLessThan(photo.length);
+  const size = await page.evaluate(async (data) => {
+    const bytes = Uint8Array.from(atob(data), (character) => character.charCodeAt(0));
+    const picture = await createImageBitmap(new Blob([bytes], { type: "image/jpeg" }));
+    return [picture.width, picture.height];
+  }, body.toString("base64"));
+  expect(size).toEqual([2400, 1200]);
+  expect(await receiptOf(page)).toContain("The photo was made smaller before it was sent.");
+  await page.keyboard.press("Escape");
+
+  const dot = Buffer.from(await makePhoto(2, 2, "image/png"), "base64");
+  await page.locator("#composer-file-input").setInputFiles({ buffer: dot, mimeType: "image/png", name: "dot.png" });
+  await expect(page.getByTestId("attachment-chip")).toHaveCount(2);
+  await page.locator("[data-inspect-att]").last().click();
+  await section.getByRole("button", { name: "Read this document" }).click();
+  await expect(section.getByRole("heading", { name: "What was read" })).toBeVisible();
+  await expect(section).not.toContainText("The photo was made smaller");
+  expect(sent[1]?.headers()["content-type"]).toBe("image/png");
+  expect(sent[1]?.postDataBuffer()?.equals(dot)).toBe(true);
+});
+
+test("the page checks the whole PDF for active content, also when its name is escaped", async ({ page }) => {
+  const sent = await stubDocuments(page);
+  await page.goto("/en");
+  const filler = Buffer.alloc(3 * 1024 * 1024, 0x20);
+  for (const [name, tail] of [
+    ["late.pdf", "<< /S /Launch >>"],
+    ["escaped.pdf", "<< /J#61vaScript (1) >>"],
+  ]) {
+    await page.locator("#composer-file-input").setInputFiles({
+      buffer: Buffer.concat([PDF_FILE.buffer, filler, Buffer.from(tail ?? "")]),
+      mimeType: "application/pdf",
+      name: name ?? "",
+    });
+    const chip = page.getByTestId("attachment-chip").filter({ hasText: name });
+    await expect(chip).toContainText("Blocked by PDF security guard");
+    await chip.locator("[data-inspect-att]").click();
+    await expect(page.locator("#doc-modal-preflight-note")).toContainText("PDF contains active or embedded content");
+    await expect(page.locator("#doc-read-section")).toBeHidden();
+    await page.keyboard.press("Escape");
+  }
+  expect(sent).toHaveLength(0);
+});
+
+for (const [locale, button, status, heading] of [
+  ["ar", "اقرأ هذا المستند", "يجب أن يراجعها شخص", "ما تمت قراءته"],
+  ["pga", "Agra waraga de", "Lazim zol yashuf de", "Al-haja al-gara"],
+  ["din", "Read this document", "Must be checked by a person", "What was read"],
+] as const) {
+  test(`the reading speaks ${locale} and fits a phone of 320 px`, async ({ browser }) => {
+    const context = await browser.newContext({
+      hasTouch: true,
+      isMobile: true,
+      reducedMotion: "reduce",
+      viewport: { height: 640, width: 320 },
+    });
+    const page = await context.newPage();
+    try {
+      await stubDocuments(page);
+      await page.goto(`/${locale}`);
+      const section = (await openDocument(page)).locator("#doc-read-section");
+      const box = await section.getByRole("button", { name: button }).boundingBox();
+      expect(box?.height).toBeGreaterThanOrEqual(44);
+      await section.getByRole("button", { name: button }).click();
+      await expect(section.getByRole("heading", { name: heading })).toBeVisible();
+      await expect(section.getByRole("list", { name: heading }).getByRole("listitem").nth(1)).toContainText(status);
+      expect(await section.evaluate((el) => getComputedStyle(el).direction)).toBe(locale === "ar" ? "rtl" : "ltr");
+      // The values keep their own direction on the Arabic page.
+      const amount = section.locator("bdi").first();
+      expect(await amount.evaluate((el) => getComputedStyle(el).direction)).toBe("ltr");
+      const spill = await page
+        .locator("#doc-inspect-modal-backdrop, .doc-modal, #doc-read-section")
+        .evaluateAll((els) => els.map((el) => el.scrollWidth - el.clientWidth));
+      expect(Math.max(...spill)).toBeLessThanOrEqual(0);
+      if (locale === "ar") await expect(section).not.toContainText(/Probably|paper|Page /);
+    } finally {
+      await context.close();
+    }
+  });
+}
+
+// axe-core is no dependency of this repository. SSRA_AXE_CORE names a copy of its axe.min.js.
+const axePath = process.env.SSRA_AXE_CORE;
+for (const locale of ["en", "ar"]) {
+  for (const theme of ["light", "dark", "high-contrast"]) {
+    test(`axe finds no problem in the reading, ${locale}, ${theme}`, async ({ page }) => {
+      test.skip(!axePath, "SSRA_AXE_CORE names no copy of axe.min.js");
+      let isBroken = true;
+      await stubDocuments(page, {
+        reply: (route) => route.fulfill(isBroken ? { json: {}, status: 502 } : { json: READING }),
+      });
+      await page.addInitScript((name) => localStorage.setItem("ssra-theme", name), theme);
+      await page.goto(`/${locale}`);
+      const section = (await openDocument(page)).locator("#doc-read-section");
+      await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
+      await page.evaluate(await readFile(axePath ?? "", "utf8"));
+      const violations = () =>
+        page.evaluate(async () => {
+          const { axe } = window as unknown as {
+            axe: { run: (where: string) => Promise<{ violations: { id: string; nodes: { html: string }[] }[] }> };
+          };
+          const found = await axe.run("#doc-inspect-modal-backdrop");
+          return found.violations.map(({ id, nodes }) => [id, ...nodes.map(({ html }) => html)]);
+        });
+      expect(await violations()).toEqual([]);
+      await section.getByRole("button").first().click();
+      await expect(section.getByRole("status")).not.toBeEmpty();
+      await expect(section.getByRole("button").first()).toBeFocused();
+      expect(await violations()).toEqual([]);
+      isBroken = false;
+      await section.getByRole("button").first().click();
+      await expect(section.locator("bdi").last()).toBeVisible();
+      expect(await violations()).toEqual([]);
+    });
+  }
+}

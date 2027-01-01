@@ -150,6 +150,8 @@ ROUTE_CASES: dict[OperationKey, RequestData] = {
     ("POST", "/v1/conversations/{conversation_id}/takeover"): RequestData(
         body={"staff_id": "synthetic-officer"}
     ),
+    ("GET", "/v1/documents/capability"): _NO_REQUEST,
+    ("POST", "/v1/documents/check"): RequestData(query={"language": "en"}),
     ("POST", "/v1/identity-link/document-precheck"): RequestData(
         body={"mime_type": "application/pdf", "size_bytes": 120_000, "sha256_hex": "a" * 64}
     ),
@@ -213,6 +215,8 @@ REFERENCE_EXPECTED_STATUSES: dict[OperationKey, ReferenceStatus] = {
     ("POST", "/v1/conversations/{conversation_id}/handback"): 403,
     ("POST", "/v1/conversations/{conversation_id}/qa-score"): 403,
     ("POST", "/v1/conversations/{conversation_id}/takeover"): 403,
+    ("GET", "/v1/documents/capability"): 200,
+    ("POST", "/v1/documents/check"): 503,
     ("POST", "/v1/identity-link/document-precheck"): 503,
     ("POST", "/v1/identity-link/documents/analyze"): 503,
     ("POST", "/v1/identity-link/verify-otp"): 503,
@@ -333,6 +337,12 @@ def test_every_contract_route_fails_closed_outside_reference_mode(
         monkeypatch.setenv("SSRA_RUNTIME_MODE", runtime_mode)
 
     for sample, response in asyncio.run(_request_matrix()):
+        assert "x-ssra-runtime-mode" not in response.headers
+        if sample.key == ("GET", "/v1/documents/capability"):
+            # This one keeps no state. It only says that the document check is closed.
+            assert response.status_code == 200
+            assert response.json()["available"] is False
+            continue
         _assert_problem_response(response, expected_status=503, instance=sample.path)
 
 

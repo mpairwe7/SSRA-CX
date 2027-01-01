@@ -334,6 +334,8 @@ services:
       SSRA_LIMIT_SIGN_IN_PER_MINUTE: ${SSRA_LIMIT_SIGN_IN_PER_MINUTE:-}
       SSRA_LIMIT_FORGET_BURST: ${SSRA_LIMIT_FORGET_BURST:-}
       SSRA_LIMIT_FORGET_PER_MINUTE: ${SSRA_LIMIT_FORGET_PER_MINUTE:-}
+      SSRA_LIMIT_DOCUMENTS_BURST: ${SSRA_LIMIT_DOCUMENTS_BURST:-}
+      SSRA_LIMIT_DOCUMENTS_PER_MINUTE: ${SSRA_LIMIT_DOCUMENTS_PER_MINUTE:-}
     ports:
       - "127.0.0.1:3033:3000"
     networks:
@@ -380,7 +382,8 @@ services:
     user: "101:101"
     read_only: true
     tmpfs:
-      - /tmp:rw,noexec,nosuid,size=32m
+      # Holds four documents of 11 MB and the recordings that arrive at the same time.
+      - /tmp:rw,noexec,nosuid,size=256m
       - /var/cache/nginx:rw,noexec,nosuid,size=32m
       - /var/run:rw,noexec,nosuid,size=8m
     volumes:

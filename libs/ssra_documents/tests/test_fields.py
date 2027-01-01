@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import time
 from typing import Any
 
 import pytest
@@ -9,12 +10,14 @@ from pydantic import ValidationError
 from ssra_documents import (
     DocumentReading,
     Doubt,
+    ExtractedField,
     FieldName,
     FieldStatus,
     Legibility,
     approved_model_versions,
     document_legibility,
     extract_fields,
+    lookalike_words,
     sniff_kind,
 )
 
@@ -62,6 +65,10 @@ def reading(*lines: str | dict[str, Any], **page: Any) -> DocumentReading:
     )
 
 
+def fields_of(read: DocumentReading, *, language: str = "en") -> list[ExtractedField]:
+    return extract_fields(read, language=language)[0]
+
+
 @pytest.mark.parametrize(
     ("line", "name", "value"),
     [
@@ -77,13 +84,11 @@ def reading(*lines: str | dict[str, Any], **page: Any) -> DocumentReading:
     ],
 )
 def test_values_are_found(line: str, name: FieldName, value: str) -> None:
-    assert [(f.name, f.value) for f in extract_fields(reading(line), language="en")] == [
-        (name, value)
-    ]
+    assert [(f.name, f.value) for f in fields_of(reading(line), language="en")] == [(name, value)]
 
 
 def test_no_value_is_ever_used_without_a_warning() -> None:
-    fields = extract_fields(
+    fields = fields_of(
         reading("TIN 100234567 SSP 20,000 at 18% on 05/12/2026", "Receipt No: 99812"),
         language="en",
     )
@@ -93,27 +98,36 @@ def test_no_value_is_ever_used_without_a_warning() -> None:
 
 @pytest.mark.parametrize("line", ["TIN: 100234567", "Account number: 0011223344"])
 def test_a_value_that_names_somebody_always_needs_a_person(line: str) -> None:
-    field = extract_fields(reading(line), language="en")[0]
+    field = fields_of(reading(line), language="en")[0]
     assert field.status is FieldStatus.REVIEW_REQUIRED
     assert Doubt.IDENTITY in field.doubts
 
 
 def test_a_misread_amount_gets_a_suggestion_and_keeps_what_was_read() -> None:
-    field = extract_fields(reading("Total SSP 1,2O0,0o0"), language="en")[0]
+    field = fields_of(reading("Total SSP 1,2O0,0o0"), language="en")[0]
     assert (field.value, field.suggestion) == ("SSP 1,2O0,0o0", "SSP 1,200,000")
     assert field.status is FieldStatus.REVIEW_REQUIRED
 
 
 def test_readings_that_differ_need_a_person() -> None:
     line = {"text": "Total SSP 1,000", "second_text": "Total SSP 7,000"}
-    field = extract_fields(reading(line), language="en")[0]
+    field = fields_of(reading(line), language="en")[0]
     assert field.doubts == [Doubt.SECOND_READING_DIFFERS]
     assert field.status is FieldStatus.REVIEW_REQUIRED
 
 
+@pytest.mark.parametrize(
+    ("read", "second"),
+    [("1,000", "11,000"), ("1,000", "1,000,000"), ("1,000", "10.00"), ("50", "500")],
+)
+def test_a_part_of_a_longer_number_is_no_agreement(read: str, second: str) -> None:
+    line = {"text": f"SSP {read}", "second_text": f"SSP {second}"}
+    assert Doubt.SECOND_READING_DIFFERS in fields_of(reading(line), language="en")[0].doubts
+
+
 def test_another_number_on_the_line_does_not_cast_doubt_on_this_one() -> None:
     line = {"text": "1. Total SSP 1,000", "second_text": "Total SSP 1,000"}
-    assert extract_fields(reading(line), language="en")[0].doubts == []
+    assert fields_of(reading(line), language="en")[0].doubts == []
 
 
 @pytest.mark.parametrize(
@@ -124,22 +138,51 @@ def test_another_number_on_the_line_does_not_cast_doubt_on_this_one() -> None:
     ],
 )
 def test_doubts_of_the_line(changed: dict[str, Any], doubt: Doubt) -> None:
-    field = extract_fields(reading({"text": "SSP 1,000", **changed}), language="en")[0]
+    field = fields_of(reading({"text": "SSP 1,000", **changed}), language="en")[0]
     assert field.doubts == [doubt]
     assert field.status is FieldStatus.REVIEW_REQUIRED
 
 
 def test_hidden_text_casts_doubt_on_every_value_of_the_page() -> None:
-    field = extract_fields(reading("SSP 1,000", hidden_words=3), language="en")[0]
+    field = fields_of(reading("SSP 1,000", hidden_words=3), language="en")[0]
     assert field.doubts == [Doubt.HIDDEN_TEXT]
+
+
+def test_agreement_proves_nothing_on_a_page_where_the_readings_often_differ() -> None:
+    differing = [{"text": f"SSP {n}00", "second_text": f"SSP {n}60"} for n in range(1, 4)]
+    read = reading("SSP 1,000", *differing)
+    assert fields_of(read, language="en")[0].doubts == [Doubt.UNRELIABLE_PAGE]
+    assert document_legibility(read, language="en") == (Legibility.PARTLY, ["small_print"])
 
 
 @pytest.mark.parametrize("language", ["din", "nus", "bfa", "zne", "shk", "xx"])
 def test_a_language_that_was_not_measured_needs_a_person(language: str) -> None:
     read = reading("SSP 1,000 for the long text on this page")
-    assert Doubt.LANGUAGE in extract_fields(read, language=language)[0].doubts
+    assert Doubt.LANGUAGE in fields_of(read, language=language)[0].doubts
     assert document_legibility(read, language=language)[0] is Legibility.PARTLY
     assert document_legibility(read, language="en")[0] is Legibility.LEGIBLE
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "SSP " + "1," * 990,
+        "SSP " + "1" * 1990,
+        "1|" * 1000,
+        "|." * 1000,
+        "TIN " + "12 " * 660,
+        "o" * 2000,
+        "1o" * 1000,
+        "Ref no " + "1" * 1990,
+        "l,1" * 660 + "%",
+    ],
+)
+def test_a_hostile_line_is_handled_fast(text: str) -> None:
+    started = time.perf_counter()
+    fields = fields_of(reading(*[text[:2000]] * 20), language="en")
+    lookalike_words(text)
+    assert time.perf_counter() - started < 1
+    assert all(len(field.value) <= 200 for field in fields)
 
 
 def test_an_empty_or_unclear_page_says_what_to_do() -> None:
@@ -162,3 +205,92 @@ def test_a_line_cannot_name_a_table_that_is_not_there() -> None:
 )
 def test_the_kind_comes_from_the_bytes(first: bytes, kind: str | None) -> None:
     assert sniff_kind(first) == kind
+
+
+@pytest.mark.parametrize(
+    ("line", "value"),
+    [
+        ("Total SSP 1 250 000", "SSP 1"),
+        ("Total SSP 1’250’000", "SSP 1"),
+        ("Total SSP 500 - 600", "SSP 500"),
+        ("Total 1 250 000 SSP", "000 SSP"),
+        ("Total 1, 250,000 SSP", "250,000 SSP"),
+        ("Duty 12 1/2%", "2%"),
+        ("Duty 12. 5%", "5%"),
+        ("Duty 10-20%", "20%"),
+        ("(5,000 SSP)", "5,000 SSP"),
+    ],
+)
+def test_a_piece_of_a_number_needs_a_person(line: str, value: str) -> None:
+    field = fields_of(reading(line))[0]
+    assert (field.value, field.doubts) == (value, [Doubt.PART_OF_NUMBER])
+
+
+@pytest.mark.parametrize(
+    ("line", "value"),
+    [
+        ("Total USD 2.5 million", "USD 2.5 million"),
+        ("Total 3 billion SSP", "3 billion SSP"),
+        ("Balance -5,000 SSP", "-5,000 SSP"),
+        ("Balance SSP -5,000", "SSP -5,000"),
+        ("Change −5%", "−5%"),
+        ("1. SSP 500 in 2024", "SSP 500"),
+        ("a fine (SSP 500)", "SSP 500"),
+        ("Rates: 10% 5", "10%"),
+    ],
+)
+def test_the_whole_number_is_the_value(line: str, value: str) -> None:
+    field = fields_of(reading(line))[0]
+    assert (field.value, field.doubts) == (value, [])
+
+
+@pytest.mark.parametrize("amount", ["SSP 75,000,00", "SSP 1.2.3", "SSP 12,13,14", "12,13,14%"])
+def test_a_list_of_numbers_is_no_value(amount: str) -> None:
+    assert all(Doubt.GROUPING in f.doubts for f in fields_of(reading(f"Total {amount}")))
+
+
+@pytest.mark.parametrize(
+    ("date", "exists"),
+    [
+        ("31/02/2026", False),
+        ("12/38/2024", False),
+        ("80/06/2024", False),
+        ("30 June 202", False),
+        ("2026-02-30", False),
+        ("29/02/2024", True),
+        ("2026-12-31", True),
+        ("December 31st, 2026", True),
+        ("1 May 26", True),
+    ],
+)
+def test_a_date_must_be_in_the_calendar(date: str, exists: bool) -> None:
+    field = fields_of(reading(f"Due on {date}"))[0]
+    assert (field.value, field.doubts) == (date, [] if exists else [Doubt.NO_SUCH_DATE])
+
+
+@pytest.mark.parametrize(
+    ("shown", "read"),
+    [
+        ("USD 5,000", "SSP 5,000"),
+        ("30 January 2024", "30 June 2024"),
+        ("Receipt No: A8C123", "Receipt No: ABC123"),
+        ("USD 5 million", "USD 5 billion"),
+    ],
+)
+def test_the_second_reading_must_have_the_letters_of_a_value_too(shown: str, read: str) -> None:
+    for source in ("vector_glyph", "ocr_inset"):
+        line = {"text": read, "second_text": shown, "source": source}
+        assert fields_of(reading(line))[0].doubts == [Doubt.SECOND_READING_DIFFERS]
+
+
+def test_a_number_in_an_arabic_document_has_no_second_reading() -> None:
+    assert fields_of(reading("SSP 100"), language="ar")[0].doubts == [Doubt.NO_SECOND_READING]
+    stated = {"text": "SSP 100", "source": "vector_glyph"}
+    assert fields_of(reading(stated), language="ar")[0].doubts == []
+
+
+def test_more_values_than_fit_are_reported() -> None:
+    lines = [f"SSP {n}00" for n in range(1, 62)]
+    assert extract_fields(reading(*lines[:60]), language="en")[1] is False
+    fields, has_more = extract_fields(reading(*lines), language="en")
+    assert (len(fields), has_more) == (60, True)

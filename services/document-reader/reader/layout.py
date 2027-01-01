@@ -8,13 +8,15 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from statistics import median
-from typing import Any
 
 import numpy as np
 from PIL import Image
 from scipy import ndimage
 
 Box = tuple[float, float, float, float]
+
+# The limits of a table in the contract (`ssra_documents.reading.Table`).
+MAX_ROWS, MAX_COLUMNS, MAX_CELLS = 500, 100, 5_000
 
 
 @dataclass
@@ -91,6 +93,15 @@ def _long_runs(dark: np.ndarray, length: int, axis: int) -> np.ndarray:
     )
 
 
+def _thin_lines(dark: np.ndarray, length: int, thickness: int, axis: int) -> np.ndarray:
+    """Return printed lines along one axis: long in it and thin across it.
+
+    White letters on a dark bar would otherwise look like a table: the bar is darker than the letters.
+    """
+    lines = _long_runs(dark, length, axis)
+    return lines & ~_long_runs(lines, thickness, 1 - axis)
+
+
 def _widened(mask: np.ndarray, size: tuple[int, int]) -> np.ndarray:
     return ndimage.maximum_filter(mask.astype(np.uint8), size) > 0
 
@@ -103,8 +114,9 @@ def find_grids(page: np.ndarray) -> list[Grid]:
     dark = grey < ndimage.uniform_filter(grey, 31) - 12
     long = max(20, round(48 * unit))
     bridge = max(3, round(7 * unit)) | 1
-    across = _widened(_long_runs(dark, long, axis=1), (3, bridge * 2 + 1))
-    down = _widened(_long_runs(dark, long, axis=0), (bridge * 2 + 1, 3))
+    thick = max(6, round(9 * unit))
+    across = _widened(_thin_lines(dark, long, thick, axis=1), (3, bridge * 2 + 1))
+    down = _widened(_thin_lines(dark, long, thick, axis=0), (bridge * 2 + 1, 3))
     lines = across | down
     labels, _ = ndimage.label(lines, structure=np.ones((3, 3)))
     grids: list[Grid] = []
@@ -133,7 +145,7 @@ def _cells(part: np.ndarray, origin: tuple[int, int], unit: float) -> Grid | Non
         if areas[index] < 0.8 * w * h:  # Not a rectangle: a stamp, a drawing or an open corner.
             continue
         boxes.append((x - 1, y - 1, x - 1 + w, y - 1 + h))
-    if len(boxes) < 4:
+    if not 4 <= len(boxes) <= MAX_CELLS:
         return None
     near = 10 * unit
     xs = _edges([b[0] for b in boxes] + [b[2] for b in boxes], near)
@@ -143,7 +155,7 @@ def _cells(part: np.ndarray, origin: tuple[int, int], unit: float) -> Grid | Non
         return min(range(len(edges)), key=lambda i: abs(edges[i] - value))
 
     rows, columns = len(ys) - 1, len(xs) - 1
-    if rows < 2 or columns < 2:
+    if not (2 <= rows <= MAX_ROWS and 2 <= columns <= MAX_COLUMNS):
         return None
     taken = np.zeros((rows, columns), np.int32)
     cells: list[Cell] = []
@@ -250,12 +262,3 @@ def reading_order(boxes: list[Box], right_to_left: bool = False) -> list[list[in
         return [sorted(row, key=lambda i: boxes[i][0], reverse=right_to_left) for row in rows]
 
     return cut(list(range(len(boxes))))
-
-
-def as_dict(grid: Grid) -> dict[str, Any]:
-    return {
-        "box": [round(v, 1) for v in grid.box],
-        "rows": grid.rows,
-        "columns": grid.columns,
-        "is_regular": grid.is_regular,
-    }

@@ -1,0 +1,197 @@
+"""Turns one page into the form that crosses the gateway (`ssra_documents.reading.PageReading`).
+
+What a person sees on the page decides. The text that a PDF states for itself is used only where the
+page shows the same, because both can differ on purpose: white text, text under a picture, or a font
+whose letters look like other letters. Text that the page does not show is counted and dropped.
+"""
+
+from __future__ import annotations
+
+import re
+from collections import Counter
+from difflib import SequenceMatcher
+from typing import Any
+
+import numpy as np
+
+from reader import layout
+from reader.engine import Engine, KeepTime, Line, no_limit
+
+_LOOKALIKES = str.maketrans("oOlIiızZsSB|", "001111225581")
+_ROUND = 1
+_MOST_TABLES = 50
+_MOST_LINES = 3_000
+_ALIKE = 0.8
+
+
+class UnreadablePageError(Exception):
+    """The page cannot be read in full, and a part of it must not pass for the whole."""
+
+
+def _plain(text: str) -> str:
+    """Return letters and digits only, with letters that look like digits as digits."""
+    return re.sub(r"[\W_]+", "", text.lower()).translate(_LOOKALIKES)
+
+
+def _is_alike(first: str, second: str) -> bool:
+    a, b = _plain(first), _plain(second)
+    if not a or not b:
+        return a == b
+    matcher = SequenceMatcher(None, a, b, autojunk=False)
+    # The first test needs only the lengths. The file may state a book at the place of one word.
+    return matcher.real_quick_ratio() >= _ALIKE and matcher.ratio() >= _ALIKE
+
+
+def _stated_for(line: Line, stated: list[dict[str, Any]], used: set[int]) -> str:
+    """Return what the file states at the place of a line, and mark it as used."""
+    left, top, right, bottom = line.box
+    parts: list[tuple[float, str]] = []
+    for index, item in enumerate(stated):
+        x1, y1, x2, y2 = item["box"]
+        middle = (y1 + y2) / 2
+        overlap = min(right, x2) - max(left, x1)
+        if top <= middle <= bottom and overlap > 0.6 * max(1.0, min(x2 - x1, right - left)):
+            parts.append((x1, item["text"]))
+            used.add(index)
+    return " ".join(text for _, text in sorted(parts))
+
+
+def _words(text: str) -> list[str]:
+    return re.findall(r"[^\W_]{3,}", text)
+
+
+def _hidden_words(
+    stated: list[dict[str, Any]], used: set[int], differing: list[tuple[str, str]], shown: str
+) -> int:
+    """Count the stated words that stand nowhere on the page."""
+    visible = Counter(_plain(word) for word in _words(shown))
+    whole = _plain(shown)
+    left_over = [item["text"] for i, item in enumerate(stated) if i not in used]
+    left_over += [text for text, _ in differing]
+    count = 0
+    for word in _words(" ".join(left_over)):
+        plain = _plain(word)
+        if visible[plain] > 0:
+            visible[plain] -= 1
+        elif len(plain) >= 3 and plain not in whole:
+            count += 1
+    return count
+
+
+def read_page(
+    engine: Engine, header: dict[str, Any], page: np.ndarray, keep_time: KeepTime = no_limit
+) -> dict[str, Any]:
+    """Read one page. `header` comes from `reader.pages`."""
+    stated: list[dict[str, Any]] = header["native_lines"]
+    turns = 0 if stated else engine.quarter_turns(page)
+    if turns:
+        page = np.ascontiguousarray(np.rot90(page, turns))
+    slant = layout.slant_degrees(page) if not stated else 0.0
+    if abs(slant) >= 0.2:
+        page = layout.rotate(page, slant)
+    else:
+        slant = 0.0
+    grids = layout.find_grids(page)[:_MOST_TABLES]
+    keep_time()
+    found = engine.find(page)
+    if len(found) <= _MOST_LINES:
+        found = layout.split_at_cells(found, grids)
+    if len(found) > _MOST_LINES:
+        raise UnreadablePageError
+    lines = engine.read(page, found, keep_time)
+    # Both models for Latin text take the Arabic digit five for a zero, with a confidence of 1.0. So on
+    # a page with Arabic text their agreement about a number proves nothing.
+    has_arabic = any(line.script == "arabic" for line in lines)
+
+    used: set[int] = set()
+    differing: list[tuple[str, str]] = []
+    from_file = 0
+    sources: list[tuple[str, str, str | None]] = []
+    for line in lines:
+        keep_time()
+        text = _stated_for(line, stated, used)
+        if text and _is_alike(text, line.text):
+            sources.append((text, "vector_glyph", line.text))
+            from_file += 1
+        else:
+            if text:
+                differing.append((text, line.text))
+            sources.append((line.text, "ocr_inset", None if has_arabic else line.second_text))
+    hidden = _hidden_words(stated, used, differing, " ".join(line.text for line in lines))
+
+    boxes = [line.box for line in lines]
+    places = [layout.holding_cell(box, grids) for box in boxes]
+    keep_time()
+    result: list[dict[str, Any]] = []
+    row = 0
+
+    def add(indexes: list[int], place: tuple[int, int] | None) -> None:
+        nonlocal row
+        arabic = sum(len(lines[i].text) for i in indexes if lines[i].script == "arabic")
+        whole = sum(len(lines[i].text) for i in indexes) or 1
+        order = layout.reading_order([boxes[i] for i in indexes], arabic / whole > 0.5)
+        for group in order:
+            for k in group:
+                i = indexes[k]
+                text, source, second = sources[i]
+                result.append(
+                    {
+                        "text": text[:2000],
+                        "box": _box(boxes[i]),
+                        "confidence": round(min(1.0, max(0.0, lines[i].confidence)), 4),
+                        "source": source,
+                        "script": lines[i].script,
+                        "row": row,
+                        "second_text": None if second is None else second[:2000],
+                        "table": None if place is None else place[0],
+                        "cell": None if place is None else place[1],
+                    }
+                )
+            row += 1
+
+    # Text above a table, the table cell by cell, the text below it, and so on down the page.
+    free = [i for i, place in enumerate(places) if place is None]
+    for g, grid in enumerate(grids):
+        above = [i for i in free if (boxes[i][1] + boxes[i][3]) / 2 < grid.box[1]]
+        add(above, None)
+        free = [i for i in free if i not in set(above)]
+        for c in range(len(grid.cells)):
+            add([i for i, place in enumerate(places) if place == (g, c)], (g, c))
+    add(free, None)
+
+    origin = "scan" if not stated else "native" if from_file >= 0.9 * len(lines) else "mixed"
+    return {
+        "page": header["page"],
+        "width": int(page.shape[1]),
+        "height": int(page.shape[0]),
+        "origin": origin,
+        "quarter_turns": turns,
+        "slant_degrees": round(slant, 1),
+        "sharpness": round(layout.sharpness(page), 1),
+        "hidden_words": hidden,
+        "lines": result,
+        "tables": [
+            {
+                "box": _box(grid.box),
+                "rows": grid.rows,
+                "columns": grid.columns,
+                "is_regular": grid.is_regular,
+                "cells": [
+                    {
+                        "row": cell.row,
+                        "column": cell.column,
+                        "row_span": cell.row_span,
+                        "column_span": cell.column_span,
+                    }
+                    for cell in grid.cells
+                ],
+            }
+            for grid in grids
+        ],
+    }
+
+
+def _box(box: layout.Box) -> dict[str, float]:
+    return {
+        name: round(float(v), _ROUND) for name, v in zip(("x1", "y1", "x2", "y2"), box, strict=True)
+    }

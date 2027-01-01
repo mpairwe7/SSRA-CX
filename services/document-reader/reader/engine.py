@@ -14,15 +14,20 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import re
-from dataclasses import dataclass, field
+from collections.abc import Callable
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 import numpy as np
-import onnxruntime as ort
 from PIL import Image
 from scipy import ndimage
+
+# The official builds report their use to Microsoft unless this is set before the import.
+os.environ["ORT_DISABLE_TELEMETRY"] = "1"
+import onnxruntime as ort
 
 _LINE_HEIGHT = 48
 _WIDEST_LINE = 3200
@@ -50,7 +55,6 @@ class Line:
     script: str = "latin"
     second_text: str | None = None
     weakest: float = 1.0
-    extra: dict[str, Any] = field(default_factory=dict[str, Any])
 
 
 def logical_order(shown: str) -> str:
@@ -114,6 +118,14 @@ def _yaml_scalar(value: str) -> str:
     return value
 
 
+KeepTime = Callable[[], None]
+"""Raises an error as soon as the time for the document is over. It is called between steps."""
+
+
+def no_limit() -> None:
+    """Let the work take as long as it takes, for the tools on the command line."""
+
+
 class _Recogniser:
     def __init__(self, model: Path, config: Path, options: ort.SessionOptions) -> None:
         self._session = ort.InferenceSession(
@@ -122,7 +134,7 @@ class _Recogniser:
         self._input = self._session.get_inputs()[0].name
         self._alphabet = _alphabet(config)
 
-    def read(self, crops: list[np.ndarray]) -> list[tuple[str, float, float]]:
+    def read(self, crops: list[np.ndarray], keep_time: KeepTime) -> list[tuple[str, float, float]]:
         """Return text, mean confidence and the confidence of the weakest letter for each crop."""
         results: list[tuple[str, float, float]] = [("", 0.0, 0.0)] * len(crops)
         by_width = sorted(range(len(crops)), key=lambda i: crops[i].shape[1] / crops[i].shape[0])
@@ -131,6 +143,7 @@ class _Recogniser:
             batch.append(index)
             upcoming = by_width[position + 1] if position + 1 < len(by_width) else None
             if len(batch) == 8 or upcoming is None or self._is_wider(crops, batch[0], upcoming):
+                keep_time()
                 self._read_batch(crops, batch, results)
                 batch = []
         return results
@@ -224,7 +237,7 @@ class Engine:
         sure = ndimage.mean(heat, labels, range(1, count + 1))
         boxes: list[tuple[float, float, float, float]] = []
         across, down = width / size[0], height / size[1]
-        for place, confidence in list(zip(places, sure, strict=True))[:3000]:
+        for place, confidence in zip(places, sure, strict=True):
             rows, columns = place
             h, w = rows.stop - rows.start, columns.stop - columns.start
             if min(w, h) < 3 or confidence < 0.45:
@@ -241,7 +254,12 @@ class Engine:
             )
         return boxes
 
-    def read(self, page: np.ndarray, boxes: list[tuple[float, float, float, float]]) -> list[Line]:
+    def read(
+        self,
+        page: np.ndarray,
+        boxes: list[tuple[float, float, float, float]],
+        keep_time: KeepTime = no_limit,
+    ) -> list[Line]:
         """Recognise the text in the boxes, with the alphabet that fits each line."""
         crops: list[np.ndarray] = []
         kept: list[tuple[float, float, float, float]] = []
@@ -253,14 +271,16 @@ class Engine:
         lines = [
             Line(text.strip(), sure, box, weakest=weakest)
             for (text, sure, weakest), box in zip(
-                self._readers["latin"].read(crops), kept, strict=True
+                self._readers["latin"].read(crops, keep_time), kept, strict=True
             )
         ]
         doubtful = [i for i, line in enumerate(lines) if line.confidence < 0.9]
         # A page in Arabic gives many doubtful lines. Read all of it again, or only the doubtful ones.
         again = list(range(len(lines))) if len(doubtful) * 3 > len(lines) else doubtful
         for i, (text, sure, weakest) in zip(
-            again, self._readers["arabic"].read([crops[i] for i in again]), strict=True
+            again,
+            self._readers["arabic"].read([crops[i] for i in again], keep_time),
+            strict=True,
         ):
             if _ARABIC_RE.search(text) and sure > lines[i].confidence:
                 lines[i] = Line(
@@ -268,7 +288,7 @@ class Engine:
                 )
         numbered = [i for i, line in enumerate(lines) if re.search(r"\d", line.text)]
         second = self._readers["digits"].read(
-            [crops[i] for i in numbered if lines[i].script == "latin"]
+            [crops[i] for i in numbered if lines[i].script == "latin"], keep_time
         )
         for i, (text, _, _) in zip(
             [i for i in numbered if lines[i].script == "latin"], second, strict=True

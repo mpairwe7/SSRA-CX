@@ -18,9 +18,11 @@ class Advice(StrEnum):
     NO_TEXT = "no_text_found"
     BLURRED = "blurred"
     FAINT = "faint_or_dark"
+    SMALL_PRINT = "small_print"
     LANGUAGE = "language_not_supported"
     HIDDEN_TEXT = "hidden_text"
     MORE_PAGES = "more_pages_than_read"
+    MORE_VALUES = "more_values_than_shown"
 
 
 # Variance of the second derivative of the grey page at a width of 1,000 pixels.
@@ -36,8 +38,10 @@ def page_legibility(page: PageReading) -> tuple[Legibility, set[Advice]]:
     advice: set[Advice] = set()
     if page.hidden_words:
         advice.add(Advice.HIDDEN_TEXT)
+    if page.has_unreliable_numbers:
+        advice.add(Advice.SMALL_PRINT)
     if share >= 0.9:
-        return Legibility.LEGIBLE, advice
+        return (Legibility.PARTLY if page.has_unreliable_numbers else Legibility.LEGIBLE), advice
     advice.add(Advice.BLURRED if page.sharpness < _BLURRED_BELOW else Advice.FAINT)
     return (Legibility.PARTLY if share >= 0.5 else Legibility.NOT), advice
 

@@ -263,6 +263,7 @@ services:
       OTEL_EXPORTER_OTLP_CERTIFICATE: /run/pki/ca.crt
       OTEL_EXPORTER_OTLP_CLIENT_CERTIFICATE: /run/pki/client.crt
       OTEL_EXPORTER_OTLP_CLIENT_KEY: /run/pki/client.key
+      SSRA_GATEWAY_PKI_DIR: /run/pki
     secrets:
       - postgres_password
       - openbao_transit_key

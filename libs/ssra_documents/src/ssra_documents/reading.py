@@ -15,6 +15,8 @@ from typing import Annotated, Any, Literal, Self
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from ssra_documents.numbers import page_is_unreliable
+
 CONTRACT_VERSION = "1"
 READINGS_ROUTE = "/v1/document-readings"
 READER_ROUTE = "/v1/read"
@@ -62,7 +64,7 @@ def sniff_kind(data: bytes) -> DocumentKind | None:
 
 
 class _Strict(BaseModel):
-    model_config = ConfigDict(extra="forbid", frozen=True)
+    model_config = ConfigDict(extra="forbid", frozen=True, allow_inf_nan=False)
 
 
 class Box(_Strict):
@@ -135,6 +137,10 @@ class PageReading(_Strict):
     """Words that the file states but the page does not show. Their text is never passed on."""
     lines: Annotated[list[TextLine], Field(max_length=MAX_LINES_PER_PAGE)]
     tables: Annotated[list[Table], Field(max_length=50)]
+
+    @property
+    def has_unreliable_numbers(self) -> bool:
+        return page_is_unreliable((line.text, line.second_text) for line in self.lines)
 
     @model_validator(mode="after")
     def _cells_exist(self) -> Self:

@@ -1,6 +1,6 @@
 """Opens one untrusted document and hands out its pages as pixels and text lines.
 
-This module runs in a process of its own for every document (`python -m reader.pages`). PDF and image
+This module runs in a process of its own for every document (`open_pages.py <kind> <most pages> <processor seconds> [first page]`). PDF and image
 parsers are the part of the service that hostile bytes reach first, so the process gets no models, no
 secrets and hard limits on memory and processor time, and the parent ends it when its time is over.
 
@@ -20,8 +20,14 @@ import numpy as np
 
 RENDER_DPI = 200
 MAX_PAGE_PIXELS = 12_000_000
+# The models get a picture whose short side has a fixed size. A strip of 100 x 60,000 pixels would
+# become a picture that fills the memory.
+MAX_SIDES_RATIO = 10
 MAX_NATIVE_LINES = 4_000
+# A page full of small print has about 10,000 letters.
+MAX_NATIVE_CHARS = 100_000
 MAX_LINE_CHARS = 2_000
+SCAN_SHARE = 0.7
 MEMORY_LIMIT_BYTES = 2 * 1024**3
 _IMAGE_FORMATS = ("JPEG", "PNG", "WEBP", "TIFF")
 
@@ -37,27 +43,52 @@ def _emit(out: BinaryIO, header: dict[str, Any], pixels: np.ndarray | None = Non
     out.flush()
 
 
-def _native_lines(page: Any, scale: float) -> tuple[list[dict[str, Any]], bool]:
+def _refuse_strip(width: float, height: float) -> None:
+    if max(width, height) > MAX_SIDES_RATIO * min(width, height):
+        raise DocumentRefusedError("image_too_large")
+
+
+def _native_lines(page: Any, scale: float) -> list[dict[str, Any]]:
     """Return the text that the file itself states, line by line, with boxes in page pixels."""
     height = page.get_height()
     text_page = page.get_textpage()
     lines: list[dict[str, Any]] = []
+    left_over = MAX_NATIVE_CHARS
     try:
         for index in range(text_page.count_rects()):
-            if len(lines) >= MAX_NATIVE_LINES:
-                return lines, True
+            if len(lines) >= MAX_NATIVE_LINES or left_over <= 0:
+                break
             left, bottom, right, top = text_page.get_rect(index)
             text = text_page.get_text_bounded(left, bottom, right, top)
             text = " ".join(text.split())[:MAX_LINE_CHARS]
+            left_over -= len(text)
             if text:
                 box = [left, height - top, right, height - bottom]
                 lines.append({"text": text, "box": [round(v * scale, 1) for v in box]})
     finally:
         text_page.close()
-    return lines, False
+    return lines
 
 
-def _pdf_pages(data: bytes, max_pages: int, out: BinaryIO) -> None:
+def _is_one_picture(page: Any) -> bool:
+    """Tell whether a picture fills the page, as in a scan.
+
+    Text under such a picture is the guess of another machine. In SSRA's signed Taxation Amendment Act
+    2012 it says `l0%` where the page shows 10%. So it does not count as text that the file states.
+    """
+    import pypdfium2.raw as raw
+
+    width, height = page.get_size()
+    for item in page.get_objects(filter=[raw.FPDF_PAGEOBJ_IMAGE], max_depth=3):
+        left, bottom, right, top = item.get_bounds()
+        wide = min(right, width) - max(left, 0.0)
+        high = min(top, height) - max(bottom, 0.0)
+        if wide > 0 and high > 0 and wide * high > SCAN_SHARE * width * height:
+            return True
+    return False
+
+
+def _pdf_pages(data: bytes, first: int, max_pages: int, out: BinaryIO) -> None:
     import pypdfium2 as pdfium
 
     try:
@@ -68,15 +99,18 @@ def _pdf_pages(data: bytes, max_pages: int, out: BinaryIO) -> None:
         count = len(pdf)
         if count == 0:
             raise DocumentRefusedError("no_pages")
-        for number in range(1, min(count, max_pages) + 1):
+        for number in range(first, min(count, first + max_pages - 1) + 1):
             page = pdf[number - 1]
             scale = RENDER_DPI / 72
             pixels = page.get_width() * page.get_height() * scale * scale
             if pixels <= 0:
                 raise DocumentRefusedError("empty_page")
+            _refuse_strip(page.get_width(), page.get_height())
             if pixels > MAX_PAGE_PIXELS:
                 scale *= (MAX_PAGE_PIXELS / pixels) ** 0.5
-            lines, cut = _native_lines(page, scale)
+            # The boxes of a turned page do not fit its picture, so such a page is read like a scan.
+            as_scan = _is_one_picture(page) or page.get_rotation() != 0
+            lines = [] if as_scan else _native_lines(page, scale)
             # Annotations and form fields are drawn too: what a person sees is what is read.
             image = page.render(scale=scale, rev_byteorder=True).to_numpy()[:, :, :3]
             _emit(
@@ -87,7 +121,6 @@ def _pdf_pages(data: bytes, max_pages: int, out: BinaryIO) -> None:
                     "height": image.shape[0],
                     "width": image.shape[1],
                     "native_lines": lines,
-                    "native_lines_cut": cut,
                 },
                 image,
             )
@@ -107,6 +140,7 @@ def _image_pages(data: bytes, max_pages: int, out: BinaryIO) -> None:
             image.seek(number - 1)
             if image.width * image.height > Image.MAX_IMAGE_PIXELS:
                 raise DocumentRefusedError("image_too_large")
+            _refuse_strip(image.width, image.height)
             frame = ImageOps.exif_transpose(image).convert("RGB")
             if frame.width * frame.height > MAX_PAGE_PIXELS:
                 factor = (MAX_PAGE_PIXELS / (frame.width * frame.height)) ** 0.5
@@ -120,7 +154,6 @@ def _image_pages(data: bytes, max_pages: int, out: BinaryIO) -> None:
                     "height": pixels.shape[0],
                     "width": pixels.shape[1],
                     "native_lines": [],
-                    "native_lines_cut": False,
                 },
                 pixels,
             )
@@ -130,6 +163,7 @@ def _image_pages(data: bytes, max_pages: int, out: BinaryIO) -> None:
 
 def main() -> None:
     kind, max_pages, cpu_seconds = sys.argv[1], int(sys.argv[2]), int(sys.argv[3])
+    first = int(sys.argv[4]) if len(sys.argv) > 4 else 1
     resource.setrlimit(resource.RLIMIT_AS, (MEMORY_LIMIT_BYTES, MEMORY_LIMIT_BYTES))
     resource.setrlimit(resource.RLIMIT_CPU, (cpu_seconds, cpu_seconds))
     resource.setrlimit(resource.RLIMIT_FSIZE, (0, 0))
@@ -138,7 +172,7 @@ def main() -> None:
     data = sys.stdin.buffer.read()
     try:
         if kind == "pdf":
-            _pdf_pages(data, max_pages, out)
+            _pdf_pages(data, first, max_pages, out)
         else:
             _image_pages(data, max_pages, out)
     except DocumentRefusedError as exc:

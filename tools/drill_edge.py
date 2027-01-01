@@ -60,6 +60,7 @@ http {
     server {
         %(listen)s
         default_type application/json;
+        client_max_body_size 20m;
         # The web servers send this header too, and the entrance has to replace it.
         add_header Strict-Transport-Security "max-age=1; includeSubDomains; preload";
         location / {
@@ -208,6 +209,14 @@ def check_routes(engine: Engine) -> None:
         check(f"{path} is closed", text.endswith(status) and '"service"' not in text, text)
 
 
+def check_documents(engine: Engine) -> None:
+    for size, status in ((9_000_000, "200"), (12_000_000, "413")):
+        ask = f"curl --silent --cacert /drill/ca.crt --data-binary @- {url('/api/documents/check')}"
+        script = f"head -c {size} /dev/zero | {ask} --output /dev/null --write-out '%{{http_code}}'"
+        shown = engine.inside("visitor", script).stdout
+        check(f"A document of {size} bytes gets {status}", shown.strip() == status, shown)
+
+
 def check_stream(engine: Engine) -> None:
     """The stand-in writes slowly. If the entrance waited for the end, all parts would come at once."""
     line = f"curl --silent --no-buffer --cacert /drill/ca.crt {url('/api/chat/stream')}"
@@ -332,6 +341,7 @@ def drill(folder: Path) -> None:
         check_listeners(engine, [EDGE])
         check_tls(engine)
         check_routes(engine)
+        check_documents(engine)
         check_stream(engine)
         check_nobody_is_named(engine)
         check_named_proxy(engine, names)

@@ -1,0 +1,6 @@
+# CPU-only document reader (ADR-058). No PaddlePaddle framework: the models are ONNX files.
+numpy==2.5.5
+onnxruntime==1.32.0
+pillow==13.0.0
+pypdfium2==5.16.0
+scipy==1.18.1

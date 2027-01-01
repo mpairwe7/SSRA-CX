@@ -85,6 +85,7 @@ COPY --chmod=0555 services/tts-orpheus/entrypoint.sh /usr/local/bin/orpheus-llam
 COPY --chown=10001:10001 services/tts-orpheus/server.py /srv/server.py
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
+    ORT_DISABLE_TELEMETRY=1 \
     PYTHONUNBUFFERED=1 \
     PYTHONFAULTHANDLER=1 \
     LD_LIBRARY_PATH="/opt/llama-cpp:/opt/native-libs:/usr/local/lib" \

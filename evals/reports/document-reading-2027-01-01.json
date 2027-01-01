@@ -1,0 +1,169 @@
+{
+  "about": "Results of services/document-reader/measure.py on 2027-01-01, reader 1.0.0 (ADR-058). `native`: the 20 pages on which the rules were made. `unseen`: 24 other pages, measured once after the rules were finished. The times are from a laptop that had other work to do.",
+  "native": {
+    "models": {
+      "finder": {
+        "name": "PP-OCRv6_small_det_onnx",
+        "sha256": "d73e0058b7a8086bbd57f3d10b8bcd4ff95363f67e06e2762b5e814fe9c9410e"
+      },
+      "turner": {
+        "name": "PP-LCNet_x1_0_doc_ori_onnx",
+        "sha256": "af9a0a4f317ff0709ce752067807f819cb15d883f8ecad89f28df1c6ee2d9c92"
+      },
+      "latin": {
+        "name": "PP-OCRv6_small_rec_onnx",
+        "sha256": "5435fd747c9e0efe15a96d0b378d5bd157e9492ed8fd80edf08f30d02fa24634"
+      },
+      "arabic": {
+        "name": "arabic_PP-OCRv5_mobile_rec_onnx",
+        "sha256": "799113ebf267fbe742deb99eb36e8d42c9ddc5291ceacf92add41b4d52a59110"
+      },
+      "digits": {
+        "name": "en_PP-OCRv5_mobile_rec_onnx",
+        "sha256": "b5f833dfc5d0eb71da397b4efa06ebeee9b431b690a47d6af40d77d8eabc557f"
+      }
+    },
+    "pages": 20,
+    "scan_table": {
+      "rows": 23,
+      "right": 23,
+      "wrong": []
+    },
+    "clean": {
+      "pages_read": 20,
+      "word_recall": 0.9957,
+      "silent_wrong_share": 0.0008,
+      "gate": {
+        "word_recall": 0.97,
+        "silent_wrong_share": 0.005
+      },
+      "passes": true,
+      "counts": {
+        "words": 3689,
+        "words_read": 3673,
+        "numbers": 1294,
+        "numbers_read": 1280,
+        "numbers_right": 1275,
+        "lookalikes": 9,
+        "wrong_and_doubted": 4,
+        "lookalikes_suggested_rightly": 4,
+        "silent_wrong": 1
+      },
+      "silent_wrong": [
+        "MoFP_2024_25_Execution_Report_v3.pdf p. 8: '0' in '0'"
+      ],
+      "median_seconds_a_page": 15.48
+    },
+    "poor": {
+      "pages_read": 20,
+      "word_recall": 0.9686,
+      "silent_wrong_share": 0.0008,
+      "gate": {
+        "word_recall": 0.95,
+        "silent_wrong_share": 0.01
+      },
+      "passes": true,
+      "counts": {
+        "words": 3689,
+        "words_read": 3573,
+        "numbers": 1294,
+        "numbers_read": 1312,
+        "numbers_right": 953,
+        "right_but_doubted": 194,
+        "lookalikes": 8,
+        "lookalikes_suggested_rightly": 3,
+        "silent_wrong": 1,
+        "wrong_and_doubted": 358,
+        "unreliable_pages": 5
+      },
+      "silent_wrong": [
+        "TAXATION_ACT_2021_R_E_CONSOLIDATED_f4f9ed8876.pdf p. 80: '5.9' in '5.9'"
+      ],
+      "median_seconds_a_page": 12.11
+    },
+    "passes": true
+  },
+  "unseen": {
+    "models": {
+      "finder": {
+        "name": "PP-OCRv6_small_det_onnx",
+        "sha256": "d73e0058b7a8086bbd57f3d10b8bcd4ff95363f67e06e2762b5e814fe9c9410e"
+      },
+      "turner": {
+        "name": "PP-LCNet_x1_0_doc_ori_onnx",
+        "sha256": "af9a0a4f317ff0709ce752067807f819cb15d883f8ecad89f28df1c6ee2d9c92"
+      },
+      "latin": {
+        "name": "PP-OCRv6_small_rec_onnx",
+        "sha256": "5435fd747c9e0efe15a96d0b378d5bd157e9492ed8fd80edf08f30d02fa24634"
+      },
+      "arabic": {
+        "name": "arabic_PP-OCRv5_mobile_rec_onnx",
+        "sha256": "799113ebf267fbe742deb99eb36e8d42c9ddc5291ceacf92add41b4d52a59110"
+      },
+      "digits": {
+        "name": "en_PP-OCRv5_mobile_rec_onnx",
+        "sha256": "b5f833dfc5d0eb71da397b4efa06ebeee9b431b690a47d6af40d77d8eabc557f"
+      }
+    },
+    "pages": 24,
+    "scan_table": {
+      "rows": 23,
+      "right": 23,
+      "wrong": []
+    },
+    "clean": {
+      "pages_read": 24,
+      "word_recall": 0.9909,
+      "silent_wrong_share": 0.0016,
+      "gate": {
+        "word_recall": 0.97,
+        "silent_wrong_share": 0.005
+      },
+      "passes": true,
+      "counts": {
+        "words": 4414,
+        "words_read": 4374,
+        "numbers": 1233,
+        "numbers_read": 1223,
+        "numbers_right": 1219,
+        "lookalikes": 10,
+        "lookalikes_suggested_rightly": 10,
+        "right_but_doubted": 21,
+        "unreliable_pages": 1,
+        "wrong_and_doubted": 2,
+        "silent_wrong": 2
+      },
+      "silent_wrong": [
+        "South_Sudan_Taxation_Act_2009_fc9418fd5d.pdf p. 15: '1' in 'ruling under subsection (1) above shall be binding on Direct'",
+        "NRA_SCHEME_OF_SERVICE_MANUAL_37ebe0f60e.pdf p. 2: '1' in '..1'"
+      ],
+      "median_seconds_a_page": 15.02
+    },
+    "poor": {
+      "pages_read": 24,
+      "word_recall": 0.9848,
+      "silent_wrong_share": 0.0,
+      "gate": {
+        "word_recall": 0.95,
+        "silent_wrong_share": 0.01
+      },
+      "passes": true,
+      "counts": {
+        "words": 4414,
+        "words_read": 4347,
+        "numbers": 1233,
+        "numbers_read": 1212,
+        "numbers_right": 1205,
+        "right_but_doubted": 230,
+        "unreliable_pages": 6,
+        "wrong_and_doubted": 7,
+        "lookalikes": 8,
+        "lookalikes_suggested_rightly": 7
+      },
+      "silent_wrong": [],
+      "median_seconds_a_page": 13.32
+    },
+    "passes": true
+  }
+}

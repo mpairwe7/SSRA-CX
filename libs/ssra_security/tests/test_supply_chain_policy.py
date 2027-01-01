@@ -537,12 +537,17 @@ def test_keycloak_entrypoint_and_tofu_encryption_verifiers_reject_regressions() 
         check_tofu(bad_state)
 
 
-def _verify_change_agents(repo_root: Path) -> None:
+def _load_verifier_function(name: str) -> Callable[[Path], None]:
+    """Load one policy check without making tools a runtime package."""
     spec = importlib.util.spec_from_file_location("supply_chain_verifier", VERIFY_SUPPLY_CHAIN_PATH)
     assert spec is not None and spec.loader is not None
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
-    cast(Callable[[Path], None], module.__dict__["verify_change_agents"])(repo_root)
+    return cast(Callable[[Path], None], module.__dict__[name])
+
+
+def _verify_change_agents(repo_root: Path) -> None:
+    _load_verifier_function("verify_change_agents")(repo_root)
 
 
 def _copy_change_agents(target: Path) -> Path:
@@ -614,6 +619,8 @@ def test_the_edge_limits_turns_and_passes_only_public_routes() -> None:
             "/v1/admin/feature-flags must get 404",
         ),
         ("mcp|a2a", "mcp", "/a2a must stay closed"),
+        ("limit_conn ssra_documents 16;", "", "/api/documents/check must take a document"),
+        ("location = /api/documents/check {", "location = /x {", "/api/documents/check must"),
     ],
 )
 def test_the_edge_check_rejects_a_wider_route(old: str, new: str, message: str) -> None:
@@ -622,3 +629,26 @@ def test_the_edge_check_rejects_a_wider_route(old: str, new: str, message: str) 
     assert changed != source
     with pytest.raises(AssertionError, match=re.escape(message)):
         _verify_edge_routes(changed)
+
+
+@pytest.mark.parametrize("package", ["onnxruntime==1.32.0", "numpy==2.5.5"])
+@pytest.mark.parametrize("switch", ["    ORT_DISABLE_TELEMETRY=1 \\\n", ""])
+def test_an_image_with_onnxruntime_must_switch_its_telemetry_off(
+    tmp_path: Path, package: str, switch: str
+) -> None:
+    """The official builds report their use to Microsoft by default (ADR-058)."""
+    service = tmp_path / "services" / "reader"
+    service.mkdir(parents=True)
+    (tmp_path / "Dockerfile").write_text("FROM scratch\n", encoding="utf-8")
+    (service / "requirements.txt").write_text(f"# locked\n{package} \\\n", encoding="utf-8")
+    (service / "Dockerfile").write_text(
+        "FROM scratch\nCOPY services/reader/requirements.txt /tmp/requirements.txt\n"
+        f"ENV PYTHONUNBUFFERED=1 \\\n{switch}    HOME=/tmp\n",
+        encoding="utf-8",
+    )
+    verify = _load_verifier_function("verify_no_onnxruntime_telemetry")
+    if package.startswith("onnxruntime") and not switch:
+        with pytest.raises(AssertionError, match="ORT_DISABLE_TELEMETRY"):
+            verify(tmp_path)
+    else:
+        verify(tmp_path)

@@ -1,7 +1,8 @@
 /**
  * Request limits of the public web server: a token bucket for each client and route group, and a
  * limit on the calls that are open at one time, in total and for each client. Deletions and feedback
- * have a small limit of open calls of their own, so busy chat never blocks them.
+ * have a small limit of open calls of their own, so busy chat never blocks them. Documents have one
+ * too, because one document takes much memory and up to two minutes.
  *
  * Everything lives in the memory of one process. Client addresses are never logged.
  */
@@ -10,6 +11,7 @@ import net from "node:net";
 
 const MAX_BUCKETS = 10_000;
 const MAX_OPEN_FORGET_CALLS = 8;
+const MAX_OPEN_DOCUMENTS = 2;
 const MAX_SETTING = 1_000_000;
 const MAX_PROXY_HOPS = 10;
 const SHARED_SIGN_IN_FACTOR = 5;
@@ -73,6 +75,10 @@ export function createRequestLimiter({
       limit("SSRA_LIMIT_FORGET_BURST", 20),
       limit("SSRA_LIMIT_FORGET_PER_MINUTE", 30),
     ),
+    documents: bucketLimits(
+      limit("SSRA_LIMIT_DOCUMENTS_BURST", 3),
+      limit("SSRA_LIMIT_DOCUMENTS_PER_MINUTE", 3),
+    ),
   };
   const sharedSignIn = {
     burst: groups.signIn.burst * SHARED_SIGN_IN_FACTOR,
@@ -85,6 +91,7 @@ export function createRequestLimiter({
   const slotPools = {
     turns: slotPool(maxSlots, maxSlotsPerClient), // Voice too.
     forget: slotPool(MAX_OPEN_FORGET_CALLS, MAX_OPEN_FORGET_CALLS), // Feedback too.
+    documents: slotPool(MAX_OPEN_DOCUMENTS, MAX_OPEN_DOCUMENTS),
   };
   const trustedHops = integerSetting(env.SSRA_TRUSTED_PROXY_HOPS, {
     min: 0,

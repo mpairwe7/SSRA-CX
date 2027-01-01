@@ -85,6 +85,13 @@ spec:
     forcedModel: "jev-1.16.0"
     riskTierHeader: "X-SSRA-Risk-Tier"
     allowedTiers: ["T0"]   # anonymous questions only
+  # Document readings (ADR-058). No upstream is set here: the route answers 503 until
+  # SSRA_DOCUMENT_READER_URL is set, and no hosted service is ever allowed. Only
+  # SSRA_DOCUMENT_GATEWAY_TOKEN opens it, and that token opens no other route.
+  documentReadings:
+    route: "/v1/document-readings"
+    riskTierHeader: "X-SSRA-Risk-Tier"
+    allowedTiers: ["T0"]   # a visitor's own file, no taxpayer record
   a2a:
     enabled: false
     agentCardStub: "./a2a-agent-card.stub.json"

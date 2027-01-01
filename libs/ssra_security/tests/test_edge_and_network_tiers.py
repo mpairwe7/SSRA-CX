@@ -87,8 +87,24 @@ def test_only_a_proxy_that_the_operator_names_states_an_address() -> None:
 
 def test_every_limit_counts_visitors() -> None:
     zones = _values("nginx.conf", "limit_req_zone") + _values("nginx.conf", "limit_conn_zone")
-    assert len(zones) == 4
+    # One limit is for all visitors together: the documents that wait in memory (ADR-058).
+    zones.remove("$server_name zone=ssra_documents:1m")
+    assert len(zones) == 5
     assert {zone.split()[0] for zone in zones} == {"$ssra_visitor"}
+
+
+def test_the_documents_that_wait_at_the_entrance_fit_in_its_memory() -> None:
+    (limit,) = (v for v in _values("nginx.conf", "limit_conn") if v.startswith("ssra_documents "))
+    sizes = (v for v in _values("nginx.conf", "client_max_body_size") if v.endswith("m"))
+    largest = max(int(size.removesuffix("m")) for size in sizes)
+    edge = _production()["services"]["edge-gateway"]
+    memory = {
+        mount.split(":")[0]: int(mount.rpartition("size=")[2].split(",")[0].removesuffix("m"))
+        for mount in edge["tmpfs"]
+    }
+    assert int(limit.split()[1]) * largest + 32 <= memory["/tmp"]  # noqa: S108 - in the container
+    whole = int(edge["deploy"]["resources"]["limits"]["memory"].removesuffix("M"))
+    assert sum(memory.values()) + 128 <= whole
 
 
 def test_the_services_get_the_address_that_the_limits_use() -> None:

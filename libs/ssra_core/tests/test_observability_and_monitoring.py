@@ -606,6 +606,7 @@ def _exported_metric_catalogue() -> set[str]:
         "ssra_gateway_daily_spend_usd",
         "ssra_gateway_daily_cap_usd",
         "ssra_gateway_spend_ratio",
+        "ssra_document_readings_total",
         "ssra_web_vitals_ms_bucket",
         "ssra_web_vitals_ms_count",
         "ssra_web_vitals_ms_sum",
