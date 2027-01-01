@@ -17,7 +17,9 @@ from ssra_core import (
     HandoffTicket,
     Intent,
     LocaleCode,
+    McpErrorCode,
     RiskTier,
+    SSRAError,
 )
 
 from ssra_runtime.plan import Plan
@@ -43,10 +45,24 @@ class TurnBudget(BaseModel):
 
     @property
     def has_room(self) -> bool:
+        return self.tool_calls_used < self.max_tool_calls and not self.is_late
+
+    @property
+    def is_late(self) -> bool:
         ends = self.ends_monotonic
-        return self.tool_calls_used < self.max_tool_calls and (
-            ends is None or time.monotonic() <= ends
-        )
+        return ends is not None and time.monotonic() > ends
+
+    def refuse_if_late(self, tool: str) -> None:
+        if self.is_late:
+            raise SSRAError(
+                McpErrorCode.UPSTREAM_UNAVAILABLE,
+                f"The time of this turn is over, so '{tool}' was not called",
+                status_code=503,
+            )
+
+    def let_the_part_finish(self) -> None:
+        """Its source answers. A part that was cut off now would throw away what it has read."""
+        self.part_ends_monotonic = None
 
     def begin_part(self, parts_left: int) -> None:
         """Give the next part an equal share of the time that is left. What it leaves goes to the others."""

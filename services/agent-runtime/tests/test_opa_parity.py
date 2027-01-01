@@ -120,6 +120,22 @@ def test_a_step_policy_that_differs_is_found(tmp_path: Path) -> None:
         verifier.verify_step_policy_parity(changed)
 
 
+@pytest.mark.parametrize(
+    "condition",
+    ['input.plan == "EMERGENCY"', 'input.channel == "branch"', 'input.approval == "WAIVED"'],
+)
+def test_a_step_rule_about_something_that_nobody_compares_is_found(
+    condition: str, tmp_path: Path
+) -> None:
+    verifier = _load_verifier()
+    rules = verifier.STEP_REGO_PATH.read_text(encoding="utf-8")
+    rule = f'\ndecision := "ALLOW" if {{\n    input.tier == "T4"\n    {condition}\n}}\n'
+    changed = tmp_path / "plan_step.rego"
+    changed.write_text(rules + rule, encoding="utf-8")
+    with pytest.raises(AssertionError, match=r"does not cover"):
+        verifier.verify_step_policy_parity(changed)
+
+
 def test_the_step_policy_is_never_looser_than_the_policy_of_the_request() -> None:
     allowed = 0
     for tier, auth, subject in itertools.product(RiskTier, AuthLevel, (None, "sub_owner")):

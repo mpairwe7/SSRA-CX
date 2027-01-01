@@ -22,7 +22,7 @@ Since ADR-060 the runtime makes a plan before the first tool runs, and refuses a
 
 For the limits of a turn:
 
-- **A. Fixed shares for roles** (planner, research, validator), each with its own calls, tokens and seconds. Measured on the evaluation sets: after ADR-060 an answer needs at most 2 calls, only reads use them, and the text model is off in production and in the demo. Shares for roles would limit nothing that happens.
+- **A. Fixed shares for roles** (planner, research, validator), each with its own calls, tokens and seconds. Measured on the evaluation sets: after ADR-060 a question needs at most 2 calls, and a check of contacts one for each contact. Only reads use them, and the text model is off in production and in the demo. Shares for roles would limit nothing that happens.
 - **B. Equal shares of time for the parts of a message.** This is the case that does happen.
 
 For the proof that a call belongs to a plan, no other option than a signed note is on record. OAuth Transaction Tokens solve the same problem in general, but they are still a draft (checked on 2027-01-01).
@@ -38,10 +38,10 @@ For the proof that a call belongs to a plan, no other option than a signed note 
 
 **The gateway checks and counts (`step_gate.py`)**
 
-- It refuses a call whose grant is missing, not genuine, expired, or made for another call.
+- It refuses a call whose grant is missing, not genuine, expired, or made for another call. The answer is 503 and not 403: a wrong key or clock is our fault, and the person lacks no right.
 - It counts in the shared store, for all processes together: 16 calls for a plan, 2 uses of a grant for a read, because a failed read is tried once more, and 1 for a write.
-- If the store does not answer, public reads go on and all other calls are refused, as in ADR-055.
-- `SSRA_STEP_GRANTS=observe` only counts and logs. It works in reference mode only. Outside it, the gateway always refuses.
+- If the store does not answer, public reads go on and all other calls are refused, as in ADR-055. Public reads then do not ask the store for 5 seconds, so that they do not wait for it one after the other.
+- `SSRA_STEP_GRANTS=observe` only counts and logs. It works in reference mode only. Outside it, the gateway always refuses. With `enforce` and no `SSRA_GATEWAY_INTERNAL_TOKEN`, it refuses every call.
 
 **One policy for a step, asked in both places (`ai/policies/plan_step.rego`)**
 
@@ -51,12 +51,15 @@ For the proof that a call belongs to a plan, no other option than a signed note 
 **Time (option B)**
 
 - Each part of a message gets an equal share of the time that is left. What a part does not use goes to the next ones.
-- A read is given up when its share ends. A write is not, because nobody would know whether it had happened.
+- Once the first source of a part has answered, the part may use all the time that is left. Otherwise a question, which needs a search and then the rates, would be cut in the middle and have no answer.
+- A read over HTTP is given up when its time ends. HTTP measures each wait for data, so an answer that comes in small pieces can take longer. A tool inside the runtime, as in the demo, cannot be interrupted.
+- A write does not get less time than before (10 seconds), because nobody would know whether it had happened.
+- A read that we give up early does not count as a fault of the server, so it does not close the way for others.
 - In a message with several parts, no text model writes. So a turn has at most one reply of a model, with the limit that one reply has.
 
 **Approval**
 
-- The signed confirmation also names the plan, the step and the version of the policy. If the policy changed after the card was shown, the person gets a new card.
+- The signed confirmation also names the plan, the step and the version of the policy. If the policy changed after the card was shown, nothing is done, and the person has to ask again and gets a new card. The same holds for a card from a version before this one, which names no policy. A card is good for 5 minutes, so this matters only during an update.
 - The audit events of a write, before and after it, have `approved_step`.
 
 ## 4. Consequences
@@ -71,7 +74,7 @@ For the proof that a call belongs to a plan, no other option than a signed note 
 ## 5. Confirmation
 
 - `libs/ssra_security/tests/test_step_grants.py`: a grant for another tool, argument, taxpayer or tier, a changed one, an old one and one from another key are refused, and a grant shows no argument.
-- `services/agent-runtime/tests/test_step_gate.py`: each refusal at a running gateway, the count over two gateway processes, a silent store, the shares of time, and a card after a change of the policy.
+- `services/agent-runtime/tests/test_step_gate.py`: each refusal at a running gateway, the count over two gateways with one store, a silent store, the shares of time with a slow source, and a card after a change of the policy.
 - `services/agent-runtime/tests/test_parts.py`: the text model is not asked in a message with several parts.
-- `services/agent-runtime/tests/test_opa_parity.py` and `tools/verify_opa_policy_parity.py`: the Rego file and its twin decide the same.
+- `services/agent-runtime/tests/test_opa_parity.py` and `tools/verify_opa_policy_parity.py`: the Rego file and its twin decide the same, and a rule about something that the comparison does not vary is an error.
 - Alert `SsraToolCallWithoutPlan`, with its [runbook](../runbooks/README.md#a-tool-call-without-a-plan).

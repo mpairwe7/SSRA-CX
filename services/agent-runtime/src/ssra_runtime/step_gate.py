@@ -8,12 +8,14 @@ from __future__ import annotations
 
 import logging
 import os
+import threading
+import time
 from typing import Any, Literal
 
 from ssra_core import AuthLevel, McpErrorCode, RiskTier, SSRAError, metrics
 from ssra_core.deployment import is_reference_mode
 from ssra_core.observability import record_security_event
-from ssra_security import GrantRefusedError, SharedState, StepGrant
+from ssra_security import GrantFault, GrantRefusedError, SharedState, StepGrant
 
 from ssra_runtime.schemas import TurnBudget
 from ssra_runtime.step_policy import StepFacts, decide_step, refusal_of
@@ -25,6 +27,8 @@ _NAMESPACE = "step"
 _KEPT_SECONDS = 120
 # A read that failed is tried once more with the same grant.
 _MOST_USES_OF_A_READ = 2
+# After the store gave no answer, public reads do not wait for it again for this long.
+_STORE_PAUSE_SECONDS = 5.0
 
 
 def step_grants_mode() -> Literal["observe", "enforce"]:
@@ -36,6 +40,12 @@ def step_grants_mode() -> Literal["observe", "enforce"]:
 class StepGate:
     def __init__(self, state: SharedState) -> None:
         self._state = state
+        # One public read at a time asks the store, so the others do not each wait for a silent one.
+        self._asking = threading.Lock()
+        self._store_rests_until = 0.0
+        # A series that began at 1 would hide the first refusal from `increase()` in the alert.
+        for reason in (*(fault.value for fault in GrantFault), "over_limit"):
+            metrics.inc("step_decisions_total", 0.0, labels={"decision": "DENY", "reason": reason})
 
     def admit(
         self,
@@ -51,7 +61,7 @@ class StepGate:
     ) -> None:
         """Let the call pass, or raise the error that the caller gets."""
         grants = step_grants()
-        if grants is None and is_reference_mode():
+        if grants is None and step_grants_mode() == "observe":
             return  # Without a token of the service, nobody can sign here.
         grant: StepGrant | None = None
         has_calls, reason = True, "none"
@@ -63,7 +73,8 @@ class StepGate:
             grant = grants.check(
                 signed, tool=tool, tier=tier, arguments=arguments, subject_ref=subject_ref
             )
-            has_calls = self._has_calls(grant, is_read=is_read)
+            count = self._has_public_calls if tier == RiskTier.T0 else self._has_calls
+            has_calls = count(grant, is_read=is_read)
             reason = "none" if has_calls else "over_limit"
         except GrantRefusedError as refused:
             reason = refused.fault.value
@@ -92,12 +103,25 @@ class StepGate:
             record_security_event("step_refused", reason=reason)
             raise refusal_of(decision, facts)
 
-    def _has_calls(self, grant: StepGrant, *, is_read: bool) -> bool:
-        def count(key: str) -> int:
-            return self._state.add_until_quiet(_NAMESPACE, key, 1, _KEPT_SECONDS)
+    def _has_public_calls(self, grant: StepGrant, *, is_read: bool) -> bool:
+        with self._asking:
+            if time.monotonic() < self._store_rests_until:
+                raise SSRAError(
+                    McpErrorCode.UPSTREAM_UNAVAILABLE, "The store does not answer", status_code=503
+                )
+            try:
+                return self._has_calls(grant, is_read=is_read)
+            except SSRAError:
+                self._store_rests_until = time.monotonic() + _STORE_PAUSE_SECONDS
+                raise
 
-        uses = count(f"grant:{grant.grant_id}")
+    def _has_calls(self, grant: StepGrant, *, is_read: bool) -> bool:
+        def count(key: str, amount: int) -> int:
+            return self._state.add_until_quiet(_NAMESPACE, key, amount, _KEPT_SECONDS)
+
+        uses = count(f"grant:{grant.grant_id}", 1)
         if uses > (_MOST_USES_OF_A_READ if is_read else 1):
             return False
-        most_calls = TurnBudget().max_tool_calls
-        return uses > 1 or count(f"plan:{grant.plan_digest}") <= most_calls
+        # A second attempt is no second call, but a call that was refused stays refused.
+        calls = count(f"plan:{grant.plan_digest}", 1 if uses == 1 else 0)
+        return calls <= TurnBudget().max_tool_calls

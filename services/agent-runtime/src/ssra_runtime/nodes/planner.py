@@ -8,7 +8,6 @@ guide and go on with their step.
 from __future__ import annotations
 
 import hashlib
-import time
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
@@ -342,6 +341,8 @@ def call_planned_tool(
     try:
         decision = decide_step(facts)
         if decision != "ALLOW":
+            if decision == "DENY" and budget is not None:
+                budget.refuse_if_late(tool)
             raise refusal_of(decision, facts)
         artifact = gateway.invoke_tool(
             server_name=server_name,
@@ -355,11 +356,12 @@ def call_planned_tool(
             call=PlannedCall(run.plan.digest, step.step_id),
         )
     except SSRAError as error:
-        ends = budget.ends_monotonic if budget is not None else None
-        is_late = ends is not None and time.monotonic() > ends
-        run.finish(step, StepOutcome.OVER_BUDGET if is_late else outcome_of(error))
+        # A source that took too long has failed. Only a call that was never sent is over the limit.
+        run.finish(step, outcome_of(error) if facts.has_budget else StepOutcome.OVER_BUDGET)
         raise
     run.finish(step, StepOutcome.DONE, artifact.id)
+    if budget is not None:
+        budget.let_the_part_finish()
     return artifact
 
 

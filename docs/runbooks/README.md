@@ -90,7 +90,7 @@ After 5 blocked messages, 10 refused look-ups or a mixture (a blocked message co
 | `other_call` | The grant is for another tool, argument, taxpayer or tier | Treat it as an incident: no version of the runtime does this |
 | `over_limit` | A plan made more than 16 calls, or a grant was used too often | Treat it as an incident, and look up the plan in the audit log |
 
-If no update is running and the cause is not clear, change `SSRA_GATEWAY_INTERNAL_TOKEN`: whoever has the old value can then sign nothing. In reference mode, `SSRA_STEP_GRANTS=observe` counts these calls and lets them pass, and `enforce` refuses them. Outside reference mode they are always refused.
+If no update is running and the cause is not clear, change `SSRA_GATEWAY_INTERNAL_TOKEN`: whoever has the old value can then sign nothing. In reference mode, `SSRA_STEP_GRANTS=observe` counts these calls and lets them pass, and `enforce` refuses them. `enforce` needs `SSRA_GATEWAY_INTERNAL_TOKEN` in both services, or every call is refused. Outside reference mode they are always refused. The caller gets 503, and a read is tried twice, so one question can count as two refusals.
 
 ---
 

@@ -53,7 +53,14 @@ def refusal_of(decision: StepDecision, facts: StepFacts) -> SSRAError:
             "This tool needs a taxpayer who is signed in",
             status_code=403,
         )
-    if decision == "DENY" and facts.is_planned and not facts.has_budget:
+    if decision == "DENY" and not facts.is_planned:
+        # A fault between our own services, such as a wrong clock. The person lacks no right.
+        return SSRAError(
+            McpErrorCode.UPSTREAM_UNAVAILABLE,
+            "The call came without a good grant of a plan",
+            status_code=503,
+        )
+    if decision == "DENY" and not facts.has_budget:
         return SSRAError(
             McpErrorCode.RATE_LIMITED, "The turn has no tool call left", status_code=429
         )

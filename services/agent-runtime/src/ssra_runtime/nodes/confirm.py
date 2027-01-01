@@ -289,9 +289,9 @@ def confirm_or_execute_write_node(
     approved = stored_rec.approved_step if stored_rec is not None else None
     run = state.get("plan_run")
     if (
-        approved is not None
+        stored_rec is not None
         and run is not None
-        and approved.policy_version != run.plan.policy_version
+        and (approved is None or approved.policy_version != run.plan.policy_version)
     ):
         raise SSRAError(
             McpErrorCode.NOT_AUTHORIZED,

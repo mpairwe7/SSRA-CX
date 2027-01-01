@@ -10,10 +10,11 @@
 - **Grant (ADR-062; `libs/ssra_security/src/ssra_security/step_grants.py`):** The runtime signs a note for each tool call: plan, step, tool, tier, and a digest of the arguments and the taxpayer. The gateway refuses a call without a good one. It adds to the proof of identity and to the confirmation, and replaces neither.
 - **Count (`services/agent-runtime/src/ssra_runtime/step_gate.py`):** The limit of 16 calls now holds for a plan across all gateway processes. Before, the gateway began to count anew with each request.
 - **Policy (`ai/policies/plan_step.rego`, `step_policy.py`):** One more decision before each call, in the runtime and in the gateway. The Rego file and its twin agree for all 1,600 combinations.
-- **Time (`schemas.py`, `graphs/parts.py`):** Each part of a message gets an equal share, so a slow first request leaves time for the next. A read ends with its share, and a write is not cut off.
-- **Approval (`nodes/confirm.py`):** The signed confirmation and the audit events name the plan, the step and the version of the policy. After a change of the policy, the person gets a new card.
+- **Time (`schemas.py`, `graphs/parts.py`):** Each part of a message gets an equal share until its first source has answered, so one silent source leaves time for the other questions. A write gets as much time as before.
+- **Approval (`nodes/confirm.py`):** The signed confirmation and the audit events name the plan, the step and the version of the policy. After a change of the policy, the person has to ask again and gets a new card.
 - **Setting:** `SSRA_STEP_GRANTS` (`observe` or `enforce`) counts for reference mode only. Outside it, the gateway always refuses. New alert: `SsraToolCallWithoutPlan`.
-- **Not built:** Shares for planner, research and validator. An answer needs at most 2 calls, and the text model is off, so they would limit nothing.
+- **Not built:** Shares for planner, research and validator. A question needs at most 2 calls, and the text model is off, so they would limit nothing.
+- **Found by an independent review before the merge, and fixed (12 points):** With an evenly slow gateway, equal shares turned two late answers into none. A store that accepts connections and stays silent made public questions wait one after the other. A read that we had given up ourselves counted as a fault of the server and closed it for everybody for 30 seconds. The alert missed the first refusal after a start. A refused 17th call passed when it was sent again. A turn without time left said "too many requests".
 - **Not done:** Conversations still live in the memory of one process (ADR-003, `OQ-015`). In production `/mcp` answers 503 until the connectors exist, and the demo runs its tools inside the runtime, so no grant has crossed between two deployed services yet.
 - **Threat-model delta:** New row for the grant. No dependency was added, and no risk tier changed.
 

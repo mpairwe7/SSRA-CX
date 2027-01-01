@@ -154,16 +154,6 @@ def changes_something(tool: RegisteredTool) -> bool:
     )
 
 
-def _refuse_after_the_deadline(budget: TurnBudget | None, tool: str) -> None:
-    ends = budget.ends_monotonic if budget is not None else None
-    if ends is not None and time.monotonic() > ends:
-        raise SSRAError(
-            McpErrorCode.UPSTREAM_UNAVAILABLE,
-            f"The time of this turn is over, so '{tool}' was not called",
-            status_code=503,
-        )
-
-
 class GovernedMcpGatewayClient:
     """Routes runtime tool calls through agentgateway policy, token exchange, circuit breakers, and hash-pin checks."""
 
@@ -559,7 +549,7 @@ class GovernedMcpGatewayClient:
                     f"Turn tool-call budget ({budget.max_tool_calls}) exceeded (ASI08/ASI10 guard)",
                     status_code=429,
                 )
-            _refuse_after_the_deadline(budget, f"{server_name}.{tool_name}")
+            budget.refuse_if_late(f"{server_name}.{tool_name}")
             budget.tool_calls_used += 1
         srv = self._servers.get(server_name)
         if srv is None:
@@ -688,7 +678,8 @@ class GovernedMcpGatewayClient:
 
         def _call_once() -> dict[str, Any]:
             """Execute a single governed MCP tool call under circuit-breaker protection."""
-            _refuse_after_the_deadline(budget, tool_key)
+            if budget is not None:
+                budget.refuse_if_late(tool_key)
             is_probe = cb.acquire_call_permission()
             try:
                 http_client = self._http_client
@@ -714,9 +705,12 @@ class GovernedMcpGatewayClient:
                 cb.record_success()
                 return res
             except SSRAError as exc:
+                # A read that we gave up early says nothing about the health of the server.
+                is_our_limit = not is_state_changing and budget is not None and budget.is_late
                 if (
                     exc.code == McpErrorCode.UPSTREAM_UNAVAILABLE
                     and "disabled until SSRA confirms" not in exc.message
+                    and not is_our_limit
                 ):
                     cb.record_failure()
                 elif is_probe:

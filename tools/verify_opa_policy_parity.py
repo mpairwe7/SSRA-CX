@@ -240,9 +240,29 @@ def verify_opa_parity(rego_path: Path = REGO_PATH) -> dict[str, Any]:
     }
 
 
+_INPUT_FIELD_RE = re.compile(r'input\.(\w+)|object\.get\(input, "(\w+)"')
+
+
+def _check_that_the_matrix_covers(rego: str, inputs: list[dict[str, Any]]) -> None:
+    """Fail if a rule reads a field or names a value that no compared input has."""
+    compared: dict[str, set[Any]] = {}
+    for given in inputs:
+        for name, value in given.items():
+            compared.setdefault(name, set()).add(value)
+    for line in (line.split("#", 1)[0] for line in rego.splitlines()):
+        for found in _INPUT_FIELD_RE.finditer(line):
+            name = found[1] or found[2]
+            values = set(re.findall(r'"([^"]*)"', line)) - ({name} if found[2] else set())
+            if name not in compared or not values <= compared[name]:
+                raise AssertionError(
+                    f"The comparison does not cover this condition: {line.strip()}"
+                )
+
+
 def verify_step_policy_parity(rego_path: Path = STEP_REGO_PATH) -> dict[str, Any]:
     """Compare `plan_step.rego` with `decide_step` for every input, also with the input left out."""
-    default_decision, rules = parse_policy_gate_rego(rego_path.read_text(encoding="utf-8"))
+    rego = rego_path.read_text(encoding="utf-8")
+    default_decision, rules = parse_policy_gate_rego(rego)
     inputs: list[dict[str, Any]] = []
     expected: list[str] = []
     callers = itertools.product(RiskTier, AuthLevel, (None, "sub_taxpayer_amina_01"))
@@ -276,6 +296,7 @@ def verify_step_policy_parity(rego_path: Path = STEP_REGO_PATH) -> dict[str, Any
                 )
             inputs.append(inp)
             expected.append(decision)
+    _check_that_the_matrix_covers(rego, inputs)
     native = _eval_with_native_opa(rego_path, inputs, package="plan_step")
     if native is not None and native != expected:
         raise AssertionError("Native `opa eval` and the parsed step policy differ")

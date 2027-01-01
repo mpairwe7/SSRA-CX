@@ -695,6 +695,9 @@ def create_agentgateway_app(
                     expected_dpop_jkt=verified_claims.cnf_jkt,
                 )
             if tool_def is not None:
+                is_approved = await asyncio.to_thread(
+                    gateway.is_confirmed, tool_name, arguments, conversation_id
+                )
                 await asyncio.to_thread(
                     step_gate.admit,
                     meta.get(STEP_GRANT_META_KEY),
@@ -704,7 +707,7 @@ def create_agentgateway_app(
                     arguments=arguments,
                     auth_level=resolved_auth_level,
                     subject_ref=resolved_subject_ref,
-                    is_approved=gateway.is_confirmed(tool_name, arguments, conversation_id),
+                    is_approved=is_approved,
                 )
 
             artifact = await asyncio.to_thread(
