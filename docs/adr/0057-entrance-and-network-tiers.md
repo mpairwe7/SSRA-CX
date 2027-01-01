@@ -67,6 +67,7 @@ The documents promised four things about the entrance (nginx) and the networks t
 - Docker opens a published port only for a service on a network with a way out. The ports of Keycloak and of the core API therefore no longer open with Docker, as was already so for PostgreSQL, Valkey, NATS and Prometheus. Use `docker compose exec` instead. Podman opens them.
 - A load balancer in front has to speak TLS to the entrance and to send `X-Forwarded-For`.
 - A second Keycloak needs the cluster again (`ispn`), with its two ports in the list.
+- Keycloak has no way out. So it can reach neither a national identity provider nor the addresses at which the web servers hear that a session has ended (`backchannel.logout.url` in the realm files). Nothing uses either today: the provider is switched off, and no session comes from Keycloak yet (`OQ-005`). Who builds that sign-in adds both connections to the networks and to the list, and gives the web servers the key for the check (`KEYCLOAK_LOGOUT_PUBLIC_KEY`). A test fails when the provider is switched on without a way out.
 - After a renewal of the certificate, somebody has to tell nginx (`nginx -s reload`).
 - The host name, the authority for the certificate and the load balancer are open (`OQ-003`). Nothing here assumes them.
 

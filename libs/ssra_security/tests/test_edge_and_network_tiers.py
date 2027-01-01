@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import copy
 import importlib.util
+import json
 import re
 import sys
 from collections.abc import Callable, Iterator
@@ -234,6 +235,25 @@ ELSEWHERE = {
     "ssra-vllm-sunflower-fp8",
     "ssra-vllm-reasoner",
 }
+
+
+@pytest.mark.parametrize("name", ["routes.yaml", "routes.vllm-fp8.yaml"])
+def test_the_routes_name_a_port_on_which_the_model_listens(name: str) -> None:
+    model = urlsplit(_yaml(ROOT / "infra" / "gateway" / name)["spec"]["llm"]["upstream"])
+    listed = _yaml(ROOT / "infra" / "security" / "listeners.yaml")
+    ports = {p for f in (BASE, OVERLAY) for p in listed[f].get(model.hostname, {})}
+    assert str(model.port) in ports
+
+
+@pytest.mark.parametrize("realm", ["ssra-realm.json", "ssra-realm.dev.json"])
+def test_keycloak_has_a_way_out_before_it_asks_another_provider(realm: str) -> None:
+    """Without one, each sign-in through the national provider would fail (ADR-057, OQ-005)."""
+    providers = json.loads((ROOT / "infra" / "keycloak" / realm).read_text(encoding="utf-8"))
+    is_asked = any(p.get("enabled", True) for p in providers["identityProviders"])
+    for stack in (_yaml(COMPOSE / BASE), _production()):
+        networks = _networks(stack["services"]["keycloak"])
+        has_way_out = any(not stack["networks"][n].get("internal") for n in networks)
+        assert has_way_out or not is_asked
 
 
 def test_prometheus_and_the_probes_reach_what_they_ask() -> None:

@@ -539,7 +539,7 @@ def test_fp8_gateway_routes_differ_only_in_llm_upstream_and_model() -> None:
     root = Path(__file__).resolve().parents[3] / "infra" / "gateway"
     base = yaml.safe_load((root / "routes.yaml").read_text(encoding="utf-8"))
     fp8 = yaml.safe_load((root / "routes.vllm-fp8.yaml").read_text(encoding="utf-8"))
-    assert fp8["spec"]["llm"]["upstream"] == "http://vllm-sovereign:8000/v1"
+    assert fp8["spec"]["llm"]["upstream"] == "http://vllm-sovereign:8001/v1"
     assert fp8["spec"]["llm"]["forcedModel"] == "ssra-sovereign/sunflower-qwen3.5-9b"
     for doc in (base, fp8):
         doc["spec"]["llm"].pop("upstream")

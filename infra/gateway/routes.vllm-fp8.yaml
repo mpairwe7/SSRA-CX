@@ -71,7 +71,7 @@ spec:
   # (services/agent-runtime/src/ssra_runtime/gateway_server.py) implements the same contract.
   llm:
     route: "/v1/chat/completions"
-    upstream: "http://vllm-sovereign:8000/v1"   # vLLM FP8 profile `vllm-fp8` (ADR-0031/0032)
+    upstream: "http://vllm-sovereign:8001/v1"   # vLLM FP8 profile `vllm-fp8` (ADR-0031/0032)
     forcedModel: "ssra-sovereign/sunflower-qwen3.5-9b"
     riskTierHeader: "X-SSRA-Risk-Tier"
     allowedTiers: ["T0", "T1", "T2", "T3"]   # T4 is human-only and never reaches a model
