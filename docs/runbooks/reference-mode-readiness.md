@@ -97,7 +97,7 @@ The web server limits requests for each client. `SSRA_TRUSTED_PROXY_HOPS` (0 to 
 | 0 | The socket address (no proxy) |
 | Not set | The socket address. A request with `X-Forwarded-For` meets the total limits only, and all such visitors share one larger limit for sign-in |
 
-In the production stack the number is 1, because nginx always sends one address. There, name the proxies in front of nginx instead ([how](./configuration.md#let-visitors-in)).
+The production stack always sets the number to 1, because its nginx sends one address. There, name the proxies in front of nginx instead ([how](./configuration.md#let-visitors-in)).
 
 To find the number elsewhere:
 

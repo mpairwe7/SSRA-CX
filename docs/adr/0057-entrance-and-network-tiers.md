@@ -31,7 +31,7 @@ The documents promised four things about the entrance (nginx) and the networks t
 **Address of a visitor**
 
 - `SSRA_EDGE_TRUSTED_PROXIES_FILE` names a file with lines such as `set_real_ip_from 192.0.2.10;`. Only from these addresses does nginx believe `X-Forwarded-For`. It takes the last entry that is not such a proxy.
-- The limits use this address. nginx sends it on as the only entry of `X-Forwarded-For`, so `SSRA_TRUSTED_PROXY_HOPS` is 1 in production.
+- The limits use this address. nginx sends it on as the only entry of `X-Forwarded-For`, so the production stack sets `SSRA_TRUSTED_PROXY_HOPS` to 1 itself.
 
 **TLS**
 

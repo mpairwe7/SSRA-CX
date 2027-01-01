@@ -558,6 +558,8 @@ services:
     environment:
       SSRA_RUNTIME_MODE: production
       SSRA_REVOCATION_STORE_PATH: /var/run/ssra-revocations/web-revocations.json
+      # nginx sends the address of the visitor as the only entry, whatever stands in front of it.
+      SSRA_TRUSTED_PROXY_HOPS: "1"
     volumes:
       - frontend_revocation_state:/var/run/ssra-revocations:rw
     deploy:

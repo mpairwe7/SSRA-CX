@@ -94,9 +94,11 @@ def test_the_services_get_the_address_that_the_limits_use() -> None:
     passed_on = [v for v in _values("nginx.conf", "proxy_set_header") if "X-Forwarded-For" in v]
     assert len(passed_on) == len(_values("nginx.conf", "proxy_pass"))
     assert set(passed_on) == {"X-Forwarded-For $remote_addr"}
-    # The entrance sends one address, so the web server takes the first one from the right.
-    example = (ROOT / ".env.production.example").read_text(encoding="utf-8")
-    assert "\nSSRA_TRUSTED_PROXY_HOPS=1\n" in example
+    # The entrance sends one address, so the web server takes the first one from the right. An older
+    # settings file cannot say otherwise. In the other stacks the operator knows what is in front.
+    hops = "SSRA_TRUSTED_PROXY_HOPS"
+    assert _production()["services"]["frontend"]["environment"][hops] == "1"
+    assert _yaml(COMPOSE / BASE)["services"]["frontend"]["environment"][hops] == f"${{{hops}:-}}"
 
 
 # --- TLS ------------------------------------------------------------------------------------------

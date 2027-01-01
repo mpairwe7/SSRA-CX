@@ -143,7 +143,7 @@ groups:
   - title: Request limits of the public page
     note: "The web server applies these to each visitor, except where a line says otherwise. A limit is a whole number from 1. An empty or wrong value means the default."
     settings:
-      SSRA_TRUSTED_PROXY_HOPS: {kind: integer, production: "1", space: "1", what: "Where the web server finds the address of a visitor. In the production stack it is 1, because nginx always sends one address. Unset: a request with `X-Forwarded-For` meets only the total limits, and sign-in requests of all such visitors share five times the limit of one. `0`: there is no proxy, and the address of the connection counts. `1` to `10`: the entry that many places from the right of `X-Forwarded-For`. With too high a number, visitors can invent their address."}
+      SSRA_TRUSTED_PROXY_HOPS: {kind: integer, space: "1", what: "Where the web server finds the address of a visitor. The production stack always sets it to 1, because nginx sends one address. Unset: a request with `X-Forwarded-For` meets only the total limits, and sign-in requests of all such visitors share five times the limit of one. `0`: there is no proxy, and the address of the connection counts. `1` to `10`: the entry that many places from the right of `X-Forwarded-For`. With too high a number, visitors can invent their address."}
       SSRA_LIMIT_CONCURRENT_CALLS: {kind: integer, space: optional, what: "Questions and voice requests that may be open at the same time, for all visitors together. Default 32."}
       SSRA_LIMIT_CONCURRENT_CALLS_PER_CLIENT: {kind: integer, space: optional, what: "The same, for one visitor. Default 8."}
       SSRA_LIMIT_TURNS_BURST: {kind: integer, space: optional, what: "Questions that may come at once. Default 60."}
