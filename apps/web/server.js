@@ -7526,8 +7526,17 @@ function renderPwaShellHtml(locale, nonce, { attachmentsOn = true } = {}) {
         return FIRST_BYTES.find(([bytes]) => first.startsWith(bytes))?.[1] || "";
       }
 
+      // One question at a time: an older answer that comes late would undo what a newer one said.
+      let readerQuestion = null;
       async function askDocumentReader({ again = false } = {}) {
         if (documentReader && !again) return;
+        readerQuestion ??= takeReaderAnswer().finally(() => {
+          readerQuestion = null;
+        });
+        await readerQuestion;
+      }
+
+      async function takeReaderAnswer() {
         let answer = null;
         try {
           const resp = await fetch("/api/documents/capability", { headers: { Accept: "application/json" } });

@@ -243,7 +243,7 @@ Used only with the overlay `infra/compose/docker-compose.documents.yml`, and in 
 | `SSRA_DOCUMENT_READING` | `on` lets visitors have a document read. It is read and not kept. The image of the R&D demo has it on for evaluation (ADR-059), and `off`, set in the Space, lasts over restarts. Production waits for OQ-017. | `off`, `on` | GPU stack, documents overlay, Space dashboard |
 | `SSRA_DOCUMENT_READING_APPROVAL` | Reference of the written approval by SSRA, at least six characters with a digit. Without it, `on` has no effect in production. Production waits for OQ-017. |  | GPU stack, documents overlay |
 | `SSRA_DOCUMENT_SCANNER_ADDRESS` | `host:port` of a ClamAV server (`clamd`) in the local network. Without it the route stays closed in production. In reference mode the answer then says that the file was not scanned. Production waits for OQ-017. |  | GPU stack, documents overlay |
-| `SSRA_DOCUMENT_SCANNER_MAX_AGE_DAYS` | Oldest virus list that is accepted, in days. Default 3. | integer | GPU stack, documents overlay |
+| `SSRA_DOCUMENT_SCANNER_MAX_AGE_DAYS` | Oldest virus list that is accepted, in days, at most 30. Default 3. | integer | GPU stack, documents overlay |
 | `SSRA_DOCUMENT_GATEWAY_URL` | Address of the gateway for the core API. | address | GPU stack, documents overlay |
 | `SSRA_DOCUMENT_GATEWAY_TOKEN` or `SSRA_DOCUMENT_GATEWAY_TOKEN_FILE` | The core API shows it to the gateway. It opens the document route only. | secret | GPU stack, documents overlay |
 | `SSRA_DOCUMENT_READER_TOKEN` or `SSRA_DOCUMENT_READER_TOKEN_FILE` | The gateway shows it to the document reader. | secret | documents overlay |

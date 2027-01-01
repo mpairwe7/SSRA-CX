@@ -82,6 +82,7 @@ class Setting:
     space: str | None = None
     decision: str | None = None
     danger: str | None = None
+    most: int | None = None
     file: str | None = None
     generate: bool | str = False
 
@@ -444,6 +445,8 @@ def _value_fault(setting: Setting, value: str) -> str | None:
         return "must be true, false, 1 or 0"
     if setting.kind == "integer" and not value.isdecimal():
         return "must be a whole number"
+    if setting.most is not None and not 1 <= int(value) <= setting.most:
+        return f"must be from 1 to {setting.most}"
     if setting.kind == "number" and not re.fullmatch(r"\d+(\.\d+)?", value):
         return "must be a number"
     if setting.kind == "url" and not _is_address(value):

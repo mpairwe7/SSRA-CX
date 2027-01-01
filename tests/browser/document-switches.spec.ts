@@ -152,5 +152,51 @@ test("a file is not added for the next person when the session ends during the q
   await expect(page.getByText("Your session ended in another browser tab.").first()).toBeAttached();
   answer();
   await expect(page.getByTestId("composer-add-btn")).toBeVisible();
-  await expect(page.locator("#composer-attachments")).toBeEmpty();
+  // The file of the next person goes through the same steps later, so the first one had its time.
+  await input.setInputFiles({ ...file, name: "next-person.pdf" });
+  const attached = page.locator("#composer-attachments");
+  await expect(attached).toContainText("next-person.pdf");
+  await expect(attached).not.toContainText("private-2.pdf");
+});
+
+test("the chat asks one question at a time, so that no older answer comes late", async ({ page }) => {
+  let attachments = false;
+  let openNow = 0;
+  let mostAtOnce = 0;
+  let hold = Promise.resolve();
+  await page.route("**/api/documents/capability", async (route) => {
+    const json = { available: false, closed_because: "off", attachments };
+    openNow += 1;
+    mostAtOnce = Math.max(mostAtOnce, openNow);
+    await hold;
+    await route.fulfill({ json });
+    openNow -= 1;
+  });
+  await page.goto("/en");
+  const add = page.getByTestId("composer-add-btn");
+  const input = page.locator("#composer-file-input");
+  const file = { name: "notice.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.4") };
+  await input.setInputFiles(file);
+  await expect(add).toBeHidden();
+
+  let release = () => {};
+  hold = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const returnToPage = () => page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  const asked = page.waitForRequest("**/api/documents/capability");
+  await returnToPage();
+  await asked;
+  attachments = true; // Staff switch it on after the server has answered "off".
+  await returnToPage();
+  const answered = page.waitForResponse("**/api/documents/capability");
+  release();
+  await answered;
+  await expect(async () => {
+    await returnToPage();
+    await expect(add).toBeVisible({ timeout: 500 });
+  }).toPass();
+  await input.setInputFiles(file);
+  await expect(page.locator("#composer-attachments")).toContainText("notice.pdf");
+  expect(mostAtOnce).toBe(1);
 });

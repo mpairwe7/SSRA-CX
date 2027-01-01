@@ -16,6 +16,7 @@ from typing import Any
 
 import httpx
 import pytest
+import yaml
 from cryptography import x509
 from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.asymmetric import ec
@@ -420,6 +421,23 @@ def test_settings_have_the_documented_defaults_and_limits(tmp_path: Path) -> Non
     assert read_settings(from_file) is ClosedBecause.MISCONFIGURED
     short = {**PRODUCTION, "SSRA_DOCUMENT_GATEWAY_TOKEN": "short"}
     assert read_settings(short) is ClosedBecause.MISCONFIGURED
+
+
+def test_the_check_of_the_settings_has_the_limits_of_this_service() -> None:
+    """`tools/configure.py` takes its limits from the list of the settings (ADR-049)."""
+    listed = yaml.safe_load((ROOT / "infra" / "config" / "settings.yaml").read_text("utf-8"))
+    limits = {
+        name: entry["most"]
+        for group in listed["groups"]
+        for name, entry in group["settings"].items()
+        if name.startswith("SSRA_DOCUMENT_") and "most" in entry
+    }
+    assert len(limits) == 3
+    for name, most in limits.items():
+        for value in (1, most):
+            assert isinstance(read_settings({**REFERENCE, name: str(value)}), DocumentSettings)
+        for value in (0, most + 1):
+            assert read_settings({**REFERENCE, name: str(value)}) is ClosedBecause.MISCONFIGURED
 
 
 # The scan

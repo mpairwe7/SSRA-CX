@@ -10,7 +10,7 @@ Visitors can have a document checked only while this is on. By default it is off
 ## Try it in the R&D demo
 
 1. Open [the demo](https://landwind22-ssra-assist.hf.space), choose `+` beside the question, and add a PDF or a photo. Use SSRA's published PDFs or a made-up paper. Never use a real paper of a taxpayer: the demo is public and has no malware scanner.
-2. Open the file in the list and choose **Read this document**. Two pages are read, unless `SSRA_DOCUMENT_MAX_PAGES` in the settings of the Space says otherwise. A page takes some seconds, and a dense scan much longer.
+2. Open the file in the list and choose **Read this document**. Up to two pages are read, unless `SSRA_DOCUMENT_MAX_PAGES` in the settings of the Space says otherwise. A page takes some seconds, and a dense scan much longer.
 3. Compare each value and each doubt with the paper. What was read is not kept, so write down what was wrong, and how the paper looked.
 
 **Switch it off and on:** sign in as an admin and open `/admin` or `/admin/flags`. The panel **Documents** has two switches:
