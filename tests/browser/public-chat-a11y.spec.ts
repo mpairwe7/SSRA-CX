@@ -1007,7 +1007,7 @@ test("a document is sent only after the press, and what was read is shown as pla
   await expect(values.nth(1)).toContainText("Two readings gave different results.");
   await expect(values.nth(1)).toContainText("Probably: 12/10/2025");
   await expect(values.nth(3)).toContainText("Trust no number on it without a look at the paper.");
-  await expect(values.nth(3)).toContainText("It may be only a piece of a longer number.");
+  await expect(values.nth(3)).toContainText("It may be only a piece of the number, or a minus may be missing.");
   // A word that the page does not know hides nothing. It means that a person must look.
   await expect(values.nth(4)).toHaveText("Value · Page 377Must be checked by a person");
   // The service never decides that a value needs no check, whatever word it sends.

@@ -25,6 +25,7 @@ import time
 from collections import Counter
 from collections.abc import Iterator
 from difflib import SequenceMatcher
+from itertools import groupby
 from pathlib import Path
 from typing import Any, NamedTuple
 
@@ -83,7 +84,11 @@ def poor_photo(page: np.ndarray, seed: int) -> np.ndarray:
     return np.asarray(Image.open(packed).convert("RGB"))
 
 
-_WORD_RE = re.compile(r"\S+(?:(?<=\d) (?=\d)\S+)*")
+# A number with its points and commas, or what stands between two of them.
+_PIECE_RE = re.compile(r"\d+(?:[.,]\d+)*|[^\s\d]+")
+_NEXT_GROUP_RE = re.compile(r"(?<=\d) \d{3}(?!\d)")
+# Stands in a key where the number goes on outside the box. No page has this character.
+_GOES_ON = "\ue000"
 
 
 class Key(NamedTuple):
@@ -98,8 +103,9 @@ class Key(NamedTuple):
     def at(self, box: dict[str, float], reading: dict[str, Any], scale: float) -> str:
         """Return the words that stand in a box of a reading, from left to right.
 
-        A word or number counts as a whole, also when the box holds only a part of it. Otherwise the
-        box of a reading that lost the end of a number would cut the key in the same way.
+        A number counts as a whole, also when the box holds only a part of it. Otherwise the box of a
+        reading that lost the end of a number would cut the key in the same way. Its neighbours stay
+        outside. In `1 250 000` the box may end after a group, and then a mark says that it goes on.
 
         A file can store an amount before the label that stands to its left. So each piece that
         begins anew is sorted by its place, and a tab stands between two pieces.
@@ -116,6 +122,8 @@ class Key(NamedTuple):
                 and box["y1"] - spare <= y + down * scale <= box["y2"] + spare
                 for across, down in places
             ):
+                if last is not None and _NEXT_GROUP_RE.match(self.text, last[0]):
+                    pieces[-1] = (pieces[-1][0], pieces[-1][1] + _GOES_ON)
                 last = None
                 continue
             first = places[0][0]
@@ -127,8 +135,8 @@ class Key(NamedTuple):
         return "\t".join(text for _, text in sorted(pieces))
 
     def _spans(self) -> Iterator[tuple[int, int]]:
-        """Return where each word stands. `1 250 000` is one, and what begins further left is another."""
-        for word in _WORD_RE.finditer(self.text):
+        """Return where each number and word stands. What begins further left is another one."""
+        for word in _PIECE_RE.finditer(self.text):
             start, last = word.start(), None
             for index in range(*word.span()):
                 place = self.places[index]
@@ -143,6 +151,14 @@ class Key(NamedTuple):
 
 def _words(text: str) -> Counter[str]:
     return Counter(re.findall(r"[^\W\d_]{2,}", text.lower()))
+
+
+def _right_places(here: list[str], read: list[str]) -> set[int]:
+    """Return which numbers of a line were read rightly. Two that changed places are both wrong."""
+    if Counter(here) == Counter(read):
+        return {i for i, pair in enumerate(zip(here, read, strict=True)) if pair[0] == pair[1]}
+    blocks = SequenceMatcher(None, here, read, autojunk=False).get_matching_blocks()
+    return {i for block in blocks for i in range(block.b, block.b + block.size)}
 
 
 def compare(key: Key, reading: dict[str, Any], scale: float) -> tuple[Counter[str], list[str]]:
@@ -166,8 +182,7 @@ def compare(key: Key, reading: dict[str, Any], scale: float) -> tuple[Counter[st
             count["lookalikes_suggested_rightly"] += suggestion in here
             text = text.replace(word, " ", 1)
         numbers = numbers_in(text)
-        blocks = SequenceMatcher(None, here, numbers, autojunk=False).get_matching_blocks()
-        right = {i for block in blocks for i in range(block.b, block.b + block.size)}
+        right = _right_places(here, numbers)
         for index, number in enumerate(numbers):
             is_right = index in right
             doubts = doubts_about_numbers(number, line["second_text"], is_value=True)
@@ -207,8 +222,8 @@ def _plain_value(text: str) -> str:
     return "".join(western_digits(text).translate(_DASHES).split()).casefold()
 
 
-def stands_in(value: str, stated: str) -> bool:
-    """Tell whether the page has this value, and not only as a piece of a longer number.
+def _stands_at(value: str, stated: str) -> list[int]:
+    """Return where the page has this value, and not only as a piece of a longer number.
 
     A space can stand inside a number. A tab in `stated` is the gap between two columns.
     """
@@ -221,9 +236,20 @@ def stands_in(value: str, stated: str) -> bool:
     before = r"(?<!\d)(?<!\d[.,/])(?<!\d[.,/] )" if value[0].isdigit() else ""
     if plain[0] != "-":
         before += "(?<!-)"  # An amount without its minus is another amount.
-    after = r"(?! ?[.,/]?\d)" if value[-1].isdigit() else ""
+    after = rf"(?! ?[.,/]?\d|{_GOES_ON})" if value[-1].isdigit() else ""
     text = western_digits(stated).translate(_DASHES).casefold()
-    return re.search(before + letters + after, text) is not None
+    return [found.start() for found in re.finditer(before + letters + after, text)]
+
+
+def right_values(values: list[str], stated: str) -> list[bool]:
+    """Tell for each value of one line whether the page has it there. Two that changed places are wrong."""
+    places: list[int | None] = []
+    for value in values:
+        free = [place for place in _stands_at(value, stated) if place not in places]
+        last = max((place for place in places if place is not None), default=-1)
+        places.append(next((place for place in free if place > last), min(free, default=None)))
+    in_order = iter(sorted(place for place in places if place is not None))
+    return [place is not None and place == next(in_order) for place in places]
 
 
 def compare_values(
@@ -243,8 +269,12 @@ def compare_values(
     )
     count["values_on_page"] = expected.total()
     found: Counter[tuple[str, str]] = Counter()
-    for value in _values(reading):
-        is_right = stands_in(value.value, key.at(value.bbox.model_dump(), reading, scale))
+    read: list[tuple[ExtractedField, bool]] = []
+    for box, line_values in groupby(_values(reading), key=lambda value: value.bbox):
+        values = list(line_values)
+        here = key.at(box.model_dump(), reading, scale)
+        read += zip(values, right_values([v.value for v in values], here), strict=True)
+    for value, is_right in read:
         has_no_doubt = value.status is FieldStatus.USE_WITH_WARNING
         found[value.name, _plain_value(value.value)] += is_right
         count["values_read"] += 1

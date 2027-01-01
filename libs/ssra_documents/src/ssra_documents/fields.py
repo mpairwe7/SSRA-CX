@@ -88,6 +88,8 @@ _MONTHS = ("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct",
 _MINUS = r"[\-–−]?"
 _CURRENCY = r"(?:SSP|USD|US\$|\$|£)"
 _TIMES = r"(?:\s?(?:hundred|thousand|million|billion|trillion|mn|bn|مليون|مليار|ألف)(?![^\W_]))?"
+# In "FY 2024 SSP 100" the currency belongs to 100, and in "50 SSP 100 SSP" to 50.
+_ITS_OWN_NUMBER = rf"\s?{_MINUS}\s?{_N}{_PARTS}(?![.,]?{_D})(?!{_TIMES}\s?(?:SSP|USD)\b)"
 _AFTER_LABEL = r"\s{0,3}(?:no\.?|number|num\.?|#)?\s{0,3}[:#.\-]{0,2}\s{0,3}"
 _PATTERNS: tuple[tuple[FieldName, re.Pattern[str]], ...] = (
     (
@@ -132,7 +134,7 @@ _PATTERNS: tuple[tuple[FieldName, re.Pattern[str]], ...] = (
         FieldName.AMOUNT,
         re.compile(
             rf"(?<![\w|])(?P<value>{_MINUS}{_CURRENCY}\s?{_MINUS}{_N}{_PARTS}{_TIMES}"
-            rf"|{_MINUS}{_N}{_PARTS}{_TIMES}\s?(?:SSP|USD)\b)"
+            rf"|{_MINUS}{_N}{_PARTS}{_TIMES}\s?(?:SSP|USD)\b(?!{_ITS_OWN_NUMBER}))"
         ),
     ),
 )
@@ -142,13 +144,35 @@ _BETWEEN = r"\s{0,2}[.,;'’/٫٬\-–−]?\s{0,2}"
 _GOES_ON_BEFORE_RE = re.compile(rf"\d{_BETWEEN}\Z")
 _GOES_ON_AFTER_RE = re.compile(rf"{_BETWEEN}(?:\d|{_N}(?![^\W_]))")
 _CURRENCY_FIRST_RE = re.compile(rf"{_MINUS}{_CURRENCY}")
+# `_values_in` puts this in the place of each value that it has found.
+_TAKEN = "\u00b7"
+_DASH_BEFORE_RE = re.compile(r"[\-–−—]\s?\Z")
+
+
+def _has_sign_outside(name: FieldName, value: str, before: str, after: str) -> bool:
+    """Tell whether a minus may belong to the value and is not in it, or is in it and joins two.
+
+    `5,000 SSP` of "Refund - 5,000 SSP" has lost its minus. `-10%` of "5%-10%" has one too many. In
+    accounts, brackets make an amount negative, but "a fine (SSP 500)" only explains.
+    """
+    if value[0] in "-–−" and before.endswith(_TAKEN):
+        return True
+    if dash := _DASH_BEFORE_RE.search(before):
+        return not before[: dash.start()].rstrip().endswith(_TAKEN)
+    return (
+        name is FieldName.AMOUNT
+        and before.rstrip().endswith("(")
+        and after.lstrip().startswith(")")
+        and ("," in value or (before.strip(), after.strip()) == ("(", ")"))
+    )
 
 
 def _is_part_of_number(name: FieldName, value: str, before: str, after: str) -> bool:
-    if name is FieldName.AMOUNT and before.strip() == "(" and after.strip() == ")":
-        return True  # In accounts, brackets make an amount negative.
+    if name in {FieldName.AMOUNT, FieldName.RATE} and _has_sign_outside(name, value, before, after):
+        return True
     if name is FieldName.AMOUNT and _CURRENCY_FIRST_RE.match(value):
-        return _GOES_ON_AFTER_RE.match(after) is not None
+        # The currency of "500 SSP 2024" may belong to the number before it.
+        return _GOES_ON_AFTER_RE.match(after) is not None or before.rstrip()[-1:].isdigit()
     if name in {FieldName.AMOUNT, FieldName.RATE}:
         return _GOES_ON_BEFORE_RE.search(before) is not None
     return False
@@ -178,13 +202,10 @@ class _Value(NamedTuple):
     name: FieldName
     text: str
     is_part: bool
+    is_in_brackets: bool
 
     def is_like(self, other: _Value) -> bool:
-        return (self.name, _plain(self.text), self.is_part) == (
-            other.name,
-            _plain(other.text),
-            other.is_part,
-        )
+        return self._replace(text=_plain(self.text)) == other._replace(text=_plain(other.text))
 
 
 def _plain(text: str) -> str:
@@ -200,10 +221,11 @@ def _values_in(text: str) -> list[_Value]:
         while match := pattern.search(left, end):
             start, end = match.span("value")
             # A value belongs to one field. In "TIN 123 SSP 50", 123 is no amount.
-            left = left[:start] + "\u00b7" * (end - start) + left[end:]
+            left = left[:start] + _TAKEN * (end - start) + left[end:]
             value = match.group("value").strip()
             is_part = _is_part_of_number(name, value, left[:start], left[end:])
-            found.append((start, _Value(name, value, is_part)))
+            is_in_brackets = left[:start].rstrip().endswith("(")
+            found.append((start, _Value(name, value, is_part, is_in_brackets)))
     return [value for _, value in sorted(found)]
 
 
@@ -227,7 +249,7 @@ def _doubts(
     found: _Value, is_confirmed: bool, line: TextLine, page: PageReading, language: str
 ) -> set[Doubt]:
     """Return the doubts that come from the value and its line. Others concern the whole page."""
-    name, value, is_part = found
+    name, value, is_part, _ = found
     doubts = doubts_about_numbers(value, line.second_text, is_value=True)
     if line.second_text is not None and not is_confirmed:
         doubts.add(Doubt.SECOND_READING_DIFFERS)

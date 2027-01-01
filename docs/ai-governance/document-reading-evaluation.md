@@ -12,8 +12,8 @@ A reader that is wrong and says so costs a person a minute. A reader that is wro
 
 | Pages | Words found | Numbers read | Silent mistakes | Right, but doubted | Values read | Silent mistakes | Right, but doubted | Values found |
 |---|---|---|---|---|---|---|---|---|
-| **24 unseen, clean** | **99.5 %** | **1,165** | **0** | **63** | **399** | **0** | **36** | **385 of 404** |
-| **24 unseen, bad photo** | **99.3 %** | **1,167** | **0** | **102** | **399** | **0** | **42** | **386 of 404** |
+| **24 unseen, clean** | **99.5 %** | **1,165** | **0** | **63** | **399** | **0** | **38** | **391 of 404** |
+| **24 unseen, bad photo** | **99.3 %** | **1,167** | **0** | **102** | **399** | **0** | **50** | **392 of 404** |
 | 24 older, clean | 99.1 % | 1,223 | 0 | 20 | 85 | 0 | 4 | 85 of 85 |
 | 24 older, bad photo | 98.4 % | 1,213 | 0 | 260 | 82 | 0 | 8 | 82 of 85 |
 | 20 known, clean | 99.6 % | 1,280 | 1 | 0 | 103 | 0 | 2 | 87 of 91 |
@@ -33,8 +33,9 @@ A **number** is each number in the text. A **value** is what a visitor sees: an 
 - The pages come from SSRA's official PDFs. The PDF states their text, and that text is the key. The reader gets only a picture of the page.
 - A bad photo is made from the same picture: smaller, slanted, blurred, pale, noisy and strongly compressed.
 - The unseen pages were chosen by the SHA-256 of `file:page` among the pages with five values or more, at most eight from a file. Small rules came after the first measurement: for brackets, for Arabic text, for signs and for numbers that changed places. There was no silent mistake on these pages before them or after them.
+- The rules for signs, and for a currency between two numbers, changed once more after the pages were read, so the same readings were scored again. Five unseen pages that were read afresh after that, clean and as bad photos, gave the same counts.
 - The older 24 pages were the unseen ones before the security review.
-- A number or a value counts as right when the page states it at the same place, so two swapped rates are two mistakes. A piece of a longer number does not count. Three times the tool itself was wrong. It had joined two columns of a table to one number, it had expected an amount before its label because the PDF stores them so, and it had cut the key where the reader's box cut a number. All are corrected, and tests check them.
+- A number or a value counts as right when the page states it at the same place, so two swapped rates are two mistakes, on one line too. A piece of a longer number does not count. Three times the tool itself was wrong. It had joined two columns of a table to one number, it had expected an amount before its label because the PDF stores them so, and it had cut the key where the reader's box cut a number. All are corrected, and tests check them.
 - The key for the scanned table was typed from the picture by the coding agent. Nobody at SSRA has checked it.
 
 ## What this does not show
@@ -42,7 +43,7 @@ A **number** is each number in the text. A **value** is what a visitor sees: an 
 - **Real documents of visitors.** Receipts, stamps, creases, shadows and handwriting were not tested (`OQ-029`).
 - **Arabic numbers.** A test page showed that both models for Latin print take the Arabic digit `٥` (5) for a 0, with a confidence of 1.0. So each number that is read from the picture of a document with Arabic text has a doubt. How many of them are right was not measured.
 - **Dinka, Nuer, Bari, Shilluk and Zande.** The models do not know `ɛ`, `ɔ`, `ɣ` and `ŋ`, and misread them with a confidence of 0.95 and more. These languages are not supported (`OQ-028`).
-- **Missed values.** On unseen clean pages, 19 of 404 values were not found as they stand on the page. The page says that a value can be missing from the list.
+- **Missed values.** On unseen clean pages, 13 of 404 values were not found as they stand on the page. The page says that a value can be missing from the list.
 
 ## Measure again
 

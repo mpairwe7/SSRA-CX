@@ -1946,7 +1946,7 @@ function renderPwaShellHtml(locale, nonce) {
               irregular_table: "It stands in a table with an irregular form.",
               hidden_text_on_page: "This page holds text that it does not show.",
               numbers_of_page_unreliable: "Two readings of this page differ often. Trust no number on it without a look at the paper.",
-              part_of_longer_number: "It may be only a piece of a longer number.",
+              part_of_longer_number: "It may be only a piece of the number, or a minus may be missing.",
               no_such_date: "The calendar has no such date.",
             },
             problems: {
@@ -2080,7 +2080,7 @@ function renderPwaShellHtml(locale, nonce) {
               irregular_table: "De fi jadwal al-ma munazzam.",
               hidden_text_on_page: "Fi kitaba fi safha de al-ma bi zahir.",
               numbers_of_page_unreliable: "Gira'a itnin ta safha de muktalif ketir. Ma sadig ayi nimra fiha gabli ma tashuf waraga.",
-              part_of_longer_number: "Mumkin de hita bes min nimra tawil.",
+              part_of_longer_number: "Mumkin de hita bes min nimra tawil, wala minus ma fi.",
               no_such_date: "Tarik de ma fi fi kalendar.",
             },
             problems: {
@@ -2214,7 +2214,7 @@ function renderPwaShellHtml(locale, nonce) {
               irregular_table: "تقع في جدول غير منتظم.",
               hidden_text_on_page: "في هذه الصفحة نص لا يظهر.",
               numbers_of_page_unreliable: "اختلفت قراءتا هذه الصفحة كثيراً. لا تثق بأي رقم فيها قبل النظر إلى الورقة.",
-              part_of_longer_number: "قد تكون جزءاً فقط من رقم أطول.",
+              part_of_longer_number: "قد تكون جزءاً فقط من الرقم، أو قد تنقصها علامة الناقص.",
               no_such_date: "لا يوجد هذا التاريخ في التقويم.",
             },
             problems: {

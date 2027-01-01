@@ -219,6 +219,10 @@ def test_the_kind_comes_from_the_bytes(first: bytes, kind: str | None) -> None:
         ("Duty 12. 5%", "5%"),
         ("Duty 10-20%", "20%"),
         ("(5,000 SSP)", "5,000 SSP"),
+        ("Loss (SSP 5,000)", "SSP 5,000"),
+        ("Refund - 5,000 SSP", "5,000 SSP"),
+        ("Refund FY 2024 - SSP 5,000", "SSP 5,000"),
+        ("Rate - 5%", "5%"),
     ],
 )
 def test_a_piece_of_a_number_needs_a_person(line: str, value: str) -> None:
@@ -321,6 +325,48 @@ def test_more_values_than_fit_are_reported() -> None:
     assert extract_fields(reading(*lines[:60]), language="en")[1] is False
     fields, has_more = extract_fields(reading(*lines), language="en")
     assert (len(fields), has_more) == (60, True)
+
+
+@pytest.mark.parametrize(
+    ("line", "values"),
+    [
+        ("from 5%-10%", [("5%", []), ("-10%", [Doubt.PART_OF_NUMBER])]),
+        ("from 5% - 10%", [("5%", []), ("10%", [])]),
+        ("SSP 100 - SSP 500", [("SSP 100", []), ("SSP 500", [])]),
+    ],
+)
+def test_a_dash_between_two_values_is_no_minus(
+    line: str, values: list[tuple[str, list[Doubt]]]
+) -> None:
+    assert [(f.value, f.doubts) for f in fields_of(reading(line))] == values
+
+
+@pytest.mark.parametrize(
+    ("line", "values"),
+    [
+        ("Tax FY 2024 SSP 5,000", ["SSP 5,000"]),
+        ("500 SSP 2024", ["SSP 2024"]),
+        ("50 SSP 100 SSP", ["50 SSP", "100 SSP"]),
+        ("5,000 SSP 10,000 SSP", ["5,000 SSP", "10,000 SSP"]),
+    ],
+)
+def test_a_currency_between_two_numbers(line: str, values: list[str]) -> None:
+    fields = fields_of(reading(line))
+    assert [field.value for field in fields] == values
+    assert [bool(field.doubts) for field in fields] == [len(values) == 1] * len(values)
+
+
+@pytest.mark.parametrize(
+    ("first", "second"),
+    [
+        ("Loss (SSP 5,000)", "Loss SSP 5,000"),
+        ("Loss (SSP 50)", "Loss SSP 50"),
+        ("Refund 5,000 SSP", "Refund - 5,000 SSP"),
+    ],
+)
+def test_a_sign_that_one_reading_lacks_is_doubted(first: str, second: str) -> None:
+    field = fields_of(reading({"text": first, "second_text": second}))[0]
+    assert Doubt.SECOND_READING_DIFFERS in field.doubts
 
 
 def test_values_of_different_kinds_that_changed_places_are_doubted() -> None:

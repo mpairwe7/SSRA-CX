@@ -76,6 +76,8 @@ def test_numbers_that_changed_places_are_doubted() -> None:
         ("Change of \u22122.5%", "Change of 2.5%"),
         ("Refund - 5,000", "Refund 5,000"),
         ("Refund SSP-5,000", "Refund SSP 5,000"),
+        ("FY 2024 -5,000", "FY 2024 5,000"),
+        ("FY 2024 -SSP 5,000", "FY 2024 SSP 5,000"),
         ("Loss (5,000)", "Loss 5,000"),
         ("Loss (SSP 5,000)", "Loss SSP 5,000"),
     ],

@@ -12,7 +12,7 @@ def test_the_key_keeps_the_columns_of_a_table_apart() -> None:
     """Page 145 has `SSP 25` in one column and `100` in another, with one space in the PDF's text."""
     stated = measure.render(measure.CORPUS / FEES, 145)[1].text
     assert "SSP 25\t100" in stated
-    assert measure.stands_in("SSP 25", stated)
+    assert measure.right_values(["SSP 25"], stated) == [True]
 
 
 def test_the_key_has_no_text_from_outside_the_page() -> None:
@@ -34,7 +34,7 @@ def test_the_key_has_no_text_from_outside_the_page() -> None:
     ],
 )
 def test_a_piece_of_a_number_is_not_the_value(value: str, stated: str) -> None:
-    assert not measure.stands_in(value, stated)
+    assert measure.right_values([value], stated) == [False]
 
 
 @pytest.mark.parametrize(
@@ -47,7 +47,7 @@ def test_a_piece_of_a_number_is_not_the_value(value: str, stated: str) -> None:
     ],
 )
 def test_a_whole_value_is_found(value: str, stated: str) -> None:
-    assert measure.stands_in(value, stated)
+    assert measure.right_values([value], stated) == [True]
 
 
 def table(*cells: tuple[int, int, str]) -> dict[str, Any]:
@@ -130,24 +130,36 @@ def test_two_right_values_at_each_others_places_are_two_mistakes() -> None:
     assert (swapped["values_found"], swapped["silent_wrong_values"]) == (0, 2)
 
 
-@pytest.mark.parametrize("stated", ["SSP 1250", "SSP 1 250 000"])
-@pytest.mark.parametrize("width", [85.0, 400.0])
-def test_a_box_that_ends_inside_a_number_does_not_cut_the_key(stated: str, width: float) -> None:
+def one_line(stated: str, read: str, *, until: str) -> tuple[measure.Key, dict[str, Any]]:
+    """Return a key of one line, and a reading whose box ends in the middle of the last letter of `until`."""
     places = [None if c == " " else (20.0 * i - 500, 0.0) for i, c in enumerate(stated)]
-    key = measure.Key(stated, [*places])
-    box = {"x1": 0.0, "y1": 690.0, "x2": width, "y2": 710.0}
-    cut = rates("", "")
-    cut["lines"] = [{**cut["lines"][0], "text": "SSP 1", "second_text": "SSP 1", "box": box}]
-    assert key.at(box, cut, 1) == stated
-    assert measure.compare_values(key, cut, 1)[0]["silent_wrong_values"] == 1
+    box = {"x1": 0.0, "y1": 699.0, "x2": 20.0 * (len(until) - 1), "y2": 701.0}
+    page = rates("", "")
+    page["lines"] = [{**page["lines"][0], "text": read, "second_text": read, "box": box}]
+    return measure.Key(stated, [*places]), page
 
 
-def test_a_number_that_lost_its_end_is_a_silent_mistake() -> None:
-    places = [(20.0 * i - 500, 0.0) for i in range(4)]
-    cut = rates("", "")
-    box = {"x1": 0.0, "y1": 690.0, "x2": 5.0, "y2": 710.0}
-    cut["lines"] = [{**cut["lines"][0], "text": "1", "second_text": "1", "box": box}]
-    assert measure.compare(measure.Key("1250", [*places]), cut, 1)[0]["silent_wrong"] == 1
+@pytest.mark.parametrize(
+    ("stated", "until", "read", "numbers", "values"),
+    [
+        ("SSP 1250", "SSP 1", "SSP 1", 1, 1),
+        ("SSP 1250", "SSP 1250", "SSP 1", 1, 1),
+        ("SSP 1250", "SSP 1", "SSP 1250", 0, 0),
+        ("SSP 1 250 000", "SSP 1", "SSP 1", 0, 1),
+        ("18%/20%", "18%", "20%", 1, 1),
+        ("18%/20%", "18%", "18%", 0, 0),
+        ("SSP 100 20", "SSP 1", "SSP 20", 1, 1),
+        ("beer 18% wine 20%", "beer 18% wine 20%", "beer 20% wine 18%", 2, 2),
+        ("beer 18% wine 20%", "beer 18% wine 20%", "beer 18% wine 20%", 0, 0),
+        ("10% 18% 10%", "10% 18% 10%", "18% 10%", 0, 0),
+    ],
+)
+def test_only_the_whole_number_at_its_place_is_right(
+    stated: str, until: str, read: str, numbers: int, values: int
+) -> None:
+    key, page = one_line(stated, read, until=until)
+    assert measure.compare(key, page, 1)[0]["silent_wrong"] == numbers
+    assert measure.compare_values(key, page, 1)[0]["silent_wrong_values"] == values
 
 
 def part(number: int, *, of: int = 2, pages: str = "unseen") -> dict[str, Any]:

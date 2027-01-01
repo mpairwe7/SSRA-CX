@@ -184,7 +184,7 @@ The image of the reader sets four values itself: `SSRA_DOCUMENT_MODELS_DIR` and 
 |---|---|
 | `lookalike_letters` | It has a letter such as `O` or `l` among its digits |
 | `unusual_grouping` | The groups of digits do not fit a number |
-| `part_of_longer_number` | The number seems to go on beside the value, as in `SSP 1 250 000` |
+| `part_of_longer_number` | The number seems to go on beside the value, as in `SSP 1 250 000`, or a minus may stand outside it, as in `- 5,000 SSP` and `(SSP 5,000)`, or its currency stands between two numbers, as in `500 SSP 2024` |
 | `no_such_date` | The calendar does not have this date |
 | `second_reading_differs` | The second model read something else |
 | `no_second_reading` | No second model can confirm it. This is so for every number of a document with Arabic text |

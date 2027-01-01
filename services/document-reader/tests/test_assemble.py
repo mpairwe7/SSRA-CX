@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 import time
 from typing import Any
 
@@ -70,7 +71,7 @@ def test_what_the_page_shows_wins_over_what_the_file_states() -> None:
         ("Refund of SSP-5,000 in all", "Refund of SSP 5,000 in all"),
         ("Refund -USD 5000 in all", "Refund USD 5000 in all"),
         ("Refund - 5000 in all", "Refund 5000 in all"),
-        ("no", "go"),
+        ("Budget FY 2024 -5,000 in all", "Budget FY 2024 5,000 in all"),
     ],
 )
 def test_what_the_file_states_differently_is_only_the_second_reading(
@@ -83,6 +84,26 @@ def test_what_the_file_states_differently_is_only_the_second_reading(
 def test_other_numbers_in_the_file_leave_the_page_without_a_second_reading() -> None:
     line = read(SeenText("Beer 20%, wine 18%"), ("Beer 18%, wine 20%", 0))["lines"][0]
     assert (line["text"], line["second_text"]) == ("Beer 20%, wine 18%", None)
+
+
+@pytest.mark.parametrize(
+    ("shown", "stated", "hidden", "second"),
+    [
+        ("go", "no", 1, "other model"),
+        ("Rate 18%", "18%", 0, "other model"),
+        ("18% of 20", "18%", 0, None),
+        ("18% of 20", "5%", 1, None),
+        ("Do pay SSP 100 now", "Do not pay SSP 100 now", 1, "other model"),
+    ],
+)
+def test_the_file_never_confirms_a_number_that_the_second_model_saw_differently(
+    shown: str, stated: str, hidden: int, second: str | None
+) -> None:
+    engine = SeenText(shown)
+    engine._lines = [dataclasses.replace(engine._lines[0], second_text="other model")]
+    page = read(engine, (stated, 0))
+    line = page["lines"][0]
+    assert (line["text"], line["second_text"], page["hidden_words"]) == (shown, second, hidden)
 
 
 def test_a_word_that_the_page_does_not_show_counts_as_hidden() -> None:

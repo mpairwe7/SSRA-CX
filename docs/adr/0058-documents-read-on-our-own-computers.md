@@ -67,15 +67,15 @@ flowchart LR
 - Each page is judged by itself. Text that the PDF states is used where the page shows the same: the same numbers in the same order, with sign and separators, and the same words apart from one misread letter of a longer word. Elsewhere what the page shows counts, and the difference is a doubt. A stated word that stands somewhere else on the page gives none. So an added "not" or two swapped rates never pass as the text of the page.
 - Text under a picture that fills the page is the guess of another machine: in the signed Taxation Amendment Act 2012 it says `l0%` where the page shows 10%. It does not count, and neither does the text of a turned page.
 - What somebody typed into a PDF form is drawn before the page is read, because the file keeps it apart from the page.
-- Text that a person cannot see is counted and dropped. The result says that it was there. Words of one or two letters are not counted. Where a line states nothing longer, such as "no" where the page shows "go", it is the second reading.
+- Text that the file states and the page does not show is counted and not passed on, and the result says that it was there. There are two exceptions. On a turned page, or under a picture that fills the page, the stated text is not looked at, so it is not counted. Where a line shows nearly the same, the stated text is its second reading. Words of one or two letters are counted only where a line states nothing longer, such as "no" where the page shows "go".
 - The models are files that an operator puts in place. Each must have the SHA-256 in `libs/ssra_documents/src/ssra_documents/models.lock.json`, or the reader does not start. The image has no weights (`OQ-018`).
 - ONNX Runtime reports its use to Microsoft by default. It is switched off in the program and in every image that has it, and `task lint` checks the images.
 
 **The contract (`libs/ssra_documents`)**
 
 - A reading names the digest of the document, the version of the reader, and the name and digest of each model. Each line has its box, its confidence, its source and the second reading.
-- On a page with Arabic text no number that was read from a picture has a second reading, and in the whole document each such number has a doubt, because both models for Latin print take the digit `٥` (5) for a 0.
-- A minus counts as part of its number, also before the currency or with a space, and so do brackets around an amount such as (5,000).
+- On a page with Arabic text the second model does not count, and in the whole document each number that was read from a picture has a doubt, because both models for Latin print take the digit `٥` (5) for a 0.
+- A minus counts as part of its number, also before the currency or with a space, and so do brackets around an amount such as (5,000). A value has a doubt when a dash or such brackets stand outside it, as in `Refund - 5,000 SSP`, and when its currency stands between two numbers.
 - A value also gets a doubt when the number on the page goes on beside it, when the calendar lacks the date, or when the second reading has other letters, such as `USD` for `SSP`.
 - A page that cannot be read in full is refused. An answer with more values than it shows says so.
 - A field is never `auto_use`. A taxpayer number and an account number are always `review_required`. Every other field is at best `use_with_warning`.
@@ -114,6 +114,7 @@ flowchart LR
 
 ## 5. Confirmation
 
+- `libs/ssra_documents/tests/test_fields_property.py` makes lines at random and changes one value in one of the two readings. Each change must have a doubt, no value may be made up, and none may be lost.
 - `services/document-reader/measure.py` with `evals/datasets/document-reading-key.json`. Its limits stop a worse model: on clean pages at most 0.5 % of the numbers may be wrong without a doubt, on bad photos at most 1 %. The results are in the [measurements](../ai-governance/document-reading-evaluation.md).
 - `services/document-reader/tests`, `libs/ssra_documents/tests`, `services/agent-runtime/tests/test_document_route.py`, `services/api/tests/test_documents.py`, `apps/web/tests/documents.test.mjs`.
 - `libs/ssra_security/tests/test_supply_chain_policy.py`: an image with ONNX Runtime must switch its reports off.

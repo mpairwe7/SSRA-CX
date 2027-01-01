@@ -25,8 +25,11 @@ _ALIKE = 0.8
 _WORD_RE = re.compile(r"[^\W_]+")
 # A number with its percent sign, after each letter that looks like a digit became one.
 _FIGURE_RE = re.compile(r"((?<![^\W_])\d[^\W_]*(?:[.,]\d[^\W_]*)*)\s?(%?)")
-# The minus of a number, also before its currency. In "2023 - 2024" it joins two numbers.
-_MINUS_RE = re.compile(r"(?<!\d)(?<!\d\s)[\-–−—]\s?(?:(?:SSP|USD|US\$|\$|£)\s?)?\Z", re.IGNORECASE)
+# The minus of a number, also before its currency, and in "2024 -5,000". In "2023 - 2024" it joins two.
+_MINUS_RE = re.compile(
+    r"(?:(?<!\d)(?<!\d\s)[\-–−—]\s?|(?<=\s)[\-–−—])(?:(?:SSP|USD|US\$|\$|£)\s?)?\Z",
+    re.IGNORECASE,
+)
 
 
 class UnreadablePageError(Exception):
@@ -142,7 +145,7 @@ def read_page(
 
     used: set[int] = set()
     not_shown: list[str] = []
-    from_file = 0
+    from_file = short = 0
     sources: list[tuple[str, str, str | None]] = []
     for line in lines:
         keep_time()
@@ -152,21 +155,23 @@ def read_page(
             # Where the file states other numbers, two models that agree do not settle it.
             is_contradicted = bool(text) and _figures(text) != _figures(line.text)
             second = None if has_arabic or is_contradicted else line.second_text
-            if _plain(text) and not _words(text):
-                # Too short to count as hidden text, such as "no" where the page shows "go".
-                second = text
+            # A "no" where the page shows "go" has no word that is long enough to be counted below.
+            short += not _words(text) and _plain(text) not in _plain(line.text)
             sources.append((line.text, "ocr_inset", second))
         elif _says_the_same(text, line.text):
             sources.append((text, "vector_glyph", line.text))
             from_file += 1
         else:
             # Nearly the same, such as another rate or one more "not". The page counts, and what the
-            # file states is the second reading, so that the difference is doubted.
+            # file states is the second reading, so that the difference is doubted. But if the second
+            # model saw another number, the file does not settle it.
             shown = _words(line.text)
             not_shown += [w for w in _words(text) if not any(_is_same_word(w, s) for s in shown)]
-            sources.append((line.text, "ocr_inset", text))
+            other = None if has_arabic else line.second_text
+            is_doubted = other is not None and _figures(other) != _figures(line.text)
+            sources.append((line.text, "ocr_inset", other if is_doubted else text))
     not_shown += [item["text"] for i, item in enumerate(stated) if i not in used]
-    hidden = _hidden_words(not_shown, " ".join(line.text for line in lines))
+    hidden = short + _hidden_words(not_shown, " ".join(line.text for line in lines))
 
     boxes = [line.box for line in lines]
     places = [layout.holding_cell(box, grids) for box in boxes]

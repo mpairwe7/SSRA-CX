@@ -33,10 +33,12 @@ _PLAIN_RE = re.compile(rf"\d+{_FRACTION}")
 _GROUPED_RE = re.compile(rf"\d{{1,3}}(?:,\d{{3}})+{_FRACTION}")
 _DOTTED_RE = re.compile(r"(?!\d{1,3}(?:\.\d{3})+$)\d+(?:\.\d+){2,}")
 _LIST_RE = re.compile(r"\d{1,3}(?:,\d{1,3}){2,}")
-# A minus that belongs to a number, as in "-5,000" and "-SSP 5,000". In "2023-2024" it joins two.
+# A minus that belongs to a number, as in "-5,000", "- 5,000", "-SSP 5,000" and "2024 -5,000". In
+# "2023-2024" and "2023 - 2024" it joins two.
 _CURRENCY = r"(?:(?:SSP|USD|US\$|\$|£)\s?)?"
 _MINUS_BEFORE_RE = re.compile(
-    rf"(?:(?<!\w)|(?<=SSP)|(?<=USD))(?<!\d\s)[\-–−—]\s?{_CURRENCY}\Z", re.IGNORECASE
+    rf"(?:(?:(?<!\w)|(?<=SSP)|(?<=USD))(?<!\d\s)[\-–−—]\s?|(?<=\s)[\-–−—]){_CURRENCY}\Z",
+    re.IGNORECASE,
 )
 _BRACKET_BEFORE_RE = re.compile(rf"\(\s?{_CURRENCY}\Z", re.IGNORECASE)
 
