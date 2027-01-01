@@ -240,11 +240,11 @@ def _mount_faults(env: Mapping[str, str], faulty: set[str]) -> list[str]:
         if not value or setting in faulty:
             continue
         try:
-            if not path.exists():
-                continue
-            files = sorted(path.iterdir()) if folder else []
             if not may(path.stat(), user, groups, 5 if folder else 4):
                 faults.append(f"{setting}: user {user} of a service cannot read {folder or 'it'}")
+            files = sorted(path.iterdir()) if folder else []
+        except (FileNotFoundError, NotADirectoryError):
+            continue  # Another check names what is missing.
         except OSError as problem:
             faults.append(f"{setting}: cannot look at {folder or 'it'} ({problem.strerror})")
             continue
@@ -270,7 +270,9 @@ def _mount_faults(env: Mapping[str, str], faulty: set[str]) -> list[str]:
 
 def _is_absent(folder: Path) -> bool:
     try:
-        return not folder.is_dir()
+        return not stat.S_ISDIR(folder.stat().st_mode)
+    except (FileNotFoundError, NotADirectoryError):
+        return True
     except OSError:
         return False  # It cannot be looked at, which `_mount_faults` says.
 

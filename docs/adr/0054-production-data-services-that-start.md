@@ -48,6 +48,6 @@ PostgreSQL also took the password over a connection without TLS, and trusted eve
 
 ## 5. Confirmation
 
-- `tools/drill_production_data.py`. On 2027-01-01 it passed with Podman 5.4.2, with new volumes and with volumes that root owned first. It had not run with Docker when this was written.
+- `tools/drill_production_data.py`. On 2027-01-01 it passed with Podman 5.4.2, with new volumes and with volumes that root owned first, and with Docker in the CI job `production-data`.
 - `libs/ssra_security/tests/test_production_data_stack.py`: the owners of the volumes, the rules of PostgreSQL, who can read which file, the access list of Valkey against the commands of the replay store, and the passwords of Keycloak.
 - `libs/ssra_security/tests/test_settings_catalogue.py`: the faults that the check finds.

@@ -136,7 +136,7 @@ stages:
       - "pnpm exec task gen"
       - "git diff --exit-code"
       - "pnpm exec task lint"
-      - "pnpm exec task test"
+      - "pnpm exec task test:code"
       - "pnpm exec task eval"
 
 cicd_sec_controls:

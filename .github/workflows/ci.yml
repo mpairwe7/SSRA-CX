@@ -61,26 +61,13 @@ jobs:
           pnpm install --frozen-lockfile
           uv sync --locked
 
-      - name: Install lock-pinned Playwright Chromium
-        run: pnpm exec playwright install --with-deps chromium
-
       - name: Run Taskfile gen, lint, test, and eval gates (lockfile-pinned Task CLI)
         run: |
           pnpm exec task gen
           git diff --exit-code
           pnpm exec task lint
-          pnpm exec task test
+          pnpm exec task test:code
           pnpm exec task eval
-
-      - name: Upload Playwright failure artifacts
-        if: failure()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: playwright-failure-artifacts
-          path: |
-            playwright-report
-            test-results/playwright-artifacts
-          if-no-files-found: ignore
 
   secret-history:
     name: Full Git history secret scan (Gitleaks + TruffleHog v3)
@@ -263,3 +250,13 @@ jobs:
           corepack pnpm run typecheck
           uv run python tools/verify_frontend_budgets_and_a11y.py
           corepack pnpm exec playwright test
+
+      - name: Upload Playwright failure artifacts
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: playwright-failure-artifacts
+          path: |
+            playwright-report
+            test-results/playwright-artifacts
+          if-no-files-found: ignore
