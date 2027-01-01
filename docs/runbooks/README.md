@@ -78,6 +78,20 @@ docker compose --env-file .env.production -f infra/compose/docker-compose.yml -f
 
 After 5 blocked messages, 10 refused look-ups or a mixture (a blocked message counts twice) without a quiet hour in between, an account gets no personal data. It opens again an hour after the last refusal (`caller_watch.py`). General questions still work. `SsraCallerLimited` tells the operator, and the audit event `conversation.caller.limited` names the conversation. If many accounts are limited at the same time, stop the channel or the tool.
 
+### A tool call without a plan
+
+`SsraToolCallWithoutPlan` says that the gateway got a call without a good grant ([ADR-062](../adr/0062-each-tool-call-belongs-to-a-step-of-the-plan.md)). Look for `step_not_allowed` in the log of the gateway. `reason` names the cause:
+
+| `reason` | Meaning | What to do |
+|---|---|---|
+| `missing` | The caller sends no grant | Update the runtime. It is older than the gateway |
+| `not_genuine` | The grant was changed, or made with another key | Compare the source of `SSRA_GATEWAY_INTERNAL_TOKEN` of both services, without showing the value |
+| `expired` | The grant is older than 15 seconds, or the clocks differ by more than 5 | Check the clocks of both computers |
+| `other_call` | The grant is for another tool, argument, taxpayer or tier | Treat it as an incident: no version of the runtime does this |
+| `over_limit` | A plan made more than 16 calls, or a grant was used too often | Treat it as an incident, and look up the plan in the audit log |
+
+If no update is running and the cause is not clear, change `SSRA_GATEWAY_INTERNAL_TOKEN`: whoever has the old value can then sign nothing. In reference mode, `SSRA_STEP_GRANTS=observe` counts these calls and lets them pass, and `enforce` refuses them. Outside reference mode they are always refused.
+
 ---
 
 ## 3. Reference Knowledge Release State Machine

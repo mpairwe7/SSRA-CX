@@ -18,6 +18,7 @@ from typing import Any, Literal, NamedTuple
 import yaml
 from pydantic import BaseModel, ConfigDict, Field
 from ssra_core import AuthLevel, Intent, IntentName, RiskTier, SSRAError, new_id
+from ssra_security import PlannedCall
 
 from ssra_runtime.plan import (
     MAX_GOALS,
@@ -34,7 +35,9 @@ from ssra_runtime.plan import (
 )
 from ssra_runtime.schemas import ToolArtifact
 from ssra_runtime.state import ConversationGraphState
+from ssra_runtime.step_policy import StepFacts, decide_step, refusal_of
 from ssra_runtime.tools import GovernedMcpGatewayClient
+from ssra_runtime.tools.mcp_client import changes_something
 
 MAX_WORKFLOW_STACK_DEPTH: int = 2
 # A message that may not be this long (SMS, USSD) holds one answer.
@@ -66,7 +69,9 @@ class _Policy(NamedTuple):
 
 def _load_policy() -> _Policy:
     tiers_file = (_POLICIES / "risk-tiers.yaml").read_bytes()
-    rules = (_POLICIES / "policy_gate.rego").read_bytes()
+    rules = b"".join(
+        (_POLICIES / name).read_bytes() for name in ("policy_gate.rego", "plan_step.rego")
+    )
     raw = yaml.safe_load(tiers_file)
     return _Policy(
         version=hashlib.sha256(tiers_file + rules).hexdigest(),
@@ -322,7 +327,22 @@ def call_planned_tool(
     step = run.claim_call(state.get("goal_ids", ()), tool)
     budget = state.get("budget")
     server_name, tool_name = tool.split(".", 1)
+    definition = gateway.servers[server_name].tools[tool_name]
+    effect = "write" if changes_something(definition) else "read"
+    facts = StepFacts(
+        tier=step.tier,
+        auth_level=state.get("auth_level", AuthLevel.ANONYMOUS),
+        subject_ref=state.get("subject_ref"),
+        is_registered=(definition.tier, effect) == (step.tier, step.effect),
+        is_planned=True,  # `claim_call` has raised otherwise.
+        has_budget=budget is None or budget.has_room,
+        is_approved=gateway.is_confirmed(tool_name, arguments, conversation_id),
+        rate_limited=state.get("is_limited", False),
+    )
     try:
+        decision = decide_step(facts)
+        if decision != "ALLOW":
+            raise refusal_of(decision, facts)
         artifact = gateway.invoke_tool(
             server_name=server_name,
             tool_name=tool_name,
@@ -332,10 +352,11 @@ def call_planned_tool(
             step_up_verified_at=step_up_verified_at,
             conversation_id=conversation_id,
             budget=budget,
+            call=PlannedCall(run.plan.digest, step.step_id),
         )
     except SSRAError as error:
-        deadline = budget.deadline_monotonic if budget is not None else None
-        is_late = deadline is not None and time.monotonic() > deadline
+        ends = budget.ends_monotonic if budget is not None else None
+        is_late = ends is not None and time.monotonic() > ends
         run.finish(step, StepOutcome.OVER_BUDGET if is_late else outcome_of(error))
         raise
     run.finish(step, StepOutcome.DONE, artifact.id)

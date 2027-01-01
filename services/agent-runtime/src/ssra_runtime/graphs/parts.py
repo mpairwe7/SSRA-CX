@@ -80,8 +80,15 @@ def run_parts(
     """Answer every part, and say what stays open. The error of the only goal is raised."""
     results: list[ConversationGraphState] = []
     try:
-        for part in parts:
-            result: ConversationGraphState = {**state, **part}
+        budget = state.get("budget")
+        for number, part in enumerate(parts):
+            if budget is not None:
+                budget.begin_part(len(parts) - number)
+            result: ConversationGraphState = {
+                **state,
+                **part,
+                "shares_the_turn": len(parts) > 1,
+            }
             _run_part(result, run, gateway, audit_ledger)
             results.append(result)
     except UnplannedCallError as error:

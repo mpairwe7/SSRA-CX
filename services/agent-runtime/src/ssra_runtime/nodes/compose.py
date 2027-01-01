@@ -1168,6 +1168,7 @@ def compose_node(state: ConversationGraphState) -> dict[str, Any]:
                 capabilities=capabilities,
                 tier=state.get("tier", RiskTier.T0),
                 llm_enabled_by_ladder=state.get("llm_enabled", False),
+                shares_the_turn=state.get("shares_the_turn", False),
                 is_regeneration=bool(state.get("validator_feedback")),
                 deadline_monotonic=state.get("turn_deadline_monotonic"),
                 thread_id=state.get("thread_id"),

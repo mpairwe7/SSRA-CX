@@ -71,6 +71,8 @@ class ConversationGraphState(TypedDict, total=False):
     answer: Answer | None
     regeneration_count: int
     llm_enabled: bool
+    # The message has other parts too, and they need the time that a text model would take.
+    shares_the_turn: bool
     # time.monotonic() by which the turn must answer (web BFF deadline minus delivery margin).
     turn_deadline_monotonic: float
     # Personal data is closed for this caller for now (`caller_watch.py`).

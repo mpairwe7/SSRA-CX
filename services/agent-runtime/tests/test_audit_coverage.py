@@ -363,8 +363,22 @@ def test_a_write_has_an_intent_before_it_and_an_outcome_after_it(
     (outcome,) = _events(runtime, _OUTCOME)
     assert intent.payload is not None
     assert outcome.payload is not None
-    common = {"tool": tool, "server": server, "tier": "T2", "thread_id": "thr_audit"}
+    common: dict[str, Any] = {
+        "tool": tool,
+        "server": server,
+        "tier": "T2",
+        "thread_id": "thr_audit",
+    }
     reference = intent.payload["confirmation_ref"]
+    (staged, _) = _events(runtime, "conversation.turn.egress")
+    assert staged.payload is not None
+    plan = staged.payload["plan_trace"]
+    (step,) = plan["plan"]["steps"]
+    common["approved_step"] = {
+        "plan_digest": plan["digest"],
+        "step_id": step["step_id"],
+        "policy_version": plan["plan"]["policy_version"],
+    }
     assert intent.payload == {**common, "confirmation_ref": reference}
     assert len(reference) == 16
     assert reference not in pending.token

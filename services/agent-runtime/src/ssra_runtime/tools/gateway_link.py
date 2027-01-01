@@ -11,7 +11,7 @@ import os
 import ssl
 from pathlib import Path
 
-from ssra_security import read_secret_file
+from ssra_security import StepGrants, read_secret_file
 
 IDENTITY_TOKEN_HEADER = "X-SSRA-Identity-Token"  # noqa: S105
 # The milliseconds that are left of the turn. A time of day would need clocks that agree.
@@ -66,10 +66,19 @@ def client_tls() -> MutualTls | None:
     return MutualTls(folder, purpose=ssl.Purpose.SERVER_AUTH) if folder else None
 
 
-def service_authorization() -> dict[str, str]:
-    """Return the header that proves to the gateway which service calls. Empty without a token."""
+def _service_token() -> str:
     token = (os.environ.get("SSRA_GATEWAY_INTERNAL_TOKEN") or "").strip()
     token_file = (os.environ.get("SSRA_GATEWAY_INTERNAL_TOKEN_FILE") or "").strip()
-    if not token and token_file:
-        token = read_secret_file(token_file)
+    return read_secret_file(token_file) if not token and token_file else token
+
+
+def service_authorization() -> dict[str, str]:
+    """Return the header that proves to the gateway which service calls. Empty without a token."""
+    token = _service_token()
     return {"Authorization": f"Bearer {token}"} if token else {}
+
+
+def step_grants() -> StepGrants | None:
+    """Return what signs and checks the grants (ADR-062). Both sides have the same token, or none."""
+    token = _service_token()
+    return StepGrants(token) if token else None

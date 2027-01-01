@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import time
 from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -29,9 +30,31 @@ class TurnBudget(BaseModel):
     tool_calls_used: int = 0
     # `time.monotonic()` after which no further tool call begins.
     deadline_monotonic: float | None = None
+    # The same for the part of the message that is being answered, so that the parts after it get time.
+    part_ends_monotonic: float | None = None
     max_identical_tool_calls: int = 2
     tool_call_counts: dict[str, int] = Field(default_factory=dict)
     memoized_read_artifacts: dict[str, dict[str, Any]] = Field(default_factory=dict)
+
+    @property
+    def ends_monotonic(self) -> float | None:
+        ends = [e for e in (self.deadline_monotonic, self.part_ends_monotonic) if e is not None]
+        return min(ends, default=None)
+
+    @property
+    def has_room(self) -> bool:
+        ends = self.ends_monotonic
+        return self.tool_calls_used < self.max_tool_calls and (
+            ends is None or time.monotonic() <= ends
+        )
+
+    def begin_part(self, parts_left: int) -> None:
+        """Give the next part an equal share of the time that is left. What it leaves goes to the others."""
+        now = time.monotonic()
+        if self.deadline_monotonic is not None and parts_left > 1:
+            self.part_ends_monotonic = now + max(0.0, self.deadline_monotonic - now) / parts_left
+        else:
+            self.part_ends_monotonic = None
 
 
 class ToolArtifact(BaseModel):

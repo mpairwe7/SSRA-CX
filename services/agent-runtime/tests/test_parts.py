@@ -19,6 +19,7 @@ from ssra_core import (
 from ssra_runtime import RuntimeTurnResponse, SSRAConversationRuntime
 from ssra_runtime.graphs import knowledge_qa as knowledge_qa_module
 from ssra_runtime.nodes import ingress as ingress_module
+from ssra_runtime.nodes import llm_compose
 from ssra_runtime.nodes import understand as understand_module
 from ssra_runtime.nodes.open_goals import say_ask_for_the_rest
 from ssra_runtime.nodes.planner import PartDraft, build_execution_plan, build_turn_plan
@@ -617,3 +618,37 @@ def test_the_order_of_the_goals_stays_in_the_record_of_the_turn() -> None:
         IntentName.HUMAN_HANDOFF,
     ]
     assert record.redacted_input == "Check my balance, then connect me to a human officer"
+
+
+# --- Time that the parts share (ADR-062) ------------------------------------------------------------
+@pytest.mark.parametrize(
+    ("message", "is_asked", "outcome"),
+    [
+        ("What excise rate applies to beer?", True, "UPSTREAM_UNAVAILABLE"),
+        (
+            "What is the PAYE filing deadline? What excise rate applies to beer?",
+            False,
+            "SEVERAL_PARTS",
+        ),
+    ],
+)
+def test_a_text_model_is_asked_only_if_one_answer_has_the_whole_turn(
+    message: str, is_asked: bool, outcome: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    asked: list[str] = []
+
+    class SlowModel:
+        def complete(self, **request: Any) -> None:
+            asked.append(request["user_prompt"])
+            raise SSRAError(McpErrorCode.UPSTREAM_UNAVAILABLE, "no answer", status_code=503)
+
+    monkeypatch.setenv("SSRA_LLM_COMPOSE_MODE", "rephrase")
+    monkeypatch.setenv("SSRA_LLM_TIMEOUT_COOLDOWN_SECONDS", "0")
+    monkeypatch.setattr(llm_compose, "get_default_llm_client", SlowModel)
+    runtime = SSRAConversationRuntime()
+    turn = ask(message, runtime=runtime)
+    assert bool(asked) is is_asked
+    assert turn.answer.citations
+    (event,) = [e for e in runtime.audit_ledger.events if e.action == "conversation.turn.egress"]
+    assert event.payload is not None
+    assert event.payload["generation"]["outcome"] == outcome
