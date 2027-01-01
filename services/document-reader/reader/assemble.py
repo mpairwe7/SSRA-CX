@@ -150,10 +150,11 @@ def read_page(
     for line in lines:
         keep_time()
         text = _stated_for(line, stated, used)
+        figures = _figures(line.text)
         if not text or not _is_alike(text, line.text):
             not_shown.append(text)
             # Where the file states other numbers, two models that agree do not settle it.
-            is_contradicted = bool(text) and _figures(text) != _figures(line.text)
+            is_contradicted = bool(text) and _figures(text) != figures
             second = None if has_arabic or is_contradicted else line.second_text
             # A "no" where the page shows "go" has no word that is long enough to be counted below.
             short += not _words(text) and _plain(text) not in _plain(line.text)
@@ -168,8 +169,11 @@ def read_page(
             shown = _words(line.text)
             not_shown += [w for w in _words(text) if not any(_is_same_word(w, s) for s in shown)]
             other = None if has_arabic else line.second_text
-            is_doubted = other is not None and _figures(other) != _figures(line.text)
-            sources.append((line.text, "ocr_inset", other if is_doubted else text))
+            second = text
+            if other is not None and _figures(other) != figures:
+                # If both contradict the page, each may do so at another number of the line.
+                second = other if _figures(text) == figures else None
+            sources.append((line.text, "ocr_inset", second))
     not_shown += [item["text"] for i, item in enumerate(stated) if i not in used]
     hidden = short + _hidden_words(not_shown, " ".join(line.text for line in lines))
 

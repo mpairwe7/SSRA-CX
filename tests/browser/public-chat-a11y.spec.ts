@@ -1085,7 +1085,9 @@ test("a reading can be cancelled, and closing the dialog stops it too", async ({
     await stop();
     expect((await failed).url()).toContain("/api/documents/check");
     if (!(await section.isVisible())) await page.locator("[data-inspect-att]").click();
-    await expect(section.getByRole("status")).toHaveText("You stopped the reading, so there is no result.");
+    await expect(section.getByRole("status")).toHaveText(
+      "You stopped the reading, so there is no result. The service may have read it.",
+    );
     await expect(readButton).toBeVisible();
   }
   await readButton.click();

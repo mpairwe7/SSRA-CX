@@ -1907,7 +1907,8 @@ function renderPwaShellHtml(locale, nonce) {
             probably: "Probably:",
             doNotPay: "Do not pay into an account because a paper names it. Ask in the chat how to check the official payment channels of SSRA.",
             notSent: "The file was not sent to the SSRA Assist service. It was not read and not checked for malware.",
-            sentNoResult: "Sending the file to the SSRA Assist service was started, but no result came back. The service may have read it.",
+            sentNoResult: "Sending the file to the SSRA Assist service was started, but no result came back.",
+            maybeRead: "The service may have read it.",
             attachNote: "Attached files stay on this device. One is sent to the SSRA Assist service only if you open it here and press “Read this document”. Do not attach confidential taxpayer records in public chat.",
             noFigures: "SSRA Assist does not compare tax figures in a document and does not calculate tax from them (OQ-017).",
             legibility: {
@@ -2041,7 +2042,8 @@ function renderPwaShellHtml(locale, nonce) {
             probably: "Yimkin:",
             doNotPay: "Ma dafa fi hisab ashan waraga bes katibu. As’al fi wanasa keif tashuf mahal rasmi ta dafa le SSRA.",
             notSent: "Malaf de ma rasil le khidma ta SSRA Assist. Ma gara wa ma fatish virus.",
-            sentNoResult: "Bada rasil malaf le khidma ta SSRA Assist, lakin natija ma ja. Yimkin khidma gara malaf.",
+            sentNoResult: "Bada rasil malaf le khidma ta SSRA Assist, lakin natija ma ja.",
+            maybeRead: "Yimkin khidma gara malaf.",
             attachNote: "Malafat al-inta khutu bi kun fi jihaz de bes. Malaf bi rasil le khidma ta SSRA Assist bes kan inta aftah hina wa dus “Agra waraga de”. Ma khutu sijillat sirri ta dariba fi wanasa al-amm.",
             noFigures: "SSRA Assist ma bi garin nimar ta dariba fi waraga, wa ma bi ahsib dariba minnu (OQ-017).",
             legibility: {
@@ -2175,7 +2177,8 @@ function renderPwaShellHtml(locale, nonce) {
             probably: "على الأرجح:",
             doNotPay: "لا تدفع إلى حساب لمجرد أن ورقة تذكره. اسأل في المحادثة كيف تتحقق من قنوات الدفع الرسمية لهيئة الإيرادات (SSRA).",
             notSent: "لم يُرسَل الملف إلى خدمة SSRA Assist، ولم يُقرأ ولم يُفحص بحثاً عن البرامج الضارة.",
-            sentNoResult: "بدأ إرسال الملف إلى خدمة SSRA Assist، لكن لم تصل أي نتيجة. وربما قرأت الخدمة الملف.",
+            sentNoResult: "بدأ إرسال الملف إلى خدمة SSRA Assist، لكن لم تصل أي نتيجة.",
+            maybeRead: "وربما قرأت الخدمة الملف.",
             attachNote: "تبقى الملفات المرفقة على هذا الجهاز. ولا يُرسَل ملف إلى خدمة SSRA Assist إلا إذا فتحته هنا وضغطت على «اقرأ هذا المستند». لا ترفق سجلات ضريبية سرية في المحادثة العامة.",
             noFigures: "لا يقارن SSRA Assist الأرقام الضريبية في المستند ولا يحسب الضريبة منها (OQ-017).",
             legibility: {
@@ -7627,7 +7630,11 @@ function renderPwaShellHtml(locale, nonce) {
         let status = "";
         if (read.stop) status = read.isSending ? t.reading : t.preparing;
         else if (read.reading) status = t.done;
-        else if (read.problem) status = problemText(read, t);
+        else if (read.problem) {
+          status = problemText(read, t);
+          // Without an answer of the service nobody here knows how far it came.
+          if (read.wasSent && ["stopped", "offline", "other"].includes(read.problem)) status += " " + t.maybeRead;
+        }
         else if (!canRead) status = t.problems.unsupported_kind;
         docReadStatusEl.textContent = status;
         if (read.reading) showReading(read, t);
@@ -7719,7 +7726,7 @@ function renderPwaShellHtml(locale, nonce) {
       function readingReceiptLines(att) {
         const t = docReadTexts();
         const read = att.read || {};
-        if (!read.reading) return [read.wasSent ? t.sentNoResult : t.notSent];
+        if (!read.reading) return [read.wasSent ? t.sentNoResult + " " + t.maybeRead : t.notSent];
         return [
           t.done + " " + t.notKept,
           "Reading ID        : " + read.reading.reading_id,

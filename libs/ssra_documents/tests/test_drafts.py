@@ -55,8 +55,10 @@ def test_the_mark_of_a_table_row_stands_inside_its_last_cell() -> None:
 
 def test_a_lost_word_is_doubted_like_a_wrong_number() -> None:
     lost = {"text": "Do pay this account", "second_text": "Do not pay this account"}
+    other = {"text": "Account payer", "second_text": "Account payee", "source": "vector_glyph"}
     same = {"text": "The Taxation Act", "second_text": "The Taxatlon Act."}
-    for line, doubts in ((lost, [Doubt.SECOND_READING_DIFFERS]), (same, [])):
+    differs = [Doubt.SECOND_READING_DIFFERS]
+    for line, doubts in ((lost, differs), (other, differs), (same, [])):
         assert make_draft([reading(line)], title="Act").passages[0].doubts == doubts
 
 

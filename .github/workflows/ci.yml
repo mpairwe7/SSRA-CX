@@ -204,9 +204,10 @@ jobs:
 
       - name: Run the tests of the reader with the real models
         run: |
-          SSRA_DOCUMENT_MODELS_DIR="${RUNNER_TEMP}/models" uv run --no-project --python 3.14 \
+          SSRA_DOCUMENT_MODELS_DIR="${RUNNER_TEMP}/models" PYTHONPATH=libs/ssra_documents/src \
+            uv run --no-project --python 3.14 \
             --with-requirements services/document-reader/requirements.txt \
-            --with ./libs/ssra_documents --with pytest==9.2.0 \
+            --with pydantic==2.14.4 --with pytest==9.2.0 \
             pytest services/document-reader/tests -q -p no:cacheprovider
 
       - name: Start reader, gateway and core API with the production files and check them

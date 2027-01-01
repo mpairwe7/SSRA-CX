@@ -114,9 +114,9 @@ tasks:
     cmds:
       # With SSRA_DOCUMENT_MODELS_DIR set, the tests with the real models run too.
       - >-
-        uv run --no-project --python 3.14
+        PYTHONPATH=libs/ssra_documents/src uv run --no-project --python 3.14
         --with-requirements services/document-reader/requirements.txt
-        --with ./libs/ssra_documents --with pytest==9.2.0
+        --with pydantic==2.14.4 --with pytest==9.2.0
         pytest services/document-reader/tests -q -p no:cacheprovider
 
   test:browser:

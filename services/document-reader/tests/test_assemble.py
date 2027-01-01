@@ -94,6 +94,7 @@ def test_other_numbers_in_the_file_leave_the_page_without_a_second_reading() -> 
         ("18% of 20", "18%", 0, None),
         ("18% of 20", "5%", 1, None),
         ("Do pay SSP 100 now", "Do not pay SSP 100 now", 1, "other model"),
+        ("Beer rate 18%, wine rate 20%", "Beer rate 18%, wine rate 50%", 0, None),
     ],
 )
 def test_the_file_never_confirms_a_number_that_the_second_model_saw_differently(

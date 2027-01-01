@@ -44,7 +44,7 @@
 
 ### 1.6 Model Card 6: Document Reader (five ONNX models of PaddleOCR) — off by default
 
-- **Role:** Finds the lines of a page, turns the page upright and reads Latin and Arabic print ([ADR-058](../adr/0058-documents-read-on-our-own-computers.md)). Two models read each line with a number in Latin print. A line in Arabic print has one reading, and a number in it is always doubted.
+- **Role:** Finds the lines of a page, turns the page upright and reads Latin and Arabic print ([ADR-058](../adr/0058-documents-read-on-our-own-computers.md)). A second model reads each line of Latin print in which the first one found a digit. A line in Arabic print has one reading, and a number that was read from its picture is always doubted.
 - **Models:** `PP-OCRv6_small_det`, `PP-LCNet_x1_0_doc_ori`, `PP-OCRv6_small_rec`, `arabic_PP-OCRv5_mobile_rec` and `en_PP-OCRv5_mobile_rec`, 52 MB together, Apache-2.0, made by Baidu. Revisions, sizes and SHA-256 are in `libs/ssra_documents/src/ssra_documents/models.lock.json`.
 - **Hosting:** `services/document-reader` on our own computers, on the processor, without a way out of its network. The image has no weights. Production needs SSRA's approval (OQ-012, OQ-017, OQ-018).
 - **Use:** To help a person see what a paper says. Not for a decision, a proof or a tax figure. No value is ever `auto_use`.

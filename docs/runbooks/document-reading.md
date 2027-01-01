@@ -205,7 +205,8 @@ Only for documents that SSRA has published. The result is a draft. No part of th
 # which pages are pictures?
 python3 -c 'import json; [print(f["filename"], f["pages_to_read"]) for f in json.load(open("knowledge/corpus/pdfs/pdf-manifest.json"))["files"] if f["pages_to_read"]]'
 
-uv run --no-project --with-requirements services/document-reader/requirements.txt --with ./libs/ssra_documents \
+PYTHONPATH=libs/ssra_documents/src uv run --no-project --with pydantic==2.14.4 \
+  --with-requirements services/document-reader/requirements.txt \
   python services/document-reader/read_file.py knowledge/corpus/pdfs/Financial_Act_2024_2025_464925c180.pdf \
   --models /srv/ssra/document-models --pages 39-41 --out act.json
 uv run python tools/draft_from_readings.py act.json --title "Financial Act 2024/2025" --out act

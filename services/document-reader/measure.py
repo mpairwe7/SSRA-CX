@@ -1,8 +1,8 @@
 """Measures how well the reader reads SSRA's own pages, and which mistakes nobody would notice.
 
-    uv run --no-project --with-requirements services/document-reader/requirements.txt \\
-        --with ./libs/ssra_documents python services/document-reader/measure.py \\
-        --models <folder> --part 0/4 --out part0.json
+    PYTHONPATH=libs/ssra_documents/src uv run --no-project --with pydantic==2.14.4 \\
+        --with-requirements services/document-reader/requirements.txt \\
+        python services/document-reader/measure.py --models <folder> --part 0/4 --out part0.json
     ... --merge part0.json part1.json part2.json part3.json --out evals/results/...
 
 Pages whose text the PDF states are turned into pictures, clean and as a poor phone photo, and read
@@ -228,14 +228,10 @@ def _stands_at(value: str, stated: str) -> list[int]:
     A space can stand inside a number. A tab in `stated` is the gap between two columns.
     """
     plain = _plain_value(value)
-    letters = "".join(
-        # Two digits with a tab between them stand in two columns.
-        re.escape(c) + (r"[ ]*" if c.isdigit() and after[:1].isdigit() else r"\s*")
-        for c, after in zip(plain, [*plain[1:], ""], strict=True)
-    ).removesuffix(r"\s*")
+    letters = " *".join(map(re.escape, plain))
     before = r"(?<!\d)(?<!\d[.,/])(?<!\d[.,/] )" if value[0].isdigit() else ""
     if plain[0] != "-":
-        before += "(?<!-)"  # An amount without its minus is another amount.
+        before += "(?<!-)(?<!- )"  # An amount without its minus is another amount.
     after = rf"(?! ?[.,/]?\d|{_GOES_ON})" if value[-1].isdigit() else ""
     text = western_digits(stated).translate(_DASHES).casefold()
     return [found.start() for found in re.finditer(before + letters + after, text)]

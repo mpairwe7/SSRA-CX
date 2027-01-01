@@ -1,7 +1,7 @@
 """The reader has its own packages, which the workspace does not install.
 
-uv run --no-project --with-requirements services/document-reader/requirements.txt \
-    --with ./libs/ssra_documents --with pytest==9.2.0 pytest services/document-reader/tests
+PYTHONPATH=libs/ssra_documents/src uv run --no-project --with pydantic==2.14.4 \
+    --with-requirements services/document-reader/requirements.txt --with pytest==9.2.0 pytest services/document-reader/tests
 """
 
 from __future__ import annotations
