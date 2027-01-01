@@ -6,7 +6,7 @@
 
 ## 1. Actively Exploited Vulnerability / Severe Incident Timeline (24h / 72h)
 1. **T+0 (Detection):** Alert fires from SIEM/OTel/WORM ledger integrity check, CSP `report-to`, or external disclosure (`/.well-known/security.txt` → `security@ssra.gov.ss`).
-2. **T+1h (Containment):** Activate kill switch via `POST /v1/admin/kill-switches` (verified staff session required), revoke affected tokens (`jti`/`sid`/`sub`), and rotate OpenBao Transit/KV secrets.
+2. **T+1h (Containment):** Stop the affected tool, channel or model with `task switches` ([runbook](./README.md#2-emergency-kill-switches-model-tool-channel)), revoke affected tokens (`jti`/`sid`/`sub`), and rotate OpenBao Transit/KV secrets.
 3. **T+24h (Early Warning):** Submit early warning to national CSIRT / ENISA Single Reporting Platform (benchmark) noting whether exploitation is suspected or cross-border impact exists.
 4. **T+72h (Detailed Notification):** Deliver severity assessment, affected component versions (from `infra/observability/cyclonedx-sbom.json`), root cause, and mitigation/patch digest.
 5. **T+14d (Final Report):** Publish verified fix digest (Cosign-signed), updated `docs/security/threat-model.md`, and regression test preventing recurrence.

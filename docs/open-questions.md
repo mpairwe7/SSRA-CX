@@ -162,6 +162,7 @@
   1. What is SSRA's verified Meta WhatsApp Business Account (WABA) phone number and BSP/direct integration status?
   2. What are the registered SMS Sender IDs, USSD short codes, and toll-free IVR numbers across MNOs?
   3. What SMS segment budget should each language have? As of 2026-10-24 (AUD-041), the voice SMS follow-up keeps a 160-character budget: one GSM-7 segment for English, but up to three UCS-2 segments for Arabic. The follow-up reports its real encoding and segment count.
+  4. Does each provider sign the time of a message together with its text? As of 2027-01-01, the channel gateway accepts a signed message only if it was sent within the last 5 minutes, and the signature has to cover `X-Hub-Timestamp`. For a provider that signs the text alone, the connector has to check that signature and take the time from the signed text.
 
 ### OQ-008 — Language Priorities, Termbase Ownership & Review Capacity
 - **Blocks:** Phase 1

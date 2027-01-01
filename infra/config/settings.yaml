@@ -40,6 +40,7 @@ groups:
       OPENBAO_TOKEN: {kind: secret, file: SSRA_OPENBAO_TOKEN_FILE, production: required, what: "Token for the OpenBao server. OpenBao issues it."}
       SSRA_VALKEY_PASSWORD: {kind: secret, file: SSRA_VALKEY_PASSWORD_FILE, production: required, generate: true, what: "Password for Valkey. The same password must be in the access list."}
       SSRA_VALKEY_ACL_FILE: {production: required, what: "Access list of Valkey."}
+      SSRA_VALKEY_OPERATOR_PASSWORD_FILE: {production: required, what: "File with the password of the operator who may stop a tool, a channel or a model (`docs/runbooks/README.md`, section 2). The operator makes it. OpenBao and the services do not have it."}
       SSRA_AUDIT_HMAC_KEY: {kind: secret, generate: true, what: "Signs the digests of turns in the log."}
       SSRA_VOICE_CARRYOVER_HMAC_KEY: {kind: secret, generate: true, what: "Signs the link that continues a call as text. Without it that link is off."}
       OPENBAO_ADDR: {kind: url, production: "https://openbao:8200", what: "Address of the OpenBao server."}
@@ -56,8 +57,10 @@ groups:
       SSRA_LLM_UPSTREAM_TIMEOUT_SECONDS: {kind: number, what: "How long the gateway waits for the model."}
       SSRA_LLM_MAX_TOKENS: {kind: integer, local: "256", what: "Longest model answer that the runtime asks for."}
       SSRA_LLM_MAX_TOKENS_CAP: {kind: integer, what: "Longest model answer that the gateway allows."}
-      SSRA_LLM_INPUT_COST_PER_1K_USD: {kind: number, what: "Price of 1,000 tokens read. At 0, the spending limit never stops anything."}
-      SSRA_LLM_OUTPUT_COST_PER_1K_USD: {kind: number, what: "Price of 1,000 tokens written."}
+      SSRA_LLM_INPUT_COST_PER_1K_USD: {kind: number, what: "Price of 1,000 tokens read. Write 0 if the model costs nothing per token. In production the gateway calls no model while it is missing."}
+      SSRA_LLM_OUTPUT_COST_PER_1K_USD: {kind: number, what: "Price of 1,000 tokens written, with the same rules."}
+      SSRA_GATEWAY_DAILY_USD_CAP: {kind: number, what: "The most that all model calls of a day may cost together, 150 USD if it is empty."}
+      SSRA_LLM_DAILY_TOKENS_PER_CONVERSATION: {kind: integer, what: "The most tokens that one conversation may use in a day, 100,000 if it is empty."}
       SSRA_LLM_UNVERIFIED_LOCALES: {local: "", what: "Languages in which model answers are kept although nothing can check them, such as `din,bfa`."}
       LLM_TRUST_REMOTE_CODE: {kind: switch, danger: "true", what: "Would run code that comes with a model. Production refuses it."}
       SSRA_GATEWAY_ROUTES_FILE: {what: "List of routes of the gateway."}
@@ -159,8 +162,7 @@ groups:
       SSRA_POSTGRES_IMAGE: {local: "bsms-postgres:18-pgaudit", what: "Database image of the GPU stack."}
       SSRA_MEMORY_VECTOR_BACKEND: {local: qdrant, what: "Store for vectors."}
       SSRA_QDRANT_URL: {kind: url, local: "http://ssra-qdrant:6333", what: "Address of Qdrant."}
-      SSRA_REDIS_URL: {local: "redis://ssra-valkey:6379/0", what: "Address of Valkey in the GPU stack."}
-      SSRA_VALKEY_URL: {what: "Address of Valkey. It lets several processes see that a confirmation or a token was used. Production does not start without it. The production stack sets it."}
+      SSRA_VALKEY_URL: {what: "Address of Valkey. It lets several processes see that a confirmation or a token was used, what an operator has stopped, and how much was spent. Every Compose stack sets it. Production does not start without it."}
       SSRA_AUDIT_LOG_PATH: {production: /var/lib/ssra-audit/audit.jsonl, what: "File of the audit log. Without it the log is lost at a restart, and production does not start. In the Compose stacks it has to lie in `/var/lib/ssra-audit`, because only that folder is kept."}
       WAL_ARCHIVE_S3_BUCKET: {decision: OQ-003, what: "Has no effect yet. It is meant for copies of the database log outside this computer. Today the log stays on two volumes of the same computer."}
 

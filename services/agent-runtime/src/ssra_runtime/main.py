@@ -9,16 +9,15 @@ import logging
 import os
 import re
 import secrets
-import socket
 import threading
 import time
 from collections.abc import Awaitable, Callable, Mapping
+from contextlib import closing
 from datetime import date
 from pathlib import Path
 from typing import Any, Literal
-from urllib.parse import urlparse
 
-from fastapi import FastAPI, Header, Request, Response
+from fastapi import Depends, FastAPI, Header, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import ConfigDict, Field, model_validator
@@ -217,19 +216,15 @@ def _public_voice_health(engine: object | None) -> dict[str, Any]:
     return {key: health[key] for key in _PUBLIC_VOICE_HEALTH_KEYS}
 
 
-def probe_valkey_redis(redis_url: str) -> str:
-    """Probe Valkey/Redis TCP RESP `PING` health without external redis client dependencies."""
-    if not redis_url:
-        return "in_memory_fallback"
-    parsed = urlparse(redis_url)
-    host = parsed.hostname or "127.0.0.1"
-    port = parsed.port or 6379
+def _valkey_status() -> str:
     try:
-        with socket.create_connection((host, port), timeout=2.0) as sock:
-            sock.sendall(b"*1\r\n$4\r\nPING\r\n")
-            return "healthy" if b"+PONG" in sock.recv(32) else "unreachable"
-    except OSError:
+        store = ValkeySecurityReplayStore.from_env()
+    except SSRAError:
         return "unreachable"
+    if store is None:
+        return "in_memory_fallback"
+    with closing(store):
+        return "healthy" if store.is_answering() else "unreachable"
 
 
 def _collect_runtime_stack_status(active_runtime: SSRAConversationRuntime) -> dict[str, object]:
@@ -260,7 +255,7 @@ def _collect_runtime_stack_status(active_runtime: SSRAConversationRuntime) -> di
         "gpu_devices": gpu_devs,
         "qdrant_status": qdrant_status,
         "qdrant_episodic_points": qdrant_points or 0,
-        "valkey_status": probe_valkey_redis(os.environ.get("SSRA_REDIS_URL", "")),
+        "valkey_status": _valkey_status(),
         "sovereign_readiness_errors": evaluate_sovereign_and_production_readiness(
             service="agent-runtime"
         ),
@@ -914,7 +909,15 @@ def create_runtime_app(
             },
         }
 
-    @app.post("/v1/voice/tts")
+    def _refuse_if_voice_is_stopped() -> None:
+        if active_runtime.gateway.stop_switches.current().stops_channel(ChannelName.VOICE.value):
+            raise SSRAError(
+                McpErrorCode.UPSTREAM_UNAVAILABLE, "The voice channel is stopped", status_code=503
+            )
+
+    voice_guard = [Depends(_refuse_if_voice_is_stopped)]
+
+    @app.post("/v1/voice/tts", dependencies=voice_guard)
     def voice_tts(body: VoiceTtsRequest) -> dict[str, Any]:
         """Synthesize speech preferring fixed-phrase cache + local sovereign Tier-1/Tier-2 TTS first, falling back to Cloudflare Workers AI."""
         cleaned = clean_text_for_speech(body.text, locale=body.locale)[
@@ -943,7 +946,7 @@ def create_runtime_app(
             "engine": describe_speech_engine(res.backend, "tts"),
         }
 
-    @app.post("/v1/voice/asr")
+    @app.post("/v1/voice/asr", dependencies=voice_guard)
     def voice_asr(body: VoiceAsrRequest) -> dict[str, Any]:
         """Transcribe speech preferring local sovereign ASR first, falling back to Cloudflare Workers AI."""
         try:
@@ -974,7 +977,7 @@ def create_runtime_app(
         result["engine"] = describe_speech_engine(str(result.get("backend") or ""), "stt")
         return result
 
-    @app.post("/v1/voice/receptionist/turn")
+    @app.post("/v1/voice/receptionist/turn", dependencies=voice_guard)
     def voice_receptionist_turn(
         body: VoiceReceptionistTurnRequest,
         x_voice_session_token: str | None = Header(default=None, alias="X-Voice-Session-Token"),

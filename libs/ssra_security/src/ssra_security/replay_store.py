@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import math
 import os
 import socket
@@ -16,8 +17,11 @@ from ssra_core import McpErrorCode, SSRAError, utc_now
 
 from ssra_security.readiness import is_allowed_sovereign_host, read_secret_file
 
+_log = logging.getLogger("ssra.valkey")
+
 DEFAULT_MAX_IN_MEMORY_ENTRIES = 4096
 _MAX_RESP_LINE_BYTES = 65536
+_MAX_RESP_ARRAY_ITEMS = 4096
 
 _MONOTONIC_ADVANCE_LUA = """
 local nxt = tonumber(ARGV[1])
@@ -33,6 +37,15 @@ if prev then
 end
 redis.call('SET', KEYS[1], tostring(nxt))
 return nxt
+""".strip()
+
+_ADD_UNTIL_QUIET_LUA = """
+if ARGV[1] == '0' then
+  return tonumber(redis.call('GET', KEYS[1]) or '0')
+end
+local sum = redis.call('INCRBY', KEYS[1], ARGV[1])
+redis.call('EXPIRE', KEYS[1], ARGV[2])
+return sum
 """.strip()
 
 
@@ -77,6 +90,27 @@ class SecurityReplayStore(Protocol):
     def advance_monotonic_counter(self, namespace: str, key: str, new_value: int) -> int: ...
 
 
+class SharedState(SecurityReplayStore, Protocol):
+    """Counters and switches that all processes of the stack see.
+
+    A sum is forgotten when nothing was added to it for *quiet_seconds*.
+    Every method raises `SSRAError` (503) when the store does not answer. The caller decides what that
+    means: a budget or a stop switch must not read it as "nothing is used" or "nothing is stopped".
+    """
+
+    def add_until_quiet(self, namespace: str, key: str, amount: int, quiet_seconds: int) -> int:
+        """Add *amount* and return the sum. 0 only reads it."""
+        ...
+
+    def write_field(self, namespace: str, key: str, field: str, value: str | None) -> None:
+        """Keep *value* in this field of the record until it is replaced. None removes the field."""
+        ...
+
+    def read_fields(self, namespace: str, key: str) -> dict[str, str]:
+        """Return the whole record as it is at one moment."""
+        ...
+
+
 class InMemorySecurityReplayStore:
     """Bounded, lock-guarded in-process reference store failing closed at capacity."""
 
@@ -86,6 +120,8 @@ class InMemorySecurityReplayStore:
         self._consumed: dict[str, datetime] = {}
         self._ephemeral: dict[str, tuple[str, datetime]] = {}
         self._counters: dict[str, int] = {}
+        self._sums: dict[str, tuple[int, datetime]] = {}
+        self._records: dict[str, dict[str, str]] = {}
 
     @staticmethod
     def _scoped(namespace: str, key: str) -> str:
@@ -96,6 +132,8 @@ class InMemorySecurityReplayStore:
             del self._consumed[k]
         for k in [k for k, (_, exp) in self._ephemeral.items() if current > exp]:
             del self._ephemeral[k]
+        for k in [k for k, (_, end) in self._sums.items() if current > end]:
+            del self._sums[k]
 
     def consume_single_use(
         self,
@@ -199,6 +237,40 @@ class InMemorySecurityReplayStore:
             self._counters[full_key] = new_value
             return new_value
 
+    def add_until_quiet(self, namespace: str, key: str, amount: int, quiet_seconds: int) -> int:
+        current = utc_now()
+        full_key = self._scoped(namespace, key)
+        with self._lock:
+            self._purge_expired_locked(current)
+            before = self._sums.get(full_key)
+            if before is None:
+                if amount == 0:
+                    return 0
+                if len(self._sums) >= self._max_entries:
+                    raise SSRAError(
+                        McpErrorCode.RATE_LIMITED,
+                        f"Shared state capacity ({self._max_entries}) saturated",
+                        status_code=429,
+                    )
+                before = (0, current)
+            if amount == 0:
+                return before[0]
+            total = before[0] + amount
+            self._sums[full_key] = (total, current + timedelta(seconds=max(1, quiet_seconds)))
+            return total
+
+    def write_field(self, namespace: str, key: str, field: str, value: str | None) -> None:
+        with self._lock:
+            record = self._records.setdefault(self._scoped(namespace, key), {})
+            if value is None:
+                record.pop(field, None)
+            else:
+                record[field] = value
+
+    def read_fields(self, namespace: str, key: str) -> dict[str, str]:
+        with self._lock:
+            return dict(self._records.get(self._scoped(namespace, key), {}))
+
 
 def _encode_resp_command(*args: str) -> bytes:
     parts = [f"*{len(args)}\r\n".encode("ascii")]
@@ -224,7 +296,14 @@ def _read_resp_line(sock: socket.socket, buf: bytearray) -> bytes:
         buf.extend(chunk)
 
 
-def _read_resp_reply(sock: socket.socket, buf: bytearray) -> str | int | None:
+type _RespReply = str | int | list[_RespReply] | None
+
+
+class _CommandRefusedError(RuntimeError):
+    """Valkey answered with an error. `args[0]` is its code, such as NOPERM for a missing right."""
+
+
+def _read_resp_reply(sock: socket.socket, buf: bytearray) -> _RespReply:
     line = _read_resp_line(sock, buf)
     if not line:
         raise ValueError("Empty RESP reply")
@@ -235,7 +314,7 @@ def _read_resp_reply(sock: socket.socket, buf: bytearray) -> str | int | None:
     if prefix == b":":
         return int(body)
     if prefix == b"-":
-        raise RuntimeError(f"Valkey error: {body.decode('utf-8', errors='replace')}")
+        raise _CommandRefusedError(body.decode("utf-8", errors="replace").split(" ", 1)[0])
     if prefix == b"$":
         length = int(body)
         if length == -1:
@@ -253,6 +332,11 @@ def _read_resp_reply(sock: socket.socket, buf: bytearray) -> str | int | None:
         data = bytes(buf[:length])
         del buf[:needed]
         return data.decode("utf-8")
+    if prefix == b"*":
+        count = int(body)
+        if not 0 <= count <= _MAX_RESP_ARRAY_ITEMS:
+            raise ValueError(f"Invalid RESP array length: {count}")
+        return [_read_resp_reply(sock, buf) for _ in range(count)]
     raise ValueError(f"Unsupported RESP reply prefix: {prefix!r}")
 
 
@@ -311,7 +395,9 @@ class ValkeySecurityReplayStore:
         self._buf = bytearray()
 
     @classmethod
-    def from_env(cls, env: Mapping[str, str] | None = None) -> ValkeySecurityReplayStore | None:
+    def from_env(
+        cls, env: Mapping[str, str] | None = None, *, key_prefix: str = "ssra:sec:"
+    ) -> ValkeySecurityReplayStore | None:
         src = os.environ if env is None else env
         url = (src.get("SSRA_VALKEY_URL") or "").strip()
         if not url:
@@ -324,6 +410,7 @@ class ValkeySecurityReplayStore:
             ca_file=src.get("SSRA_VALKEY_CA_FILE"),
             cert_file=src.get("SSRA_VALKEY_CLIENT_CERT_FILE"),
             key_file=src.get("SSRA_VALKEY_CLIENT_KEY_FILE"),
+            key_prefix=key_prefix,
         )
 
     def _current_password(self) -> str | None:
@@ -374,7 +461,7 @@ class ValkeySecurityReplayStore:
                 pass
             raise
 
-    def _execute(self, *command: str, retryable: bool = False) -> str | int | None:
+    def _execute(self, *command: str, retryable: bool = False) -> _RespReply:
         payload = _encode_resp_command(*command)
         max_attempts = 2 if retryable else 1
         with self._io_lock:
@@ -387,6 +474,9 @@ class ValkeySecurityReplayStore:
                     return _read_resp_reply(sock, self._buf)
                 except (OSError, RuntimeError, ValueError, ssl.SSLError) as exc:
                     self._close_locked()
+                    if isinstance(exc, _CommandRefusedError):
+                        # Not an outage. Waiting does not help, and somebody has to repair it.
+                        _log.error("valkey_refused_command command=%s code=%s", command[0], exc)
                     if retryable and reused and attempt == 0 and isinstance(exc, OSError):
                         continue
                     raise SSRAError(
@@ -399,6 +489,13 @@ class ValkeySecurityReplayStore:
             "Valkey security replay store unavailable",
             status_code=503,
         )
+
+    def is_answering(self) -> bool:
+        """Ask with the certificate and the password of this service, as every other command does."""
+        try:
+            return self._execute("PING", retryable=True) == "PONG"
+        except SSRAError:
+            return False
 
     def consume_single_use(
         self,
@@ -472,6 +569,37 @@ class ValkeySecurityReplayStore:
                 status_code=403,
             )
         return reply
+
+    def _counted(self, script: str, namespace: str, key: str, *arguments: str) -> int:
+        reply = self._execute("EVAL", script, "1", self._full_key(namespace, key), *arguments)
+        if not isinstance(reply, int):
+            raise SSRAError(
+                McpErrorCode.UPSTREAM_UNAVAILABLE,
+                "Valkey answered a counter with something else than a number",
+                status_code=503,
+            )
+        return reply
+
+    def add_until_quiet(self, namespace: str, key: str, amount: int, quiet_seconds: int) -> int:
+        quiet = str(max(1, quiet_seconds))
+        return self._counted(_ADD_UNTIL_QUIET_LUA, namespace, key, str(amount), quiet)
+
+    def write_field(self, namespace: str, key: str, field: str, value: str | None) -> None:
+        full_key = self._full_key(namespace, key)
+        if value is None:
+            self._execute("HDEL", full_key, field, retryable=True)
+        else:
+            self._execute("HSET", full_key, field, value, retryable=True)
+
+    def read_fields(self, namespace: str, key: str) -> dict[str, str]:
+        reply = self._execute("HGETALL", self._full_key(namespace, key), retryable=True)
+        if not isinstance(reply, list) or len(reply) % 2:
+            raise SSRAError(
+                McpErrorCode.UPSTREAM_UNAVAILABLE,
+                "Valkey answered a record with something else than fields and values",
+                status_code=503,
+            )
+        return {str(reply[i]): str(reply[i + 1]) for i in range(0, len(reply), 2)}
 
 
 def ceil_ttl_seconds(expires_at: datetime, current: datetime) -> int:

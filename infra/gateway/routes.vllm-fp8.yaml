@@ -15,8 +15,8 @@ spec:
       enabledInCluster: true
   spendLimits:
     dailyUsdCap: 150.00
-    perConversationMaxTokens: 2048
-    perConversationMaxToolCalls: 16
+    perConversationDailyTokens: 100000
+    perTurnMaxToolCalls: 16
   policyEngine:
     type: opa
     policyPath: "../../ai/policies/policy_gate.rego"

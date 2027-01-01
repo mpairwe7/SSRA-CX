@@ -1059,7 +1059,7 @@ def test_runtime_nodes_subgraphs_gateway_and_channels_remaining_branches() -> No
     # Channel gateway branches
     assert compute_sms_segments("")["segments"] == 0
     assert compute_sms_segments("A" * 320)["segments"] == 3
-    assert verify_webhook_hmac(b"{}", None, "sec") is False
+    assert verify_webhook_hmac(b"{}", None, "sec", timestamp_header=None) is False
     cg_client = AsgiTestClient(create_channel_gateway_app(webhook_secret="sec"))
     assert cg_client.get("/healthz").status_code == 200
     assert (

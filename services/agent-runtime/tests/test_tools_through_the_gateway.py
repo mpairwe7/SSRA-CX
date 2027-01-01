@@ -13,10 +13,13 @@ import httpx
 import pytest
 from identity_issuer import ISSUER, SyntheticIssuer, write_jwks
 from ssra_core import AuthLevel, McpErrorCode, SSRAError
+from ssra_mcp.server_base import StatelessMcpServer
 from ssra_runtime import SSRAConversationRuntime
 from ssra_runtime.gateway_server import create_agentgateway_app
 from ssra_runtime.main import create_runtime_app
+from ssra_runtime.schemas import TurnBudget
 from ssra_runtime.tools import GovernedMcpGatewayClient, acting_with
+from ssra_runtime.tools.gateway_link import TIME_LEFT_HEADER
 from ssra_security import AuditEvent, HashChainedAuditLedger, TokenExchangeService
 from ssra_testing import AsgiTestClient
 
@@ -294,3 +297,43 @@ def test_a_confirmation_counts_only_in_the_conversation_of_the_identity_token(
             confirm("thr_other")
         assert refused.value.status_code == 403
         assert confirm(THREAD).structured_content["record_id"]
+
+
+@pytest.mark.parametrize(("seconds", "attempts"), [(0.1, 3), (2.0, 1)])
+def test_behind_the_gateway_no_attempt_begins_after_the_time_of_the_turn(
+    seconds: float,
+    attempts: int,
+    tools: GovernedMcpGatewayClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """One second is left. The runtime and the gateway both try twice, and after the third failure the
+    circuit breaker of the gateway lets nothing through."""
+    now = 12.0
+    began: list[float] = []
+
+    def fail(*_: object, **__: object) -> dict[str, Any]:
+        nonlocal now
+        began.append(now)
+        now += seconds
+        raise SSRAError(McpErrorCode.UPSTREAM_UNAVAILABLE, "no answer", status_code=503)
+
+    monkeypatch.setattr(StatelessMcpServer, "handle_call_tool", fail)
+    monkeypatch.setattr(time, "monotonic", lambda: now)
+    with pytest.raises(SSRAError):
+        tools.invoke_tool(
+            server_name="knowledge",
+            tool_name="search_knowledge",
+            arguments={"query": "PAYE"},
+            budget=TurnBudget(deadline_monotonic=13.0),
+        )
+    assert len(began) == attempts
+
+
+@pytest.mark.parametrize("left", ["-1", "soon", "9" * 400])
+def test_a_time_that_makes_no_sense_is_refused(left: str, link: _ToGateway) -> None:
+    answer = link.gateway.post(
+        "/mcp",
+        json={"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {}},
+        headers={"Mcp-Method": "tools/call", "Mcp-Name": "knowledge", TIME_LEFT_HEADER: left},
+    )
+    assert answer.status_code == 422

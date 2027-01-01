@@ -19,7 +19,7 @@
 | Live regression | Run the three-layer live regression (public BFF and staff preview, Core API and runtime, 1,000-scenario benchmark) against a running GPU profile. See [Live Regression on the GPU Profile](./live-regression.md). |
 | `task down` | Stop local Docker Compose stack cleanly (`--remove-orphans`) |
 | `podman compose -f infra/compose/docker-compose.yml --profile observability up -d` | Start the SHA-pinned sovereign observability plane (`otel-collector`, `prometheus`, `alertmanager`, `loki`, `blackbox-exporter`) on `sovereign_internal_net`; set `OTEL_EXPORTER_OTLP_ENDPOINT=http://otel-collector:4318` (with `OTEL_INSTRUMENTATION_GENAI_CAPTURE_CONTENT=NO_CONTENT`) and `SSRA_METRICS_TOKEN` to scrape `/metrics` across `ssra-api`, `ssra-agent-runtime`, and `agentgateway`. |
-| `docker compose -f infra/compose/docker-compose.yml -f infra/compose/docker-compose.prod.yml --profile prod --profile observability up -d --wait` | Validate/start the intended production/DR stack; API and runtime remain unready by design until approved providers and durable state are implemented |
+| `docker compose -f infra/compose/docker-compose.yml -f infra/compose/docker-compose.prod.yml --profile prod up -d --wait` | Validate/start the intended production/DR stack; API and runtime remain unready by design until approved providers and durable state are implemented |
 | GitHub Actions `docker-publish` → `deploy-space` (on every push to `main`) | Build and sign the weightless `ssra-cx` production image, the separate `ssra-cx-rd` R&D image, and a Sunflower-free `ssra-cx-rd-weightless` rollback image. Each digest is signed independently, so an R&D signing failure does not prevent signatures for successful standard and rollback images. Deploy the `ssra-cx-rd` digest to the public Space, then wait for `RUNNING` and `GET /healthz` = 200 (ADR-032/034/035). Only `landwind22/SSRA-CX` publishes and deploys (ADR-045). It needs the Actions secrets `DOCKERHUB_USERNAME`, `DOCKERHUB_TOKEN` and `HF_TOKEN`, which can write to the Space. The R&D target runs the CPU GGUF in reference mode with `SSRA_LLM_COMPOSE_MODE=off`, so the model is served but does not word the answers ([ADR-047](../adr/0047-truthful-replies-and-a-readable-audit-log.md)); it carries an R&D disclosure, has process-local state, and must not receive real taxpayer or confidential data. No model-bearing registry cache is exported. To roll back Sunflower, find a successful main build's `ssra-cx-rd-weightless` digest in its build summary and manually dispatch with `space_image=weightless` and `weightless_digest=sha256:…`. CI verifies that existing signature and deploys the image without rebuilding; it retains the CPU speech model and ASR service. This leaves the public GGUF image in Docker Hub, and the next main-branch deployment restores it. To clean up the earlier leaked artifacts, use `revoke_gguf_artifacts=true`; this checks and removes only the recorded image/signature/cache tags and digests. Cleanup inputs default to `false`, and other branches cannot run cleanup. The original cleanup completed in run `49594316195`.
 | `hf upload landwind22/ssra-assist . . --type space --delete "*" --exclude ".env*" --exclude "*.pem" --exclude "*.key" --exclude ".git/*" --exclude ".venv/*" --exclude "node_modules/*"` | Manually publish the unified Space image to the connected Hugging Face Space. The default `Dockerfile` target remains weightless. For the public R&D demo only, select `--target space-rd`; that embeds the SHA-pinned GGUF and llama.cpp CPU runtime, sets `SSRA_RUNTIME_MODE=reference`, keeps `SSRA_LLM_COMPOSE_MODE=off` so that answers show the cited passages word for word ([ADR-047](../adr/0047-truthful-replies-and-a-readable-audit-log.md)), and displays the R&D warning. Do not use this target for production. The image embeds the separate primary speech-to-text server, `Sunbird/faster-whisper-51-african-languages`, on CPU at `127.0.0.1:8003`; the gated ASR repository still requires an accepted-terms `HF_TOKEN` build secret. |
 | GitHub Actions `hf-space-keepalive` (`.github/workflows/hf-space-keepalive.yml`, cron `17 */6 * * *` UTC + manual `workflow_dispatch`) | Keep the free-tier Hugging Face Space from sleeping: reads the Hub runtime stage, restarts a `SLEEPING` Space when the optional repository secret `HF_TOKEN` (fine-grained, write access to `landwind22/ssra-assist` only) is set, never restarts an owner-`PAUSED` Space, then polls the unauthenticated web liveness probe `GET /healthz` until HTTP `200` (fails the run after ~10 min). Override the target with repository variables `HF_SPACE_ID` / `HF_SPACE_URL`. GitHub disables scheduled workflows after 60 days without repository activity; re-enable from the Actions tab if that happens. |
@@ -42,11 +42,38 @@ Taskfile JavaScript gates first check the bounded Node 24 engine declared in `pa
 
 > **Staff console access gate (2026-10-21):** `apps/console` is a non-operational preview. Staff, admin, audit, kill-switch, feature-flag, and knowledge-release APIs return `403 NOT_AUTHORIZED` until OQ-014 is resolved and server-verified staff authorization is implemented. Do not use the preview or API to inspect taxpayer work or issue operational commands. Follow the SSRA-approved incident procedure and authenticated control-plane method for live interventions.
 
-1. **Model Kill Switch / Force Degradation Ladder:**
-   - No production HTTP or environment-variable kill switch is wired in this reference implementation. `SSRAConversationRuntime.set_kill_switches(...)` changes only that in-process runtime instance and is not a production control plane.
-   - During an incident, use the separately approved SSRA infrastructure procedure to isolate or stop affected services, and record the action in the authorized incident system. Do not rely on a local reference-mode control.
-2. **Upstream T3 Tools (`OQ-001`, `OQ-006`):** The documented environment-variable toggles are not wired as runtime controls. Do not use them to enable or disable tools; providers and controls remain subject to the relevant SSRA approvals.
-3. **Per-Channel Kill Switch:** No operational channel-control API is available in this reference build. Use the separately approved infrastructure incident procedure to isolate channel services.
+Since [ADR-055](../adr/0055-stop-switches-shared-limits-and-caller-watch.md), one command stops a tool, a channel or a model. Every process obeys within about 2 seconds, and nothing has to start again. The command needs the address of the stack's Valkey in `SSRA_VALKEY_URL`.
+
+In production only the operator's account can stop something, and the services can only read it. There, replace `task switches --` in the table by this line:
+
+```bash
+docker compose --env-file .env.production -f infra/compose/docker-compose.yml -f infra/compose/docker-compose.prod.yml --profile operator run --rm switches
+```
+
+| What is wrong | Command | What still works |
+|---|---|---|
+| A tool gives wrong data | `task switches -- off tool 'ledger.*' --by NAME --reason TEXT` | Everything else |
+| Somebody misuses writes | `task switches -- off tool writes --by NAME --reason TEXT` | Answers and own data |
+| The model invents things | `task switches -- level 4 --by NAME --reason TEXT` | Passages from the sources, word for word |
+| A channel is misused | `task switches -- off channel sms --by NAME --reason TEXT` | The other channels |
+| Nobody knows yet | `task switches -- level 5 --by NAME --reason TEXT` | One fixed text with the address of the e-Tax portal |
+
+- `task switches -- list` shows what is stopped, by whom, when and why.
+- `task switches -- off model '*' --by NAME --reason TEXT` stops every model. To stop a single one, give its exact name from `SSRA_LLM_MODEL` in place of `'*'`. Nobody checks that name, so look at a few answers afterwards.
+- To lift a stop, use for example `task switches -- on tool 'ledger.*'`. The full service comes back with `task switches -- level 1 --by NAME --reason TEXT`.
+- `Nobody knows whether this worked` means that Valkey gave no answer. The change may have arrived. Look with `list` as soon as Valkey answers again.
+- The log line `stop_switches_change_not_reported` means that a stop works but is not in the audit log yet. Repair the storage of the log. The entry is tried again every 2 seconds.
+- The log line `valkey_refused_command ... code=NOPERM` means that the access list of Valkey lacks a right. It is not an outage. Compare the list with `infra/openbao/openbao-agent.hcl`.
+- Each stop leaves the audit event `service.stops.changed`, with the reason.
+- **Valkey does not answer:** the services keep the last known stops for 60 seconds. After that, only public answers without a model work, until Valkey answers again.
+- **Valkey is new or has lost its data:** outside reference mode, also only public answers work. Stop again what has to stay stopped, then run `task switches -- confirm --by NAME`.
+- **The demo on Hugging Face** has no Valkey. To stop it, pause the Space.
+
+**Practise it every quarter** on a stack without taxpayer data: stop `ledger.*`, ask for a balance, see the refusal, lift the stop and read the audit event. `services/agent-runtime/tests/test_operator_stops.py` does the same in CI.
+
+### A caller was limited
+
+After 5 blocked messages, 10 refused look-ups or a mixture (a blocked message counts twice) without a quiet hour in between, an account gets no personal data. It opens again an hour after the last refusal (`caller_watch.py`). General questions still work. `SsraCallerLimited` tells the operator, and the audit event `conversation.caller.limited` names the conversation. If many accounts are limited at the same time, stop the channel or the tool.
 
 ---
 

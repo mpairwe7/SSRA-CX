@@ -40,6 +40,8 @@ Each line is one event, in JSON. `resource` names the conversation (`thread://..
 | Was a turn answered in safe mode or from the cache? | `conversation.turn.safe_mode_egress`, `conversation.turn.cache_hit_egress` | `reason` (safe mode), `citation_ids` (cache) |
 | Was a request refused? | `conversation.turn.refused`, or `identity.access.refused` for memory and records | `error_code`, `status_code`, `stage`, `reason_code` ([meaning of the identity codes](./reference-mode-readiness.md#proof-of-identity)) |
 | Was a conversation deleted, or a deletion refused? | `conversation.thread.forgotten`, `conversation.thread.forget_refused` | `replay_record_count`, `reason_code` |
+| Was something stopped or started again? | `service.stops.changed` | `stopped` (who, when and why), `service_level`, `is_known` |
+| Was a caller limited after repeated refusals? | `conversation.caller.limited` | `reason_code` (`blocked_message` or `refused_lookup`), `quiet_seconds` |
 | Did a tool write, and with what result? | `tool.write.intent`, then `tool.write.outcome` | `server`, `tool`, `tier`, `confirmation_ref`, `intent_event_id`, `status` (of the call), `result_status` (of the tool, for example `NOT_SAVED_NOT_FORWARDED`), `record_id` |
 
 - An intent without an outcome means that the result of the call is not recorded. Check the record with the owner of the tool.

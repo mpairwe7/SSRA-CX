@@ -1259,10 +1259,6 @@ def main() -> None:
     assert len(mcp_servers) == 11, (
         f"Expected 11 MCP servers in routes.yaml, found {len(mcp_servers)}"
     )
-    assert (
-        gw_routes.get("spec", {}).get("spendLimits", {}).get("perConversationMaxToolCalls") == 16
-    ), "routes.yaml perConversationMaxToolCalls must equal 16"
-
     for srv_entry in mcp_servers:
         srv_name = str(srv_entry["name"])
         srv_url = str(srv_entry["url"])

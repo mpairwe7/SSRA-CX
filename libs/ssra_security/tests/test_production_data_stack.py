@@ -15,6 +15,7 @@ from typing import Any
 
 import pytest
 import yaml
+from ssra_security.stop_switches import STOP_KEY_PREFIX
 
 ROOT = Path(__file__).resolve().parents[3]
 ENV = {"POSTGRES_PASSWORD": "x", "KEYCLOAK_ADMIN_PASSWORD": "x", "SSRA_PKI_DIR": "/pki"}
@@ -40,10 +41,16 @@ def stack() -> dict[str, Any]:
     return tool.resolved(ENV)
 
 
+def _synthetic(place: str) -> str:
+    """Return the value that the test puts in this place of OpenBao."""
+    return f"synthetic-{place}"
+
+
 @pytest.fixture(scope="module")
 def files() -> dict[str, Any]:
     """The files of the agent, by path."""
-    passwords = {"postgres": "pg", "valkey": "vk", "keycloak": "kc"}
+    places = ("postgres", "valkey", "valkey.operator_password_sha256", "keycloak")
+    passwords = {place: _synthetic(place) for place in places}
     text = tool.AGENT.read_text(encoding="utf-8")
     written = {f.path: f for f in tool.agent_files(text, tool.Authority(), passwords)}
     token = re.search(r'path = "(/run/ssra-secrets/openbao_token)"\s+mode = (\d+)', text)
@@ -159,12 +166,41 @@ def test_the_access_list_of_valkey_fits_the_replay_store(files: dict[str, Any]) 
     store = tool.STORE.read_text(encoding="utf-8")
     used = set(re.findall(r'_execute\(\s*"([A-Z]+)"', store))
     used |= set(re.findall(r"redis\.call\('([A-Z]+)'", store))
-    default, user = files["/run/ssra-secrets/valkey_acl"].text.strip().splitlines()
+    default, *users = files["/run/ssra-secrets/valkey_acl"].text.strip().splitlines()
     assert default == "user default off"
-    words = user.split()
-    assert words[:4] == ["user", "ssra", "on", ">vk"]
-    assert {word[1:].upper() for word in words if word[0] == "+"} == used | {"PING"}
-    assert [word for word in words if word[0] == "~"] == ["~ssra:sec:*"]
+    service, operator = (line.split() for line in users)
+
+    def allowed(words: list[str]) -> set[str]:
+        return {word[1:].upper() for word in words if word[0] == "+"}
+
+    assert service[:4] == ["user", "ssra", "on", f">{_synthetic('valkey')}"]
+    assert operator[:4] == [
+        "user",
+        "operator",
+        "on",
+        f"#{_synthetic('valkey.operator_password_sha256')}",
+    ]
+    change_a_stop = {"HSET", "HDEL"}
+    assert allowed(service) == used - change_a_stop | {"PING"}
+    assert allowed(operator) == {*change_a_stop, "HGETALL", "PING"}
+    stops = f"{STOP_KEY_PREFIX}stop:*"
+    assert [word for word in service if word[0] in "~%"] == ["~ssra:sec:*", f"%R~{stops}"]
+    assert [word for word in operator if word[0] in "~%"] == [f"~{stops}"]
+
+
+def test_only_the_operator_has_the_password_that_stops_something() -> None:
+    services = _production()
+    assert "operator_password " not in tool.AGENT.read_text(encoding="utf-8")
+    having = {n for n, s in services.items() if "valkey_operator_password" in s.get("secrets", [])}
+    assert having == {"switches"}
+    assert services["switches"]["profiles"] == ["operator"]
+    assert services["switches"]["environment"]["SSRA_VALKEY_USERNAME"] == "operator"
+
+
+def test_alerts_start_with_production() -> None:
+    services = _production()
+    for name in ("prometheus", "alertmanager", "blackbox-exporter"):
+        assert {"prod", "dr"} <= set(services[name]["profiles"]), name
 
 
 def test_keycloak_gets_every_character_of_a_password(stack: dict[str, Any], tmp_path: Path) -> None:

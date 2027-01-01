@@ -13,6 +13,7 @@ from ssra_mcp_official_channels import create_official_channels_mcp_server
 from ssra_mcp_payments_info import create_payments_info_mcp_server
 from ssra_mcp_tax_facts import create_tax_facts_mcp_server
 from ssra_mcp_tcc import create_tcc_mcp_server
+from ssra_security import StopKind
 from ssra_testing import AsgiTestClient
 
 
@@ -820,14 +821,15 @@ def test_mcp_october_2026_qa_audit_hardening_all_phases() -> None:
 
     gw_client = GovernedMcpGatewayClient()
     assert "knowledge" in gw_client.circuit_breakers
-    gw_client.set_tool_kill_switch("knowledge.list_forms", disabled=True)
+    switches = gw_client.stop_switches
+    switches.stop(StopKind.TOOL, "knowledge.list_forms", reason="test", by="test")
     with pytest.raises(SSRAError) as ks_err:
         gw_client.invoke_tool(server_name="knowledge", tool_name="list_forms", arguments={})
     assert ks_err.value.code == McpErrorCode.UPSTREAM_UNAVAILABLE
-    gw_client.set_tool_kill_switch("knowledge.list_forms", disabled=False)
+    switches.resume(StopKind.TOOL, "knowledge.list_forms")
 
     # Write tools kill-switch & missing confirmation_token at gateway
-    gw_client.write_tools_enabled = False
+    switches.stop(StopKind.TOOL, "writes", reason="test", by="test")
     with pytest.raises(SSRAError) as wt_err:
         gw_client.invoke_tool(
             server_name="appointments",
@@ -837,7 +839,7 @@ def test_mcp_october_2026_qa_audit_hardening_all_phases() -> None:
             subject_ref="sub_taxpayer_amina_01",
         )
     assert wt_err.value.code == McpErrorCode.UPSTREAM_UNAVAILABLE
-    gw_client.write_tools_enabled = True
+    switches.resume(StopKind.TOOL, "writes")
     with pytest.raises(SSRAError) as no_cfm_err:
         gw_client.invoke_tool(
             server_name="appointments",

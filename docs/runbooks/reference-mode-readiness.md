@@ -85,7 +85,7 @@ docker compose -f infra/compose/docker-compose.yml -f infra/compose/docker-compo
 
 Without a configured secret, the token-exchange key, the confirmation key and the webhook key are random for each process. The reference stacks need no secret for the first two, because the runtime calls the tool servers inside its own process.
 
-When separate processes must verify each other's tokens, configure `SSRA_TOKEN_EXCHANGE_SECRET` and `SSRA_CONFIRM_HMAC_SECRET` (or the `_FILE` form) with the same value at both ends. To send signed webhooks from another process, configure `SSRA_CHANNEL_WEBHOOK_SECRET` at both ends.
+When separate processes must verify each other's tokens, configure `SSRA_TOKEN_EXCHANGE_SECRET` and `SSRA_CONFIRM_HMAC_SECRET` (or the `_FILE` form) with the same value at both ends. To send signed webhooks from another process, configure `SSRA_CHANNEL_WEBHOOK_SECRET` at both ends. A signed message needs `X-Hub-Timestamp` (seconds since 1970, at most 5 minutes from now) and `X-Hub-Signature-256` over `<timestamp>.<body>`. `signed_webhook_headers` in `ssra_channel_gateway.main` makes both.
 
 ## Client addresses behind proxies
 

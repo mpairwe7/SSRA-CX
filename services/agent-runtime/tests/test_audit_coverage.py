@@ -11,7 +11,7 @@ from ssra_runtime import SSRAConversationRuntime
 from ssra_runtime.nodes import confirm_or_execute_write_node
 from ssra_runtime.safety_replies import SafetyReply, safety_reply
 from ssra_runtime.schemas import PendingConfirmation, RuntimeTurnResponse, ToolArtifact
-from ssra_security import AuditEvent, HashChainedAuditLedger
+from ssra_security import AuditEvent, HashChainedAuditLedger, StopKind
 from ssra_testing import make_conversation_event
 
 _BOOKING = "Book an appointment at Juba HQ"
@@ -428,8 +428,10 @@ def pending_tier(runtime: SSRAConversationRuntime) -> Any:
 def test_a_failed_write_records_its_error_code() -> None:
     runtime = SSRAConversationRuntime()
     pending = _stage(runtime)
-    runtime.gateway.set_tool_kill_switch("appointments.book_appointment", disabled=True)
-    with pytest.raises(SSRAError, match="kill-switch"):
+    runtime.gateway.stop_switches.stop(
+        StopKind.TOOL, "appointments.book_appointment", reason="test", by="test"
+    )
+    with pytest.raises(SSRAError, match="is stopped"):
         _confirm(runtime, pending)
     (outcome,) = _events(runtime, _OUTCOME)
     assert outcome.payload is not None
@@ -480,9 +482,11 @@ def test_a_write_whose_outcome_is_not_stored_is_still_returned(
 @pytest.mark.parametrize("paused", (True, False))
 def test_safe_mode_promises_no_callback(paused: bool, max_len: int) -> None:
     runtime = SSRAConversationRuntime()
-    runtime.set_kill_switches(
-        degradation_level=1 if paused else 5, disabled_channels=["web"] if paused else []
-    )
+    switches = runtime.gateway.stop_switches
+    if paused:
+        switches.stop(StopKind.CHANNEL, "web", reason="test", by="test")
+    else:
+        switches.set_service_level(5, reason="test", by="test")
     turn = runtime.run_turn(
         make_conversation_event("Hello", thread_id="thr_audit", max_len=max_len)
     )

@@ -84,6 +84,16 @@ def execute_handoff_subgraph(state: ConversationGraphState) -> dict[str, Any]:
             citations=[],
             priority="NORMAL",
         )
+    elif decision == "DENY" and state.get("is_limited"):
+        text = safety_reply(SafetyReply.PERSONAL_DATA_CLOSED, locale)
+        ticket = HandoffTicket(
+            conversation_id=thread_id,
+            reason="GUARD_FALLBACK",
+            queue="SCAM_REPORT",
+            summary="Personal data is closed for an hour after repeated refusals.",
+            citations=[],
+            priority="HIGH",
+        )
     elif tier == RiskTier.T4:
         text = fit_officer_reply(
             safety_reply(SafetyReply.OFFICER_REQUIRED, locale),

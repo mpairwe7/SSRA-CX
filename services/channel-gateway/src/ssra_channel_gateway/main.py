@@ -93,32 +93,42 @@ class _SenderRateLimiter:
         return True
 
 
+def _signature(payload: bytes, secret: str, timestamp: str) -> str:
+    signed = f"{timestamp}.".encode("ascii") + payload
+    return hmac.new(secret.encode("utf-8"), signed, hashlib.sha256).hexdigest()
+
+
+def signed_webhook_headers(payload: bytes, secret: str, *, sent_at: int) -> dict[str, str]:
+    """Return the headers with which a sender proves who wrote `payload`, and when."""
+    timestamp = str(sent_at)
+    return {
+        "X-Hub-Timestamp": timestamp,
+        "X-Hub-Signature-256": "sha256=" + _signature(payload, secret, timestamp),
+    }
+
+
 def verify_webhook_hmac(
     payload: bytes,
     signature_header: str | None,
     secret: str,
     *,
-    timestamp_header: str | None = None,
+    timestamp_header: str | None,
     max_skew_seconds: int = MAX_WEBHOOK_TIMESTAMP_SKEW_SECONDS,
     now_epoch: float | None = None,
 ) -> bool:
-    """Verify the X-Hub-Signature-256 HMAC-SHA256 webhook signature (and optional replay timestamp) in constant time."""
+    """Check who sent `payload` (HMAC-SHA256, in constant time) and that it was sent just now.
+
+    The signature covers the time. Without a time, a message could be sent again at any later moment.
+    """
     if not signature_header or not signature_header.startswith("sha256="):
         return False
-    signed_bytes = payload
-    if timestamp_header is not None and timestamp_header.strip() != "":
-        raw_ts = timestamp_header.strip()
-        if not raw_ts.isascii() or not raw_ts.isdigit() or len(raw_ts) > 12:
-            return False
-        try:
-            ts_val = int(raw_ts)
-        except (ValueError, OverflowError):
-            return False
-        current = time.time() if now_epoch is None else now_epoch
-        if abs(current - ts_val) > max_skew_seconds:
-            return False
-        signed_bytes = f"{raw_ts}.".encode("ascii") + payload
-    expected = hmac.new(secret.encode("utf-8"), signed_bytes, hashlib.sha256).hexdigest()
+    raw_ts = (timestamp_header or "").strip()
+    if not raw_ts.isascii() or not raw_ts.isdigit() or len(raw_ts) > 12:
+        return False
+    current = time.time() if now_epoch is None else now_epoch
+    if abs(current - int(raw_ts)) > max_skew_seconds:
+        return False
+    expected = _signature(payload, secret, raw_ts)
     provided = signature_header.removeprefix("sha256=").strip()
     return hmac.compare_digest(expected.encode("ascii"), provided.encode("utf-8"))
 
@@ -167,7 +177,6 @@ def create_channel_gateway_app(
     max_requests_per_sender: int = 25,
     rate_limit_window_seconds: float = 60.0,
     require_signature: bool = False,
-    require_timestamp: bool = False,
 ) -> FastAPI:
     """Create the FastAPI application for WhatsApp, SMS, and USSD channel webhooks."""
     try:
@@ -298,12 +307,6 @@ def create_channel_gateway_app(
             or x_hub_signature_256 is not None
             or x_hub_timestamp is not None
         )
-        if require_timestamp and not (x_hub_timestamp and x_hub_timestamp.strip()):
-            raise SSRAError(
-                McpErrorCode.NOT_AUTHORIZED,
-                "Missing required X-Hub-Timestamp header",
-                status_code=401,
-            )
         if sig_required and not verify_webhook_hmac(
             raw_bytes,
             x_hub_signature_256,
@@ -312,7 +315,7 @@ def create_channel_gateway_app(
         ):
             raise SSRAError(
                 McpErrorCode.NOT_AUTHORIZED,
-                "Invalid or missing webhook HMAC signature",
+                "The signature or the time of the message is missing, wrong or too old",
                 status_code=401,
             )
 

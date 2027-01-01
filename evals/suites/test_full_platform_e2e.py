@@ -2,9 +2,8 @@
 
 from __future__ import annotations
 
-import hashlib
-import hmac
 import json
+import time
 
 from ssra_api import create_api_app
 from ssra_channel_gateway import (
@@ -12,6 +11,7 @@ from ssra_channel_gateway import (
     create_channel_gateway_app,
     get_channel_port,
 )
+from ssra_channel_gateway.main import signed_webhook_headers
 from ssra_core import AuthLevel, ChannelName, ConversationEvent, LocaleCode
 from ssra_runtime import create_runtime_app
 from ssra_runtime.gateway_server import create_agentgateway_app
@@ -40,11 +40,11 @@ def test_end_to_end_12_layer_omnichannel_lifecycle() -> None:
         "locale": "en",
     }
     raw_bytes = json.dumps(inbound_payload).encode("utf-8")
-    sig = "sha256=" + hmac.new(cgw_secret.encode("utf-8"), raw_bytes, hashlib.sha256).hexdigest()
+    signed = signed_webhook_headers(raw_bytes, cgw_secret, sent_at=int(time.time()))
     r_wh = cgw_client.post(
         "/v1/webhooks/inbound",
         content=raw_bytes,
-        headers={"X-Hub-Signature-256": sig, "Content-Type": "application/json"},
+        headers={**signed, "Content-Type": "application/json"},
     )
     assert r_wh.status_code == 200
     cloud_evt = ConversationEvent.model_validate(r_wh.json()["cloud_event"])

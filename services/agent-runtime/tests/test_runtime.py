@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import socket
+import threading
 from typing import Any
 
 import pytest
@@ -24,6 +26,7 @@ from ssra_runtime.guardrails import (
     validate_numeric_provenance,
     verify_no_cross_subject_or_unmasked_pii,
 )
+from ssra_security import StopKind
 from ssra_testing import AsgiTestClient, make_conversation_event
 
 
@@ -328,11 +331,9 @@ def test_phase1_guided_journeys_and_minimal_data_complaint_intake() -> None:
     assert cached_ans is not None
 
     # Channel kill-switch, tool kill-switch & Level 5 static FAQ safe-mode enforcement
-    rt.set_kill_switches(
-        degradation_level=5,
-        disabled_tools=["knowledge.list_forms"],
-        disabled_channels=["voice"],
-    )
+    switches = rt.gateway.stop_switches
+    switches.set_service_level(5, reason="test", by="test")
+    switches.stop(StopKind.CHANNEL, "voice", reason="test", by="test")
     paused_turn = rt.run_turn(
         make_conversation_event("Hello", channel=ChannelName.VOICE, thread_id="thr_paused_v1")
     )
@@ -352,7 +353,6 @@ def test_phase1_guided_journeys_and_minimal_data_complaint_intake() -> None:
     assert l5_rec.model_route == "none:static-faq-callback"
     assert "100200" not in l5_rec.redacted_input
     assert "••••1234" in l5_rec.redacted_input
-    rt.set_kill_switches(degradation_level=1, disabled_tools=[], disabled_channels=[])
 
 
 def test_agentgateway_stateless_mcp_routing_spend_cap_and_a2a_stub() -> None:
@@ -1151,7 +1151,8 @@ def test_ssra_agentic_cx_eq_language_state_goal_planner_and_4tier_memory() -> No
         assert t4_resp.handoff_envelope.return_to_ai_eligible is False
 
     # Test secondary step failure resilience in execute_self_service_subgraph
-    rt.gateway.set_tool_kill_switch("tcc.get_tcc_status", disabled=True)
+    switches = rt.gateway.stop_switches
+    switches.stop(StopKind.TOOL, "tcc.get_tcc_status", reason="test", by="test")
     try:
         partial_res = execute_self_service_subgraph(
             {
@@ -1167,7 +1168,7 @@ def test_ssra_agentic_cx_eq_language_state_goal_planner_and_4tier_memory() -> No
             "STEP_FAILED:tcc.get_tcc_status" in partial_res["outcome_verification"]["blocker_codes"]
         )
     finally:
-        rt.gateway.set_tool_kill_switch("tcc.get_tcc_status", disabled=False)
+        switches.resume(StopKind.TOOL, "tcc.get_tcc_status")
 
     # Cross-tier Read -> Verify -> Stage-Write (`get_balance` + `create_case` and `get_balance` + `book_appointment`)
     cross_case_ev = make_conversation_event(
@@ -1375,17 +1376,10 @@ def test_ssra_agentic_cx_eq_language_state_goal_planner_and_4tier_memory() -> No
     from unittest.mock import MagicMock, patch
 
     import httpx
-    from ssra_runtime.main import probe_valkey_redis
     from ssra_runtime.memory import deterministic_16d_vector
 
     vec16 = deterministic_16d_vector("redacted summary")
     assert len(vec16) == 16
-    assert probe_valkey_redis("") == "in_memory_fallback"
-    assert probe_valkey_redis("redis://127.0.0.1:59999/0") == "unreachable"
-    mock_sock = MagicMock()
-    mock_sock.__enter__.return_value.recv.return_value = b"+PONG\r\n"
-    with patch("socket.create_connection", return_value=mock_sock):
-        assert probe_valkey_redis("redis://127.0.0.1:6379/0") == "healthy"
 
     # Exercise Qdrant vector store sync and Right-to-Erasure branches in SubjectPreferenceMemoryStore
     q_mem = SubjectPreferenceMemoryStore()
@@ -2952,3 +2946,38 @@ def test_p0_gateway_internal_auth_and_llm_spend_accounting(
         assert est == round(est, 6)
 
     _prop_spend()
+
+
+@pytest.mark.parametrize(
+    ("url", "status"),
+    [
+        ("", "in_memory_fallback"),
+        ("redis://127.0.0.1:1", "unreachable"),
+        ("http://127.0.0.1:1", "unreachable"),
+        ("redis://127.0.0.1:{port}", "healthy"),
+    ],
+)
+def test_the_status_asks_valkey_as_the_services_do(
+    url: str, status: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Valkey answers PING only after the password of the service."""
+    heard: list[bytes] = []
+
+    def serve(server: socket.socket) -> None:
+        connection, _ = server.accept()
+        with connection:
+            for reply in (b"+OK\r\n", b"+PONG\r\n"):
+                heard.append(connection.recv(4096))
+                connection.sendall(reply)
+
+    with socket.create_server(("127.0.0.1", 0)) as server:
+        threading.Thread(target=serve, args=(server,), daemon=True).start()
+        monkeypatch.setenv("SSRA_VALKEY_USERNAME", "ssra")
+        monkeypatch.setenv("SSRA_VALKEY_PASSWORD", "synthetic-password")
+        runtime = SSRAConversationRuntime()
+        client = AsgiTestClient(create_runtime_app(runtime))
+        monkeypatch.setenv("SSRA_VALKEY_URL", url.format(port=server.getsockname()[1]))
+        shown = client.get("/v1/runtime/stack-status").json()
+    assert shown["valkey_status"] == status
+    if status == "healthy":
+        assert b"AUTH" in heard[0] and b"PING" in heard[1]

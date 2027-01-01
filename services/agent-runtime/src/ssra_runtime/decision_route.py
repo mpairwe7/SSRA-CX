@@ -16,7 +16,7 @@ import json
 import logging
 import os
 import time
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from typing import Any
 from urllib.parse import urlparse
 
@@ -42,6 +42,7 @@ from ssra_runtime.retrieval.evidence_decisions import (
     EvidencePassage,
     may_identify_someone,
 )
+from ssra_runtime.spending import DailySpending
 
 _logger = logging.getLogger("ssra_runtime.agentgateway")
 
@@ -108,21 +109,25 @@ def _probability(answers: dict[str, Any], name: str) -> float:
     return float(value)
 
 
+def _request_body(model: str, question: str, passage: EvidencePassage) -> bytes:
+    """Ask about one section only, so text in one section cannot sway another's answer."""
+    return json.dumps(
+        {
+            "model": model,
+            "state": {"question": question, "section": passage.text},
+            "questions": _QUESTIONS,
+        }
+    ).encode()
+
+
 async def _decide_one(
     client: httpx.AsyncClient,
     url: str,
     model: str,
-    question: str,
-    passage: EvidencePassage,
+    passage_id: str,
+    sent: bytes,
     charge: Callable[[int], None],
 ) -> EvidenceDecision:
-    """Judge one section in its own request, so text in one section cannot sway another's answer."""
-    body = {
-        "model": model,
-        "state": {"question": question, "section": passage.text},
-        "questions": _QUESTIONS,
-    }
-    sent = json.dumps(body).encode()
     # The vendor may bill a request whose reply is late, refused or unreadable. A token has at least
     # one byte, so until the reply states its usage the request counts as this many.
     tokens = len(sent)
@@ -151,7 +156,7 @@ async def _decide_one(
         raise ValueError("another model version answered")
     answers = payload["answers"]
     return EvidenceDecision(
-        passage_id=passage.passage_id,
+        passage_id=passage_id,
         relevant=_probability(answers, "relevant"),
         answers_question=_probability(answers, "answers_question"),
         contains_instructions=_probability(answers, "contains_instructions"),
@@ -162,8 +167,8 @@ def register_evidence_decision_route(
     app: FastAPI,
     *,
     is_authorized: Callable[[str | None], bool],
-    spend_cap_reached: Callable[[], bool],
-    add_spend: Callable[[float], None],
+    is_model_stopped: Callable[[str], Awaitable[bool]],
+    spending: DailySpending,
     transport: httpx.AsyncBaseTransport | None = None,
 ) -> None:
     """Add `POST /v1/evidence-decisions` to the gateway."""
@@ -213,17 +218,19 @@ def register_evidence_decision_route(
             return _error(
                 422, McpErrorCode.VALIDATION_FAILED, "A question with a long number is not sent"
             )
-        if spend_cap_reached():
-            return _error(429, McpErrorCode.RATE_LIMITED, "Daily gateway spend cap exceeded")
-
         model = (os.environ.get("SSRA_DECISION_MODEL") or "").strip() or DEFAULT_DECISION_MODEL
+        if await is_model_stopped(model):
+            return _error(503, McpErrorCode.UPSTREAM_UNAVAILABLE, "The decision model is stopped")
         question = redact_for_logs_and_models(asked.question)
+        requests = [(p.passage_id, _request_body(model, question, p)) for p in asked.passages]
         is_billed = urlparse(upstream).hostname in HOSTED_JEV_HOSTS
-
-        def charge(tokens: int) -> None:
-            if is_billed:
-                add_spend(tokens * _HOSTED_USD_PER_INPUT_TOKEN)
-
+        price = _HOSTED_USD_PER_INPUT_TOKEN if is_billed else 0.0
+        most = price * sum(len(sent) for _, sent in requests)
+        try:
+            reserved = await asyncio.to_thread(spending.reserve, most)
+        except SSRAError as exc:
+            return _error(exc.status_code, exc.code, exc.message)
+        tokens: list[int] = []
         started = time.monotonic()
         try:
             async with (
@@ -238,7 +245,10 @@ def register_evidence_decision_route(
                 url = upstream.rstrip("/") + "/systemone"
                 # Let every section finish, so that one failure does not hide what the others cost.
                 judged = await asyncio.gather(
-                    *(_decide_one(client, url, model, question, p, charge) for p in asked.passages),
+                    *(
+                        _decide_one(client, url, model, passage_id, sent, tokens.append)
+                        for passage_id, sent in requests
+                    ),
                     return_exceptions=True,
                 )
                 decisions: list[EvidenceDecision] = []
@@ -257,6 +267,8 @@ def register_evidence_decision_route(
         ) as exc:
             _logger.warning("decision_upstream_error error=%s", type(exc).__name__)
             return _error(502, McpErrorCode.UPSTREAM_UNAVAILABLE, "Decision upstream unavailable")
+        finally:
+            await asyncio.to_thread(spending.settle, reserved, usd=price * sum(tokens))
         _logger.info(
             "decision_route_ok sections=%d latency_ms=%d",
             len(decisions),

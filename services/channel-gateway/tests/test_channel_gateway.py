@@ -18,6 +18,7 @@ from ssra_channel_gateway import (
     prepare_whatsapp_outbound_message,
     render_ussd_screen,
 )
+from ssra_channel_gateway.main import signed_webhook_headers
 from ssra_testing import AsgiTestClient
 
 
@@ -46,12 +47,12 @@ def test_webhook_hmac_verification_and_deduplication() -> None:
         "locale": "en",
     }
     raw = json.dumps(payload).encode("utf-8")
-    sig = "sha256=" + hmac.new(secret.encode("utf-8"), raw, hashlib.sha256).hexdigest()
+    signed = signed_webhook_headers(raw, secret, sent_at=int(time.time()))
 
     r1 = client.post(
         "/v1/webhooks/inbound",
         content=raw,
-        headers={"X-Hub-Signature-256": sig, "Content-Type": "application/json"},
+        headers={**signed, "Content-Type": "application/json"},
     )
     assert r1.status_code == 200
     assert r1.json()["status"] == "normalised"
@@ -61,7 +62,7 @@ def test_webhook_hmac_verification_and_deduplication() -> None:
     r2 = client.post(
         "/v1/webhooks/inbound",
         content=raw,
-        headers={"X-Hub-Signature-256": sig, "Content-Type": "application/json"},
+        headers={**signed, "Content-Type": "application/json"},
     )
     assert r2.status_code == 200
     assert r2.json()["status"] == "deduplicated_drop"
@@ -72,24 +73,22 @@ def test_webhook_hmac_verification_and_deduplication() -> None:
     )
     p1 = {**payload, "message_id": "wamid.101"}
     raw1 = json.dumps(p1).encode("utf-8")
-    sig1 = "sha256=" + hmac.new(secret.encode("utf-8"), raw1, hashlib.sha256).hexdigest()
     assert (
         limited_client.post(
             "/v1/webhooks/inbound",
             content=raw1,
-            headers={"X-Hub-Signature-256": sig1},
+            headers=signed_webhook_headers(raw1, secret, sent_at=int(time.time())),
         ).status_code
         == 200
     )
 
     p2 = {**payload, "message_id": "wamid.102"}
     raw2 = json.dumps(p2).encode("utf-8")
-    sig2 = "sha256=" + hmac.new(secret.encode("utf-8"), raw2, hashlib.sha256).hexdigest()
     assert (
         limited_client.post(
             "/v1/webhooks/inbound",
             content=raw2,
-            headers={"X-Hub-Signature-256": sig2},
+            headers=signed_webhook_headers(raw2, secret, sent_at=int(time.time())),
         ).status_code
         == 429
     )
@@ -420,11 +419,9 @@ def test_reference_mode_webhook_key_is_shared_in_the_process_and_not_in_the_sour
     payload = _webhook_body()
 
     def _status(key: str) -> int:
-        signature = "sha256=" + hmac.new(key.encode(), payload, hashlib.sha256).hexdigest()
         client = AsgiTestClient(create_channel_gateway_app())
-        return client.post(
-            "/v1/webhooks/inbound", content=payload, headers={"X-Hub-Signature-256": signature}
-        ).status_code
+        headers = signed_webhook_headers(payload, key, sent_at=int(time.time()))
+        return client.post("/v1/webhooks/inbound", content=payload, headers=headers).status_code
 
     assert _status("ssra-dev-webhook-key") == 401
     process_key = main._PROCESS_WEBHOOK_KEY  # pyright: ignore[reportPrivateUsage]
@@ -467,7 +464,7 @@ def test_p0_webhook_production_secret_and_timestamp_replay_guard(
     assert verify_webhook_hmac(payload, sig_ok, secret, timestamp_header=ts_stale) is False
     assert verify_webhook_hmac(payload, sig_ok, secret, timestamp_header="9" * 5000) is False
 
-    app = create_channel_gateway_app(require_signature=True, require_timestamp=True)
+    app = create_channel_gateway_app(require_signature=True)
     client = AsgiTestClient(app)
     assert client.post("/v1/webhooks/inbound", content=payload).status_code == 401
     assert (
@@ -494,6 +491,38 @@ def test_p0_webhook_production_secret_and_timestamp_replay_guard(
         ).status_code
         == 200
     )
+
+
+@pytest.mark.parametrize("stated", [None, "", " ", "soon", "-5", "1" * 13, "²"])
+def test_a_signed_message_without_a_usable_time_is_refused(stated: str | None) -> None:
+    secret = "w" * 32
+    payload = _webhook_body()
+    client = AsgiTestClient(create_channel_gateway_app(webhook_secret=secret))
+    for signed in (payload, (stated or "").strip().encode() + b"." + payload):
+        signature = "sha256=" + hmac.new(secret.encode(), signed, hashlib.sha256).hexdigest()
+        headers = {b"X-Hub-Signature-256": signature.encode()}
+        if stated is not None:
+            headers[b"X-Hub-Timestamp"] = stated.encode("latin-1")
+        answer = client.post("/v1/webhooks/inbound", content=payload, headers=headers)
+        assert answer.status_code == 401
+
+
+def test_a_message_sent_again_later_is_refused_although_its_id_is_forgotten() -> None:
+    from ssra_channel_gateway.main import verify_webhook_hmac
+
+    payload, secret, sent = _webhook_body(), "w" * 32, 1_800_000_000
+    headers = signed_webhook_headers(payload, secret, sent_at=sent)
+
+    def accepted(after: int) -> bool:
+        return verify_webhook_hmac(
+            payload,
+            headers["X-Hub-Signature-256"],
+            secret,
+            timestamp_header=headers["X-Hub-Timestamp"],
+            now_epoch=sent + after,
+        )
+
+    assert [accepted(after) for after in (0, 300, 301, -301)] == [True, True, False, False]
 
 
 def _inbound(client: AsgiTestClient, message_id: str, text: str, sender: str) -> Any:

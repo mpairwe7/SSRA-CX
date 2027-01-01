@@ -2,6 +2,13 @@
 
 ## 2027-01-01
 
+- A signed channel message has to state its time in `X-Hub-Timestamp`, and the signature covers it. Before, a message without a time passed, and a recorded one could be sent again. `verify_webhook_hmac` always needs `timestamp_header`, and `require_timestamp` is gone.
+- `task switches` stops a tool, a channel or a model in a running stack, without a restart (ADR-055). After an installation outside reference mode, run its `confirm` once. Until then only public answers work.
+- Production needs a new access list for Valkey and certificates in the folder `switches`. The templates of the OpenBao agent have both. The operator makes the file `valkey_operator_password`, and its hash belongs into the field `operator_password_sha256` of `secret/data/ssra/prod/valkey`.
+- Prometheus and Alertmanager start with the production stack, also without `--profile observability`.
+- Model calls have a daily limit for all gateway processes together, and one for each conversation. Outside reference mode, `SSRA_LLM_INPUT_COST_PER_1K_USD` and `SSRA_LLM_OUTPUT_COST_PER_1K_USD` have to be set when a model is used. `0` is allowed.
+- After 5 blocked messages, 10 refused look-ups or a mixture (a blocked message counts twice) without a quiet hour in between, an account gets no personal data until an hour after the last one. General questions still work.
+- `SSRA_REDIS_URL` is gone. Use `SSRA_VALKEY_URL`.
 - Outside reference mode, a request acts for a taxpayer only with a signed identity token. Claims in the body or in `X-SSRA-Subject-Ref` alone get 401 (ADR-051).
 - In production, tool calls go through the gateway only. It checks the identity token itself and asks each client for a certificate. Prometheus needs one too, in the folder `prometheus` of `SSRA_PKI_DIR`. The secret `SSRA_TOKEN_EXCHANGE_SECRET` belongs to the gateway only.
 - An address of the gateway in a production `.env` file has to start with `https://`.

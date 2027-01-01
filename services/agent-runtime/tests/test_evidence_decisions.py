@@ -18,6 +18,7 @@ from ssra_runtime.main import SSRAConversationRuntime
 from ssra_runtime.retrieval import evidence_decisions as ed
 from ssra_runtime.retrieval.hybrid import postprocess_retrieved_chunks_with_diagnostics
 from ssra_runtime.schemas import RuntimeTurnResponse
+from ssra_security import InMemorySecurityReplayStore, StopKind, StopSwitches
 from ssra_testing import make_conversation_event
 
 ROUTE = "/v1/evidence-decisions"
@@ -408,6 +409,23 @@ def test_gateway_sends_nothing_without_a_readable_key_file(
     assert jev.requests == []
 
 
+def test_a_stopped_decision_model_gets_no_question() -> None:
+    jev = FakeJev()
+    switches = StopSwitches(InMemorySecurityReplayStore())
+    gateway = TestClient(
+        create_agentgateway_app(
+            decision_transport=httpx.MockTransport(jev.handle), stop_switches=switches
+        )
+    )
+    switches.stop(StopKind.MODEL, "jev-1.16.0", reason="wrong verdicts", by="officer 7")
+    refused = gateway.post(ROUTE, json=_body("Section"), headers=T0)
+    assert refused.status_code == 503
+    assert "stopped" in refused.text
+    assert jev.requests == []
+    switches.resume(StopKind.MODEL, "jev-1.16.0")
+    assert gateway.post(ROUTE, json=_body("Section"), headers=T0).status_code == 200
+
+
 def test_gateway_stops_at_the_daily_spend_cap() -> None:
     jev = FakeJev()
     capped = TestClient(
@@ -426,7 +444,7 @@ def test_the_daily_spend_starts_again_on_the_next_day_in_juba(
     monkeypatch.setenv("SSRA_DECISION_ALLOW_HOSTED", "1")
     monkeypatch.setenv("SSRA_DECISION_UPSTREAM_API_KEY", "synthetic-key")
     today = "2026-12-31"
-    monkeypatch.setattr("ssra_runtime.gateway_server._today_juba", lambda: today)
+    monkeypatch.setattr("ssra_runtime.spending.juba_date", lambda: today)
     transport = httpx.MockTransport(FakeJev().handle)
     gateway = TestClient(
         create_agentgateway_app(daily_usd_cap=0.00004, decision_transport=transport)

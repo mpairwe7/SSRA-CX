@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import argparse
 import datetime as dt
+import hashlib
 import json
 import os
 import re
@@ -270,8 +271,11 @@ def agent_files(text: str, authority: Authority, passwords: Mapping[str, str]) -
         elif field := re.search(
             r'secret/data/ssra/prod/(\w+)" \}\}(.*)\{\{ end \}\}', contents, re.S
         ):
-            around = re.split(r"\{\{ \.Data\.data\.\w+ \}\}", field[2])
-            secret = passwords.get(field[1], "").join(around)
+            # `passwords` has one value for each place in OpenBao, and one for a field that differs.
+            secret = field[2]
+            for name in set(re.findall(r"\{\{ \.Data\.data\.(\w+) \}\}", secret)):
+                value = passwords.get(f"{field[1]}.{name}", passwords.get(field[1], ""))
+                secret = secret.replace(f"{{{{ .Data.data.{name} }}}}", value)
             yield File(path, secret, 0, SECRETS_GROUP, template["mode"])
 
 
@@ -437,34 +441,49 @@ def check_postgres(engine: Engine, password: str) -> None:
     )
 
 
-def check_valkey(engine: Engine, password: str) -> None:
+def check_valkey(engine: Engine, password: str, operator_password: str) -> None:
     own = "--cert /run/pki/valkey.crt --key /run/pki/valkey.key"
 
-    def ask(*command: str, certificate: str = own) -> str:
-        line = f"valkey-cli -h valkey --tls --cacert /run/pki/ca.crt {certificate} --user ssra "
+    def ask(*command: str, certificate: str = own, operator: bool = False) -> str:
+        line = f"valkey-cli -h valkey --tls --cacert /run/pki/ca.crt {certificate} --user "
+        line += "operator " if operator else "ssra "
         return engine.inside(
-            "valkey", line + shlex.join(command), REDISCLI_AUTH=password
+            "valkey",
+            line + shlex.join(command),
+            REDISCLI_AUTH=operator_password if operator else password,
         ).stdout.strip()
 
     shown = ask("ping", certificate="")
     check("Valkey refuses a client without a certificate", "PONG" not in shown, shown)
     check("Valkey accepts a client with a certificate", ask("ping") == "PONG")
     key = "ssra:sec:drill:once"
-    script = re.search(r'_LUA = """(.*?)"""', STORE.read_text(encoding="utf-8"), re.S)
-    assert script is not None
+    advance, add = (
+        script.strip()
+        for script in re.findall(r'_LUA = """(.*?)"""', STORE.read_text(encoding="utf-8"), re.S)
+    )
     answers = [
         ask("set", key, "1", "NX", "EX", "60"),
         ask("set", key, "1", "NX", "EX", "60"),
         ask("exists", key),
         ask("getdel", key),
-        ask("eval", script[1].strip(), "1", "ssra:sec:drill:count", "7"),
-        ask("eval", script[1].strip(), "1", "ssra:sec:drill:count", "7"),
+        ask("eval", advance, "1", "ssra:sec:drill:count", "7"),
+        ask("eval", advance, "1", "ssra:sec:drill:count", "7"),
+        *(ask("eval", add, "1", "ssra:sec:drill:sum", amount, "60") for amount in ("2", "3", "0")),
     ]
     check(
         "Valkey answers the commands of the replay store",
-        answers == ["OK", "", "1", "1", "7", "-1"],
+        answers == ["OK", "", "1", "1", "7", "-1", "2", "5", "5"],
         str(answers),
     )
+    stops = "ssra:stop:drill"
+    shown = ask("hset", stops, "tool:a", "x"), ask("hset", stops, "tool:a", "x", operator=True)
+    check(
+        "Only the operator can stop something", "NOPERM" in shown[0] and shown[1] == "1", str(shown)
+    )
+    shown = ask("hgetall", stops)
+    check("A service reads what is stopped", shown.split() == ["tool:a", "x"], shown)
+    shown = ask("eval", add, "1", stops, "1", "60"), ask("get", key, operator=True)
+    check("Nobody uses the rights of the other", all("NOPERM" in s for s in shown), str(shown))
     shown = ask("config", "get", "dir")
     check("Valkey refuses other commands", "NOPERM" in shown, shown)
     # Not `restart`: Podman refuses that while the service that sets the owners has ended.
@@ -526,6 +545,10 @@ def drill(folder: Path, *, volumes_of_root: bool) -> None:
         "keycloak": secrets.token_urlsafe(24),
         "valkey": secrets.token_urlsafe(24),
     }
+    operator_password = secrets.token_urlsafe(24)
+    passwords["valkey.operator_password_sha256"] = hashlib.sha256(
+        operator_password.encode()
+    ).hexdigest()
     env = {
         "POSTGRES_PASSWORD": "the-password-is-in-the-file",
         "KEYCLOAK_ADMIN_PASSWORD": "the-password-is-in-the-file",
@@ -563,7 +586,7 @@ def drill(folder: Path, *, volumes_of_root: bool) -> None:
         engine.start(stack["services"])
         check_healthy(engine)
         check_postgres(engine, passwords["postgres"])
-        check_valkey(engine, passwords["valkey"])
+        check_valkey(engine, passwords["valkey"], operator_password)
         check_keycloak(engine)
     except BaseException:
         show_logs(engine, list(stack["services"]))

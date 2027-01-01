@@ -29,6 +29,7 @@ class SafetyReply(StrEnum):
     SUBJECT_UNCLEAR_SHORT = "subject_unclear_short"
     SENDER_NOT_CONFIRMED = "sender_not_confirmed"
     NOT_IN_REGISTRY = "not_in_registry"
+    PERSONAL_DATA_CLOSED = "personal_data_closed"
 
 
 # The Arabic of these two waits for a review by a native speaker (OQ-008).
@@ -130,6 +131,17 @@ _REPLIES: dict[SafetyReply, dict[LocaleCode, str]] = {
     SafetyReply.SUBJECT_UNCLEAR_SHORT: {
         LocaleCode.EN: "Please ask again and name the tax.",
         LocaleCode.AR: "اسأل مرة أخرى واذكر اسم الضريبة.",
+    },
+    # At most 160 characters, like the notice about officers. The Arabic waits for a review (OQ-008).
+    SafetyReply.PERSONAL_DATA_CLOSED: {
+        LocaleCode.EN: (
+            "Several messages were refused, so I show no personal tax data for an hour. "
+            "General questions still work. Your data: https://etax.nra.gov.ss/."
+        ),
+        LocaleCode.AR: (
+            "رُفضت عدة رسائل، لذلك لا أعرض بيانات ضريبية شخصية لمدة ساعة. "
+            "الأسئلة العامة ما زالت متاحة. بياناتك: https://etax.nra.gov.ss/."
+        ),
     },
     # English for these two comes from the official-channels registry.
     SafetyReply.SENDER_NOT_CONFIRMED: {

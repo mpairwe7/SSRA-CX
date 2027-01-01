@@ -13,6 +13,7 @@ import copy
 import functools
 import json
 import os
+import time
 from collections.abc import Generator
 from contextlib import contextmanager
 from contextvars import ContextVar
@@ -49,17 +50,20 @@ from ssra_mcp_taxpayer import create_taxpayer_mcp_server
 from ssra_mcp_tcc import create_tcc_mcp_server
 from ssra_security import (
     ConfirmationTokenManager,
-    SecurityReplayStore,
+    SharedState,
+    StopSwitches,
     TokenExchangeService,
     ValkeySecurityReplayStore,
     compute_least_privilege_mcp_scope,
     identity_tokens_required,
 )
 
+from ssra_runtime.caller_watch import CallerWatch, Signal, too_many_refusals
 from ssra_runtime.guardrails.injection import check_prompt_injection
 from ssra_runtime.schemas import ToolArtifact, TurnBudget
 from ssra_runtime.tools.gateway_link import (
     IDENTITY_TOKEN_HEADER,
+    TIME_LEFT_HEADER,
     client_tls,
     service_authorization,
 )
@@ -131,6 +135,19 @@ def load_mcp_tool_hash_lock(lock_path: Path = _TOOL_LOCK_FILE) -> dict[str, dict
     return {str(k): v for k, v in tools_raw.items() if isinstance(v, dict)}
 
 
+_LOOKUP_REFUSALS = (McpErrorCode.NOT_FOUND, McpErrorCode.NOT_AUTHORIZED)
+
+
+def _refuse_after_the_deadline(budget: TurnBudget | None, tool: str) -> None:
+    deadline = budget.deadline_monotonic if budget is not None else None
+    if deadline is not None and time.monotonic() > deadline:
+        raise SSRAError(
+            McpErrorCode.UPSTREAM_UNAVAILABLE,
+            f"The time of this turn is over, so '{tool}' was not called",
+            status_code=503,
+        )
+
+
 class GovernedMcpGatewayClient:
     """Routes runtime tool calls through agentgateway policy, token exchange, circuit breakers, and hash-pin checks."""
 
@@ -139,9 +156,9 @@ class GovernedMcpGatewayClient:
         *,
         token_service: TokenExchangeService | None = None,
         confirmation_manager: ConfirmationTokenManager | None = None,
-        replay_store: SecurityReplayStore | None = None,
+        replay_store: SharedState | None = None,
         allow_open_world: bool = False,
-        write_tools_enabled: bool = True,
+        stop_switches: StopSwitches | None = None,
         tool_lock_path: Path | None = None,
         gateway_base_url: str | None = None,
         http_transport: httpx.BaseTransport | None = None,
@@ -155,8 +172,8 @@ class GovernedMcpGatewayClient:
             replay_store=effective_store
         )
         self.allow_open_world = allow_open_world
-        self.write_tools_enabled = write_tools_enabled
-        self._disabled_tools: set[str] = set()
+        self.stop_switches = stop_switches or StopSwitches()
+        self.watch = CallerWatch(effective_store)
         self._canonical_tool_tiers = _load_canonical_tool_tiers()
         resolved_gw_url = (gateway_base_url or "").strip().rstrip("/")
         env_http_requested = (
@@ -379,11 +396,6 @@ class GovernedMcpGatewayClient:
     def gateway_base_url(self) -> str | None:
         return self._gateway_base_url
 
-    @property
-    def disabled_tools(self) -> set[str]:
-        """Return the set of tool keys currently disabled by gateway kill-switches."""
-        return set(self._disabled_tools)
-
     def close(self) -> None:
         if self._http_client is not None:
             self._http_client.close()
@@ -397,6 +409,7 @@ class GovernedMcpGatewayClient:
         arguments: dict[str, Any],
         credentials: dict[str, str],
         traceparent: str,
+        deadline: float | None,
     ) -> dict[str, Any]:
         headers: dict[str, str] = {
             "Mcp-Method": "tools/call",
@@ -405,6 +418,8 @@ class GovernedMcpGatewayClient:
             "traceparent": traceparent,
             **credentials,
         }
+        if deadline is not None:
+            headers[TIME_LEFT_HEADER] = str(max(0, int((deadline - time.monotonic()) * 1000)))
         payload: dict[str, Any] = {
             "jsonrpc": "2.0",
             "id": new_id("rpc"),
@@ -479,13 +494,6 @@ class GovernedMcpGatewayClient:
             "data_classification": parsed_json.get("data_classification", "PUBLIC"),
         }
 
-    def set_tool_kill_switch(self, tool_key: str, *, disabled: bool) -> None:
-        """Runtime kill-switch for disabling a specific MCP tool (`server.tool`) at agentgateway."""
-        if disabled:
-            self._disabled_tools.add(tool_key)
-        else:
-            self._disabled_tools.discard(tool_key)
-
     def invoke_tool(
         self,
         *,
@@ -510,6 +518,7 @@ class GovernedMcpGatewayClient:
                     f"Turn tool-call budget ({budget.max_tool_calls}) exceeded (ASI08/ASI10 guard)",
                     status_code=429,
                 )
+            _refuse_after_the_deadline(budget, f"{server_name}.{tool_name}")
             budget.tool_calls_used += 1
         srv = self._servers.get(server_name)
         if srv is None:
@@ -527,12 +536,18 @@ class GovernedMcpGatewayClient:
             )
 
         tool_key = f"{server_name}.{tool_name}"
-        if tool_key in self._disabled_tools:
+        if self.stop_switches.current().stops_tool(server_name, tool_name, tool.tier):
             raise SSRAError(
                 McpErrorCode.UPSTREAM_UNAVAILABLE,
-                f"MCP tool '{tool_key}' is disabled by active gateway kill-switch",
+                f"MCP tool '{tool_key}' is stopped",
                 status_code=503,
             )
+
+        is_personal = tool.tier != RiskTier.T0 and subject_ref is not None
+        if is_personal and self.watch.is_limited(
+            subject_ref=subject_ref, conversation_id=conversation_id
+        ):
+            raise too_many_refusals()
 
         # Verify tool description & schema hashes have not drifted (Section 8.3 & OWASP MCP02/03/09)
         expected_hash = self._pinned_description_hashes.get(tool_key)
@@ -557,12 +572,6 @@ class GovernedMcpGatewayClient:
             or tool.tier in (RiskTier.T2, RiskTier.T3)
         )
         if is_state_changing:
-            if not self.write_tools_enabled:
-                raise SSRAError(
-                    McpErrorCode.UPSTREAM_UNAVAILABLE,
-                    f"Write tool '{tool_key}' blocked: gateway write_tools kill-switch is active",
-                    status_code=503,
-                )
             if not arguments.get("confirmation_token") or not arguments.get("idempotency_key"):
                 raise SSRAError(
                     McpErrorCode.NOT_AUTHORIZED,
@@ -628,6 +637,7 @@ class GovernedMcpGatewayClient:
 
         def _call_once() -> dict[str, Any]:
             """Execute a single governed MCP tool call under circuit-breaker protection."""
+            _refuse_after_the_deadline(budget, tool_key)
             is_probe = cb.acquire_call_permission()
             try:
                 http_client = self._http_client
@@ -639,6 +649,7 @@ class GovernedMcpGatewayClient:
                         arguments=arguments,
                         credentials=credentials,
                         traceparent=resolved_tp,
+                        deadline=budget.deadline_monotonic if budget is not None else None,
                     )
                 else:
                     res = srv.handle_call_tool(
@@ -662,14 +673,32 @@ class GovernedMcpGatewayClient:
                 cb.record_failure()
                 raise
 
-        envelope, _attempts = execute_with_idempotent_retry(
-            _call_once,
-            is_idempotent=is_retryable_read,
-            max_attempts=2,
-            should_retry=lambda exc: (
-                not isinstance(exc, SSRAError) or exc.code == McpErrorCode.UPSTREAM_UNAVAILABLE
-            ),
+        # The process that runs the tool counts the refusals, so that each one counts once.
+        counts_refusals = is_personal and self._http_client is None
+        note_refusal = functools.partial(
+            self.watch.note,
+            Signal.REFUSED_LOOKUP,
+            subject_ref=subject_ref,
+            conversation_id=conversation_id,
         )
+        try:
+            envelope, _attempts = execute_with_idempotent_retry(
+                _call_once,
+                is_idempotent=is_retryable_read,
+                max_attempts=2,
+                should_retry=lambda exc: (
+                    not isinstance(exc, SSRAError) or exc.code == McpErrorCode.UPSTREAM_UNAVAILABLE
+                ),
+            )
+        except SSRAError as exc:
+            if counts_refusals and exc.code in _LOOKUP_REFUSALS:
+                note_refusal()
+            raise
+        if (
+            counts_refusals
+            and McpErrorCode.NOT_FOUND.value in envelope["structuredContent"].values()
+        ):
+            note_refusal()
         artifact = ToolArtifact(
             id=new_id("art"),
             server=server_name,
