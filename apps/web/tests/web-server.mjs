@@ -52,8 +52,10 @@ export async function startWeb(t, { env = {}, onCall } = {}) {
   t.after(() => child.kill("SIGKILL"));
   const log = [];
   child.stderr.on("data", (chunk) => log.push(String(chunk)));
+  const printed = [];
+  child.stdout.on("data", (chunk) => printed.push(String(chunk)));
   await once(child.stdout, "data");
-  return { base: `http://127.0.0.1:${port}`, calls, log };
+  return { base: `http://127.0.0.1:${port}`, calls, log, printed };
 }
 
 export async function until(condition) {

@@ -12,6 +12,9 @@ import net from "node:net";
 const MAX_BUCKETS = 10_000;
 const MAX_OPEN_FORGET_CALLS = 8;
 const MAX_OPEN_DOCUMENTS = 2;
+// The core API answers 8 questions about files at once, for all visitors.
+const MAX_OPEN_FILE_QUESTIONS = 8;
+const MAX_OPEN_FILE_QUESTIONS_PER_CLIENT = 2;
 const MAX_SETTING = 1_000_000;
 const MAX_PROXY_HOPS = 10;
 const SHARED_SIGN_IN_FACTOR = 5;
@@ -92,6 +95,7 @@ export function createRequestLimiter({
     turns: slotPool(maxSlots, maxSlotsPerClient), // Voice too.
     forget: slotPool(MAX_OPEN_FORGET_CALLS, MAX_OPEN_FORGET_CALLS), // Feedback too.
     documents: slotPool(MAX_OPEN_DOCUMENTS, MAX_OPEN_DOCUMENTS),
+    fileQuestions: slotPool(MAX_OPEN_FILE_QUESTIONS, MAX_OPEN_FILE_QUESTIONS_PER_CLIENT),
   };
   const trustedHops = integerSetting(env.SSRA_TRUSTED_PROXY_HOPS, {
     min: 0,

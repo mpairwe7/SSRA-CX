@@ -151,6 +151,9 @@ ROUTE_CASES: dict[OperationKey, RequestData] = {
         body={"staff_id": "synthetic-officer"}
     ),
     ("GET", "/v1/documents/capability"): _NO_REQUEST,
+    ("POST", "/v1/documents/ask"): RequestData(
+        body={"question": "How much is the total?", "language": "en", "files": ["synthetic"]}
+    ),
     ("POST", "/v1/documents/check"): RequestData(query={"language": "en"}),
     ("POST", "/v1/identity-link/document-precheck"): RequestData(
         body={"mime_type": "application/pdf", "size_bytes": 120_000, "sha256_hex": "a" * 64}
@@ -216,6 +219,7 @@ REFERENCE_EXPECTED_STATUSES: dict[OperationKey, ReferenceStatus] = {
     ("POST", "/v1/conversations/{conversation_id}/qa-score"): 403,
     ("POST", "/v1/conversations/{conversation_id}/takeover"): 403,
     ("GET", "/v1/documents/capability"): 200,
+    ("POST", "/v1/documents/ask"): 503,
     ("POST", "/v1/documents/check"): 503,
     ("POST", "/v1/identity-link/document-precheck"): 503,
     ("POST", "/v1/identity-link/documents/analyze"): 503,

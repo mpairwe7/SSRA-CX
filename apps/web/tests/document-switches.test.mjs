@@ -92,11 +92,17 @@ async function start(t, { capability = OPEN, env = {} } = {}) {
       headers: { "Content-Type": "application/pdf" },
       body: "%PDF-1.7 synthetic",
     });
-  return { ...web, signIn, ask, capabilityNow, check };
+  const askFile = () =>
+    fetch(`${web.base}/api/documents/ask`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ question: "What is in this file?", language: "en", files: ["YQ"] }),
+    });
+  return { ...web, signIn, ask, capabilityNow, check, askFile };
 }
 
 test("an admin switches reading off and on, and the server obeys at once", async (t) => {
-  const { signIn, ask, capabilityNow, check, calls, log } = await start(t);
+  const { signIn, ask, capabilityNow, check, askFile, calls, log } = await start(t);
   const admin = await signIn("ssra_admin");
   const first = await (await ask(admin)).json();
   assert.deepEqual(
@@ -120,10 +126,11 @@ test("an admin switches reading off and on, and the server obeys at once", async
     closed_because: "switched_off",
     attachments: true,
   });
-  const refused = await check();
-  assert.equal(refused.status, 503);
-  assert.equal((await refused.json()).reason, "reading_unavailable");
-  assert.ok(!calls.some((url) => url.startsWith("/v1/documents/check")));
+  for (const refused of [await check(), await askFile()]) {
+    assert.equal(refused.status, 503);
+    assert.equal((await refused.json()).reason, "reading_unavailable");
+  }
+  assert.ok(!calls.some((url) => /^\/v1\/documents\/(check|ask)/.test(url)));
   const [line] = log.join("").match(/\{.*document_switch_changed.*\}/);
   const { at, ...entry } = JSON.parse(line);
   assert.deepEqual(entry, {
@@ -137,7 +144,9 @@ test("an admin switches reading off and on, and the server obeys at once", async
   await ask(admin, { name: "reading", on: true });
   assert.equal((await capabilityNow()).available, true);
   await check();
+  await askFile();
   assert.ok(calls.some((url) => url.startsWith("/v1/documents/check")));
+  assert.ok(calls.includes("/v1/documents/ask"));
 });
 
 test("a document that is still on its way when reading is switched off is not passed on", async (t) => {

@@ -31,7 +31,7 @@
     },
     {
       "digest": {
-        "sha256": "9257c2107f05fdb7224dac5329221578e8da25015b65cd3aebc1221f928ba2f3"
+        "sha256": "762c12142b5fdbda5cedec23f10f54d89b40bfb045c4c8657a41f5a15965c63a"
       },
       "name": "services/api/openapi.json"
     },

@@ -271,8 +271,9 @@ test("Arabic direction, low-data mode, and offline fallback remain explicit", as
     const composer = page.getByRole("textbox", { name: "Ask SSRA Assist" });
     await composer.fill("Can I calculate PAYE while offline?");
     await composer.press("Enter");
+    // A moment later the line for screen readers has the same sentence.
     await expect(
-      page.getByText(/I can’t calculate or confirm tax figures while offline/),
+      page.getByRole("article").getByText(/I can’t calculate or confirm tax figures while offline/),
     ).toBeVisible();
     await expect(composer).toHaveValue("Can I calculate PAYE while offline?");
   } finally {
