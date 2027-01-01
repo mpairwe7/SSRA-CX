@@ -5,6 +5,20 @@
 **Current Status:** Phases 0–4 contain reference implementations; Gates R0 and R1 are approved for non-production remediation. Production readiness remains blocked by provider, staff identity, analytics provenance, durable-state questions, artifact/model trust, and later phase gates. Local verification is separate from production approval.
 **Single Source of Truth:** [`docs/00-master-prompt.md`](./00-master-prompt.md)
 
+## 0.77 Stop Switches, Shared Limits & a Watch on Callers (2027-01-01)
+
+- **Stop switches (ADR-055; `libs/ssra_security/src/ssra_security/stop_switches.py`, `operate_switches.py`):** `task switches` stops a tool, a channel or a model in a running stack. The runtime and the gateway obey within about 2 seconds. Each stop is in the audit log with its reason.
+- **Unknown state:** If Valkey is silent for longer than 60 s, or has lost the list, only public answers without a model go on.
+- **Limits (`services/agent-runtime/src/ssra_runtime/spending.py`):** All gateway processes share the daily limits for cost and for the tokens of a conversation. They are checked before a model call, against the most that the call can cost. Outside reference mode, a missing price is an error and no longer 0.
+- **Time of a turn:** No tool call begins after it is over. The limits that no code read are gone from `TurnBudget`, `routes.yaml` and `model-routing.yaml`.
+- **Watch on callers (`services/agent-runtime/src/ssra_runtime/caller_watch.py`):** After 5 blocked messages, 10 refused look-ups or a mixture without a quiet hour in between, an account gets no personal data until an hour after the last one. Public answers go on.
+- **Alerts (`infra/observability/alerting-rules.yml`):** Four new ones, for attacks on the instructions, limited callers, an unknown state of the switches and a stop that lasts a day.
+- **Right to stop:** In the production Valkey only the account `operator` can change a stop. Prometheus and Alertmanager start with the production stack.
+- **Signed channel messages (`services/channel-gateway/src/ssra_channel_gateway/main.py`):** The signature has to cover the time of sending. A recorded message cannot be sent again after 5 minutes.
+- **Settings:** `SSRA_GATEWAY_DAILY_USD_CAP` and `SSRA_LLM_DAILY_TOKENS_PER_CONVERSATION` are new. `SSRA_REDIS_URL` is gone, `SSRA_VALKEY_URL` replaces it. No dependency was added.
+- **Not done:** The services send no traces, so the sampling rules of the collector have nothing to keep yet. A stop needs one person and not two (OQ-014). Compressed recordings are still limited by their stated length.
+- **Threat-model delta:** ASI08 and ASI10 name the new controls. A patient attacker on one account is noticed and loses personal data.
+
 ## 0.76 Production Data Services That Start & a Drill (2027-01-01)
 
 - **Start (ADR-054; `infra/compose/docker-compose.prod.yml`):** Of the five data services of the production overlay, only NATS could start. Now a service that runs once gives the data volumes to their user, Keycloak can write to its temporary folders, and its heap option is one that Java knows. A password with `${` or `$$` in it arrives unchanged.

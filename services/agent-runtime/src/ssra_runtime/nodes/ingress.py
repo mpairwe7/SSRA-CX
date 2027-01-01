@@ -17,6 +17,6 @@ def ingress_node(state: ConversationGraphState) -> dict[str, Any]:
         "artifacts": list(state.get("artifacts", [])),
         "citations": list(state.get("citations", [])),
         "safety_flags": list(state.get("safety_flags", [])),
-        "budget": TurnBudget(),
+        "budget": TurnBudget(deadline_monotonic=state.get("turn_deadline_monotonic")),
         "regeneration_count": 0,
     }

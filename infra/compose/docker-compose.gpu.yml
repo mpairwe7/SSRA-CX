@@ -389,12 +389,22 @@ services:
       SSRA_RUNTIME_MODE: reference
       SSRA_LLM_UPSTREAM_URL: ${VLLM_BASE_URL:-http://ssra-sunflower-llm:8001/v1}
       SSRA_LLM_MODEL: "${LLM_MODEL:-ssra-sovereign/sunflower-qwen3.5-9b}"
+      # Prices and limits of the text model (ADR-055). Outside reference mode, a missing price stops it.
+      SSRA_LLM_INPUT_COST_PER_1K_USD: ${SSRA_LLM_INPUT_COST_PER_1K_USD:-}
+      SSRA_LLM_OUTPUT_COST_PER_1K_USD: ${SSRA_LLM_OUTPUT_COST_PER_1K_USD:-}
+      SSRA_GATEWAY_DAILY_USD_CAP: ${SSRA_GATEWAY_DAILY_USD_CAP:-}
+      SSRA_LLM_DAILY_TOKENS_PER_CONVERSATION: ${SSRA_LLM_DAILY_TOKENS_PER_CONVERSATION:-}
       SSRA_LLM_MAX_TOKENS_CAP: ${SSRA_LLM_MAX_TOKENS_CAP:-1024}
       SSRA_LLM_UPSTREAM_TIMEOUT_SECONDS: ${SSRA_LLM_UPSTREAM_TIMEOUT_SECONDS:-10}
+      # The store of the stop switches and the shared counters (ADR-055).
+      SSRA_VALKEY_URL: ${SSRA_VALKEY_URL:-redis://ssra-valkey:6379}
     expose:
       - "8090"
     networks:
       - ssra_sovereign_net
+    depends_on:
+      ssra-valkey:
+        condition: service_healthy
     healthcheck:
       test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8090/healthz')"]
       interval: 10s
@@ -484,7 +494,7 @@ services:
       WHISPER_SALT_MODEL: ${WHISPER_SALT_MODEL:-Sunbird/SunflowerASR-51-african-languages}
       SSRA_MEMORY_VECTOR_BACKEND: ${SSRA_MEMORY_VECTOR_BACKEND:-qdrant}
       SSRA_QDRANT_URL: ${SSRA_QDRANT_URL:-http://ssra-qdrant:6333}
-      SSRA_REDIS_URL: ${SSRA_REDIS_URL:-redis://ssra-valkey:6379/0}
+      SSRA_VALKEY_URL: ${SSRA_VALKEY_URL:-redis://ssra-valkey:6379}
       SSRA_FEATURE_FLAGS_OVERRIDE_FILE: /tmp/ssra_feature_flag_overrides.json
     volumes:
       - type: bind

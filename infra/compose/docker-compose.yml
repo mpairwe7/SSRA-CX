@@ -186,8 +186,15 @@ services:
       LOG_LEVEL: ${LOG_LEVEL:-INFO}
       SSRA_GATEWAY_INTERNAL_TOKEN: ${SSRA_GATEWAY_INTERNAL_TOKEN:-}
       SSRA_GATEWAY_ROUTES_FILE: /etc/agentgateway/routes.yaml
+      # The store of the stop switches and the shared counters (ADR-055).
+      SSRA_VALKEY_URL: ${SSRA_VALKEY_URL:-redis://valkey:6379}
       SSRA_LLM_UPSTREAM_URL: ${SSRA_LLM_UPSTREAM_URL:-http://sunflower-llm:8001/v1}
       SSRA_LLM_MODEL: ${SSRA_LLM_MODEL:-ssra-sovereign/sunflower-qwen3.5-9b}
+      # Prices and limits of the text model (ADR-055). Outside reference mode, a missing price stops it.
+      SSRA_LLM_INPUT_COST_PER_1K_USD: ${SSRA_LLM_INPUT_COST_PER_1K_USD:-}
+      SSRA_LLM_OUTPUT_COST_PER_1K_USD: ${SSRA_LLM_OUTPUT_COST_PER_1K_USD:-}
+      SSRA_GATEWAY_DAILY_USD_CAP: ${SSRA_GATEWAY_DAILY_USD_CAP:-}
+      SSRA_LLM_DAILY_TOKENS_PER_CONVERSATION: ${SSRA_LLM_DAILY_TOKENS_PER_CONVERSATION:-}
       # Typed evidence decisions (ADR-041); empty keeps the route off.
       SSRA_DECISION_UPSTREAM_URL: ${SSRA_DECISION_UPSTREAM_URL:-}
       SSRA_DECISION_ALLOW_HOSTED: ${SSRA_DECISION_ALLOW_HOSTED:-}
@@ -200,6 +207,9 @@ services:
       - ${SSRA_GATEWAY_ROUTES_FILE:-../gateway/routes.yaml}:/etc/agentgateway/routes.yaml:ro
     networks:
       - sovereign_internal_net
+    depends_on:
+      valkey:
+        condition: service_healthy
     healthcheck:
       test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8090/healthz')"]
       interval: 10s
@@ -219,6 +229,7 @@ services:
       LOG_FORMAT: ${LOG_FORMAT:-json}
       LOG_LEVEL: ${LOG_LEVEL:-INFO}
       SSRA_AUDIT_LOG_PATH: ${SSRA_AUDIT_LOG_PATH:-/var/lib/ssra-audit/audit.jsonl}
+      SSRA_VALKEY_URL: ${SSRA_VALKEY_URL:-redis://valkey:6379}
       # ADR-0032: agentgateway LLM route (e.g. http://agentgateway:8090/v1). Empty keeps answers
       # retrieval-only; the GPU stack (docker-compose.gpu.yml) sets it by default.
       SSRA_LLM_GATEWAY_URL: ${SSRA_LLM_GATEWAY_URL:-}

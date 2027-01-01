@@ -1177,6 +1177,7 @@ def compose_node(state: ConversationGraphState) -> dict[str, Any]:
                 llm_enabled_by_ladder=state.get("llm_enabled", False),
                 is_regeneration=bool(state.get("validator_feedback")),
                 deadline_monotonic=state.get("turn_deadline_monotonic"),
+                thread_id=state.get("thread_id"),
             )
             generation_trace = llm_outcome.trace
             if llm_outcome.text is not None:

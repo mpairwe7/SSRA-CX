@@ -24,11 +24,10 @@ from ssra_core import (
 class TurnBudget(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    max_tokens: int = 2048
-    tokens_used: int = 0
     max_tool_calls: int = 16
     tool_calls_used: int = 0
-    max_wall_time_ms: int = 8000
+    # `time.monotonic()` after which no further tool call begins.
+    deadline_monotonic: float | None = None
     max_identical_tool_calls: int = 2
     tool_call_counts: dict[str, int] = Field(default_factory=dict)
     memoized_read_artifacts: dict[str, dict[str, Any]] = Field(default_factory=dict)

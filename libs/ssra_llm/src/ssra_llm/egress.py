@@ -13,6 +13,7 @@ route. This module holds the pure, network-free rules that both ends enforce:
 
 from __future__ import annotations
 
+import hashlib
 import math
 from typing import Any
 
@@ -21,6 +22,8 @@ from ssra_core import McpErrorCode, RiskTier, SSRAError
 from ssra_llm.router import VllmServingGuard
 
 RISK_TIER_HEADER = "X-SSRA-Risk-Tier"
+# Names the conversation by a hash, so that the gateway can limit what one conversation uses.
+CONVERSATION_HEADER = "X-SSRA-Conversation-Ref"
 LLM_ALLOWED_TIERS: frozenset[RiskTier] = frozenset(
     {RiskTier.T0, RiskTier.T1, RiskTier.T2, RiskTier.T3}
 )
@@ -28,6 +31,10 @@ DEFAULT_MAX_TOKENS_CAP = 1024
 _ALLOWED_ROLES = ("system", "user")
 _ALLOWED_KEYS = frozenset({"model", "messages", "max_tokens", "temperature", "stream"})
 _MAX_MESSAGE_CHARS = 32_000
+
+
+def conversation_ref(thread_id: str) -> str:
+    return hashlib.sha256(thread_id.encode()).hexdigest()[:32]
 
 
 def parse_risk_tier(raw: str | None) -> RiskTier:

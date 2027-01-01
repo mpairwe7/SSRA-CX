@@ -48,10 +48,14 @@ template {
   contents    = "{{ with secret \"secret/data/ssra/prod/valkey\" }}{{ .Data.data.password }}{{ end }}"
 }
 
+# Only the operator can stop something. The services read the stops and cannot change them (ADR-055).
+# The operator keeps the password. Here is only its SHA-256, because services hold a token that may
+# read this place.
 template {
-  destination = "/run/ssra-secrets/valkey_acl"
-  perms       = "0440"
-  contents    = "{{ with secret \"secret/data/ssra/prod/valkey\" }}user default off\nuser ssra on >{{ .Data.data.password }} ~ssra:sec:* +set +get +exists +getdel +eval +ping\n{{ end }}"
+  destination          = "/run/ssra-secrets/valkey_acl"
+  perms                = "0440"
+  error_on_missing_key = true
+  contents             = "{{ with secret \"secret/data/ssra/prod/valkey\" }}user default off\nuser ssra on >{{ .Data.data.password }} ~ssra:sec:* %R~ssra:stop:* +set +get +exists +getdel +eval +incrby +expire +hgetall +ping\nuser operator on #{{ .Data.data.operator_password_sha256 }} ~ssra:stop:* +hset +hdel +hgetall +ping\n{{ end }}"
 }
 
 # Start-up secrets of agentgateway, agent-runtime and channel-gateway. At least 32 characters each.
@@ -145,6 +149,12 @@ template {
   destination = "/run/ssra-pki/keycloak/client.crt"
   perms       = "0444"
   contents    = "{{ with pkiCert \"pki_int/issue/ssra-internal-24h\" \"common_name=keycloak\" \"ttl=24h\" \"private_key_format=pkcs8\" }}{{ .Cert }}\n{{ .CA }}{{ .Key | writeToFile \"/run/ssra-pki/keycloak/client.key\" \"10001\" \"10001\" \"0400\" }}{{ .CA | writeToFile \"/run/ssra-pki/keycloak/ca.crt\" \"\" \"\" \"0444\" }}{{ end }}"
+}
+
+template {
+  destination = "/run/ssra-pki/switches/client.crt"
+  perms       = "0444"
+  contents    = "{{ with pkiCert \"pki_int/issue/ssra-internal-24h\" \"common_name=switches\" \"ttl=24h\" }}{{ .Cert }}\n{{ .CA }}{{ .Key | writeToFile \"/run/ssra-pki/switches/client.key\" \"10001\" \"10001\" \"0400\" }}{{ .CA | writeToFile \"/run/ssra-pki/switches/ca.crt\" \"\" \"\" \"0444\" }}{{ end }}"
 }
 
 template {

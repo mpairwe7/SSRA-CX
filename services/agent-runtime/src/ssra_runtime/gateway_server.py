@@ -4,7 +4,7 @@ Enforces:
 - Stateless MCP 2026-07-28 header routing (`Mcp-Method` and `Mcp-Name`)
 - `tools/list` caching for server-declared `ttlMs`
 - Per-invocation OPA policy, OAuth 2.1 RFC 8693 token exchange, and tool description SHA-256 hash pinning
-- Daily USD spend cap (`daily_usd_cap = 150.00`) with alert/cutoff (`RATE_LIMITED`)
+- Daily limits for the cost of all model calls and the tokens of one conversation (`spending.py`)
 - Reserved A2A v1.0 boundary (`/a2a/v1`) blocked while stub `"enabled": false` (ADR-014)
 - Governed LLM route (`/v1/chat/completions`, ADR-0032): policy-gate tier header required (`T4`
   refused), minimal sanitized body, forced model, `max_tokens` cap, sovereign-only upstream
@@ -39,10 +39,10 @@ from ssra_core import (
     bind_w3c_trace_context,
     install_logging,
     metrics,
-    record_gateway_spend,
 )
 from ssra_core.deployment import is_reference_mode
 from ssra_llm import (
+    CONVERSATION_HEADER,
     DEFAULT_MAX_TOKENS_CAP,
     RISK_TIER_HEADER,
     VllmServingGuard,
@@ -58,12 +58,15 @@ from ssra_mcp import (
     validate_mcp_transport_headers,
 )
 from ssra_security import (
+    RETRIEVAL_ONLY_LEVEL,
     RUNTIME_AUDIENCE,
     HashChainedAuditLedger,
     IdentityRefusedError,
     IdentityTokenVerifier,
+    InMemorySecurityReplayStore,
     KeycloakOidcSecurityService,
-    SecurityReplayStore,
+    SharedState,
+    StopSwitches,
     SubjectTokenClaims,
     ValkeySecurityReplayStore,
     VerifiedIdentity,
@@ -77,16 +80,18 @@ from ssra_security import (
 )
 
 from ssra_runtime.decision_route import register_evidence_decision_route
+from ssra_runtime.schemas import TurnBudget
+from ssra_runtime.spending import DailySpending, TokenPrices
 from ssra_runtime.tools import GovernedMcpGatewayClient
-from ssra_runtime.tools.gateway_link import IDENTITY_TOKEN_HEADER
+from ssra_runtime.tools.gateway_link import IDENTITY_TOKEN_HEADER, TIME_LEFT_HEADER
 
+# No single call can use more. A larger number in a reply is an error of the model server.
+_MOST_TOKENS = 1_000_000
+_LONGEST_TURN_MS = 600_000
+_CONVERSATION_REF_RE = re.compile(r"[0-9a-f]{32}")
 _SAFE_SUBJECT_REF_RE = re.compile(r"^[A-Za-z0-9_:-]{3,64}$")
 _JUBA_TZ = timezone(timedelta(hours=2))
 _logger = logging.getLogger("ssra_runtime.agentgateway")
-
-
-def _today_juba() -> str:
-    return datetime.now(tz=_JUBA_TZ).strftime("%Y-%m-%d")
 
 
 def _first_key_line(raw: str) -> str:
@@ -153,7 +158,7 @@ class _IdentityExchange:
 
     def __init__(self) -> None:
         self._verifier = IdentityTokenVerifier.from_env(RUNTIME_AUDIENCE)
-        self._ledger = HashChainedAuditLedger.from_env()
+        self.audit_ledger = HashChainedAuditLedger.from_env()
 
     def identify(
         self,
@@ -183,7 +188,7 @@ class _IdentityExchange:
         except SSRAError as exc:
             is_identity = isinstance(exc, IdentityRefusedError)
             record_refusal(
-                self._ledger,
+                self.audit_ledger,
                 actor="ssra-agentgateway",
                 action="identity.access.refused",
                 resource=f"mcp://{server_name}",
@@ -219,12 +224,35 @@ def _env_float(name: str, default: float) -> float:
     return value if value > 0 else default
 
 
+def _most_tokens_read(messages: list[dict[str, str]]) -> int:
+    """Count the bytes of the text that the model reads, because a token has at least one.
+
+    `chat_template.jinja` of the pinned model puts these marks around the messages.
+    """
+    text = "".join(f"<|im_start|>{m['role']}\n{m['content']}<|im_end|>\n" for m in messages)
+    return len(f"{text}<|im_start|>assistant\n<think>\n\n</think>\n\n".encode())
+
+
+def _stated_usage(payload: dict[str, Any]) -> tuple[int, int] | None:
+    """Return the tokens read and written according to a model reply, or None if it is not clear."""
+    usage = payload.get("usage")
+    if not isinstance(usage, dict):
+        return None
+    read, written = usage.get("prompt_tokens"), usage.get("completion_tokens")
+    if type(read) is not int or type(written) is not int:
+        return None
+    return (
+        (read, written) if 0 <= min(read, written) <= max(read, written) <= _MOST_TOKENS else None
+    )
+
+
 def create_agentgateway_app(
     *,
-    daily_usd_cap: float = 150.0,
+    daily_usd_cap: float | None = None,
     llm_transport: httpx.AsyncBaseTransport | None = None,
     decision_transport: httpx.AsyncBaseTransport | None = None,
-    replay_store: SecurityReplayStore | None = None,
+    replay_store: SharedState | None = None,
+    stop_switches: StopSwitches | None = None,
 ) -> FastAPI:
     """Create the governed AI Gateway FastAPI application enforcing MCP 2026-07-28 and spend caps."""
     assert_sovereign_and_production_readiness()
@@ -234,35 +262,29 @@ def create_agentgateway_app(
         replay_store if replay_store is not None else ValkeySecurityReplayStore.from_env()
     )
     gateway = GovernedMcpGatewayClient(
-        allow_env_http_transport=False, replay_store=effective_replay_store
+        allow_env_http_transport=False,
+        replay_store=effective_replay_store,
+        stop_switches=stop_switches,
     )
     oidc_security = KeycloakOidcSecurityService(replay_store=effective_replay_store)
     identity_exchange = _IdentityExchange() if identity_tokens_required() else None
+    if identity_exchange is not None:
+        gateway.watch.audit_ledger = identity_exchange.audit_ledger
     tools_list_cache: dict[str, tuple[float, str, dict[str, Any]]] = {}
-    state: dict[str, Any] = {"daily_spend_usd": 0.0, "spend_date": _today_juba()}
-    record_gateway_spend(daily_spend_usd=0.0, daily_usd_cap=daily_usd_cap)
+    spending = DailySpending(
+        effective_replay_store or InMemorySecurityReplayStore(),
+        daily_usd_cap=daily_usd_cap,
+    )
 
-    def _rollover_spend_if_new_juba_day() -> None:
-        today = _today_juba()
-        if state["spend_date"] != today:
-            state["spend_date"] = today
-            state["daily_spend_usd"] = 0.0
-            record_gateway_spend(daily_spend_usd=0.0, daily_usd_cap=daily_usd_cap)
-
-    def _spend_cap_reached() -> bool:
-        _rollover_spend_if_new_juba_day()
-        return bool(state["daily_spend_usd"] >= daily_usd_cap)
-
-    def _add_spend(cost_usd: float) -> None:
-        _rollover_spend_if_new_juba_day()
-        state["daily_spend_usd"] = round(state["daily_spend_usd"] + cost_usd, 6)
-        record_gateway_spend(daily_spend_usd=state["daily_spend_usd"], daily_usd_cap=daily_usd_cap)
+    async def _is_model_stopped(model: str) -> bool:
+        stops = await asyncio.to_thread(gateway.stop_switches.current)
+        return stops.stops_model(model) or stops.service_level >= RETRIEVAL_ONLY_LEVEL
 
     register_evidence_decision_route(
         app,
+        is_model_stopped=_is_model_stopped,
         is_authorized=_is_internal_gateway_authorized,
-        spend_cap_reached=_spend_cap_reached,
-        add_spend=_add_spend,
+        spending=spending,
         transport=decision_transport,
     )
 
@@ -301,6 +323,8 @@ def create_agentgateway_app(
                     }
                 },
             )
+        # Without calls, nobody would notice that the switches cannot be read.
+        await asyncio.to_thread(gateway.stop_switches.current)
         return Response(
             content=metrics.to_prometheus(), status_code=200, media_type=METRICS_CONTENT_TYPE
         )
@@ -311,8 +335,8 @@ def create_agentgateway_app(
         return {
             "status": "ok",
             "service": "ssra-agentgateway",
-            "daily_spend_usd": state["daily_spend_usd"],
-            "daily_usd_cap": daily_usd_cap,
+            "daily_spend_usd": await asyncio.to_thread(spending.spent_usd),
+            "daily_usd_cap": spending.daily_usd_cap,
             "pinned_tools_count": len(gateway.pinned_description_hashes),
         }
 
@@ -333,14 +357,13 @@ def create_agentgateway_app(
         request: Request,
         authorization: str | None = Header(default=None, alias="Authorization"),
     ) -> JSONResponse:
-        """Record incremental USD inference spend (internal auth required) and enforce the Africa/Juba daily spend cap."""
+        """Add a cost in USD (internal auth required), or refuse it if today's limit would be passed."""
         if not _is_internal_gateway_authorized(authorization):
             return _llm_error(
                 401,
                 McpErrorCode.NOT_AUTHORIZED,
                 "Valid Bearer SSRA_GATEWAY_INTERNAL_TOKEN required for /v1/spend/record",
             )
-        _rollover_spend_if_new_juba_day()
         try:
             body = await read_bounded_mcp_json_body(request)
         except SSRAError as exc:
@@ -364,25 +387,17 @@ def create_agentgateway_app(
                     }
                 },
             )
-        _rollover_spend_if_new_juba_day()
-        if state["daily_spend_usd"] + delta > daily_usd_cap:
-            return JSONResponse(
-                status_code=429,
-                content={
-                    "error": {
-                        "code": McpErrorCode.RATE_LIMITED.value,
-                        "message": f"Daily gateway spend cap ({daily_usd_cap} USD) exceeded",
-                    }
-                },
-            )
-        state["daily_spend_usd"] = round(state["daily_spend_usd"] + delta, 6)
-        record_gateway_spend(
-            daily_spend_usd=state["daily_spend_usd"],
-            daily_usd_cap=daily_usd_cap,
-        )
+        try:
+            if delta > 0:
+                await asyncio.to_thread(spending.reserve, delta)
+        except SSRAError as exc:
+            return _llm_error(exc.status_code, exc.code, exc.message)
         return JSONResponse(
             status_code=200,
-            content={"daily_spend_usd": state["daily_spend_usd"], "daily_usd_cap": daily_usd_cap},
+            content={
+                "daily_spend_usd": await asyncio.to_thread(spending.spent_usd),
+                "daily_usd_cap": spending.daily_usd_cap,
+            },
         )
 
     @app.post("/mcp")
@@ -399,8 +414,12 @@ def create_agentgateway_app(
         x_ssra_auth_level: str = Header(default="ANONYMOUS", alias="X-SSRA-Auth-Level"),
         x_ssra_subject_ref: str | None = Header(default=None, alias="X-SSRA-Subject-Ref"),
         traceparent: str | None = Header(default=None, alias="traceparent"),
+        time_left_ms: int | None = Header(
+            default=None, alias=TIME_LEFT_HEADER, ge=0, le=_LONGEST_TURN_MS
+        ),
     ) -> Response:
         """Route stateless MCP 2026-07-28 requests with zero-trust Bearer token verification."""
+        arrived = time.monotonic()
         if not is_reference_mode():
             # The bundled MCP servers answer from synthetic fixtures (AGENTS invariant 11).
             unavailable = SSRAError(
@@ -428,8 +447,7 @@ def create_agentgateway_app(
                     "Legacy Mcp-Session-Id header is prohibited by stateless MCP 2026-07-28 (SEP-2567)",
                     status_code=400,
                 )
-            _rollover_spend_if_new_juba_day()
-            if state["daily_spend_usd"] >= daily_usd_cap:
+            if await asyncio.to_thread(spending.is_cap_reached):
                 raise SSRAError(
                     McpErrorCode.RATE_LIMITED,
                     "Daily AI gateway spend cap reached",
@@ -676,6 +694,9 @@ def create_agentgateway_app(
                 step_up_verified_at=step_up_verified_at,
                 conversation_id=conversation_id,
                 traceparent=traceparent,
+                budget=None
+                if time_left_ms is None
+                else TurnBudget(deadline_monotonic=arrived + time_left_ms / 1000),
             )
             return JSONResponse(
                 status_code=200,
@@ -720,6 +741,7 @@ def create_agentgateway_app(
         request: Request,
         risk_tier: str | None = Header(default=None, alias=RISK_TIER_HEADER),
         authorization: str | None = Header(default=None, alias="Authorization"),
+        conversation: str | None = Header(default=None, alias=CONVERSATION_HEADER),
     ) -> JSONResponse:
         """Forward a governed, sanitized chat completion to the sovereign text model (ADR-0032)."""
         if not _is_internal_gateway_authorized(authorization):
@@ -728,7 +750,6 @@ def create_agentgateway_app(
                 McpErrorCode.NOT_AUTHORIZED,
                 "Valid Bearer SSRA_GATEWAY_INTERNAL_TOKEN required for /v1/chat/completions",
             )
-        _rollover_spend_if_new_juba_day()
         upstream = (os.environ.get("SSRA_LLM_UPSTREAM_URL") or "").strip()
         parsed = urlparse(upstream)
         if not upstream or parsed.scheme not in {"http", "https"}:
@@ -749,12 +770,8 @@ def create_agentgateway_app(
             )
         except SSRAError as exc:
             return _llm_error(exc.status_code, exc.code, exc.message)
-        if state["daily_spend_usd"] >= daily_usd_cap:
-            return _llm_error(
-                429,
-                McpErrorCode.RATE_LIMITED,
-                f"Daily gateway spend cap ({daily_usd_cap} USD) exceeded",
-            )
+        if await _is_model_stopped(str(forwarded["model"])):
+            return _llm_error(503, McpErrorCode.UPSTREAM_UNAVAILABLE, "The model is stopped")
         started = time.monotonic()
         upstream_headers: dict[str, str] = {}
         if request.headers.get("traceparent"):
@@ -773,6 +790,19 @@ def create_agentgateway_app(
             )
         if upstream_api_key:
             upstream_headers["Authorization"] = f"Bearer {upstream_api_key}"
+        most_read = _most_tokens_read(forwarded["messages"])
+        most_written = int(forwarded["max_tokens"])
+        is_named = conversation is not None and _CONVERSATION_REF_RE.fullmatch(conversation)
+        try:
+            prices = TokenPrices.from_env()
+            reserved = await asyncio.to_thread(
+                spending.reserve,
+                prices.cost(most_read, most_written),
+                conversation=conversation if is_named and conversation else "unnamed",
+                tokens=most_read + most_written,
+            )
+        except SSRAError as exc:
+            return _llm_error(exc.status_code, exc.code, exc.message)
         try:
             async with httpx.AsyncClient(
                 timeout=httpx.Timeout(
@@ -793,6 +823,8 @@ def create_agentgateway_app(
                 tier.value,
                 VllmServingGuard.sanitize_upstream_error(type(exc).__name__),
             )
+            if isinstance(exc, (httpx.ConnectError, httpx.ConnectTimeout)):
+                await asyncio.to_thread(spending.settle, reserved, usd=0.0)  # Nothing was sent.
             return _llm_error(502, McpErrorCode.UPSTREAM_UNAVAILABLE, "LLM upstream unavailable")
         latency_ms = int((time.monotonic() - started) * 1000)
         if resp.status_code != 200 or not isinstance(payload, dict):
@@ -800,25 +832,10 @@ def create_agentgateway_app(
             return _llm_error(
                 502, McpErrorCode.UPSTREAM_UNAVAILABLE, "LLM upstream returned an error"
             )
-        usage = payload.get("usage")
-        if isinstance(usage, dict):
-            raw_in = usage.get("prompt_tokens")
-            raw_out = usage.get("completion_tokens")
-            in_tok = (
-                raw_in
-                if isinstance(raw_in, int) and not isinstance(raw_in, bool) and raw_in > 0
-                else 0
+        if (stated := _stated_usage(payload)) is not None:
+            await asyncio.to_thread(
+                spending.settle, reserved, usd=prices.cost(*stated), tokens=sum(stated)
             )
-            out_tok = (
-                raw_out
-                if isinstance(raw_out, int) and not isinstance(raw_out, bool) and raw_out > 0
-                else 0
-            )
-            in_rate = _env_float("SSRA_LLM_INPUT_COST_PER_1K_USD", 0.0)
-            out_rate = _env_float("SSRA_LLM_OUTPUT_COST_PER_1K_USD", 0.0)
-            est_cost = (in_tok / 1000.0) * in_rate + (out_tok / 1000.0) * out_rate
-            if est_cost > 0.0 and math.isfinite(est_cost):
-                _add_spend(est_cost)
         _logger.info("llm_route_ok tier=%s latency_ms=%d", tier.value, latency_ms)
         return JSONResponse(status_code=200, content=payload)
 

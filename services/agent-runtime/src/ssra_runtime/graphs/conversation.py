@@ -47,8 +47,16 @@ from ssra_core import (
     otlp_exporter,
 )
 from ssra_llm import AnonymousT0SemanticCache, PromptRegistry, SovereignModelRouter
-from ssra_security import HashChainedAuditLedger, IdentityRefusedError, record_refusal, redact_pii
+from ssra_security import (
+    LOWEST_LEVEL,
+    HashChainedAuditLedger,
+    IdentityRefusedError,
+    Stops,
+    record_refusal,
+    redact_pii,
+)
 
+from ssra_runtime.caller_watch import Signal
 from ssra_runtime.graphs.handoff import execute_handoff_subgraph
 from ssra_runtime.graphs.knowledge_qa import execute_knowledge_qa_subgraph
 from ssra_runtime.graphs.self_service import execute_self_service_subgraph
@@ -237,6 +245,8 @@ class SSRAConversationRuntime:
     ) -> None:
         self.gateway = gateway or GovernedMcpGatewayClient()
         self.audit_ledger = audit_ledger or HashChainedAuditLedger.from_env()
+        self.gateway.stop_switches.on_change = self._record_stops
+        self.gateway.watch.audit_ledger = self.audit_ledger
         self.replay_store = replay_store or ConversationReplayStore()
         self.preference_store = SubjectPreferenceMemoryStore()
         self.model_router = SovereignModelRouter()
@@ -244,7 +254,6 @@ class SSRAConversationRuntime:
         self.channel_bulkhead = ChannelBulkhead()
         self.checkpointer = InMemorySaver()
         self._state_lock = threading.RLock()
-        self._disabled_channels: set[ChannelName] = set()
         self._thread_subject_binding: dict[str, str] = {}
         self._ever_bound = ThreadIdFilter()
         self._running_turns: Counter[str] = Counter()
@@ -254,6 +263,21 @@ class SSRAConversationRuntime:
         self._last_cached_snapshot: str | None = None
         # A question can arrive, or its answer can end, after its conversation was deleted.
         self._forgotten_threads: OrderedDict[str, None] = OrderedDict()
+
+    def _record_stops(self, stops: Stops) -> None:
+        self.audit_ledger.append(
+            actor="ssra-agent-runtime",
+            action="service.stops.changed",
+            resource="service://stop-switches",
+            payload={
+                "is_known": stops.is_known,
+                "service_level": stops.service_level,
+                "stopped": {
+                    name: record.model_dump(mode="json", exclude_none=True)
+                    for name, record in sorted(stops.records.items())
+                },
+            },
+        )
 
     def forget_threads(self, thread_ids: list[str]) -> None:
         """Delete everything kept to continue or replay these conversations. Repeating it is harmless.
@@ -368,23 +392,6 @@ class SSRAConversationRuntime:
             del stack[:-MAX_WORKFLOW_STACK_DEPTH]
         return cursor
 
-    def set_kill_switches(
-        self,
-        *,
-        degradation_level: int = 1,
-        disabled_tools: list[str] | tuple[str, ...] = (),
-        disabled_channels: list[str] | tuple[str, ...] = (),
-    ) -> None:
-        """Apply live SecOps kill-switches to the model router, MCP gateway, and channel ingress."""
-        self.model_router.set_degradation_level(degradation_level)
-        for existing in list(self.gateway.disabled_tools):
-            self.gateway.set_tool_kill_switch(existing, disabled=False)
-        for tool_key in disabled_tools:
-            self.gateway.set_tool_kill_switch(tool_key, disabled=True)
-        self._disabled_channels = {
-            ChannelName(ch) for ch in disabled_channels if ch in ChannelName._value2member_map_
-        }
-
     def _emit_turn_telemetry(
         self,
         resp: RuntimeTurnResponse,
@@ -484,8 +491,19 @@ class SSRAConversationRuntime:
         state.update(deterministic_router_node(state))  # pyright: ignore[reportArgumentType]
         if not state.get("deterministic_handled"):
             state.update(input_guard_node(state))  # pyright: ignore[reportArgumentType]
-            if state.get("policy_decision") != "DENY":
+            if state.get("policy_decision") == "DENY":
+                self.gateway.watch.note(
+                    Signal.BLOCKED_MESSAGE,
+                    subject_ref=initial_state.get("subject_ref"),
+                    conversation_id=safe_thread_id,
+                )
+            else:
                 state.update(understand_node(state))  # pyright: ignore[reportArgumentType]
+                if state.get("tier") in (RiskTier.T1, RiskTier.T2, RiskTier.T3):
+                    state["is_limited"] = self.gateway.watch.is_limited(
+                        subject_ref=initial_state.get("subject_ref"),
+                        conversation_id=safe_thread_id,
+                    )
                 state.update(policy_gate_node(state))  # pyright: ignore[reportArgumentType]
                 subgraph = state.get("selected_subgraph", "knowledge_qa")
                 if subgraph == "knowledge_qa":
@@ -720,7 +738,9 @@ class SSRAConversationRuntime:
         confirmation_token: str | None,
         idempotency_key: str | None,
     ) -> RuntimeTurnResponse:
-        """Execute a turn of a caller who was let in, with kill-switches and forensic replay."""
+        """Execute a turn of a caller who was let in, with stop switches and forensic replay."""
+        stops = self.gateway.stop_switches.current()
+        self.model_router.set_degradation_level(stops.service_level)
         text_parts = [p.value for p in event.data.parts if p.kind == "text"]
         user_text = " ".join(text_parts).strip()
 
@@ -746,12 +766,9 @@ class SSRAConversationRuntime:
             if hydrated.active_goals:
                 seed_slots["resumable_goal_id"] = hydrated.active_goals[0].goal_id
 
-        # Enforce active channel kill-switch or Level 5 static FAQ safe mode before graph execution
-        if (
-            event.data.channel in self._disabled_channels
-            or self.model_router.degradation_level == 5
-        ):
-            is_channel_paused = event.data.channel in self._disabled_channels
+        # A stopped channel and the lowest service level get a fixed text.
+        is_channel_paused = stops.stops_channel(event.data.channel.value)
+        if is_channel_paused or stops.service_level == LOWEST_LEVEL:
             reason_code = (
                 "CHANNEL_PAUSED_KILL_SWITCH" if is_channel_paused else "DEGRADATION_L5_STATIC_FAQ"
             )
@@ -896,7 +913,7 @@ class SSRAConversationRuntime:
             and confirmation_token is None
             and not has_prior_context
             and not seed_slots
-            and not self.gateway.disabled_tools
+            and not stops.has_stopped_tools
             and event.data.channel != ChannelName.USSD
             and bool(user_text)
             and bool(active_knowledge_snapshot)

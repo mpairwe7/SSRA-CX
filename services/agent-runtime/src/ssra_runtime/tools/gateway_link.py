@@ -14,6 +14,8 @@ from pathlib import Path
 from ssra_security import read_secret_file
 
 IDENTITY_TOKEN_HEADER = "X-SSRA-Identity-Token"  # noqa: S105
+# The milliseconds that are left of the turn. A time of day would need clocks that agree.
+TIME_LEFT_HEADER = "X-SSRA-Time-Left-Ms"
 
 _logger = logging.getLogger("ssra_runtime.gateway_link")
 

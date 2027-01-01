@@ -33,8 +33,10 @@ from ssra_core import (
     get_active_traceparent,
 )
 from ssra_llm import (
+    CONVERSATION_HEADER,
     RISK_TIER_HEADER,
     build_grounded_chat_request,
+    conversation_ref,
     extract_completion_text,
     parse_risk_tier,
 )
@@ -191,9 +193,11 @@ class GovernedLlmClient:
         tier: RiskTier,
         traceparent: str | None = None,
         timeout_seconds: float | None = None,
+        thread_id: str | None = None,
     ) -> LlmCompletion:
         """Return the model's answer text, or raise `SSRAError` so the caller can degrade safely.
 
+        *thread_id* lets the gateway count what one conversation uses. It sends only a hash.
         *timeout_seconds* narrows the configured timeout to what is left of the turn's deadline.
         """
         parse_risk_tier(tier.value)  # T4 and unknown tiers never leave the runtime
@@ -207,6 +211,8 @@ class GovernedLlmClient:
             max_tokens=self.max_tokens,
         )
         headers = gateway_headers(tier, traceparent=traceparent)
+        if thread_id is not None:
+            headers[CONVERSATION_HEADER] = conversation_ref(thread_id)
         started = time.monotonic()
         try:
             resp = post_within_budget(

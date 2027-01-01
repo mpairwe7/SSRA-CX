@@ -37,7 +37,7 @@ def _finished_production_file(tmp_path: Path, **changes: str) -> Path:
     """Fill in the template as the runbook says, with secrets in a folder of this test."""
     folder = tmp_path / "secrets"
     assert tool.main(["secrets", str(folder)]) == 0
-    for name in ("openbao_token", "valkey_acl", "alert_address"):
+    for name in ("openbao_token", "valkey_acl", "valkey_operator_password", "alert_address"):
         (folder / name).write_text(MARKER, encoding="utf-8")
     certificates = tmp_path / "pki"
     for name in tool.certificate_folders():
@@ -49,6 +49,7 @@ def _finished_production_file(tmp_path: Path, **changes: str) -> Path:
     values |= {
         "SSRA_ALERTMANAGER_WEBHOOK_FILE": str(folder / "alert_address"),
         "SSRA_VALKEY_ACL_FILE": str(folder / "valkey_acl"),
+        "SSRA_VALKEY_OPERATOR_PASSWORD_FILE": str(folder / "valkey_operator_password"),
         "SSRA_PKI_DIR": str(certificates),
         "KC_BOOTSTRAP_ADMIN_USERNAME": "first-admin",
         **changes,
@@ -320,7 +321,7 @@ def test_the_reference_page_names_the_gpu_stack_only_where_a_setting_arrives() -
 def test_the_documented_production_start_includes_the_alerts() -> None:
     page = (ROOT / "docs/runbooks/configuration.md").read_text(encoding="utf-8")
     command = next(line for line in page.splitlines() if "docker-compose.prod.yml" in line)
-    services = yaml.safe_load((ROOT / "infra/compose/docker-compose.yml").read_text("utf-8"))[
+    services = yaml.safe_load((ROOT / "infra/compose/docker-compose.prod.yml").read_text("utf-8"))[
         "services"
     ]
     for name in ("prometheus", "alertmanager"):

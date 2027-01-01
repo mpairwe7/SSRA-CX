@@ -192,6 +192,50 @@ groups:
           description: "Immediate SecOps review required for cross-subject PII leakage attempt."
           runbook_url: "https://github.com/mpairwe7/SSRA-CX/blob/main/docs/runbooks/README.md#2-emergency-kill-switches-model-tool-channel"
 
+      - alert: SsraPromptInjectionSpike
+        expr: sum(increase(ssra_guardrail_triggers_total{guard="prompt_injection"}[10m])) > 20
+        for: 0m
+        labels:
+          severity: warning
+          team: security
+        annotations:
+          summary: "Many messages try to change the rules of the assistant"
+          description: "The input guard stopped more than 20 messages in 10 minutes."
+          runbook_url: "https://github.com/mpairwe7/SSRA-CX/blob/main/docs/runbooks/README.md#2-emergency-kill-switches-model-tool-channel"
+
+      - alert: SsraCallerLimited
+        expr: sum(increase(ssra_callers_limited_total[10m])) > 0
+        for: 0m
+        labels:
+          severity: warning
+          team: security
+        annotations:
+          summary: "Personal data was closed for a caller after repeated refusals"
+          description: "Look for conversation.caller.limited in the audit log. Stop the tool or the channel if it goes on."
+          runbook_url: "https://github.com/mpairwe7/SSRA-CX/blob/main/docs/runbooks/README.md#2-emergency-kill-switches-model-tool-channel"
+
+      - alert: SsraStopSwitchesUnknown
+        expr: max(ssra_stop_switches_unknown) > 0
+        for: 1m
+        labels:
+          severity: critical
+          team: security
+        annotations:
+          summary: "A service does not know what is stopped"
+          description: "Only public answers work. Valkey does not answer, or nobody has confirmed the list of stops."
+          runbook_url: "https://github.com/mpairwe7/SSRA-CX/blob/main/docs/runbooks/README.md#2-emergency-kill-switches-model-tool-channel"
+
+      - alert: SsraStopSwitchActive
+        expr: max(ssra_stop_switches_active) > 0
+        for: 24h
+        labels:
+          severity: warning
+          team: security
+        annotations:
+          summary: "Something has been stopped for a day"
+          description: "Run task switches -- list, and lift the stop or confirm that it has to stay."
+          runbook_url: "https://github.com/mpairwe7/SSRA-CX/blob/main/docs/runbooks/README.md#2-emergency-kill-switches-model-tool-channel"
+
       - alert: AgentGatewaySpendCapHigh
         expr: ssra_gateway_spend_ratio > 0.85
         for: 5m

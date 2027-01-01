@@ -29,6 +29,19 @@ The Compose files read `.env` in the main folder. The GPU stack passes every lin
    ```
 
    A file that exists is never replaced. `openbao_token` and `valkey_acl` come from OpenBao and from the Valkey administrator. The text of `valkey_acl` is in `infra/openbao/openbao-agent.hcl`.
+   The operator who may stop a tool or a channel makes a password of their own. Put the line that this prints into the field `operator_password_sha256` of `secret/data/ssra/prod/valkey`. Never put the password itself there, because the services can read that place:
+
+   ```bash
+   sudo sh -c 'umask 227; cd /run/ssra-secrets && openssl rand -hex 32 | tr -d "\n" > valkey_operator_password && sha256sum < valkey_operator_password | cut -d" " -f1'
+   ```
+
+   Keep a copy of this password where the operators keep their own, for example in their password manager. After a restart of the computer the folder is empty, and without the password nobody can stop anything. Practise this too. To write the password back, paste it after this command and press Enter:
+
+   ```bash
+   sudo bash -c 'umask 227; cd /run/ssra-secrets && read -rs p && printf %s "$p" > valkey_operator_password'
+   ```
+
+   If it is lost, remove the file and make a new password as above, put its new line into OpenBao, wait until the agent has written `valkey_acl` again, and restart Valkey.
 3. Put the certificates of the services into the folder of `SSRA_PKI_DIR`, one folder for each service. The [restore runbook](./dr-restore-drill.md) names them, and the OpenBao agent writes them. Look at [who may read the files](#who-may-read-the-files).
 4. Check the settings as the user who can open the folder of the secrets:
 
@@ -40,10 +53,15 @@ The Compose files read `.env` in the main folder. The GPU stack passes every lin
 5. Start the stack:
 
    ```bash
-   docker compose --env-file .env.production -f infra/compose/docker-compose.yml -f infra/compose/docker-compose.prod.yml --profile prod --profile observability up -d --wait
+   docker compose --env-file .env.production -f infra/compose/docker-compose.yml -f infra/compose/docker-compose.prod.yml --profile prod up -d --wait
    ```
 
-   `--profile observability` starts Prometheus and Alertmanager. Without it nobody is told about a fault. Send a test alert and see it arrive before you rely on it.
+   Prometheus and Alertmanager start with it. Send a test alert and see it arrive before you rely on it.
+6. Say that nothing has to be stopped. Until then, only public answers work ([what the command does](./README.md#2-emergency-kill-switches-model-tool-channel)):
+
+   ```bash
+   docker compose --env-file .env.production -f infra/compose/docker-compose.yml -f infra/compose/docker-compose.prod.yml --profile operator run --rm switches confirm --by "your name"
+   ```
 
 PostgreSQL, Valkey and NATS read their certificates when they start. The agent renews the files every day, and a certificate is valid for 24 hours. Restart the three services each day, because nothing does that on its own yet.
 
@@ -135,6 +153,7 @@ Never commit these. `python tools/configure.py secrets DIR` makes the random one
 | `OPENBAO_TOKEN` or `SSRA_OPENBAO_TOKEN_FILE` | Token for the OpenBao server. OpenBao issues it. | secret | GPU stack, production stack |
 | `SSRA_VALKEY_PASSWORD` or `SSRA_VALKEY_PASSWORD_FILE` | Password for Valkey. The same password must be in the access list. | secret | GPU stack, production stack |
 | `SSRA_VALKEY_ACL_FILE` | Access list of Valkey. |  | production stack |
+| `SSRA_VALKEY_OPERATOR_PASSWORD_FILE` | File with the password of the operator who may stop a tool, a channel or a model (`docs/runbooks/README.md`, section 2). The operator makes it. OpenBao and the services do not have it. |  | production stack |
 | `SSRA_AUDIT_HMAC_KEY` | Signs the digests of turns in the log. | secret | GPU stack |
 | `SSRA_VOICE_CARRYOVER_HMAC_KEY` | Signs the link that continues a call as text. Without it that link is off. | secret | GPU stack |
 | `OPENBAO_ADDR` | Address of the OpenBao server. | address | GPU stack, production stack |
@@ -153,8 +172,10 @@ Never commit these. `python tools/configure.py secrets DIR` makes the random one
 | `SSRA_LLM_UPSTREAM_TIMEOUT_SECONDS` | How long the gateway waits for the model. | number | GPU stack |
 | `SSRA_LLM_MAX_TOKENS` | Longest model answer that the runtime asks for. | integer | GPU stack |
 | `SSRA_LLM_MAX_TOKENS_CAP` | Longest model answer that the gateway allows. | integer | GPU stack |
-| `SSRA_LLM_INPUT_COST_PER_1K_USD` | Price of 1,000 tokens read. At 0, the spending limit never stops anything. | number | GPU stack |
-| `SSRA_LLM_OUTPUT_COST_PER_1K_USD` | Price of 1,000 tokens written. | number | GPU stack |
+| `SSRA_LLM_INPUT_COST_PER_1K_USD` | Price of 1,000 tokens read. Write 0 if the model costs nothing per token. In production the gateway calls no model while it is missing. | number | GPU stack, base stack, production stack |
+| `SSRA_LLM_OUTPUT_COST_PER_1K_USD` | Price of 1,000 tokens written, with the same rules. | number | GPU stack, base stack, production stack |
+| `SSRA_GATEWAY_DAILY_USD_CAP` | The most that all model calls of a day may cost together, 150 USD if it is empty. | number | GPU stack, base stack, production stack |
+| `SSRA_LLM_DAILY_TOKENS_PER_CONVERSATION` | The most tokens that one conversation may use in a day, 100,000 if it is empty. | integer | GPU stack, base stack, production stack |
 | `SSRA_LLM_UNVERIFIED_LOCALES` | Languages in which model answers are kept although nothing can check them, such as `din,bfa`. |  | GPU stack |
 | `LLM_TRUST_REMOTE_CODE` | Would run code that comes with a model. Production refuses it. | switch | GPU stack |
 | `SSRA_GATEWAY_ROUTES_FILE` | List of routes of the gateway. |  | base stack, production stack |
@@ -273,8 +294,7 @@ The web server applies these to each visitor, except where a line says otherwise
 | `SSRA_POSTGRES_IMAGE` | Database image of the GPU stack. |  | GPU stack |
 | `SSRA_MEMORY_VECTOR_BACKEND` | Store for vectors. |  | GPU stack |
 | `SSRA_QDRANT_URL` | Address of Qdrant. | address | GPU stack |
-| `SSRA_REDIS_URL` | Address of Valkey in the GPU stack. |  | GPU stack |
-| `SSRA_VALKEY_URL` | Address of Valkey. It lets several processes see that a confirmation or a token was used. Production does not start without it. The production stack sets it. |  | GPU stack |
+| `SSRA_VALKEY_URL` | Address of Valkey. It lets several processes see that a confirmation or a token was used, what an operator has stopped, and how much was spent. Every Compose stack sets it. Production does not start without it. |  | GPU stack, base stack |
 | `SSRA_AUDIT_LOG_PATH` | File of the audit log. Without it the log is lost at a restart, and production does not start. In the Compose stacks it has to lie in `/var/lib/ssra-audit`, because only that folder is kept. |  | GPU stack, base stack, production stack |
 | `WAL_ARCHIVE_S3_BUCKET` | Has no effect yet. It is meant for copies of the database log outside this computer. Today the log stays on two volumes of the same computer. Production waits for OQ-003. |  | production stack |
 

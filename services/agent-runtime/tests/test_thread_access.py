@@ -199,7 +199,7 @@ def test_an_anonymous_turn_sees_nothing_of_a_taxpayer_who_ties_the_conversation_
 def test_safe_mode_does_not_open_a_tied_conversation() -> None:
     runtime = SSRAConversationRuntime()
     _ask(runtime, subject_ref="sub_a")
-    runtime.set_kill_switches(degradation_level=5)
+    runtime.gateway.stop_switches.set_service_level(5, reason="test", by="test")
     with pytest.raises(SSRAError, match="tied to a taxpayer"):
         _ask(runtime)
 

@@ -6,10 +6,12 @@ from ssra_llm.compaction import (
     estimate_token_count,
 )
 from ssra_llm.egress import (
+    CONVERSATION_HEADER,
     DEFAULT_MAX_TOKENS_CAP,
     LLM_ALLOWED_TIERS,
     RISK_TIER_HEADER,
     build_grounded_chat_request,
+    conversation_ref,
     extract_completion_text,
     parse_risk_tier,
     sanitize_chat_egress_request,
@@ -29,6 +31,7 @@ from ssra_llm.router import (
 )
 
 __all__ = [
+    "CONVERSATION_HEADER",
     "DEFAULT_MAX_TOKENS_CAP",
     "LLM_ALLOWED_TIERS",
     "RISK_TIER_HEADER",
@@ -42,6 +45,7 @@ __all__ = [
     "VllmServingGuard",
     "build_grounded_chat_request",
     "compact_context_for_node",
+    "conversation_ref",
     "estimate_token_count",
     "extract_completion_text",
     "load_routing_config",

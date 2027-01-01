@@ -34,6 +34,13 @@ tasks:
     cmds:
       - uv run python tools/configure.py check {{.CLI_ARGS}}
 
+  switches:
+    desc: Stop a tool, a channel or a model of the running stack, e.g. `task switches -- off tool 'ledger.*' --by me --reason drill`
+    env:
+      SSRA_VALKEY_URL: '{{.SSRA_VALKEY_URL | default "redis://127.0.0.1:6379"}}'
+    cmds:
+      - uv run python -m ssra_security.operate_switches {{.CLI_ARGS}}
+
   images:check:
     desc: Ask the registries whether every pinned container image exists (needs the internet)
     cmds:

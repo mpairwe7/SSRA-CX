@@ -501,6 +501,7 @@ def compose_with_llm(
     llm_enabled_by_ladder: bool,
     is_regeneration: bool,
     deadline_monotonic: float | None = None,
+    thread_id: str | None = None,
     client: GovernedLlmClient | None = None,
 ) -> LlmComposeOutcome:
     """Try to phrase a grounded answer from *chunk* (and optional U-ordered *extra_chunks*) with the text model; never raises."""
@@ -571,6 +572,7 @@ def compose_with_llm(
             user_prompt=envelope.spotlighted_data_block,
             tier=tier,
             timeout_seconds=remaining,
+            thread_id=thread_id,
         )
     except SSRAError as exc:
         cooldown_s = _cpu_timeout_cooldown_seconds()

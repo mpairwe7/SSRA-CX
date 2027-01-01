@@ -166,7 +166,8 @@ def test_the_openbao_agent_renders_every_secret_file_the_production_overlay_moun
     doc = yaml.safe_load((_COMPOSE_DIR / "docker-compose.prod.yml").read_text(encoding="utf-8"))
     mounted = {
         _VARIABLE_RE.sub(lambda m: m.group("default") or "", secret["file"])
-        for secret in doc["secrets"].values()
+        for name, secret in doc["secrets"].items()
+        if name != "valkey_operator_password"  # The operator makes it; OpenBao has only its hash.
     }
     agent = _OPENBAO_AGENT.read_text(encoding="utf-8")
     rendered = set(re.findall(r'(?:destination|path)\s*=\s*"(/run/ssra-secrets/[^"]+)"', agent))

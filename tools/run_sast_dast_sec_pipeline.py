@@ -14,7 +14,6 @@ from __future__ import annotations
 import argparse
 import ast
 import hashlib
-import hmac
 import io
 import json
 import os
@@ -692,7 +691,7 @@ def _run_node_bff_live_dast(repo_root: Path) -> None:
 def run_live_in_process_dast() -> list[dict[str, str]]:
     """Execute 10 live dynamic application security testing suites (DAST-01..10) against ASGI & Node BFF services."""
     from ssra_api import create_api_app
-    from ssra_channel_gateway.main import create_channel_gateway_app
+    from ssra_channel_gateway.main import create_channel_gateway_app, signed_webhook_headers
     from ssra_mcp import MCP_PROTOCOL_VERSION
     from ssra_runtime import create_runtime_app
     from ssra_runtime.gateway_server import create_agentgateway_app
@@ -927,19 +926,17 @@ def run_live_in_process_dast() -> list[dict[str, str]]:
         assert forged_wh.status_code == 401, (
             f"DAST-09 failed: forged webhook HMAC signature returned {forged_wh.status_code} instead of 401"
         )
-        valid_sig = (
-            "sha256=" + hmac.new(b"dast-webhook-secret", wh_payload, hashlib.sha256).hexdigest()
-        )
+        signed = signed_webhook_headers(wh_payload, "dast-webhook-secret", sent_at=int(time.time()))
         ok_wh = cg_client.post(
             "/v1/webhooks/inbound",
             content=wh_payload,
-            headers={"Content-Type": "application/json", "X-Hub-Signature-256": valid_sig},
+            headers={"Content-Type": "application/json", **signed},
         )
         assert ok_wh.status_code == 200 and ok_wh.json().get("status") == "normalised"
         replay_wh = cg_client.post(
             "/v1/webhooks/inbound",
             content=wh_payload,
-            headers={"Content-Type": "application/json", "X-Hub-Signature-256": valid_sig},
+            headers={"Content-Type": "application/json", **signed},
         )
         assert (
             replay_wh.status_code == 200 and replay_wh.json().get("status") == "deduplicated_drop"

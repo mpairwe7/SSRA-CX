@@ -62,6 +62,7 @@ def policy_gate_node(state: ConversationGraphState) -> dict[str, Any]:
         auth_level=auth_level,
         subject_ref=subject_ref,
         intent_name=intent_name,
+        rate_limited=state.get("is_limited", False),
     )
 
     affective = state.get("affective_state")

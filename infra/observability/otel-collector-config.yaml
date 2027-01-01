@@ -56,7 +56,8 @@ processors:
   tail_sampling:
     decision_wait: 10s
     policies:
-      - name: keep-errors-and-guardrail-triggers
+      # The audit log keeps every guard decision, unsampled. No service sends spans yet.
+      - name: keep-errors
         type: status_code
         status_code:
           status_codes: [ERROR]
