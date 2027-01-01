@@ -10,7 +10,7 @@ Visitors can have a document checked only while this is on. By default it is off
 ## Try it in the R&D demo
 
 1. Open [the demo](https://landwind22-ssra-assist.hf.space), choose `+` beside the question, and add a PDF or a photo. Use SSRA's published PDFs or a made-up paper. Never use a real paper of a taxpayer: the demo is public and has no malware scanner.
-2. Open the file in the list and choose **Read this document**. At most two pages are read. A page takes some seconds, and a dense scan much longer.
+2. Open the file in the list and choose **Read this document**. Two pages are read, unless `SSRA_DOCUMENT_MAX_PAGES` in the settings of the Space says otherwise. A page takes some seconds, and a dense scan much longer.
 3. Compare each value and each doubt with the paper. What was read is not kept, so write down what was wrong, and how the paper looked.
 
 **Switch it off and on:** sign in as an admin and open `/admin` or `/admin/flags`. The panel **Documents** has two switches:
@@ -18,7 +18,7 @@ Visitors can have a document checked only while this is on. By default it is off
 - **Attachments** off: nobody can add a file or a photo, and nothing is read.
 - **Document reading** off: files can be added, but none is sent or read.
 
-The server obeys at once, for all visitors. A chat page that is already open notices it when a file is added next. The sign-in of the demo lasts five minutes, and the panel says when it has ended. An auditor sees the switches and cannot change them. The log of the Space has a line `document_switch_changed` with the staff number, the switch and the time.
+The server obeys at once, for all visitors. A chat page that is already open notices that attachments are off when a file is added next, and that they are on again when the person comes back to the page. The sign-in of the demo lasts five minutes, and the panel says when it has ended. An auditor sees the switches and cannot change them. The log of the Space has a line `document_switch_changed` with the staff number, the switch and the time.
 
 After a restart of the Space both are on again. To keep the reading off, set the variable `SSRA_DOCUMENT_READING` to `off` in the settings of the Space. The panel then says so, and its switch cannot open it. Production has no such panel yet, because staff cannot sign in there (`OQ-014`). Use [Stop it](#stop-it).
 

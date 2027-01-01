@@ -88,3 +88,69 @@ test("the open chat takes no more files when staff switch attachments off", asyn
   await expect(page.locator("#composer-attachments")).toContainText("notice.pdf");
   await expect(page.getByText("Files and photos cannot be added at the moment.")).toBeHidden();
 });
+
+test("the button for files comes back when the person returns to the page", async ({ page }) => {
+  let attachments = false;
+  let asked = 0;
+  await page.route("**/api/documents/capability", (route) => {
+    asked += 1;
+    return route.fulfill({ json: { available: false, closed_because: "off", attachments } });
+  });
+  await page.goto("/en");
+  const add = page.getByTestId("composer-add-btn");
+  const returnToPage = () => page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await returnToPage();
+  expect(asked).toBe(0);
+  const file = { name: "notice.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.4") };
+  await page.locator("#composer-file-input").setInputFiles(file);
+  await expect(add).toBeHidden();
+
+  // While it is still off, coming back must not move the focus of a person who works elsewhere.
+  const language = page.getByRole("button", { name: /language/i }).first();
+  await language.focus();
+  await Promise.all([page.waitForResponse("**/api/documents/capability"), returnToPage()]);
+  await expect(language).toBeFocused();
+  await expect(add).toBeHidden();
+
+  attachments = true;
+  await returnToPage();
+  await expect(add).toBeVisible();
+  await expect(page.getByText("Files and photos cannot be added at the moment.")).toBeHidden();
+});
+
+test("a file is not added for the next person when the session ends during the question", async ({
+  page,
+  context,
+}) => {
+  await page.addInitScript(() => {
+    const session = { role: "ssra_admin", email: "synthetic@test.invalid", displayName: "Synthetic" };
+    localStorage.setItem("ssra-authenticated-session-v1", JSON.stringify(session));
+  });
+  const off = { available: false, closed_because: "switched_off", attachments: false };
+  await page.route("**/api/documents/capability", (route) => route.fulfill({ json: off }));
+  await page.goto("/en");
+  const input = page.locator("#composer-file-input");
+  const file = { name: "private.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.4") };
+  await input.setInputFiles(file);
+  await expect(page.getByTestId("composer-add-btn")).toBeHidden();
+
+  let answer = () => {};
+  const signedOut = new Promise<void>((resolve) => {
+    answer = resolve;
+  });
+  await page.unroute("**/api/documents/capability");
+  await page.route("**/api/documents/capability", async (route) => {
+    await signedOut;
+    await route.fulfill({ json: { ...off, closed_because: "off", attachments: true } });
+  });
+  const question = page.waitForRequest("**/api/documents/capability");
+  await input.setInputFiles({ ...file, name: "private-2.pdf" });
+  await question;
+  const other = await context.newPage();
+  await other.goto("/en");
+  await other.evaluate(() => localStorage.removeItem("ssra-authenticated-session-v1"));
+  await expect(page.getByText("Your session ended in another browser tab.").first()).toBeAttached();
+  answer();
+  await expect(page.getByTestId("composer-add-btn")).toBeVisible();
+  await expect(page.locator("#composer-attachments")).toBeEmpty();
+});

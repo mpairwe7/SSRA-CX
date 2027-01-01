@@ -235,6 +235,14 @@ def test_every_kind_of_picture_opens_behind_the_lock(kind: str) -> None:
     assert (header["width"], header["height"]) == (400, 300)
 
 
+@pytest.mark.parametrize("mode", ["1", "L", "P", "RGBA", "CMYK", "YCbCr", "I;16", "I", "F", "LAB"])
+def test_every_kind_of_colour_opens_behind_the_lock(mode: str) -> None:
+    out = io.BytesIO()
+    Image.new(mode, (40, 30)).save(out, "TIFF")
+    [header] = opened(out.getvalue(), "tiff")
+    assert (header["width"], header["height"]) == (40, 30)
+
+
 def test_a_photo_that_holds_several_pictures_opens_behind_the_lock() -> None:
     """Some phones and cameras put a second view into the same JPEG file."""
     out = io.BytesIO()

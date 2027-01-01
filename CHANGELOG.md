@@ -3,7 +3,7 @@
 ## 2027-01-01
 
 - SSRA Assist can read PDF files and photos on our own computers and show what it read, with a doubt at each number that may be wrong (ADR-058). It is off, except in the public R&D demo (next line). The [runbook](docs/runbooks/document-reading.md) shows how to switch it on, and production also needs SSRA's approval and a ClamAV server.
-- The public R&D demo reads documents, for evaluation (ADR-059): at most two pages, without a malware scan. Do not use real papers of taxpayers. `SSRA_DOCUMENT_READING=off` in the settings of the Space closes it.
+- The public R&D demo reads documents, for evaluation (ADR-059): two pages of each, without a malware scan. Do not use real papers of taxpayers. `SSRA_DOCUMENT_READING=off` in the settings of the Space closes it.
 - The admin dashboard has two real switches, for attachments and for document reading. They work at once for all visitors of the demo and last until the next restart. Production has no staff sign-in yet, so they are closed there.
 - The process that opens a document can no longer open files, connect, start programs, or stop other services. The reader needs Linux on x86-64 or 64-bit ARM and does not start elsewhere.
 - `GET /v1/documents/capability` and `POST /v1/documents/check` are new. The two document routes under `/v1/identity-link/` are deprecated and still answer 503.

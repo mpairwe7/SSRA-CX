@@ -49,7 +49,7 @@ The flags that the dashboard had are samples. They change nothing outside the br
 
 - `space-rd` has the reader, its packages and the five models. The files and digests are those of `models.lock.json`. No other image has them.
 - `infra/space/start.sh` makes two keys at each start: one for the core API to the gateway, one for the gateway to the reader. The reader starts without the settings of the container. If it fails, it is started again up to five times, and the rest of the demo goes on.
-- At most two pages of a document are read, because the demo has two processors.
+- The image reads two pages of a document, because the demo has two processors. Whoever runs the Space can change that with `SSRA_DOCUMENT_MAX_PAGES`, up to 20.
 - There is no malware scanner, and the answer says so. The page tells visitors not to attach confidential records.
 
 **The fence (`services/document-reader/reader/lock.py`)**

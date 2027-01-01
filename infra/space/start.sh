@@ -50,6 +50,8 @@ READER_LOCK=/app/libs/ssra_documents/src/ssra_documents/models.lock.json
 READER_PID=""
 READER_KEY_FILE=""
 DOCUMENT_KEY_FILE=""
+# Each service prefers a key that is set directly, and then they would not all have the same one.
+unset SSRA_DOCUMENT_READER_TOKEN SSRA_DOCUMENT_GATEWAY_TOKEN
 if [ "${SSRA_DOCUMENT_READING:-off}" = "on" ]; then
   if ! { [ -x "$READER_PYTHON" ] && [ -d "$READER_MODELS" ] && [ -s "$READER_LOCK" ]; }; then
     echo "The reader of documents is not in this image; reading of documents stays off" >&2

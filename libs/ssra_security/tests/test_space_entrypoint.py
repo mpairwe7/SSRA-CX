@@ -144,7 +144,10 @@ def _env_of(tmp_path: Path, name: str) -> dict[str, str]:
 
 def test_each_service_gets_only_the_keys_it_needs_to_read_documents(tmp_path: Path) -> None:
     entrypoint = _image_with_reader(tmp_path)
-    with _space(tmp_path, entrypoint, SSRA_DOCUMENT_READING="on", GEMINI_API_KEY="secret") as space:
+    # A key that is set in the Space would win over the file, and the services would not agree.
+    of_the_space = {"SSRA_DOCUMENT_READER_TOKEN": "r" * 40, "SSRA_DOCUMENT_GATEWAY_TOKEN": "g" * 40}
+    settings = {"SSRA_DOCUMENT_READING": "on", "GEMINI_API_KEY": "secret", **of_the_space}
+    with _space(tmp_path, entrypoint, **settings) as space:
         api, gateway, reader, runtime, web = (
             _env_of(tmp_path, name) for name in ("api", "gateway", "reader", "runtime", "web")
         )
@@ -158,6 +161,8 @@ def test_each_service_gets_only_the_keys_it_needs_to_read_documents(tmp_path: Pa
         assert "SSRA_DOCUMENT_READER_TOKEN_FILE" not in api
         for other in (runtime, web):
             assert not {to_gateway, to_reader} & set(other.values())
+        for service in (api, gateway, reader, runtime, web):
+            assert not of_the_space.keys() & service.keys()
         # The reader opens files of strangers. Nothing of this container reaches it.
         assert "GEMINI_API_KEY" in api
         assert "GEMINI_API_KEY" not in reader

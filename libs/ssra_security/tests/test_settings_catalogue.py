@@ -231,6 +231,10 @@ def test_the_template_for_the_dashboard_passes_its_own_check(tmp_path: Path) -> 
     text = path.read_text(encoding="utf-8")
     path.write_text(text.replace("MODE=reference", "MODE=production"), encoding="utf-8")
     assert _check(path, "space") == 1
+    # The runbook for documents tells an operator to set this, so the check must accept it.
+    for choice in ("on", "off"):
+        path.write_text(f"{text}\nSSRA_DOCUMENT_READING={choice}\n", encoding="utf-8")
+        assert _check(path, "space") == 0
 
 
 def test_the_production_template_names_every_file_that_compose_mounts() -> None:

@@ -7326,12 +7326,13 @@ function renderPwaShellHtml(locale, nonce, { attachmentsOn = true } = {}) {
       async function handleAttachFiles(fileList) {
         if (!fileList || !fileList.length) return;
         const files = Array.from(fileList);
+        const owner = attachmentsOwner;
         if (!attachmentsOn) await askDocumentReader({ again: true });
+        if (owner !== attachmentsOwner) return;
         if (!attachmentsOn) {
           switchOffAttachments();
           return;
         }
-        const owner = attachmentsOwner;
         const alreadyListed = new Set(pendingAttachments.map((att) => att.id));
         let limitNote = "";
         for (const f of files) {
@@ -7533,7 +7534,7 @@ function renderPwaShellHtml(locale, nonce, { attachmentsOn = true } = {}) {
           answer = await resp.json();
         } catch {}
         if (answer?.attachments === false) {
-          switchOffAttachments();
+          if (attachmentsOn) switchOffAttachments();
           return;
         }
         if (answer?.attachments === true && !attachmentsOn) {
@@ -7546,6 +7547,13 @@ function renderPwaShellHtml(locale, nonce, { attachmentsOn = true } = {}) {
         const shown = pendingAttachments.find((a) => a.id === inspectingAttachmentId);
         if (shown) updateDocRead(shown);
       }
+
+      // The button for files is hidden while they are off, so nobody can press it to ask again.
+      function askWhetherFilesAreBack() {
+        if (!attachmentsOn && !document.hidden) void askDocumentReader({ again: true });
+      }
+      window.addEventListener("focus", askWhetherFilesAreBack);
+      document.addEventListener("visibilitychange", askWhetherFilesAreBack);
 
       function syncAttachNote() {
         if (!composerAttachPrivacyEl) return;

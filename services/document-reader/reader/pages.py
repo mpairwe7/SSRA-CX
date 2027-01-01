@@ -183,6 +183,7 @@ def _load_parsers(kind: str) -> None:
         codecs.lookup("utf-16-le")  # For the text of a page.
     else:
         from PIL import (  # noqa: F401
+            ImageCms,
             ImageOps,
             JpegImagePlugin,
             MpoImagePlugin,
