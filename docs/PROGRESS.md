@@ -5,6 +5,16 @@
 **Current Status:** Phases 0–4 contain reference implementations; Gates R0 and R1 are approved for non-production remediation. Production readiness remains blocked by provider, staff identity, analytics provenance, durable-state questions, artifact/model trust, and later phase gates. Local verification is separate from production approval.
 **Single Source of Truth:** [`docs/00-master-prompt.md`](./00-master-prompt.md)
 
+## 0.85 No Translation for Other Readers Comes First (2027-01-02)
+
+- **Ranking (`own_language_first` in `libs/ssra_core/src/ssra_core/synonyms.py`; used by the search and by the second ranking in the runtime):** A section can exist in several languages. A translation into a third language no longer stands above the version in the language of the person. Before, "how do i get a tax number" in English was answered in Juba Arabic.
+- **Arabic (`ai/termbase/glossary.yaml`):** The everyday words for "tax number" lead to the section about registration. Before, such a question was answered with the section about the tax certificate or about customs.
+- **Measured:** 1,858 questions of the evaluation sets, in three languages. 5 whole answers changed, and each of them now has the right section or the right language. No answer became a refusal, or the other way round.
+- **Found by CodeRabbit, and fixed:** The choice of different sections came after this rule and could undo it for the second or third section. That happened for 1 of the 1,858 questions. Now the rule comes last.
+- **Left as it is:** The English original may still come before a translation, because the translations are shorter. The customs section in Juba Arabic, for example, has no rates. 32 questions in Arabic or Juba Arabic are answered in English for this reason (`OQ-008`, point 10).
+- **Not done:** No speaker has checked the two Arabic search words (`OQ-008`). They are never shown.
+- **Threat-model delta:** None. No text of a source changed.
+
 ## 0.82 Questions About Attached Files (2027-01-01)
 
 - **Chat (ADR-061; `apps/web/server.js`):** A visitor attaches up to three files, asks, asks again and compares, as in other chat products. "From your file" shows printed rows with their page and each doubt, "From SSRA" the answer of the assistant. A suggested question never goes to a file.

@@ -10,6 +10,7 @@ from ssra_core import (
     char_trigrams,
     expand_ssra_nra_synonyms,
     normalize_south_sudan_search_text,
+    own_language_first,
     tokenize_for_retrieval,
 )
 from ssra_llm import load_termbase
@@ -154,7 +155,7 @@ def select_diverse_chunks_mmr(
     bounded_k = max(1, min(int(top_k), 10))
     if not scored_chunks:
         return []
-    ordered = sorted(scored_chunks, key=lambda pair: (-pair[0], str(pair[1].get("id", ""))))
+    ordered = sorted(scored_chunks, key=lambda pair: -pair[0])
     if len(ordered) <= 1 or bounded_k == 1:
         return [ordered[0][1]]
 
@@ -216,7 +217,14 @@ def rerank_chunks(
         )
         for chk in chunks
     ]
+    scored.sort(key=lambda pair: (-pair[0], str(pair[1].get("id", ""))))
+    ranked = [chk for _sc, chk in scored]
     if use_mmr:
-        return select_diverse_chunks_mmr(scored, top_k=bounded_top_k)
-    ranked = sorted(scored, key=lambda pair: (-pair[0], str(pair[1].get("id", ""))))
-    return [chk for _sc, chk in ranked[:bounded_top_k]]
+        chosen = select_diverse_chunks_mmr(scored, top_k=bounded_top_k)
+        # Diversity can pick a translation for other readers alone, so the rest stays in the list.
+        ranked = [*chosen, *(chk for chk in ranked if not any(chk is one for one in chosen))]
+    places = own_language_first(
+        [(str(chk.get("section_anchor", "")), str(chk.get("language", ""))) for chk in ranked],
+        locale,
+    )
+    return [ranked[place] for place in places[:bounded_top_k]]

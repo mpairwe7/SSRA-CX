@@ -23,6 +23,7 @@ from ssra_core import (
     new_id,
     new_uuid7,
     normalise_authority_mentions,
+    own_language_first,
 )
 
 
@@ -370,3 +371,26 @@ def test_flag_overrides_need_the_deployment_secret_outside_reference_mode(
     assert FeatureFlagEngine(shared_override_path=override_file).evaluate(flag).active is False
     monkeypatch.setenv("SSRA_FLAG_HMAC_SECRET", "g" * 32)
     assert FeatureFlagEngine(shared_override_path=override_file).evaluate(flag).active is True
+
+
+@pytest.mark.parametrize(
+    ("versions", "language", "expected"),
+    [
+        (["pga", "ar", "en"], "en", ["en", "ar", "pga"]),
+        (["zne", "en", "pga"], "pga", ["pga", "en", "zne"]),
+        # The English original may stay first, because it says more than a translation.
+        (["en", "pga", "ar"], "ar", ["en", "pga", "ar"]),
+        (["ar", "pga"], "ar", ["ar", "pga"]),
+        (["pga", "ar"], "en", ["pga", "ar"]),
+    ],
+)
+def test_no_translation_for_other_readers_stands_above_the_own_version(
+    versions: list[str], language: str, expected: list[str]
+) -> None:
+    order = own_language_first([("Sec-1", version) for version in versions], language)
+    assert [versions[place] for place in order] == expected
+
+
+def test_each_section_keeps_its_place_when_its_versions_change_places() -> None:
+    sections = [("Sec-1", "pga"), ("Sec-2", "en"), ("", "pga"), ("Sec-1", "en"), ("", "en")]
+    assert own_language_first(sections, "en") == [3, 1, 2, 0, 4]
