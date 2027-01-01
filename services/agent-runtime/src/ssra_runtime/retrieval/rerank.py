@@ -218,11 +218,13 @@ def rerank_chunks(
         for chk in chunks
     ]
     scored.sort(key=lambda pair: (-pair[0], str(pair[1].get("id", ""))))
+    ranked = [chk for _sc, chk in scored]
+    if use_mmr:
+        chosen = select_diverse_chunks_mmr(scored, top_k=bounded_top_k)
+        # Diversity can pick a translation for other readers alone, so the rest stays in the list.
+        ranked = [*chosen, *(chk for chk in ranked if not any(chk is one for one in chosen))]
     places = own_language_first(
-        [(str(c.get("section_anchor", "")), str(c.get("language", ""))) for _sc, c in scored],
+        [(str(chk.get("section_anchor", "")), str(chk.get("language", ""))) for chk in ranked],
         locale,
     )
-    ranked = [(score, scored[place][1]) for (score, _c), place in zip(scored, places, strict=True)]
-    if use_mmr:
-        return select_diverse_chunks_mmr(ranked, top_k=bounded_top_k)
-    return [chk for _sc, chk in ranked[:bounded_top_k]]
+    return [ranked[place] for place in places[:bounded_top_k]]

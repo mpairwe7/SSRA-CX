@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+from typing import Any
 
 import pytest
 from ssra_core import (
@@ -423,3 +424,28 @@ def test_phase3_runtime_retrieval_and_acronym_regressions() -> None:
         top_k=2,
     )
     assert ranked[0]["id"] == "chk_b"
+
+
+@pytest.mark.parametrize("top_k", [1, 2, 3])
+def test_a_different_section_is_never_chosen_in_a_translation_for_others(top_k: int) -> None:
+    """The choice of different sections prefers words that differ, so it can pick the translation."""
+
+    def version(section: str, language: str, content: str, relevance: float) -> dict[str, Any]:
+        return {
+            "id": f"{section}-{language}",
+            "section_anchor": section,
+            "language": language,
+            "content": content,
+            "relevance_score": relevance,
+        }
+
+    words = "register tin portal certificate identity number online"
+    chunks = [
+        version("Sec-TCC", "en", f"{words} compliance", 9.0),
+        version("Sec-TIN", "en", f"{words} passport", 5.0),
+        version("Sec-TIN", "pga", "register tin portal jinsia nas", 5.0),
+    ]
+    found = rerank_chunks(chunks, query="register tin portal compliance", locale="en", top_k=top_k)
+    ids = [chunk["id"] for chunk in found]
+    assert len(set(ids)) == len(ids) == top_k
+    assert "Sec-TIN-pga" not in ids or ids.index("Sec-TIN-en") < ids.index("Sec-TIN-pga")
