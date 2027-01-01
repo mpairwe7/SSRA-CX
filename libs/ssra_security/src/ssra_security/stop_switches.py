@@ -33,7 +33,6 @@ _NAMESPACE, _KEY = "stop", "switches"
 REFRESH_SECONDS = 2.0
 GRACE_SECONDS = 60.0
 EVERYTHING = "*"
-_MOST_UNREPORTED = 1000  # Changes that wait while the audit log is out of order.
 WRITES = "writes"
 SERVICE = "service"
 LOWEST_LEVEL = 5
@@ -153,7 +152,7 @@ class StopSwitches:
         self._clock = clock
         self._lock = threading.Lock()
         self._stops = Stops()
-        self._unreported: deque[Stops] = deque(maxlen=_MOST_UNREPORTED)
+        self._unreported: deque[Stops] = deque()
         self._asked_at: float | None = None
         self._read_at: float | None = None
 
@@ -196,7 +195,8 @@ class StopSwitches:
     def _report(self) -> None:
         """Tell who wants to know about each change, in order.
 
-        What fails is tried again at the next look. The stop counts at once.
+        What fails is tried again at the next look. The stop counts at once. The changes that wait
+        are few, because there is at most one for each look, and only an operator makes them.
         """
         try:
             while self._unreported:

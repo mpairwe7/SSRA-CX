@@ -232,15 +232,19 @@ def test_a_change_that_could_not_be_reported_is_reported_later_and_counts_at_onc
     service.on_change = report
     operator.stop(StopKind.CHANNEL, "sms", reason="drill", by="officer")
     assert service.current().stops_channel("sms")
-    operator.resume(StopKind.CHANNEL, "sms")
-    clock.now += 2
-    assert not service.current().stops_channel("sms")
+    for number in range(1, 2000):
+        if number % 2:
+            operator.resume(StopKind.CHANNEL, "sms")
+        else:
+            operator.stop(StopKind.CHANNEL, "sms", reason="drill", by="officer")
+        clock.now += 2
+        assert service.current().stops_channel("sms") is (number % 2 == 0)
     assert reported == []
     is_full = False
     for _ in range(3):
         clock.now += 2
         service.current()
-    assert reported == [["channel:sms"], []], "also a stop that was lifted in the meantime"
+    assert reported == [["channel:sms"], []] * 1000, "also each stop that was lifted again"
 
 
 def test_a_record_that_cannot_be_read_still_stops(service: StopSwitches, store: _Store) -> None:

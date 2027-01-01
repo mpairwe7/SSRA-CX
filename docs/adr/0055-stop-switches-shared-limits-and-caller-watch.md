@@ -42,7 +42,7 @@ Three controls existed in name only.
 - There are two limits: the cost of all calls in a day (`SSRA_GATEWAY_DAILY_USD_CAP`, 150 USD), and the tokens of one conversation in a day (`SSRA_LLM_DAILY_TOKENS_PER_CONVERSATION`, 100,000). The day is the one in Juba. All gateway processes share the sums.
 - Outside reference mode, a missing price is an error. A model that costs nothing per token needs the price `0`. A price that is no number is an error everywhere.
 - If Valkey does not answer, the gateway calls no model. Answers then quote the sources word for word.
-- No tool call begins after the time of a turn (13 s) is over, and no second attempt of one. The runtime tells the gateway how many milliseconds are left (`X-SSRA-Time-Left-Ms`), so this holds behind the gateway too.
+- No tool call begins after the time of a turn (13 s) is over, and no second attempt of one. The runtime tells the gateway how many milliseconds are left (`X-SSRA-Time-Left-Ms`), so this holds behind the gateway too. The gateway counts from the arrival of the request, so the milliseconds on the way come on top. A time of day would count them, but only with clocks that agree.
 
 ### Watch on callers
 
