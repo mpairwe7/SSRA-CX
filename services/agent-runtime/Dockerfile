@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1.29.0@sha256:572cebbc2b15e6f84c077742952674889cb63cd5e9b80abdffcbe587b6f19183
 # Hardened Multi-Stage Python 3.14 Container for SSRA Assist Agent Runtime (CIS Docker Benchmark v1.7)
-FROM python:3.14.10-slim-trixie@sha256:f57c4c23b985d95deea5bc5249e2f9c8a512b4cc9d5d3fd31900cbd2f5f0a604 AS runtime
+FROM python:3.14.11-slim-trixie@sha256:6d1ef73b35eb9aa9e2e268517bc82e2e8ec7a74dbac397b46c70b020331084d0 AS runtime
 
 LABEL org.opencontainers.image.title="ssra-agent-runtime" \
       org.opencontainers.image.vendor="South Sudan Revenue Authority (SSRA)" \
