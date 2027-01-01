@@ -45,6 +45,7 @@ ADR-039 compared the 4-bit decoder with an 8-bit one only.
 
 - The image grows by about 200 MB, and the voice needs about as much more memory.
 - The uncompressed decoder is slower. In three rounds, one take after the other, it needed 19, 14 and 19 ms for a step, and the 4-bit one 13, 8 and 15 ms. A text of 340 characters took 24 and 30 s instead of 22 and 23 s, with two threads on a busy computer. The demo needed 14 to 15 s for that text with the 4-bit decoder. The check after the deployment measures the time there.
+- **Measured on the demo after the deployment (2027-01-01):** the same text took 25 to 33 s in six requests, so a longer one can pass the limit of 34 s and fail. Each step reads the whole decoder (244 MB) from memory. Two pieces at the same time, on one thread each, were only 13 % faster on a test computer. Shorter waits need a voice that sends each piece when it is ready. The chat page is not affected, because it reads aloud with the browser.
 - The voice still draws random numbers, so two recordings of a sentence still differ. Some draws do not end in time: 1 of 28 pieces with the uncompressed decoder. One such piece used to cost the whole reply, and a reply has about four pieces. This stopped the check after one deployment with the 4-bit decoder.
 - A second draw takes up to 6 s more on the test computer. The time limit of 34 s for the whole text stays.
 - These are measurements with an automatic listener and English sentences on one computer. They are no word error rate for a launch (OQ-008).

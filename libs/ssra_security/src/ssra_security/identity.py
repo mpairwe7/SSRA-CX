@@ -32,6 +32,7 @@ from ssra_security.keycloak import (
 from ssra_security.readiness import is_non_development
 
 RUNTIME_AUDIENCE = "ssra-agent-runtime"
+CORE_API_AUDIENCE = "ssra-core-api"
 MAX_IDENTITY_TOKEN_SECONDS = 300
 _MAX_TOKEN_CHARS = 8192
 _MAX_KEYS = 16
@@ -63,6 +64,7 @@ class VerifiedIdentity:
     auth_level: AuthLevel
     # When the taxpayer signed in with the stronger method, and None without a step-up.
     step_up_verified_at: datetime | None
+    thread_id: str
 
 
 class IdentityVerifier(Protocol):
@@ -218,6 +220,7 @@ class IdentityTokenVerifier:
                 if auth_level == AuthLevel.T3_STEP_UP
                 else None
             ),
+            thread_id=claims.thread_id,
         )
 
     def _signed_claims(self, token: str) -> _IdentityClaims:

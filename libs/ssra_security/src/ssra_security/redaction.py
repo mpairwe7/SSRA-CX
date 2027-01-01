@@ -11,8 +11,13 @@ from ssra_security.names import mask_names
 # Translate Eastern Arabic (U+0660..U+0669) and Extended Arabic-Indic (U+06F0..U+06F9) digits to ASCII 0-9
 _ARABIC_INDIC_MAP = str.maketrans("٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹", "01234567890123456789")
 
-# Strip Unicode Bidirectional Override characters (U+202A..U+202E, U+2066..U+2069) and Zero-Width chars
-_BIDI_AND_ZW_RE = re.compile(r"[\u200b-\u200f\u202a-\u202e\u2060\u2066-\u2069\ufeff]")
+# Characters that nobody sees: controls that are no white space, soft hyphens, marks that change the
+# writing direction, zero-width characters and invisible operators. The check for prompt injection
+# has to drop all of them too, or a word could be split there and whole again after this.
+_BIDI_AND_ZW_RE = re.compile(
+    r"[\x00-\x08\x0e-\x1b\x7f-\x84\x86-\x9f\u00ad\u061c\u180e\u200b-\u200f\u202a-\u202e"
+    r"\u2060-\u206f\ufeff\ufff9-\ufffb]"
+)
 
 # Official published SSRA helpdesk subscriber numbers (+211 918806493, +211 912388318, etc.)
 _OFFICIAL_SSRA_HELPDESK_SUBSCRIBERS: frozenset[str] = frozenset(
@@ -270,12 +275,17 @@ def _is_money(text: str, start: int, end: int) -> bool:
     return is_beside_currency and not (after and _NEXT_FIGURE_RE.match(text, after.end()))
 
 
+# Controls that count as white space. As plain spaces, they part the groups of a number like any other.
+_CONTROL_SPACE_RE = re.compile(r"[\x0b\x0c\x1c-\x1f\x85]")
+
+
 def redact_pii(text: str) -> RedactionResult:
     """Redact South Sudan TINs, +211 phones, OTPs, personal emails, and passports across ASCII & Arabic digits."""
     tags: list[str] = []
     if _BIDI_AND_ZW_RE.search(text):
         tags.append("UNICODE_BIDI_OR_ZW_STRIPPED")
-    out = _BIDI_AND_ZW_RE.sub("", unicodedata.normalize("NFKC", text)).translate(_ARABIC_INDIC_MAP)
+    visible = _BIDI_AND_ZW_RE.sub("", unicodedata.normalize("NFKC", text))
+    out = _CONTROL_SPACE_RE.sub(" ", visible).translate(_ARABIC_INDIC_MAP)
 
     def _replace_otp_after_name(match: re.Match[str]) -> str:
         before = match.string[max(0, match.start() - _NEIGHBOUR_CHARS) : match.start()]

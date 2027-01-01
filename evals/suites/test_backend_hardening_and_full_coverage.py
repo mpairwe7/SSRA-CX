@@ -345,8 +345,11 @@ def test_mcp_server_base_and_all_11_servers_branches() -> None:
     with pytest.raises(SSRAError):
         srv.handle_call_tool(tool_name="unknown_tool", arguments={}, bearer_token=None)
 
+    bearer = srv.token_service.mint_exchanged_token(
+        audience=srv.audience, auth_level=AuthLevel.ANONYMOUS, conversation_id="thr_test"
+    )
     crec = srv.confirmation_manager.issue_token(
-        conversation_id="c1",
+        conversation_id="thr_test",
         tool_name="write_op",
         arguments={},
         subject_ref=None,
@@ -355,12 +358,12 @@ def test_mcp_server_base_and_all_11_servers_branches() -> None:
     res1 = srv.handle_call_tool(
         tool_name="write_op",
         arguments={"confirmation_token": crec.token, "idempotency_key": "ik_1"},
-        bearer_token=None,
+        bearer_token=bearer,
     )
     res2 = srv.handle_call_tool(
         tool_name="write_op",
         arguments={"confirmation_token": crec.token, "idempotency_key": "ik_1"},
-        bearer_token=None,
+        bearer_token=bearer,
     )
     assert res1 == res2
 
@@ -451,10 +454,11 @@ def test_mcp_server_base_and_all_11_servers_branches() -> None:
         audience=cases_srv.audience,
         auth_level=AuthLevel.T1_TIN_BOUND,
         subject_ref="sub_taxpayer_amina_01",
+        conversation_id="thr_test",
     )
     c_args = {"case_type": "INQUIRY", "summary": "Cannot download TCC PDF"}
     c_tok = cases_srv.confirmation_manager.issue_token(
-        conversation_id="c1",
+        conversation_id="thr_test",
         tool_name="create_case",
         arguments=c_args,
         subject_ref="sub_taxpayer_amina_01",
@@ -475,7 +479,7 @@ def test_mcp_server_base_and_all_11_servers_branches() -> None:
 
     n_args = {"case_id": case_id, "note": "Attached screenshot"}
     n_tok = cases_srv.confirmation_manager.issue_token(
-        conversation_id="c1",
+        conversation_id="thr_test",
         tool_name="add_case_note",
         arguments=n_args,
         subject_ref="sub_taxpayer_amina_01",
@@ -495,7 +499,7 @@ def test_mcp_server_base_and_all_11_servers_branches() -> None:
         )
     bad_n_args = {"case_id": "case_missing", "note": "x"}
     bad_n_tok = cases_srv.confirmation_manager.issue_token(
-        conversation_id="c1",
+        conversation_id="thr_test",
         tool_name="add_case_note",
         arguments=bad_n_args,
         subject_ref="sub_taxpayer_amina_01",
@@ -523,6 +527,7 @@ def test_mcp_server_base_and_all_11_servers_branches() -> None:
         audience=customs_srv.audience,
         auth_level=AuthLevel.T1_TIN_BOUND,
         subject_ref="sub_taxpayer_deng_02",
+        conversation_id="thr_test",
     )
     dec_res = customs_srv.handle_call_tool(
         tool_name="get_declaration_status",
@@ -537,6 +542,7 @@ def test_mcp_server_base_and_all_11_servers_branches() -> None:
         auth_level=AuthLevel.T3_STEP_UP,
         subject_ref="sub_taxpayer_amina_01",
         step_up_verified_at=utc_now(),
+        conversation_id="thr_test",
     )
     tcc_stat = tcc_srv.handle_call_tool(
         tool_name="get_tcc_status", arguments={}, bearer_token=tok_tcc
@@ -544,7 +550,7 @@ def test_mcp_server_base_and_all_11_servers_branches() -> None:
     assert tcc_stat["structuredContent"]["tcc_status"] == "VALID"
     tcc_args = {"purpose": "TENDER"}
     tcc_ctok = tcc_srv.confirmation_manager.issue_token(
-        conversation_id="c1",
+        conversation_id="thr_test",
         tool_name="request_tcc",
         arguments=tcc_args,
         subject_ref="sub_taxpayer_amina_01",
@@ -562,7 +568,7 @@ def test_mcp_server_base_and_all_11_servers_branches() -> None:
         )
     tcc_srv_enabled = create_tcc_mcp_server(enable_t3_request_tcc=True)
     tcc_ctok2 = tcc_srv_enabled.confirmation_manager.issue_token(
-        conversation_id="c1",
+        conversation_id="thr_test",
         tool_name="request_tcc",
         arguments=tcc_args,
         subject_ref="sub_taxpayer_amina_01",
@@ -585,6 +591,7 @@ def test_mcp_server_base_and_all_11_servers_branches() -> None:
         auth_level=AuthLevel.T3_STEP_UP,
         subject_ref="sub_taxpayer_amina_01",
         step_up_verified_at=utc_now(),
+        conversation_id="thr_test",
     )
     inst = pay_srv.handle_call_tool(
         tool_name="get_payment_instructions", arguments={}, bearer_token=None
@@ -592,7 +599,7 @@ def test_mcp_server_base_and_all_11_servers_branches() -> None:
     assert "etax.nra.gov.ss" in inst["structuredContent"]["portal_url"]
     p_args = {"tax_type": "PAYE", "amount_ssp": "50000"}
     p_ctok = pay_srv.confirmation_manager.issue_token(
-        conversation_id="c1",
+        conversation_id="thr_test",
         tool_name="generate_payment_reference",
         arguments=p_args,
         subject_ref="sub_taxpayer_amina_01",
@@ -733,9 +740,10 @@ def test_knowledge_adapter_ports_and_security_primitives_branches() -> None:
             arguments={},
             idempotency_key="ik",
             subject_ref="s1",
+            conversation_id="thr_test",
         )
     rec = cm.issue_token(
-        conversation_id="c1",
+        conversation_id="thr_test",
         tool_name="t",
         arguments={},
         idempotency_key="ik_good",
@@ -748,9 +756,10 @@ def test_knowledge_adapter_ports_and_security_primitives_branches() -> None:
             arguments={},
             idempotency_key="ik_wrong",
             subject_ref="s1",
+            conversation_id="thr_test",
         )
     rec_exp = cm.issue_token(
-        conversation_id="c1",
+        conversation_id="thr_test",
         tool_name="t",
         arguments={},
         idempotency_key="ik_exp",
@@ -764,6 +773,7 @@ def test_knowledge_adapter_ports_and_security_primitives_branches() -> None:
             arguments={},
             idempotency_key="ik_exp",
             subject_ref="s1",
+            conversation_id="thr_test",
         )
 
     tx = TokenExchangeService()
@@ -783,6 +793,7 @@ def test_knowledge_adapter_ports_and_security_primitives_branches() -> None:
         audience="urn:ssra:mcp:ledger",
         auth_level=AuthLevel.T1_TIN_BOUND,
         subject_ref="sub_1",
+        conversation_id="thr_test",
     )
     with pytest.raises(SSRAError):
         tx.verify_exchanged_token(
@@ -802,6 +813,7 @@ def test_knowledge_adapter_ports_and_security_primitives_branches() -> None:
         auth_level=AuthLevel.T1_TIN_BOUND,
         subject_ref="sub_1",
         ttl_seconds=-5,
+        conversation_id="thr_test",
     )
     with pytest.raises(SSRAError):
         tx.verify_exchanged_token(
@@ -813,6 +825,7 @@ def test_knowledge_adapter_ports_and_security_primitives_branches() -> None:
         audience="urn:ssra:mcp:ledger",
         auth_level=AuthLevel.ANONYMOUS,
         subject_ref=None,
+        conversation_id="thr_test",
     )
     with pytest.raises(SSRAError):
         tx.verify_exchanged_token(
@@ -932,8 +945,7 @@ def test_runtime_nodes_subgraphs_gateway_and_channels_remaining_branches() -> No
         == 404
     )
     gw_tok = TokenExchangeService().mint_exchanged_token(
-        audience="mcp-knowledge",
-        auth_level=AuthLevel.ANONYMOUS,
+        audience="mcp-knowledge", auth_level=AuthLevel.ANONYMOUS, conversation_id="thr_test"
     )
     assert (
         gw_client2.post(
@@ -2235,10 +2247,11 @@ def test_agentic_tool_audit_phases_1_to_4_regression() -> None:
         audience="mcp-appointments",
         auth_level=AuthLevel.T1_TIN_BOUND,
         subject_ref="sub_taxpayer_amina_01",
+        conversation_id="thr_test",
     )
     c_args = {"appointment_id": "appt_seed_01"}
     c_tok1 = appt_srv.confirmation_manager.issue_token(
-        conversation_id="t1",
+        conversation_id="thr_test",
         tool_name="cancel_appointment",
         arguments=c_args,
         subject_ref="sub_taxpayer_amina_01",
@@ -2250,7 +2263,7 @@ def test_agentic_tool_audit_phases_1_to_4_regression() -> None:
         bearer_token=f"Bearer {tok_appt}",
     )
     c_tok2 = appt_srv.confirmation_manager.issue_token(
-        conversation_id="t1",
+        conversation_id="thr_test",
         tool_name="cancel_appointment",
         arguments=c_args,
         subject_ref="sub_taxpayer_amina_01",
@@ -2266,7 +2279,7 @@ def test_agentic_tool_audit_phases_1_to_4_regression() -> None:
 
     bad_slot_args = {"office_code": "JUBA_HQ", "slot_id": "bad slot!"}
     bad_slot_tok = appt_srv.confirmation_manager.issue_token(
-        conversation_id="t1",
+        conversation_id="thr_test",
         tool_name="book_appointment",
         arguments=bad_slot_args,
         subject_ref="sub_taxpayer_amina_01",
@@ -2285,7 +2298,7 @@ def test_agentic_tool_audit_phases_1_to_4_regression() -> None:
 
     dup_slot_args = {"office_code": "JUBA_HQ", "slot_id": "slot_2026_10_20_1100"}
     dup_tok1 = appt_srv.confirmation_manager.issue_token(
-        conversation_id="t1",
+        conversation_id="thr_test",
         tool_name="book_appointment",
         arguments=dup_slot_args,
         subject_ref="sub_taxpayer_amina_01",
@@ -2301,7 +2314,7 @@ def test_agentic_tool_audit_phases_1_to_4_regression() -> None:
         bearer_token=f"Bearer {tok_appt}",
     )
     dup_tok2 = appt_srv.confirmation_manager.issue_token(
-        conversation_id="t1",
+        conversation_id="thr_test",
         tool_name="book_appointment",
         arguments=dup_slot_args,
         subject_ref="sub_taxpayer_amina_01",

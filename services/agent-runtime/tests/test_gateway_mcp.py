@@ -153,7 +153,10 @@ def _send(
 
 def _bearer(subject_ref: str, audience: str = "mcp-tcc") -> str:
     token = TokenExchangeService().mint_exchanged_token(
-        audience=audience, auth_level=AuthLevel.T1_TIN_BOUND, subject_ref=subject_ref
+        audience=audience,
+        auth_level=AuthLevel.T1_TIN_BOUND,
+        subject_ref=subject_ref,
+        conversation_id="thr_test",
     )
     return f"Bearer {token}"
 
@@ -210,10 +213,11 @@ def test_gateway_passes_the_time_of_the_step_up_to_the_tool(
         auth_level=AuthLevel.T3_STEP_UP,
         subject_ref="sub_taxpayer_amina_01",
         step_up_verified_at=at,
+        conversation_id="thr_test",
     )
     arguments = {"tax_type": "PAYE", "amount_ssp": "5000.00"}
     confirmation = ConfirmationTokenManager().issue_token(
-        conversation_id="thr_pay",
+        conversation_id="thr_test",
         tool_name="generate_payment_reference",
         arguments=arguments,
         subject_ref="sub_taxpayer_amina_01",

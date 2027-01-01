@@ -6,12 +6,38 @@ from typing import Any
 
 from ssra_core import AuthLevel, IntentName, SSRAError
 
-from ssra_runtime.nodes.understand import default_appointment_slot_id
+from ssra_runtime.nodes.action_summary import NO_CONTACT_NAMED, describe_action
+from ssra_runtime.nodes.understand import default_appointment_slot_id, words_for_the_card
 from ssra_runtime.nodes.verifier import verify_plan_outcomes
-from ssra_runtime.safety_replies import NOT_SENT_NOTICE
 from ssra_runtime.schemas import PendingConfirmation, ToolArtifact
 from ssra_runtime.state import ConversationGraphState
 from ssra_runtime.tools import GovernedMcpGatewayClient
+
+
+def _ask_to_confirm(
+    gateway: GovernedMcpGatewayClient,
+    state: ConversationGraphState,
+    *,
+    server: str,
+    tool: str,
+    arguments: dict[str, Any],
+) -> PendingConfirmation:
+    """Prepare an action that runs only when this taxpayer confirms it in this conversation."""
+    confirmation = gateway.confirmation_manager.issue_token(
+        conversation_id=state.get("thread_id", "thr_default"),
+        tool_name=tool,
+        arguments=arguments,
+        subject_ref=state.get("subject_ref"),
+    )
+    return PendingConfirmation(
+        token=confirmation.token,
+        idempotency_key=confirmation.idempotency_key,
+        server=server,
+        tool=tool,
+        arguments=arguments,
+        action_digest=confirmation.action_digest,
+        summary_text=describe_action(tool, arguments),
+    )
 
 
 def execute_self_service_subgraph(
@@ -24,7 +50,6 @@ def execute_self_service_subgraph(
     slots = state.get("slots", {})
     auth_level = state.get("auth_level", AuthLevel.ANONYMOUS)
     subject_ref = state.get("subject_ref")
-    thread_id = state.get("thread_id", "thr_default")
     budget = state.get("budget")
     plan = state.get("plan")
     artifacts: list[ToolArtifact] = list(state.get("artifacts", []))
@@ -85,50 +110,22 @@ def execute_self_service_subgraph(
         if "cases.create_case" in planned_steps:
             case_args = {
                 "case_type": str(slots.get("case_type", "INQUIRY")),
-                "summary": str(
-                    slots.get("summary", "Follow-up reconciliation case from balance check")
-                ),
+                "summary": words_for_the_card(str(state.get("redacted_user_text", ""))),
             }
-            rec = gateway.confirmation_manager.issue_token(
-                conversation_id=thread_id,
-                tool_name="create_case",
-                arguments=case_args,
-                subject_ref=subject_ref,
-            )
-            staged_pending = PendingConfirmation(
-                token=rec.token,
-                idempotency_key=rec.idempotency_key,
-                server="cases",
-                tool="create_case",
-                arguments=case_args,
-                action_digest=rec.action_digest,
-                summary_text=(
-                    f"{NOT_SENT_NOTICE} Support case ({case_args['case_type']}), saved in this "
-                    "assistant only."
-                ),
+            staged_pending = _ask_to_confirm(
+                gateway, state, server="cases", tool="create_case", arguments=case_args
             )
         elif "appointments.book_appointment" in planned_steps:
             appt_args = {
                 "office_code": str(slots.get("office_code", "JUBA_HQ")),
                 "slot_id": str(slots.get("slot_id") or default_appointment_slot_id()),
             }
-            rec = gateway.confirmation_manager.issue_token(
-                conversation_id=thread_id,
-                tool_name="book_appointment",
-                arguments=appt_args,
-                subject_ref=subject_ref,
-            )
-            staged_pending = PendingConfirmation(
-                token=rec.token,
-                idempotency_key=rec.idempotency_key,
+            staged_pending = _ask_to_confirm(
+                gateway,
+                state,
                 server="appointments",
                 tool="book_appointment",
                 arguments=appt_args,
-                action_digest=rec.action_digest,
-                summary_text=(
-                    f"{NOT_SENT_NOTICE} Appointment at {appt_args['office_code']}, "
-                    f"{appt_args['slot_id']}, saved here only."
-                ),
             )
         result: dict[str, Any] = {
             "artifacts": artifacts,
@@ -141,29 +138,12 @@ def execute_self_service_subgraph(
 
     if intent_name == IntentName.REPORT_SCAM:
         args = {
-            "suspected_identifier": str(
-                slots.get("suspected_identifier", "+211-UNVERIFIED-COLLECTOR")
-            ),
+            "suspected_identifier": str(slots.get("suspected_identifier", NO_CONTACT_NAMED)),
             "summary": str(slots.get("summary", "Suspected collector scam report")),
         }
-        rec = gateway.confirmation_manager.issue_token(
-            conversation_id=thread_id,
-            tool_name="report_scam",
-            arguments=args,
-            subject_ref=subject_ref,
-        )
         return {
-            "pending_confirmation": PendingConfirmation(
-                token=rec.token,
-                idempotency_key=rec.idempotency_key,
-                server="official-channels",
-                tool="report_scam",
-                arguments=args,
-                action_digest=rec.action_digest,
-                summary_text=(
-                    f"{NOT_SENT_NOTICE} It is not saved either. Report of a scam: "
-                    f"{args['suspected_identifier']}."
-                ),
+            "pending_confirmation": _ask_to_confirm(
+                gateway, state, server="official-channels", tool="report_scam", arguments=args
             )
         }
 
@@ -172,24 +152,9 @@ def execute_self_service_subgraph(
             "office_code": str(slots.get("office_code", "JUBA_HQ")),
             "slot_id": str(slots.get("slot_id") or default_appointment_slot_id()),
         }
-        rec = gateway.confirmation_manager.issue_token(
-            conversation_id=thread_id,
-            tool_name="book_appointment",
-            arguments=args,
-            subject_ref=subject_ref,
-        )
         return {
-            "pending_confirmation": PendingConfirmation(
-                token=rec.token,
-                idempotency_key=rec.idempotency_key,
-                server="appointments",
-                tool="book_appointment",
-                arguments=args,
-                action_digest=rec.action_digest,
-                summary_text=(
-                    f"{NOT_SENT_NOTICE} Appointment at {args['office_code']}, "
-                    f"{args['slot_id']}, saved here only."
-                ),
+            "pending_confirmation": _ask_to_confirm(
+                gateway, state, server="appointments", tool="book_appointment", arguments=args
             )
         }
 
@@ -198,24 +163,9 @@ def execute_self_service_subgraph(
             "case_type": str(slots.get("case_type", "INQUIRY")),
             "summary": str(slots.get("summary", "Taxpayer support case inquiry")),
         }
-        rec = gateway.confirmation_manager.issue_token(
-            conversation_id=thread_id,
-            tool_name="create_case",
-            arguments=args,
-            subject_ref=subject_ref,
-        )
         return {
-            "pending_confirmation": PendingConfirmation(
-                token=rec.token,
-                idempotency_key=rec.idempotency_key,
-                server="cases",
-                tool="create_case",
-                arguments=args,
-                action_digest=rec.action_digest,
-                summary_text=(
-                    f"{NOT_SENT_NOTICE} Support case ({args['case_type']}), saved in this "
-                    "assistant only."
-                ),
+            "pending_confirmation": _ask_to_confirm(
+                gateway, state, server="cases", tool="create_case", arguments=args
             )
         }
 

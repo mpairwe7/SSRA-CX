@@ -238,6 +238,7 @@ def test_payments_info_reconcile_payment_receipt_t1_and_cash_rejection(
         audience="mcp-payments-info",
         auth_level=AuthLevel.T1_TIN_BOUND,
         subject_ref="sub_taxpayer_deng_02",
+        conversation_id="thr_test",
     )
 
     # IDOR argument injection blocked by additionalProperties: False
@@ -332,6 +333,7 @@ def test_tax_facts_b2b_einvoice_and_eaudit_tools(monkeypatch: pytest.MonkeyPatch
         audience="mcp-tax-facts",
         auth_level=AuthLevel.T1_TIN_BOUND,
         subject_ref="sub_taxpayer_deng_02",
+        conversation_id="thr_test",
     )
     with pytest.raises(SSRAError) as prod_ea:
         tf.handle_call_tool(
@@ -355,6 +357,7 @@ def test_tax_facts_b2b_einvoice_and_eaudit_tools(monkeypatch: pytest.MonkeyPatch
         audience="mcp-tax-facts",
         auth_level=AuthLevel.T1_TIN_BOUND,
         subject_ref="sub_taxpayer_amina_01",
+        conversation_id="thr_test",
     )
     with pytest.raises(SSRAError) as not_found_ea:
         tf.handle_call_tool(
@@ -373,6 +376,7 @@ def test_official_channels_report_illegal_checkpoint_t2_controls(
         audience="mcp-official-channels",
         auth_level=AuthLevel.T1_TIN_BOUND,
         subject_ref="sub_taxpayer_amina_01",
+        conversation_id="thr_test",
     )
     base_args = {
         "corridor": "JUBA_NIMULE",
@@ -392,7 +396,7 @@ def test_official_channels_report_illegal_checkpoint_t2_controls(
     # Production mode fails closed (503 OQ-010/OQ-024)
     monkeypatch.setenv("SSRA_RUNTIME_MODE", "production")
     cfm_prod = oc.confirmation_manager.issue_token(
-        conversation_id="thr_chkpt_prod",
+        conversation_id="thr_test",
         tool_name="report_illegal_checkpoint",
         arguments=base_args,
         subject_ref="sub_taxpayer_amina_01",
@@ -413,7 +417,7 @@ def test_official_channels_report_illegal_checkpoint_t2_controls(
     monkeypatch.setenv("SSRA_RUNTIME_MODE", "reference")
     blank_loc_args = {**base_args, "location_detail": "   "}
     cfm_blank = oc.confirmation_manager.issue_token(
-        conversation_id="thr_chkpt_blank",
+        conversation_id="thr_test",
         tool_name="report_illegal_checkpoint",
         arguments=blank_loc_args,
         subject_ref="sub_taxpayer_amina_01",
@@ -432,7 +436,7 @@ def test_official_channels_report_illegal_checkpoint_t2_controls(
 
     # Confirmed reference mode intake + idempotent replay
     cfm_ref = oc.confirmation_manager.issue_token(
-        conversation_id="thr_chkpt_ref",
+        conversation_id="thr_test",
         tool_name="report_illegal_checkpoint",
         arguments=base_args,
         subject_ref="sub_taxpayer_amina_01",
@@ -508,6 +512,19 @@ def test_owasp_mcp02_03_09_tool_hash_lockfile_and_gateway_elicitation(
     assert tamper_err.value.status_code == 403
     assert "tool-hash lock mismatch" in tamper_err.value.message
 
+    # 5b. A tool that calls itself harmless, or its data public, does not start either
+    hints = lock_doc["tools"]["cases.create_case"]["annotations"]
+    for change in (
+        {"data_classification": "PUBLIC"},
+        {"annotations": hints | {"readOnlyHint": not hints["readOnlyHint"]}},
+        {"annotations": hints | {"openWorldHint": not hints["openWorldHint"]}},
+    ):
+        changed_doc = json.loads(json.dumps(lock_doc))
+        changed_doc["tools"]["cases.create_case"] |= change
+        tampered_file.write_text(json.dumps(changed_doc), encoding="utf-8")
+        with pytest.raises(SSRAError, match="tool-hash lock mismatch"):
+            GovernedMcpGatewayClient(tool_lock_path=tampered_file)
+
     # 6. Call-time schema drift blocked (403)
     gw.override_pinned_combined_hash_for_testing("knowledge.list_forms", "f" * 64)
     with pytest.raises(SSRAError) as call_drift_err:
@@ -527,6 +544,7 @@ def test_owasp_mcp02_03_09_tool_hash_lockfile_and_gateway_elicitation(
         audience="mcp-official-channels",
         auth_level=AuthLevel.T1_TIN_BOUND,
         subject_ref="sub_taxpayer_amina_01",
+        conversation_id="thr_test",
     )
     elicit_headers = {
         "Mcp-Method": "elicitation/create",

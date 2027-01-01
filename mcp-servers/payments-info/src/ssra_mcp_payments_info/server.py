@@ -6,7 +6,7 @@ import os
 from decimal import Decimal, InvalidOperation
 from typing import Any
 
-from ssra_adapters import MockBankPaymentReconciliationAdapter
+from ssra_adapters import MockBankPaymentReconciliationAdapter, unknown_receipt
 from ssra_core import McpErrorCode, RiskTier, SSRAError, juba_today, new_id
 from ssra_mcp import (
     JSON_SCHEMA_2020_12,
@@ -143,7 +143,12 @@ def create_payments_info_mcp_server(
     def _reconcile_payment_receipt(args: dict[str, Any], ctx: ToolContext) -> dict[str, Any]:
         """Reconcile a BoSS / commercial-bank TSA receipt reference and reject prohibited manual cash (OQ-024)."""
         sub = require_subject_ref(ctx)
-        rec = reconcile_adapter.reconcile_payment_receipt(receipt_ref=str(args["receipt_ref"]))
+        rec = reconcile_adapter.reconcile_payment_receipt(receipt_ref=args["receipt_ref"])
+        if rec.owner_subject_ref != sub:
+            # The same answer as for a number that does not exist, so nobody can find out receipts.
+            rec = unknown_receipt(
+                args["receipt_ref"], is_reference_fixture=rec.is_reference_fixture
+            )
         return {
             "receipt_ref": rec.receipt_ref,
             "channel_type": rec.channel_type,

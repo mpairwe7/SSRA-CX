@@ -391,9 +391,10 @@ def test_sqlite_mcp_state_store_survives_restart_for_tasks_and_idempotency(
         audience="mcp-cases",
         auth_level=AuthLevel.T1_TIN_BOUND,
         subject_ref="sub_amina",
+        conversation_id="thr_test",
     )
     cfm = srv1.confirmation_manager.issue_token(
-        conversation_id="thr_durable_1",
+        conversation_id="thr_test",
         tool_name="record_note",
         arguments={"note": "hello"},
         subject_ref="sub_amina",
@@ -421,6 +422,7 @@ def test_sqlite_mcp_state_store_survives_restart_for_tasks_and_idempotency(
         audience="mcp-cases",
         auth_level=AuthLevel.T1_TIN_BOUND,
         subject_ref="sub_amina",
+        conversation_id="thr_test",
     )
     res2 = srv2.handle_call_tool(
         tool_name="record_note",
@@ -637,6 +639,7 @@ def _bearer(srv: StatelessMcpServer, subject_ref: str, audience: str | None = No
         audience=audience or srv.audience,
         auth_level=AuthLevel.T1_TIN_BOUND,
         subject_ref=subject_ref,
+        conversation_id="thr_test",
     )
     return f"Bearer {token}"
 

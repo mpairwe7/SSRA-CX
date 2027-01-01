@@ -20,6 +20,7 @@ from ssra_core import (
 )
 from ssra_security import validate_inter_model_handoff
 
+from ssra_runtime.nodes.action_summary import NO_CONTACT_NAMED
 from ssra_runtime.nodes.amounts import (
     AmountReading,
     HsCodeReading,
@@ -70,6 +71,7 @@ _MASKED_PHONE_RE = re.compile(r"(\+211•+\d{2})")
 _PHONE_211_RE = re.compile(r"(\+211[\s-]?\d{3}[\s-]?\d{3}[\s-]?\d{3}|\+211\d{9})")
 _LOCAL_PHONE_SS_RE = re.compile(r"\b(09[12578][\s-]?\d{3}[\s-]?\d{4}|09[12578]\d{7})\b")
 _MASKED_ACCOUNT_RE = re.compile(r"\baccount\s*(?:number|no\.?|#)?\s*•{4}(\d{4})", re.IGNORECASE)
+_MASKED_NUMBER_RE = re.compile(r"•{4}(\d{4})")
 _ACCOUNT_NUM_RE = re.compile(
     r"\baccount\s*(?:number|no\.?|#)?\s*((?=[A-Za-z0-9-]*\d)[A-Za-z0-9-]{5,24})\b", re.IGNORECASE
 )
@@ -155,7 +157,16 @@ def _extract_scam_suspected_identifier(text: str) -> str:
     acct = _ACCOUNT_NUM_RE.search(text)
     if acct:
         return acct.group(1).rstrip(".,;:)]?!'\"")
-    return "+211-UNVERIFIED-COLLECTOR"
+    return NO_CONTACT_NAMED
+
+
+def words_for_the_card(text: str) -> str:
+    """Return the start of the message for a report or a case, as one line that a card can show.
+
+    A number in the form of a masked TIN would look there like a taxpayer's record, and the output
+    guard stops such an answer. So it is put in words.
+    """
+    return _MASKED_NUMBER_RE.sub(r"[number ending in \1]", " ".join(text.split()))[:200]
 
 
 def _read_message_amounts(
@@ -564,7 +575,7 @@ def classify_intent_deterministic(
         for w in ("report a scam", "report scam", "fake collector demanded", "scam caller")
     ):
         slots["suspected_identifier"] = _extract_scam_suspected_identifier(normalized_digits_text)
-        slots["summary"] = text[:200]
+        slots["summary"] = words_for_the_card(text)
         return Intent(
             intent=IntentName.REPORT_SCAM,
             slots=slots,
@@ -911,7 +922,7 @@ def classify_intent_deterministic(
         )
     ):
         slots["case_type"] = "INQUIRY"
-        slots["summary"] = text[:200]
+        slots["summary"] = words_for_the_card(text)
         return Intent(
             intent=IntentName.CREATE_CASE,
             slots=slots,

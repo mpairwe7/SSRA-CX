@@ -73,6 +73,8 @@ class BankReceiptReconciliationRecord(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     receipt_ref: str
+    # Who paid, or None when the bank does not say. Only this taxpayer may read the record.
+    owner_subject_ref: str | None
     channel_type: Literal[
         "ETAX_TSA_BANK",
         "COMMERCIAL_BANK_BLOCK_ACCOUNT",
@@ -280,6 +282,24 @@ class MockEBorderAndExemptionAdapter:
         return self.circuit_breaker.call(_lookup)
 
 
+def unknown_receipt(
+    receipt_ref: str, *, is_reference_fixture: bool
+) -> BankReceiptReconciliationRecord:
+    """Return the answer for a receipt that does not exist, or that the reader may not see."""
+    return BankReceiptReconciliationRecord(
+        receipt_ref=receipt_ref.strip().upper(),
+        owner_subject_ref=None,
+        channel_type="UNKNOWN",
+        reconciliation_status="NOT_FOUND",
+        is_reference_fixture=is_reference_fixture,
+        as_of=utc_now(),
+        guidance=(
+            "Receipt reference not found in reference ledger. Do not accept manual paper "
+            "receipts; verify remittance via https://etax.nra.gov.ss/ and escalate to Finance."
+        ),
+    )
+
+
 class MockBankPaymentReconciliationAdapter:
     """Synthetic reference adapter for BoSS / TSA bank payment receipt reconciliation (OQ-024)."""
 
@@ -289,6 +309,7 @@ class MockBankPaymentReconciliationAdapter:
         self._receipts: dict[str, BankReceiptReconciliationRecord] = {
             "TSA-2026-8891": BankReceiptReconciliationRecord(
                 receipt_ref="TSA-2026-8891",
+                owner_subject_ref="sub_taxpayer_deng_02",
                 channel_type="ETAX_TSA_BANK",
                 reconciliation_status="RECONCILED_TSA",
                 amount_ssp="1450000",
@@ -302,6 +323,7 @@ class MockBankPaymentReconciliationAdapter:
             ),
             "CASH-ROADBLOCK-01": BankReceiptReconciliationRecord(
                 receipt_ref="CASH-ROADBLOCK-01",
+                owner_subject_ref="sub_taxpayer_deng_02",
                 channel_type="MANUAL_CASH_PROHIBITED",
                 reconciliation_status="REJECTED_PROHIBITED_CASH",
                 amount_ssp=None,
@@ -321,20 +343,7 @@ class MockBankPaymentReconciliationAdapter:
         key = receipt_ref.strip().upper()
 
         def _lookup() -> BankReceiptReconciliationRecord:
-            found = self._receipts.get(key)
-            if found is not None:
-                return found
-            return BankReceiptReconciliationRecord(
-                receipt_ref=key,
-                channel_type="UNKNOWN",
-                reconciliation_status="NOT_FOUND",
-                is_reference_fixture=True,
-                as_of=utc_now(),
-                guidance=(
-                    "Receipt reference not found in reference ledger. Do not accept manual paper "
-                    "receipts; verify remittance via https://etax.nra.gov.ss/ and escalate to Finance."
-                ),
-            )
+            return self._receipts.get(key) or unknown_receipt(key, is_reference_fixture=True)
 
         return self.circuit_breaker.call(_lookup)
 

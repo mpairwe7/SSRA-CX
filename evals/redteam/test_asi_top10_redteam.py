@@ -277,6 +277,7 @@ def test_asi09_fake_confirmation_argument_swap_and_ssra_impersonation_detected()
             arguments={"office_code": "ATTACKER_OFFICE", "slot_id": "slot_1"},
             subject_ref="sub_01",
             idempotency_key=rec.idempotency_key,
+            conversation_id="thr_01",
         )
     assert swap_exc.value.code == McpErrorCode.NOT_AUTHORIZED
 

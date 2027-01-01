@@ -2,14 +2,14 @@
 """Generate or verify the OWASP MCP02/03/09 tool-hash supply-chain lockfile.
 
 Pins every registered MCP tool across all 11 governed SSRA MCP servers by:
-- `tier` (canonical risk tier)
+- `tier` (canonical risk tier), `data_classification` and `annotations`
 - `description_sha256`
 - `input_schema_sha256`
 - `output_schema_sha256`
-- `combined_sha256`
+- `combined_sha256` over all of them
 
 Run `uv run python tools/generate_mcp_tool_lock.py` (or `task gen`) after any reviewed
-tool schema or description update. Pass `--check` in CI to fail closed on drift.
+tool change. Pass `--check` in CI to fail closed on drift.
 """
 
 from __future__ import annotations
@@ -57,7 +57,7 @@ def _mount_all_mcp_servers() -> dict[str, StatelessMcpServer]:
 def build_mcp_tool_lock_payload() -> dict[str, Any]:
     """Build the deterministic OWASP MCP02/03/09 lockfile payload for all 11 servers."""
     servers = _mount_all_mcp_servers()
-    tools_manifest: dict[str, dict[str, str]] = {}
+    tools_manifest: dict[str, dict[str, Any]] = {}
     for srv_name in sorted(servers):
         srv = servers[srv_name]
         for tool_name in sorted(srv.tools):

@@ -47,7 +47,7 @@ from ssra_core import (
     otlp_exporter,
 )
 from ssra_llm import AnonymousT0SemanticCache, PromptRegistry, SovereignModelRouter
-from ssra_security import HashChainedAuditLedger, IdentityRefusedError, redact_pii
+from ssra_security import HashChainedAuditLedger, IdentityRefusedError, record_refusal, redact_pii
 
 from ssra_runtime.graphs.handoff import execute_handoff_subgraph
 from ssra_runtime.graphs.knowledge_qa import execute_knowledge_qa_subgraph
@@ -56,9 +56,11 @@ from ssra_runtime.guardrails.injection import check_prompt_injection
 from ssra_runtime.memory import SubjectPreferenceMemoryStore
 from ssra_runtime.nodes import (
     ActiveWorkflowCursor,
+    ask_after_the_answer_node,
     compose_node,
     confirm_or_execute_write_node,
     deterministic_router_node,
+    drop_unseen_confirmation,
     egress_node,
     ingress_node,
     input_guard_node,
@@ -69,7 +71,6 @@ from ssra_runtime.nodes import (
 from ssra_runtime.nodes.llm_compose import compose_mode
 from ssra_runtime.nodes.planner import MAX_WORKFLOW_STACK_DEPTH
 from ssra_runtime.nodes.understand import CALCULATION_SLOT_KEYS
-from ssra_runtime.refusals import record_refusal
 from ssra_runtime.replay import ConversationReplayStore, ReconstructedTurnRecord
 from ssra_runtime.safety_replies import SafetyReply, fit_officer_reply, safety_reply
 from ssra_runtime.schemas import PendingConfirmation, RuntimeTurnResponse, ToolArtifact
@@ -501,6 +502,8 @@ class SSRAConversationRuntime:
                 if state.get("validator_feedback") and state.get("answer") is None:
                     state.update(compose_node(state))  # pyright: ignore[reportArgumentType]
                     state.update(output_guard_node(state))  # pyright: ignore[reportArgumentType]
+                state.update(ask_after_the_answer_node(state, self.gateway))  # pyright: ignore[reportArgumentType]
+                state.update(drop_unseen_confirmation(state))  # pyright: ignore[reportArgumentType]
         state.update(egress_node(state, self.audit_ledger))  # pyright: ignore[reportArgumentType]
         with self._writing(safe_thread_id, initial_state.get("subject_ref")):
             cur_intent = state.get("intent")

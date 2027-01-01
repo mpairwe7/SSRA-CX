@@ -58,6 +58,7 @@ def test_ledger_t1_enforces_subject_binding_and_blocks_anonymous_or_idor() -> No
         audience="mcp-ledger",
         auth_level=AuthLevel.T1_TIN_BOUND,
         subject_ref="sub_taxpayer_deng_02",
+        conversation_id="thr_test",
     )
     bal = ledger.handle_call_tool(
         tool_name="get_balance",
@@ -98,6 +99,7 @@ def test_official_channels_t2_report_scam_requires_confirmation_token() -> None:
         audience="mcp-official-channels",
         auth_level=AuthLevel.T1_TIN_BOUND,
         subject_ref="sub_taxpayer_amina_01",
+        conversation_id="thr_test",
     )
     scam_args = {
         "suspected_identifier": "+211999000111",
@@ -113,7 +115,7 @@ def test_official_channels_t2_report_scam_requires_confirmation_token() -> None:
 
     # Issue single-use confirmation token and invoke
     cfm = oc.confirmation_manager.issue_token(
-        conversation_id="thr_scam_01",
+        conversation_id="thr_test",
         tool_name="report_scam",
         arguments=scam_args,
         subject_ref="sub_taxpayer_amina_01",
@@ -153,6 +155,7 @@ def test_phase2_customs_cases_and_t3_step_up_controls() -> None:
         audience="mcp-cases",
         auth_level=AuthLevel.T1_TIN_BOUND,
         subject_ref="sub_taxpayer_amina_01",
+        conversation_id="thr_test",
     )
     c_status = cases.handle_call_tool(
         tool_name="get_case_status",
@@ -168,10 +171,11 @@ def test_phase2_customs_cases_and_t3_step_up_controls() -> None:
         auth_level=AuthLevel.T3_STEP_UP,
         subject_ref="sub_taxpayer_amina_01",
         step_up_verified_at=utc_now(),
+        conversation_id="thr_test",
     )
     tcc_args = {"purpose": "TENDER"}
     cfm_tcc = tcc.confirmation_manager.issue_token(
-        conversation_id="thr_t3_01",
+        conversation_id="thr_test",
         tool_name="request_tcc",
         arguments=tcc_args,
         subject_ref="sub_taxpayer_amina_01",
@@ -194,10 +198,11 @@ def test_phase2_customs_cases_and_t3_step_up_controls() -> None:
         auth_level=AuthLevel.T3_STEP_UP,
         subject_ref="sub_taxpayer_amina_01",
         step_up_verified_at=utc_now(),
+        conversation_id="thr_test",
     )
     pay_args = {"tax_type": "PAYE", "amount_ssp": "25000"}
     cfm_pay = pay_default.confirmation_manager.issue_token(
-        conversation_id="thr_t3_02",
+        conversation_id="thr_test",
         tool_name="generate_payment_reference",
         arguments=pay_args,
         subject_ref="sub_taxpayer_amina_01",
@@ -234,6 +239,7 @@ def test_mcp_2026_07_28_tasks_extension_and_deprecated_features_rejected() -> No
         audience="mcp-knowledge",
         auth_level=AuthLevel.T1_TIN_BOUND,
         subject_ref="sub_taxpayer_amina_01",
+        conversation_id="thr_test",
     )
     r_create = client.post(
         "/mcp",
@@ -268,6 +274,7 @@ def test_mcp_2026_07_28_tasks_extension_and_deprecated_features_rejected() -> No
         audience="mcp-knowledge",
         auth_level=AuthLevel.T1_TIN_BOUND,
         subject_ref="sub_attacker_99",
+        conversation_id="thr_test",
     )
     r_hijack = client.post(
         "/mcp",
@@ -370,6 +377,7 @@ def test_remaining_mcp_catalog_tools_and_hybrid_retrieval_postprocessing() -> No
         audience="mcp-taxpayer",
         auth_level=AuthLevel.T1_TIN_BOUND,
         subject_ref="sub_taxpayer_amina_01",
+        conversation_id="thr_test",
     )
     prof = tp.handle_call_tool(
         tool_name="get_profile_masked",
@@ -383,6 +391,7 @@ def test_remaining_mcp_catalog_tools_and_hybrid_retrieval_postprocessing() -> No
         audience="mcp-ledger",
         auth_level=AuthLevel.T1_TIN_BOUND,
         subject_ref="sub_taxpayer_amina_01",
+        conversation_id="thr_test",
     )
     for t_name in ("get_filing_status", "list_assessments", "list_payments"):
         res = ledger.handle_call_tool(
@@ -404,10 +413,11 @@ def test_remaining_mcp_catalog_tools_and_hybrid_retrieval_postprocessing() -> No
         audience="mcp-appointments",
         auth_level=AuthLevel.T1_TIN_BOUND,
         subject_ref="sub_taxpayer_amina_01",
+        conversation_id="thr_test",
     )
     cancel_args = {"appointment_id": "appt_seed_01"}
     cfm_cancel = appt.confirmation_manager.issue_token(
-        conversation_id="thr_c1",
+        conversation_id="thr_test",
         tool_name="cancel_appointment",
         arguments=cancel_args,
         subject_ref="sub_taxpayer_amina_01",
@@ -428,10 +438,11 @@ def test_remaining_mcp_catalog_tools_and_hybrid_retrieval_postprocessing() -> No
         audience="mcp-notifications",
         auth_level=AuthLevel.T1_TIN_BOUND,
         subject_ref="sub_taxpayer_amina_01",
+        conversation_id="thr_test",
     )
-    ntf_args = {"template_id": "ssra_filing_reminder_v1", "consent_verified": True}
+    ntf_args = {"template_id": "ssra_filing_reminder_v1", "channel": "whatsapp"}
     cfm_ntf = ntf.confirmation_manager.issue_token(
-        conversation_id="thr_n1",
+        conversation_id="thr_test",
         tool_name="send_template_message",
         arguments=ntf_args,
         subject_ref="sub_taxpayer_amina_01",
@@ -569,6 +580,7 @@ def test_mcp_october_2026_qa_audit_hardening_all_phases() -> None:
         audience="mcp-taxpayer",
         auth_level=AuthLevel.T1_TIN_BOUND,
         subject_ref="sub_taxpayer_amina_01",
+        conversation_id="thr_test",
     )
     vtin = tp.handle_call_tool(
         tool_name="verify_tin", arguments={}, bearer_token=f"Bearer {tok_tp}"
@@ -595,10 +607,11 @@ def test_mcp_october_2026_qa_audit_hardening_all_phases() -> None:
         audience="mcp-appointments",
         auth_level=AuthLevel.T1_TIN_BOUND,
         subject_ref="sub_taxpayer_amina_01",
+        conversation_id="thr_test",
     )
     book_args = {"office_code": "JUBA_HQ", "slot_id": "slot_2026_10_20_0900"}
     cfm_book = appt.confirmation_manager.issue_token(
-        conversation_id="thr_idem",
+        conversation_id="thr_test",
         tool_name="book_appointment",
         arguments=book_args,
         subject_ref="sub_taxpayer_amina_01",
@@ -633,10 +646,11 @@ def test_mcp_october_2026_qa_audit_hardening_all_phases() -> None:
         audience="mcp-appointments",
         auth_level=AuthLevel.T1_TIN_BOUND,
         subject_ref="sub_taxpayer_deng_02",
+        conversation_id="thr_test",
     )
     hijack_cancel_args = {"appointment_id": appt_id}
     cfm_hijack = appt.confirmation_manager.issue_token(
-        conversation_id="thr_hijack",
+        conversation_id="thr_test",
         tool_name="cancel_appointment",
         arguments=hijack_cancel_args,
         subject_ref="sub_taxpayer_deng_02",
@@ -655,7 +669,7 @@ def test_mcp_october_2026_qa_audit_hardening_all_phases() -> None:
 
     missing_cancel_args = {"appointment_id": "appt_nonexistent_99"}
     cfm_missing_appt = appt.confirmation_manager.issue_token(
-        conversation_id="thr_missing_appt",
+        conversation_id="thr_test",
         tool_name="cancel_appointment",
         arguments=missing_cancel_args,
         subject_ref="sub_taxpayer_amina_01",
@@ -679,10 +693,11 @@ def test_mcp_october_2026_qa_audit_hardening_all_phases() -> None:
         auth_level=AuthLevel.T1_TIN_BOUND,
         subject_ref="sub_taxpayer_amina_01",
         actor="untrusted-public-client",
+        conversation_id="thr_test",
     )
-    ntf_args = {"template_id": "ssra_filing_reminder_v1", "consent_verified": True}
+    ntf_args = {"template_id": "ssra_filing_reminder_v1", "channel": "whatsapp"}
     cfm_wl = ntf.confirmation_manager.issue_token(
-        conversation_id="thr_wl",
+        conversation_id="thr_test",
         tool_name="send_template_message",
         arguments=ntf_args,
         subject_ref="sub_taxpayer_amina_01",
@@ -703,10 +718,11 @@ def test_mcp_october_2026_qa_audit_hardening_all_phases() -> None:
         audience="mcp-notifications",
         auth_level=AuthLevel.T1_TIN_BOUND,
         subject_ref="sub_taxpayer_amina_01",
+        conversation_id="thr_test",
     )
-    no_consent_args = {"template_id": "ssra_filing_reminder_v1", "consent_verified": False}
+    no_consent_args = {"template_id": "ssra_filing_reminder_v1", "channel": "sms"}
     cfm_no_consent = ntf.confirmation_manager.issue_token(
-        conversation_id="thr_nc",
+        conversation_id="thr_test",
         tool_name="send_template_message",
         arguments=no_consent_args,
         subject_ref="sub_taxpayer_amina_01",
@@ -737,6 +753,7 @@ def test_mcp_october_2026_qa_audit_hardening_all_phases() -> None:
         subject_ref="sub_taxpayer_amina_01",
         step_up_verified_at=utc_now(),
         scope="mcp:tcc:read",
+        conversation_id="thr_test",
     )
     with pytest.raises(SSRAError) as scope_err:
         tp.token_service.verify_exchanged_token(
@@ -874,6 +891,7 @@ def test_mcp_october_2026_qa_audit_hardening_all_phases() -> None:
         audience="mcp-knowledge",
         auth_level=AuthLevel.T1_TIN_BOUND,
         subject_ref="sub_taxpayer_amina_01",
+        conversation_id="thr_test",
     )
     r_gw_task = gw_http.post(
         "/mcp",
@@ -1095,10 +1113,11 @@ def test_mcp_october_2026_qa_audit_hardening_all_phases() -> None:
         auth_level=AuthLevel.T3_STEP_UP,
         subject_ref="sub_taxpayer_amina_01",
         step_up_verified_at=utc_now(),
+        conversation_id="thr_test",
     )
     bad_pay_args = {"tax_type": "PAYE", "amount_ssp": "-100"}
     cfm_bad_pay = pay_enabled.confirmation_manager.issue_token(
-        conversation_id="thr_bad_pay",
+        conversation_id="thr_test",
         tool_name="generate_payment_reference",
         arguments=bad_pay_args,
         subject_ref="sub_taxpayer_amina_01",
@@ -1115,7 +1134,7 @@ def test_mcp_october_2026_qa_audit_hardening_all_phases() -> None:
         )
     nan_pay_args = {"tax_type": "PAYE", "amount_ssp": "not-a-number"}
     cfm_nan_pay = pay_enabled.confirmation_manager.issue_token(
-        conversation_id="thr_nan_pay",
+        conversation_id="thr_test",
         tool_name="generate_payment_reference",
         arguments=nan_pay_args,
         subject_ref="sub_taxpayer_amina_01",
@@ -1139,7 +1158,7 @@ def test_mcp_october_2026_qa_audit_hardening_all_phases() -> None:
         )
     bad_book_args = {"office_code": "INVALID_OFFICE", "slot_id": "s1"}
     cfm_bad_book = appt.confirmation_manager.issue_token(
-        conversation_id="thr_bad_book",
+        conversation_id="thr_test",
         tool_name="book_appointment",
         arguments=bad_book_args,
         subject_ref="sub_taxpayer_amina_01",

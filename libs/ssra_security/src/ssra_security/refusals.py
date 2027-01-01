@@ -5,7 +5,7 @@ from __future__ import annotations
 import logging
 from typing import Any
 
-from ssra_security import HashChainedAuditLedger
+from ssra_security.audit import HashChainedAuditLedger
 
 _audit_logger = logging.getLogger("ssra.audit")
 

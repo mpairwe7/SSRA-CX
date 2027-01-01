@@ -23,6 +23,8 @@ from ssra_core import (
 from ssra_core.channel_text import OMISSION_MARKER
 from ssra_security import AuditEvent, HashChainedAuditLedger
 
+from ssra_runtime.nodes.action_summary import FROM_THE_PERSON, WORDS, describe_action
+from ssra_runtime.nodes.guards import output_guard_node
 from ssra_runtime.schemas import PendingConfirmation, ToolArtifact
 from ssra_runtime.state import ConversationGraphState
 from ssra_runtime.tools import GovernedMcpGatewayClient
@@ -123,23 +125,131 @@ class _WriteAudit:
             )
 
 
-def _confirmation_text(tier: RiskTier, summary: str, *, max_len: int) -> str:
-    """Ask for the confirmation. When that is too long, cut only the end of *summary*.
+_LEAST_OF_THE_PERSON = 20
+_TOO_LONG = "Nothing was done. It does not fit into one message. Use the web chat."
+_TOO_LONG_ANSWER = Answer(
+    segments=[AnswerSegment(text=_TOO_LONG, citation_ids=[])],
+    citations=[],
+    numbers=[],
+    is_estimate=False,
+    abstained=True,
+)
+_NOT_PREPARED = "The rest of your request was not carried out. Please send it by itself."
 
-    The length counts as in an SMS, where a character such as "~" takes the room of two.
+
+def _length(text: str) -> int:
+    """Count as in an SMS, where a character such as "~" takes the room of two."""
+    return int(compute_sms_segments(text)["septet_or_code_unit_count"])
+
+
+def _confirmation_text(
+    tier: RiskTier, pending: PendingConfirmation, *, max_len: int, quote_words: bool
+) -> str | None:
+    """Ask for the confirmation. When that is too long, use fewer words, then cut the person's own.
+
+    The action and its other details are never cut. Without room for them and for the beginning of
+    what the person wrote, there is no question.
     """
     opening = f"Confirmation Required ({tier.value}): "
     closing = " Please confirm to proceed."
 
-    def fits(text: str) -> bool:
-        return int(compute_sms_segments(text)["septet_or_code_unit_count"]) <= max_len
+    def described(*, brief: bool, arguments: dict[str, Any] = pending.arguments) -> str:
+        return describe_action(pending.tool, arguments, brief=brief, quote_words=quote_words)
 
-    text = f"{opening}{summary}{closing}"
-    kept = min(len(summary), max_len)
-    while kept > 0 and not fits(text):
-        kept -= 1
+    for brief in (False, True):
+        text = f"{opening}{described(brief=brief)}{closing}"
+        if _length(text) <= max_len:
+            return text
+    summary = described(brief=True)
+    details = {k: v for k, v in pending.arguments.items() if k not in FROM_THE_PERSON}
+    least = len(described(brief=True, arguments=details)) + _LEAST_OF_THE_PERSON
+    for kept in range(min(len(summary), max_len), least, -1):
         text = f"{opening}{summary[:kept]}{OMISSION_MARKER}{closing}"
-    return text
+        if _length(text) <= max_len:
+            return text
+    return None
+
+
+def _card(
+    pending: PendingConfirmation, tier: RiskTier, *, max_len: int, quote_words: bool = True
+) -> Answer | None:
+    text = _confirmation_text(tier, pending, max_len=max_len, quote_words=quote_words)
+    if text is None:
+        return None
+    return Answer(
+        segments=[AnswerSegment(text=text, citation_ids=[])],
+        citations=[],
+        numbers=[],
+        ui_component=GenerativeUIComponent(
+            name=GenerativeUIComponentName.CONFIRM_ACTION_SHEET,
+            props={
+                "confirmation_token": pending.token,
+                "idempotency_key": pending.idempotency_key,
+                "tool": f"{pending.server}.{pending.tool}",
+                "action_digest": pending.action_digest,
+                "summary": pending.summary_text,
+            },
+        ),
+        is_estimate=False,
+        abstained=True,
+    )
+
+
+def ask_after_the_answer_node(
+    state: ConversationGraphState, gateway: GovernedMcpGatewayClient
+) -> dict[str, Any]:
+    """Put the card of a prepared action behind the answer to the first part of the request.
+
+    "Check my balance and open a case" reads at once, and asks before it writes. The answer has passed
+    the output guard, and the card passes it by itself, because a question needs no citation. If the
+    card does not pass, or if the message has no room left for it, the answer says that the rest was
+    not carried out, and `drop_unseen_confirmation` takes it back.
+    """
+    pending, answer = state.get("pending_confirmation"), state.get("answer")
+    if pending is None or answer is None or answer.abstained:
+        return {}
+    max_len = state.get("capabilities", ChannelCapabilities()).max_len
+    room = max_len - _length(" ".join(segment.text for segment in answer.segments)) - 1
+    tier = gateway.servers[pending.server].tools[pending.tool].tier
+    # Beside an answer, a figure from the person's own words would look like one of SSRA.
+    has_figure = any(character.isnumeric() for character in str(pending.arguments.get(WORDS, "")))
+    card = _card(pending, tier, max_len=room, quote_words=not has_figure)
+    if card is None or _is_stopped(state, card):
+        if _length(_NOT_PREPARED) > room:
+            return {}
+        added, component = [AnswerSegment(text=_NOT_PREPARED, citation_ids=[])], None
+    else:
+        added, component = card.segments, card.ui_component
+    return {
+        "answer": answer.model_copy(
+            update={
+                "segments": [*answer.segments, *added],
+                "ui_component": component or answer.ui_component,
+            }
+        )
+    }
+
+
+def _is_stopped(state: ConversationGraphState, card: Answer) -> bool:
+    alone: ConversationGraphState = {**state, "answer": card}
+    return "answer" in output_guard_node(alone)
+
+
+def _shows_card(answer: Answer | None, pending: PendingConfirmation) -> bool:
+    component = answer.ui_component if answer else None
+    return (
+        component is not None
+        and component.name == GenerativeUIComponentName.CONFIRM_ACTION_SHEET
+        and component.props.get("confirmation_token") == pending.token
+    )
+
+
+def drop_unseen_confirmation(state: ConversationGraphState) -> dict[str, Any]:
+    """Take back a confirmation whose card did not pass the checks. Nobody can agree to it."""
+    pending = state.get("pending_confirmation")
+    if pending is None or _shows_card(state.get("answer"), pending):
+        return {}
+    return {"pending_confirmation": None}
 
 
 def confirm_or_execute_write_node(
@@ -163,33 +273,8 @@ def confirm_or_execute_write_node(
     idem_in = state.get("idempotency_key_in")
     if not token_in or not idem_in:
         # Pause execution and return ConfirmActionSheet to the user
-        confirm_answer = Answer(
-            segments=[
-                AnswerSegment(
-                    text=_confirmation_text(
-                        tier,
-                        pending.summary_text,
-                        max_len=state.get("capabilities", ChannelCapabilities()).max_len,
-                    ),
-                    citation_ids=[],
-                )
-            ],
-            citations=[],
-            numbers=[],
-            ui_component=GenerativeUIComponent(
-                name=GenerativeUIComponentName.CONFIRM_ACTION_SHEET,
-                props={
-                    "confirmation_token": pending.token,
-                    "idempotency_key": pending.idempotency_key,
-                    "tool": f"{pending.server}.{pending.tool}",
-                    "action_digest": pending.action_digest,
-                    "summary": pending.summary_text,
-                },
-            ),
-            is_estimate=False,
-            abstained=True,
-        )
-        return {"answer": confirm_answer}
+        max_len = state.get("capabilities", ChannelCapabilities()).max_len
+        return {"answer": _card(pending, tier, max_len=max_len) or _TOO_LONG_ANSWER}
 
     # User confirmed: verify thread binding on confirmation_token before invoking T2/T3 MCP tool
     thread_id = state.get("thread_id", "thr_default")
@@ -226,6 +311,7 @@ def confirm_or_execute_write_node(
             step_up_verified_at=(
                 datetime.fromtimestamp(step_up_time, UTC) if step_up_time else None
             ),
+            conversation_id=thread_id,
             budget=budget,
         )
     except Exception as exc:
@@ -243,4 +329,9 @@ def confirm_or_execute_write_node(
     }
 
 
-__all__ = ["PendingConfirmation", "confirm_or_execute_write_node"]
+__all__ = [
+    "PendingConfirmation",
+    "ask_after_the_answer_node",
+    "confirm_or_execute_write_node",
+    "drop_unseen_confirmation",
+]

@@ -109,6 +109,7 @@ def test_confirmation_token_single_use_and_argument_hash_binding() -> None:
             arguments={"office_code": "WAU_01", "slot_id": "slot_2026_10_20_0900"},
             subject_ref="sub_123",
             idempotency_key=issued.idempotency_key,
+            conversation_id="thr_01",
         )
     assert exc_info.value.code == McpErrorCode.NOT_AUTHORIZED
 
@@ -119,6 +120,7 @@ def test_confirmation_token_single_use_and_argument_hash_binding() -> None:
         arguments=args,
         subject_ref="sub_123",
         idempotency_key=issued.idempotency_key,
+        conversation_id="thr_01",
     )
     assert consumed.used_at is not None
 
@@ -136,6 +138,7 @@ def test_confirmation_token_single_use_and_argument_hash_binding() -> None:
             arguments=args,
             subject_ref="sub_123",
             idempotency_key=issued.idempotency_key,
+            conversation_id="thr_01",
         )
     assert replay_exc.value.code == McpErrorCode.NOT_AUTHORIZED
     assert "already been used" in replay_exc.value.message
@@ -1801,3 +1804,18 @@ def test_valkey_resp_parser_edge_cases_and_tls_cleanup(
     assert exc_tls.value.status_code == 503
     assert fake_ctx.cert_loaded is True
     assert raw_sock.closed is True
+
+
+@pytest.mark.parametrize("hidden", ["\x00", "\x1b", "\x7f", "\x9f", "\u00ad", "\u2065", "\u2069"])
+@pytest.mark.parametrize("space", ["\x0b", "\x0c", "\x1c", "\x1f", "\x85"])
+def test_no_control_character_hides_a_number(hidden: str, space: str) -> None:
+    for split, shown in (
+        (f"TIN 100{space}234{space}567", "TIN ••••4567"),
+        (f"TIN 1002{hidden}34567", "TIN ••••4567"),
+        (f"TIN 100{hidden}{space}234 567", "TIN ••••4567"),
+    ):
+        assert redact_pii(f"My {split}").redacted_text == f"My {shown}", repr(split)
+    for split in (f"+211{space}912{space}345{space}678", f"+2119{hidden}12345678"):
+        assert "912" not in redact_pii(f"Call {split}").redacted_text, repr(split)
+    for split in (f"OTP{space}482913", f"OTP 482{hidden}913", f"O{hidden}TP{space}482913"):
+        assert "482" not in redact_pii(f"My {split}").redacted_text, repr(split)

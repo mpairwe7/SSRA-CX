@@ -183,6 +183,7 @@
   2. Confirm the exact statutory wording required for AI transparency disclosure and voice recording consent, including the purpose of recording. Until then, calls open with interim English wording (AUD-042): "You are speaking with SSRA Assist, an automated AI assistant. It can make mistakes. To hear how to reach an SSRA officer, press 0." followed, when recording is offered, by "SSRA would like to record this call. Press 1 to allow recording, or press 2 to continue without recording." The public web composer shows interim English wording (AUD-021): "SSRA Assist is an automated AI assistant and can make mistakes. Check answers against the cited sources. Don’t enter your TIN, phone number, or passwords in this public chat."
   3. Confirm the fiscal year dates (1 July to 30 June) and statutory filing/payment deadlines per tax type for the initial `TaxFact` seed registry.
   4. Confirm these points in the published corpus, found in the 2026-12-31 review. The assistant repeats the approved text until SSRA answers: (a) the fiscal year is given as 1 July to 30 June, but quarterly advance BPT dates and the 1 April annual return follow the calendar year; (b) the customs section names tariff "Chapters" 99 to 102, and the Harmonized System has no chapter above 99.
+  5. Which system holds the record of who agreed to get messages, for each channel and purpose, and who may change it? Until then, `notifications.send_template_message` answers 503 outside reference mode ([ADR-052](./adr/0052-confirmations-that-show-everything.md)).
 
 ### OQ-010 — Contact-Centre Operations, Queues, Hours & SLAs
 - **Blocks:** Phase 1
@@ -219,6 +220,7 @@
 - **Specific Questions for SSRA Finance, BoSS & SecOps:**
   1. Which Bank of South Sudan (BoSS) or commercial-bank TSA settlement API/webhook provides authoritative payment receipt reconciliation status and timestamps?
   2. What evidence fields and escalation SLA apply when an officer or taxpayer reports a manual cash demand or unauthorized roadblock via `RECONCILE_BANK_RECEIPT` or USSD option `7`?
+  3. Which field of the bank record says who paid, and how does it lead to the opaque reference of the taxpayer? A receipt without it is shown to nobody ([ADR-052](./adr/0052-confirmations-that-show-everything.md)).
 
 ### OQ-025 — Tax Administration 3.0 B2B e-Invoice CTC & Electronic Tax-Audit Module APIs
 - **Blocks:** Phase 3 / Tax Administration 3.0 Interoperability
