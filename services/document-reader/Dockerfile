@@ -32,7 +32,7 @@ COPY --chmod=0444 services/document-reader/server.py services/document-reader/li
      services/document-reader/open_pages.py /srv/
 COPY --chmod=0444 services/document-reader/reader/__init__.py services/document-reader/reader/assemble.py \
      services/document-reader/reader/engine.py services/document-reader/reader/layout.py \
-     services/document-reader/reader/pages.py /srv/reader/
+     services/document-reader/reader/lock.py services/document-reader/reader/pages.py /srv/reader/
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \

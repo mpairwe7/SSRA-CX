@@ -17,9 +17,11 @@ _STUB = """#!/bin/sh
 case "$1" in
   ssra_api.main:app) name=api ;;
   ssra_runtime.main:app) name=runtime ;;
+  ssra_runtime.gateway_server:gateway_app) name=gateway ;;
   apps/web/server.js) name=web ;;
 esac
 echo $$ > "$STUB_DIR/$name.pid"
+env > "$STUB_DIR/$name.env"
 [ "$STUB_IGNORES_TERM" = "$name" ] && trap '' TERM
 [ "$STUB_DIES" = "$name" ] && { sleep 0.5; exit "$STUB_EXIT_CODE"; }
 exec sleep 60
@@ -101,3 +103,121 @@ def test_space_survives_a_failed_model_server_and_stops_cleanly_on_term(tmp_path
         process.terminate()
         assert process.wait(timeout=2) == 0
         assert _running(tmp_path) == set()
+
+
+def _image_with_reader(tmp_path: Path) -> Path:
+    """Return the entrypoint with a stub in place of the reader that `space-rd` carries."""
+    (tmp_path / "models").mkdir()
+    (tmp_path / "lock.json").write_text("{}", encoding="utf-8")
+    python = tmp_path / "reader-python"
+    # The reader starts without the settings of the container, so the stub knows its folder itself.
+    python.write_text(
+        f"#!/bin/sh\necho $$ > {tmp_path}/reader.pid\nenv > {tmp_path}/reader.env\nexec sleep 60\n",
+        encoding="utf-8",
+    )
+    python.chmod(0o755)
+    script = _ENTRYPOINT.read_text(encoding="utf-8")
+    for line, path in (
+        ("READER_PYTHON=/opt/reader-venv/bin/python\n", python),
+        ("READER_MODELS=/opt/models/documents\n", tmp_path / "models"),
+        (
+            "READER_LOCK=/app/libs/ssra_documents/src/ssra_documents/models.lock.json\n",
+            tmp_path / "lock.json",
+        ),
+    ):
+        assert line in script
+        script = script.replace(line, f"{line.split('=')[0]}={path}\n")
+    entrypoint = tmp_path / "start.sh"
+    entrypoint.write_text(script, encoding="utf-8")
+    return entrypoint
+
+
+def _env_of(tmp_path: Path, name: str) -> dict[str, str]:
+    """Wait for the stub and return the settings that it was started with."""
+    file = tmp_path / f"{name}.env"
+    for _ in range(50):
+        if file.exists() and "PWD=" in (text := file.read_text(encoding="utf-8")):
+            return dict(line.split("=", 1) for line in text.splitlines() if "=" in line)
+        time.sleep(0.1)
+    raise AssertionError(f"{name} did not start")
+
+
+def test_each_service_gets_only_the_keys_it_needs_to_read_documents(tmp_path: Path) -> None:
+    entrypoint = _image_with_reader(tmp_path)
+    with _space(tmp_path, entrypoint, SSRA_DOCUMENT_READING="on", GEMINI_API_KEY="secret") as space:
+        api, gateway, reader, runtime, web = (
+            _env_of(tmp_path, name) for name in ("api", "gateway", "reader", "runtime", "web")
+        )
+        to_gateway = api["SSRA_DOCUMENT_GATEWAY_TOKEN_FILE"]
+        to_reader = reader["SSRA_DOCUMENT_READER_TOKEN_FILE"]
+        keys = [Path(path) for path in (to_gateway, to_reader)]
+        assert all(key.stat().st_mode & 0o777 == 0o600 for key in keys)
+        assert len({key.read_text(encoding="utf-8") for key in keys}) == 2
+        assert gateway["SSRA_DOCUMENT_GATEWAY_TOKEN_FILE"] == to_gateway
+        assert gateway["SSRA_DOCUMENT_READER_TOKEN_FILE"] == to_reader
+        assert "SSRA_DOCUMENT_READER_TOKEN_FILE" not in api
+        for other in (runtime, web):
+            assert not {to_gateway, to_reader} & set(other.values())
+        # The reader opens files of strangers. Nothing of this container reaches it.
+        assert "GEMINI_API_KEY" in api
+        assert "GEMINI_API_KEY" not in reader
+        assert to_gateway not in reader.values()
+        space.terminate()
+        assert space.wait(timeout=5) == 0
+        assert _running(tmp_path) == set()
+        assert not any(key.exists() for key in keys)
+
+
+def _hurry(entrypoint: Path) -> None:
+    """Look after the services without a pause of three seconds."""
+    script = entrypoint.read_text(encoding="utf-8")
+    assert "\n  sleep 3 &\n" in script
+    entrypoint.write_text(script.replace("\n  sleep 3 &\n", "\n  sleep 0.1 &\n"), encoding="utf-8")
+
+
+def test_a_reader_that_always_fails_is_given_up_and_does_not_stop_the_space(tmp_path: Path) -> None:
+    entrypoint = _image_with_reader(tmp_path)
+    _hurry(entrypoint)
+    starts = tmp_path / "starts"
+    (tmp_path / "reader-python").write_text(
+        f"#!/bin/sh\necho x >> {starts}\nexit 1\n", encoding="utf-8"
+    )
+    with _space(tmp_path, entrypoint, SSRA_DOCUMENT_READING="on") as space:
+        time.sleep(4)
+        assert space.poll() is None
+        assert len(starts.read_text(encoding="utf-8").split()) == 6
+        assert _running(tmp_path) == {"api", "gateway", "runtime", "web"}
+        space.terminate()
+        _, stderr = space.communicate(timeout=5)
+        assert space.returncode == 0
+        assert "The reader of documents exited (status 1); starts left: 0" in stderr
+
+
+def test_a_reader_that_was_killed_is_started_again(tmp_path: Path) -> None:
+    entrypoint = _image_with_reader(tmp_path)
+    _hurry(entrypoint)
+    with _space(tmp_path, entrypoint, SSRA_DOCUMENT_READING="on") as space:
+        first = _env_of(tmp_path, "reader")
+        pid_file = tmp_path / "reader.pid"
+        killed = int(pid_file.read_text(encoding="utf-8"))
+        (tmp_path / "reader.env").unlink()
+        os.kill(killed, signal.SIGKILL)
+        again = _env_of(tmp_path, "reader")
+        assert int(pid_file.read_text(encoding="utf-8")) != killed
+        key = "SSRA_DOCUMENT_READER_TOKEN_FILE"
+        assert again[key] == first[key]
+        space.terminate()
+        assert space.wait(timeout=5) == 0
+        assert _running(tmp_path) == set()
+
+
+@pytest.mark.parametrize("setting", ["on", "off"])
+def test_reading_stays_off_without_a_reader_and_when_it_is_switched_off(
+    setting: str, tmp_path: Path
+) -> None:
+    # The image without models has no reader, whatever the setting says.
+    entrypoint = _ENTRYPOINT if setting == "on" else _image_with_reader(tmp_path)
+    with _space(tmp_path, entrypoint, SSRA_DOCUMENT_READING=setting):
+        assert _env_of(tmp_path, "api")["SSRA_DOCUMENT_READING"] == "off"
+        _env_of(tmp_path, "web")
+        assert _running(tmp_path) == {"api", "runtime", "web"}

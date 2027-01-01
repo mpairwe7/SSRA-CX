@@ -45,6 +45,7 @@ import numpy as np
 from link import Server, pki_folder, tls
 from reader.assemble import UnreadablePageError, read_page
 from reader.engine import Engine, ModelRefusedError
+from reader.pages import MAX_PAGE_PIXELS
 
 READER_VERSION = "1.0.0"
 MAX_DOCUMENT_BYTES = 10 * 1024 * 1024
@@ -159,6 +160,10 @@ class Reader:
                 if "error" in header:
                     raise RefusedError(422, str(header["error"]))
                 height, width = int(header["height"]), int(header["width"])
+                # A hostile file may speak for the opener, so its word on the size is not trusted. A
+                # page that was made smaller is rounded up to whole pixels.
+                if height < 1 or width < 1 or height * width > 1.01 * MAX_PAGE_PIXELS:
+                    raise RefusedError(422, "unreadable_document")
                 pixels = opener.stdout.read(height * width * 3)
                 if len(pixels) != height * width * 3:
                     break
@@ -282,6 +287,17 @@ def main() -> None:
     pki = pki_folder()
     if pki is None and not is_reference:
         raise SystemExit("SSRA_DOCUMENT_READER_PKI_DIR is needed outside reference mode")
+    locked = subprocess.run(  # noqa: S603 - fixed program, no shell
+        [sys.executable, "-I", str(_HERE / "open_pages.py"), "check"],
+        capture_output=True,
+        text=True,
+        timeout=60,
+        check=False,
+    )
+    if locked.returncode != 0:
+        raise SystemExit(
+            f"The process that opens documents cannot be locked: {locked.stderr.strip()[-200:]}"
+        )
     if pki is not None:
         try:
             tls(pki, ssl.Purpose.CLIENT_AUTH)

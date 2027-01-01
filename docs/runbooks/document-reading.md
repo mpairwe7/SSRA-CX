@@ -5,7 +5,22 @@
 
 Use this runbook to switch the reading of documents on, to keep it healthy, to stop it, and to make drafts for the knowledge base from scanned acts.
 
-Visitors can have a document checked only while this is on. By default it is off. The chat page then says that the document is not read.
+Visitors can have a document checked only while this is on. By default it is off. The chat page then says that the document is not read. In the public R&D demo it is on, for evaluation ([ADR-059](../adr/0059-documents-read-in-the-rd-demo-and-switches-for-staff.md)).
+
+## Try it in the R&D demo
+
+1. Open [the demo](https://landwind22-ssra-assist.hf.space), choose `+` beside the question, and add a PDF or a photo. Use SSRA's published PDFs or a made-up paper. Never use a real paper of a taxpayer: the demo is public and has no malware scanner.
+2. Open the file in the list and choose **Read this document**. At most two pages are read. A page takes some seconds, and a dense scan much longer.
+3. Compare each value and each doubt with the paper. What was read is not kept, so write down what was wrong, and how the paper looked.
+
+**Switch it off and on:** sign in as an admin and open `/admin` or `/admin/flags`. The panel **Documents** has two switches:
+
+- **Attachments** off: nobody can add a file or a photo, and nothing is read.
+- **Document reading** off: files can be added, but none is sent or read.
+
+The server obeys at once, for all visitors. A chat page that is already open notices it when a file is added next. The sign-in of the demo lasts five minutes, and the panel says when it has ended. An auditor sees the switches and cannot change them. The log of the Space has a line `document_switch_changed` with the staff number, the switch and the time.
+
+After a restart of the Space both are on again. To keep the reading off, set the variable `SSRA_DOCUMENT_READING` to `off` in the settings of the Space. The panel then says so, and its switch cannot open it. Production has no such panel yet, because staff cannot sign in there (`OQ-014`). Use [Stop it](#stop-it).
 
 ## Before production
 
@@ -129,6 +144,10 @@ If it says `"available": false`, `closed_because` has the reason:
 | `scanner_missing` | The address of the scanner is missing |
 | `misconfigured` | A value is wrong, a token is missing or too short, or the gateway has no `https://` address or no certificate |
 
+The web server adds two words of its own in `GET /api/documents/capability`: `switched_off` (an admin switched it off on the dashboard) and `unreachable` (the core API did not answer). Its field `attachments` says whether visitors can add files.
+
+The panel uses `/api/admin/document-switches` of the web server. `GET` shows the switches, and `POST` with `{"name": "attachments" or "reading", "on": true or false}` changes one. It refuses with `STAFF_SESSION_REQUIRED` (401, the session has ended), `ADMIN_ROLE_REQUIRED` (403, another role), `STAFF_CONSOLE_REQUIRED` (403, outside reference mode) or `INVALID_SWITCH` (400).
+
 ## Stop it
 
 ```bash
@@ -146,6 +165,9 @@ Each gateway obeys within about 2 seconds. To open it again, use the same comman
 
 | What you see | What it means | What to do |
 |---|---|---|
+| `closed_because` is `switched_off` | An admin has switched attachments or reading off on the dashboard | Look at the panel **Documents**, or for `document_switch_changed` in the log of the web server |
+| `The reader of documents exited (status …); starts left: …` in the log of the Space | The demo starts a reader that ended again, five times at most. Status 137 means that it was killed, mostly because the memory was full | Look for the error above this line. After the last start, restart the Space |
+| The reader does not start: `The process that opens documents cannot be locked` | The computer is neither x86-64 nor 64-bit ARM, or its container rules forbid `seccomp` | Use another computer, or allow a process to restrict itself. Do not remove the lock |
 | `scan_unavailable` | The scanner is silent, its list is too old, or it gave an unknown answer | Look at `document_scan_failed cause=` in the log of the core API |
 | `reading_unavailable` | The gateway gave no usable reading | Look at `document_reader_failed failure=` in the log of the gateway. After a new installation, or when Valkey has lost its data, the reading is stopped until the operator confirms the list of stops. First stop again everything that has to stay stopped, also other models, tools and channels, because after that only the list in Valkey counts ([general steps](./README.md)). Then run the command of [Stop it](#stop-it) with `confirm --by NAME` |
 | `document_token_refused cause=` in the log of the gateway | `too_short`: the token needs 32 characters. `same_as_internal_token`: each token must be its own. `unreadable_file`: the file is missing or not readable | Make a new secret and start the gateway and the core API again |

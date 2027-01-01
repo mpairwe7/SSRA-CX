@@ -42,11 +42,11 @@
 - **Data sent when on:** one anonymous question without a long number, and published corpus text. Names are masked where the question introduces them, which finds about half ([ADR-043](../adr/0043-deleting-conversations-and-masking-names.md)).
 - **Known limits (vendor documents, 2026-12-31):** weak on numbers, counting and dates; text in the input can sway the answer; no stated language coverage. It is therefore never asked for a figure and is limited to English.
 
-### 1.6 Model Card 6: Document Reader (five ONNX models of PaddleOCR) — off by default
+### 1.6 Model Card 6: Document Reader (five ONNX models of PaddleOCR) — off in production, on in the R&D demo
 
 - **Role:** Finds the lines of a page, turns the page upright and reads Latin and Arabic print ([ADR-058](../adr/0058-documents-read-on-our-own-computers.md)). A second model reads each line of Latin print in which the first one found a digit. A line in Arabic print has one reading, and a number that was read from its picture is always doubted.
 - **Models:** `PP-OCRv6_small_det`, `PP-LCNet_x1_0_doc_ori`, `PP-OCRv6_small_rec`, `arabic_PP-OCRv5_mobile_rec` and `en_PP-OCRv5_mobile_rec`, 52 MB together, Apache-2.0, made by Baidu. Revisions, sizes and SHA-256 are in `libs/ssra_documents/src/ssra_documents/models.lock.json`.
-- **Hosting:** `services/document-reader` on our own computers, on the processor, without a way out of its network. The image has no weights. Production needs SSRA's approval (OQ-012, OQ-017, OQ-018).
+- **Hosting:** `services/document-reader` on our own computers, on the processor, without a way out of its network. The image of the reader has no weights. The image `space-rd` of the public R&D demo has them, for evaluation (ADR-059). Production needs SSRA's approval (OQ-012, OQ-017, OQ-018).
 - **Use:** To help a person see what a paper says. Not for a decision, a proof or a tax figure. No value is ever `auto_use`.
 - **Results:** [How well documents are read](./document-reading-evaluation.md).
 - **Known limits:** Print only, no handwriting. English, Arabic and Juba Arabic. It misreads `ɛ`, `ɔ`, `ɣ` and `ŋ` with high confidence (OQ-028), and the Arabic digit `٥` (5) as 0, so each number that was read from the picture of a document with Arabic text is doubted.

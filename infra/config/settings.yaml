@@ -80,7 +80,7 @@ groups:
   - title: Reading of documents (ADR-058)
     note: "Used only with the overlay `infra/compose/docker-compose.documents.yml`, and in production also with `infra/compose/docker-compose.documents.prod.yml`. Production also needs the approval of SSRA and a malware scanner. Steps: [document reading](./document-reading.md)."
     settings:
-      SSRA_DOCUMENT_READING: {kind: choice, values: ["off", "on"], local: "off", production: "off", space: "off", decision: OQ-017, what: "`on` lets visitors have a document read. It is read and not kept."}
+      SSRA_DOCUMENT_READING: {kind: choice, values: ["off", "on"], local: "off", production: "off", space: "on", decision: OQ-017, what: "`on` lets visitors have a document read. It is read and not kept. In the R&D demo it is on for evaluation (ADR-059), and `off` there, set in the Space, lasts over restarts."}
       SSRA_DOCUMENT_READING_APPROVAL: {decision: OQ-017, what: "Reference of the written approval by SSRA, at least six characters with a digit. Without it, `on` has no effect in production."}
       SSRA_DOCUMENT_SCANNER_ADDRESS: {decision: OQ-017, what: "`host:port` of a ClamAV server (`clamd`) in the local network. Without it the route stays closed in production. In reference mode the answer then says that the file was not scanned."}
       SSRA_DOCUMENT_SCANNER_MAX_AGE_DAYS: {kind: integer, what: "Oldest virus list that is accepted, in days. Default 3."}
@@ -88,7 +88,7 @@ groups:
       SSRA_DOCUMENT_GATEWAY_TOKEN: {kind: secret, file: SSRA_DOCUMENT_GATEWAY_TOKEN_FILE, generate: true, what: "The core API shows it to the gateway. It opens the document route only."}
       SSRA_DOCUMENT_READER_TOKEN: {kind: secret, file: SSRA_DOCUMENT_READER_TOKEN_FILE, generate: true, what: "The gateway shows it to the document reader."}
       SSRA_DOCUMENT_READER_URL: {kind: url, what: "Where the gateway finds the document reader. Only addresses of the local network are accepted. In the overlay the default is its own reader. Outside reference mode the address has to start with https://."}
-      SSRA_DOCUMENT_MAX_PAGES: {kind: integer, what: "Pages that are read of one document, at most 20. Default 5."}
+      SSRA_DOCUMENT_MAX_PAGES: {kind: integer, space: "2", what: "Pages that are read of one document, at most 20. Default 5."}
       SSRA_DOCUMENT_PAGES_PER_DAY: {kind: integer, what: "Pages that all visitors together may have read in a day. Default 2000."}
       SSRA_DOCUMENT_CONCURRENCY: {kind: integer, what: "Documents that one gateway process passes on at the same time. Default 2. One reader reads one document at a time."}
       SSRA_DOCUMENT_TIMEOUT_SECONDS: {kind: integer, what: "How long one document may take, at most 90 seconds. Default 90."}

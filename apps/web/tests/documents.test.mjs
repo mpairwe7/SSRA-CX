@@ -100,6 +100,7 @@ test("the page learns what the service says about itself, and nothing else", asy
       max_pages: 5,
       media_types: ["application/pdf"],
       languages: ["ar", "en", "pga"],
+      attachments: true,
     },
   ]);
   assert.deepEqual(calls, ["/v1/documents/capability"]);

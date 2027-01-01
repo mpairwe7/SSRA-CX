@@ -11,8 +11,9 @@ Keep process-local stores, synthetic fixtures, and incomplete providers from bei
 - The production/DR Compose overlay explicitly sets `SSRA_RUNTIME_MODE=production`.
 - In production mode, Core API and agent-runtime requests, including `/healthz`, return RFC 9457 `503 UPSTREAM_UNAVAILABLE` until the durable-state and approved-provider work is complete.
 - `services/api/tests/test_route_matrix.py` derives safe synthetic requests for every documented Core API operation. It verifies that every operation returns RFC 9457 `503` outside explicit reference mode and uses an independent, per-operation policy to check the `reference`-mode `200`, `403`, or `503` outcome. OpenAPI declarations are checked for alignment but do not provide the expected runtime result. This is source/reference evidence only.
-- Identity verification, document scanning/analysis, appointment inventory, and analytics endpoints return 503 in every mode until their specific providers are approved and configured.
+- Identity verification, the older document routes under `/v1/identity-link/`, appointment inventory, and analytics endpoints return 503 in every mode until their specific providers are approved and configured.
 - The attachment inspection view says that reading is unavailable, unless an operator has switched the [document reading](./document-reading.md) on. It then shows what was read, each doubt, and that SSRA has not verified the paper. It must never show guessed portal links or steps, an identity verification or a statutory calculation.
+- The public R&D demo reads documents for evaluation, without a malware scan ([ADR-059](../adr/0059-documents-read-in-the-rd-demo-and-switches-for-staff.md)). An admin can switch attachments and reading off on its dashboard.
 - The staff console and Core API staff/admin/knowledge-release routes return 403 for staff data/actions until OQ-014 is closed. Caller-supplied IDs and passkey booleans do not authorize actions.
 
 - In any mode other than `reference`, agentgateway answers `/mcp` with 503 until approved providers exist.
@@ -140,6 +141,6 @@ On the Hugging Face R&D Space the number is 1, and both Space images set it. On 
 - OQ-013 and OQ-014: analytics provenance and verified staff sessions.
 - OQ-015: durable API state, RLS, checkpoint recovery, and transactional event delivery.
 - OQ-016: authoritative appointment inventory and reservation provider.
-- OQ-017: malware scanning, the reading of documents (built and off, ADR-058), and approved document guidance. OQ-029 asks for real papers to measure with.
+- OQ-017: malware scanning, the reading of documents (built and off in production, ADR-058; on in the R&D demo, ADR-059), and approved document guidance. OQ-029 asks for real papers to measure with.
 
 No production readiness claim should be made from a successful reference-mode test or a healthy local Compose container.

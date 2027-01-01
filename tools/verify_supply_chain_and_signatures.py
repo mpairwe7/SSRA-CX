@@ -1172,6 +1172,9 @@ def main() -> None:
             'ai.ssra.tts.model.license="Apache-2.0"',
             'ai.ssra.tts.vocoder.license="MIT"',
             'ai.ssra.tts.tier2.model.license="MIT"',
+            'ai.ssra.documents.models.license="Apache-2.0"',
+            "SSRA_DOCUMENT_READING=on",
+            "/usr/share/licenses/document-models/LICENSE",
             "/usr/share/licenses/sunflower/LICENSE",
             "/usr/share/licenses/orpheus-tts/LICENSE",
             "/usr/share/licenses/snac-24khz/LICENSE",
@@ -1198,6 +1201,7 @@ def main() -> None:
             and "SSRA_LOCAL_TTS_ENABLED=1" not in space_package
             and "SSRA_LOCAL_TTS_TIER2_ENABLED=1" not in space_package
             and "speecht5_model" not in space_package
+            and "document_models" not in space_package
         )
     ), "the packaging-only target must stay disabled; only space-rd opts into model serving"
     space_runtime = space_df.split("FROM ${PYTHON_IMAGE} AS runtime", 1)[1].split(
@@ -1207,6 +1211,7 @@ def main() -> None:
         "llama-server" not in space_runtime
         and "/opt/llama-cpp" not in space_runtime
         and "speecht5_model" not in space_runtime
+        and "document_models" not in space_runtime
         and "SSRA_LOCAL_TTS_ENABLED=0" in space_runtime
         and "SSRA_LOCAL_TTS_TIER2_ENABLED=0" in space_runtime
     ), (

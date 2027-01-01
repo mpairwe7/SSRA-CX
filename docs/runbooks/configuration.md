@@ -240,7 +240,7 @@ Used only with the overlay `infra/compose/docker-compose.documents.yml`, and in 
 
 | Setting | What it does | Values | Works in |
 |---|---|---|---|
-| `SSRA_DOCUMENT_READING` | `on` lets visitors have a document read. It is read and not kept. Production waits for OQ-017. | `off`, `on` | GPU stack, documents overlay, Space dashboard |
+| `SSRA_DOCUMENT_READING` | `on` lets visitors have a document read. It is read and not kept. In the R&D demo it is on for evaluation (ADR-059), and `off` there, set in the Space, lasts over restarts. Production waits for OQ-017. | `off`, `on` | GPU stack, documents overlay, Space dashboard |
 | `SSRA_DOCUMENT_READING_APPROVAL` | Reference of the written approval by SSRA, at least six characters with a digit. Without it, `on` has no effect in production. Production waits for OQ-017. |  | GPU stack, documents overlay |
 | `SSRA_DOCUMENT_SCANNER_ADDRESS` | `host:port` of a ClamAV server (`clamd`) in the local network. Without it the route stays closed in production. In reference mode the answer then says that the file was not scanned. Production waits for OQ-017. |  | GPU stack, documents overlay |
 | `SSRA_DOCUMENT_SCANNER_MAX_AGE_DAYS` | Oldest virus list that is accepted, in days. Default 3. | integer | GPU stack, documents overlay |
@@ -248,7 +248,7 @@ Used only with the overlay `infra/compose/docker-compose.documents.yml`, and in 
 | `SSRA_DOCUMENT_GATEWAY_TOKEN` or `SSRA_DOCUMENT_GATEWAY_TOKEN_FILE` | The core API shows it to the gateway. It opens the document route only. | secret | GPU stack, documents overlay |
 | `SSRA_DOCUMENT_READER_TOKEN` or `SSRA_DOCUMENT_READER_TOKEN_FILE` | The gateway shows it to the document reader. | secret | documents overlay |
 | `SSRA_DOCUMENT_READER_URL` | Where the gateway finds the document reader. Only addresses of the local network are accepted. In the overlay the default is its own reader. Outside reference mode the address has to start with https://. | address | GPU stack, documents overlay |
-| `SSRA_DOCUMENT_MAX_PAGES` | Pages that are read of one document, at most 20. Default 5. | integer | GPU stack, documents overlay |
+| `SSRA_DOCUMENT_MAX_PAGES` | Pages that are read of one document, at most 20. Default 5. | integer | GPU stack, documents overlay, Space dashboard |
 | `SSRA_DOCUMENT_PAGES_PER_DAY` | Pages that all visitors together may have read in a day. Default 2000. | integer | GPU stack, documents overlay |
 | `SSRA_DOCUMENT_CONCURRENCY` | Documents that one gateway process passes on at the same time. Default 2. One reader reads one document at a time. | integer | GPU stack, documents overlay |
 | `SSRA_DOCUMENT_TIMEOUT_SECONDS` | How long one document may take, at most 90 seconds. Default 90. | integer | GPU stack, documents overlay |
