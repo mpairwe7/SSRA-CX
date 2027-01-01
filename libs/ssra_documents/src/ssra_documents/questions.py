@@ -377,10 +377,13 @@ def _chosen(
 
 
 def _wanted_papers(question: Question, papers: Sequence[Paper]) -> Sequence[Paper]:
-    """Return the files that the question names, such as "the second file" or "on the invoice"."""
+    """Return the files that the question names, such as "the second file" or "on the invoice".
+
+    For "the third file" of two, this is none.
+    """
     if question.file is not None:
         place = question.file - 1 if question.file > 0 else len(papers) - 1
-        return papers[place : place + 1] or papers
+        return papers[place : place + 1]
     named = [paper for paper in papers if paper.name and paper.name[0] in question.papers]
     return named or papers
 
@@ -495,7 +498,7 @@ def _side_by_side(question: Question, papers: Sequence[Paper]) -> tuple[list[Row
         found, has_more = _search(question, [paper], is_about_file=True)
         rows, is_cut = _chosen(found, [paper], most=most)
         if not rows:
-            rows, _ = _most_important([paper], most=most)
+            rows, is_cut = _most_important([paper], most=most)
         chosen += rows
         more = more or has_more or is_cut
     return chosen, more
@@ -511,13 +514,16 @@ def _answered(
     if len(papers) > 1 and question.has(COMPARES):
         return AnswerKind.COMPARED, *_side_by_side(question, papers)
     is_about_file = question.names_paper or just_attached
-    found, more = _search(question, papers, is_about_file=is_about_file)
     if question.page is not None:
-        if question.wants_all:
-            found = [_Found(1, (row,)) for paper in papers for row in paper.rows]
         last = max(paper.rows[-1].page for paper in papers)
         page = question.page if question.page > 0 else last
-        found = [one for one in found if one.rows[0].page == page]
+        papers = [same for paper in papers if (same := paper.on_page(page)).rows]
+        if not papers:
+            return AnswerKind.NOT_FOUND, [], False
+    if question.page is not None and question.wants_all:
+        found, more = [_Found(1, (row,)) for paper in papers for row in paper.rows], False
+    else:
+        found, more = _search(question, papers, is_about_file=is_about_file)
     if found:
         rows, is_cut = _chosen(found, papers, most=MAX_QUOTES)
         return AnswerKind.FOUND, rows, more or is_cut
@@ -538,7 +544,9 @@ def answer_question(
     question = understand(text, language=language, just_attached=just_attached)
     every = [Paper(file, text) for file, text in enumerate(texts)]
     papers = _wanted_papers(question, every)
-    if question.is_known or language in SUPPORTED_LANGUAGES:
+    if not papers:
+        kind, about, rows, more = AnswerKind.NOT_FOUND, About.PAPER, [], False
+    elif question.is_known or language in SUPPORTED_LANGUAGES:
         kind, rows, more = _answered(question, papers, just_attached=just_attached)
         about = _about(kind, question, papers, just_attached=just_attached)
     elif just_attached:
@@ -549,6 +557,15 @@ def answer_question(
         kind, about, rows, more = AnswerKind.NOT_FOUND, About.SSRA, [], False
     if about is About.SSRA:
         papers = []
+    if just_attached:
+        # The question may name one file, and nobody has read yet that another one asks for cash.
+        unread = [p for p in every if p not in papers and p.rows_that_ask_for_cash]
+        seen = [row for paper in unread for row in paper.rows_that_ask_for_cash[:3]]
+        room = MAX_QUOTES - len(seen)
+        more = more or len(rows) > room
+        together = {(row.file, row.place): row for row in [*rows[:room], *seen]}
+        rows = [together[place] for place in sorted(together)]
+        papers = [paper for paper in every if paper in papers or paper in unread]
     return DocumentAnswer(
         kind=kind,
         about=about,

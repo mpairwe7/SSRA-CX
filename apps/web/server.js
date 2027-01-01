@@ -839,7 +839,8 @@ function renderPwaShellHtml(locale, nonce, { attachmentsOn = true } = {}) {
     .scroll-to-latest { position: absolute; bottom: 0.55rem; inset-inline: 0; margin-inline: auto; width: fit-content; min-height: 36px; padding: 0.3rem 0.85rem; border-radius: 999px; background: var(--bg-1); border: 1px solid var(--border-2); color: var(--text-0); font: inherit; font-size: 0.78rem; font-weight: 600; box-shadow: var(--shadow-lg); cursor: pointer; display: inline-flex; align-items: center; gap: 0.35rem; z-index: 8; }
     @media (pointer: coarse) { .scroll-to-latest { min-height: 44px; padding: 0.45rem 0.95rem; } }
     .scroll-to-latest:hover { background: var(--surface-2); }
-    .message-row { display: flex; flex-direction: column; gap: 0.35rem; animation: fadeIn 0.22s var(--cv2-spring) both; content-visibility: auto; contain-intrinsic-size: auto 160px; }
+    /* Without "flex-shrink: 0" a message outside the view gets the height 0, and the answer in view moves up. */
+    .message-row { display: flex; flex-direction: column; gap: 0.35rem; animation: fadeIn 0.22s var(--cv2-spring) both; flex-shrink: 0; content-visibility: auto; contain-intrinsic-size: auto 160px; }
     /* The newest turn always has its real height, which decides whether the view starts at its top or its end. */
     .message-row:last-child { content-visibility: visible; }
     @keyframes fadeIn { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: translateY(0); } }
@@ -4280,6 +4281,8 @@ function renderPwaShellHtml(locale, nonce, { attachmentsOn = true } = {}) {
       let voiceTurnEpoch = 0;
       let voiceConsecutiveEmptyRetries = 0;
       let lastSpokenAssistantText = "";
+      // What to say instead when no voice of this device is there. Only set if a file was read aloud.
+      let lastSpokenWithoutFile;
       let lastTtsEndedAtMs = 0;
       let ttsKeepAliveTimer = null;
       let postTtsResumeTimer = null;
@@ -4506,11 +4509,13 @@ function renderPwaShellHtml(locale, nonce, { attachmentsOn = true } = {}) {
       }
 
       const announcer = document.getElementById("chat-announcer");
+      let announceTimer = null;
       function announce(message, lang = "en") {
         if (!announcer) return;
+        window.clearTimeout(announceTimer);
         announcer.textContent = "";
         announcer.lang = lang;
-        window.setTimeout(() => {
+        announceTimer = window.setTimeout(() => {
           announcer.textContent = message;
         }, 60);
       }
@@ -4520,6 +4525,7 @@ function renderPwaShellHtml(locale, nonce, { attachmentsOn = true } = {}) {
         syncNarrationBar(false, "");
         syncComposerRecordingUi();
         lastSpokenAssistantText = "";
+        window.clearTimeout(announceTimer);
         if (announcer) announcer.textContent = "";
         if (hintEl) hintEl.textContent = "";
       }
@@ -4752,7 +4758,8 @@ function renderPwaShellHtml(locale, nonce, { attachmentsOn = true } = {}) {
           renderApp();
           return;
         }
-        if (asked.fromFile) {
+        // Files can be switched off while the answer of SSRA loads. Then nothing of a file comes back.
+        if (asked.fromFile && attachmentsOn) {
           if (asked.fromFile.answer && reply.meta.has_no_answer) {
             // The file has answered, so one sentence says that SSRA has nothing to add.
             reply.content = LOCALE_UI_STRINGS[asked.fromFile.lang].docRead.chat.nothingFromSsra;
@@ -4786,6 +4793,7 @@ function renderPwaShellHtml(locale, nonce, { attachmentsOn = true } = {}) {
         conv.turns[conv.turns.length - 1] = reply;
         if (fromVoiceLoop || voiceContinuousActive || callBackdrop?.classList.contains("open")) {
           lastSpokenAssistantText = cleanTextForSpeech(said);
+          lastSpokenWithoutFile = undefined;
         }
         if (callBackdrop?.classList.contains("open")) {
           document.getElementById("call-repeat-btn")?.classList.remove("is-hidden");
@@ -6401,6 +6409,7 @@ function renderPwaShellHtml(locale, nonce, { attachmentsOn = true } = {}) {
         if (ownVoice) u.voice = ownVoice;
         activeUtterance = u;
         lastSpokenAssistantText = cleanTextForSpeech(replyText);
+        lastSpokenWithoutFile = ownVoice ? withoutFile : undefined;
         assistantCurrentlySpeaking = true;
         narrationPaused = false;
         syncNarrationBar(true, lastSpokenAssistantText);
@@ -6734,7 +6743,7 @@ function renderPwaShellHtml(locale, nonce, { attachmentsOn = true } = {}) {
         voiceTurnEpoch += 1;
         if (activeTurnAbortController) activeTurnAbortController.abort();
         appendCallCaption("system", "Repeating last answer…");
-        speakAssistantReply(lastSpokenAssistantText);
+        speakAssistantReply(lastSpokenAssistantText, { withoutFile: lastSpokenWithoutFile });
       });
 
       callMoreDetailBtn?.addEventListener("click", () => {
@@ -9070,8 +9079,14 @@ const knownWord = (value) => knownMatch(WORD_RE, value);
 // For words that only explain a value. An odd one must not hide the value or the whole reading.
 const wordOrOther = (value) => (typeof value === "string" && WORD_RE.test(value) ? value : "other");
 const knownCount = (value) => known(Number.isSafeInteger(value) && value > 0, value);
+// The API counts letters, and JavaScript counts an emoji twice.
 const knownText = (value, maxLength) =>
-  known(typeof value === "string" && value.length <= maxLength, value);
+  known(
+    typeof value === "string" &&
+      (value.length <= maxLength ||
+        (value.length <= 2 * maxLength && [...value].length <= maxLength)),
+    value,
+  );
 const knownList = (value, maxLength) =>
   known(Array.isArray(value) && value.length <= maxLength, value);
 const wordsOrOther = (value) => knownList(value, 50).map(wordOrOther);

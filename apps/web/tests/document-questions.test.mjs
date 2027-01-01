@@ -103,6 +103,16 @@ test("three of the longest files fit, and more is refused here", async (t) => {
   assert.deepEqual(calls, []);
 });
 
+test("letters are counted as the API counts them", async (t) => {
+  const text = "🧾".repeat(400);
+  const { base } = await startWeb(t, {
+    onCall: (_req, res) => reply(res, 200, { ...ANSWER, quotes: [{ ...QUOTE, text }] }),
+  });
+  const resp = await ask(base);
+  assert.equal(resp.status, 200);
+  assert.equal((await resp.json()).quotes[0].text, text);
+});
+
 test("another site, another type and another method are refused", async (t) => {
   const { base, calls } = await startWeb(t, { onCall: (_req, res) => reply(res, 200, ANSWER) });
   for (const [headers, status, error] of [
@@ -147,6 +157,7 @@ test("an expired text is passed on, and an error never brings the words of the s
     [[200, { ...ANSWER, quotes: [{ ...QUOTE, file: -1 }] }], 502, {}],
     [[200, { ...ANSWER, quotes: [{ ...QUOTE, page: 0 }] }], 502, {}],
     [[200, { ...ANSWER, quotes: [{ ...QUOTE, text: "a".repeat(401) }] }], 502, {}],
+    [[200, { ...ANSWER, quotes: [{ ...QUOTE, text: "🧾".repeat(401) }] }], 502, {}],
     [[200, { ...ANSWER, quotes: [{ ...QUOTE, values: "none" }] }], 502, {}],
     [[200, { ...ANSWER, quotes: Array(13).fill(QUOTE) }], 502, {}],
     [[200, { ...ANSWER, looks_like: Array(4).fill(ANSWER.looks_like[0]) }], 502, {}],

@@ -17,6 +17,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from ssra_documents.fields import (
     LOWEST_CONFIDENCE,
     SUPPORTED_LANGUAGES,
+    UNSEEN_RE,
     CheckedValue,
     FieldName,
     FieldStatus,
@@ -44,11 +45,6 @@ _ROWS_AT_THE_TOP = 8
 _LARGE_PRINT = 1.3
 
 _BREAKS_RE = re.compile(r"[\x00-\x1f\x7f-\x9f\u2028\u2029]")
-# Marks without a shape of their own. Those for the direction of writing can show 000,1 for 1,000.
-_UNSEEN_RE = re.compile(
-    "[\u00ad\u061c\u180e\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufeff\ufff9-\ufffb"
-    "\U000e0000-\U000e007f]"
-)
 
 
 class _Strict(BaseModel):
@@ -84,7 +80,7 @@ class DocumentText(_Strict):
 
 def without_unseen(text: str) -> str:
     """Return what a person sees on the paper: no control characters and no marks of direction."""
-    return _UNSEEN_RE.sub("", _BREAKS_RE.sub(" ", text)).strip()
+    return UNSEEN_RE.sub("", _BREAKS_RE.sub(" ", text)).strip()
 
 
 def _printed_lines(page: PageReading) -> list[list[TextLine]]:

@@ -7,6 +7,7 @@
 - Visitors can ask about attached files in the chat, also about several at once (ADR-061). The answer shows printed rows with their page, apart from the answer of SSRA Assist. It does not explain or translate a file. It is open wherever document reading is, and the same switch closes it.
 - `POST /v1/documents/ask` is new. `POST /v1/documents/check` also returns `sealed_text`, which only the process that read the file can open, for 60 minutes.
 - A long answer on a phone now begins at its first words. Before, the page showed its end.
+- A message that scrolled out of view keeps its height. Before, the answer in view could jump up when an older message left the screen.
 - The admin dashboard has two real switches, for attachments and for document reading. They work at once for all visitors of the demo and last until the next restart. Production has no staff sign-in yet, so they are closed there.
 - The process that opens a document can no longer open files, connect, start programs, or stop other services. The reader needs Linux on x86-64 or 64-bit ARM and does not start elsewhere.
 - `GET /v1/documents/capability` and `POST /v1/documents/check` are new. The two document routes under `/v1/identity-link/` are deprecated and still answer 503.

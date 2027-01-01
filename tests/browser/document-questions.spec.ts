@@ -381,6 +381,10 @@ test("a long answer begins at its first words on a phone", async ({ page }) => {
     await expect(answer.getByText("The file asks for cash.")).toBeInViewport();
     await expect(answer.getByRole("heading", { name: "From your file" })).toBeInViewport();
   }
+  // A message that left the view keeps its height. Without it, the answer in view would move.
+  const firstQuestion = page.locator(".message-row-user").first();
+  await expect(firstQuestion).not.toBeInViewport();
+  expect((await firstQuestion.boundingBox())?.height).toBeGreaterThan(50);
 });
 
 test("who asks for an explanation is told that the answer only shows the print", async ({ page }) => {
@@ -543,7 +547,7 @@ test("an answer for one conversation says nothing in another", async ({ page, re
   });
   const replies: Reply[] = [json({ ...READING, sealed_text: "sealed-1" }), refusal(422, "broken_or_unreadable")];
   for (const reply of replies) {
-    let finish = () => {};
+    let finish: (() => void) | undefined;
     api.checks.push((res) => {
       finish = () => reply(res);
     });
@@ -553,9 +557,11 @@ test("an answer for one conversation says nothing in another", async ({ page, re
     await composerOf(page).fill("What does Mary Synthetic owe?");
     await composerOf(page).press("Enter");
     await expect(pendingOf(page)).toContainText("Reading");
+    await expect.poll(() => finish !== undefined).toBe(true);
     await page.getByRole("button", { name: "New conversation" }).first().click();
-    finish();
+    finish?.();
     await expect(page.locator("#chat-announcer")).toHaveText("An answer arrived in another conversation.");
+    await expect(page.locator("article.message-row")).toHaveCount(0);
     await expect(composerOf(page)).toHaveValue("");
     expect(await page.evaluate(() => (window as unknown as { spoken: string[] }).spoken)).toEqual([]);
   }
@@ -891,6 +897,68 @@ test("the words of a file are not spoken by a voice from the internet", async ({
   expect(spoken).toContain("The answer from your file is in the chat.");
   expect(spoken).toContain(SSRA_REPLY);
   expectNoneOf(spoken);
+});
+
+test("an answer from a file is repeated only by a voice of this device too", async ({ page }) => {
+  await page.addInitScript(() => {
+    const spoken: string[] = [];
+    Object.assign(window, { spoken });
+    let chosen: SpeechSynthesisVoice | null = null;
+    Object.defineProperty(SpeechSynthesisUtterance.prototype, "voice", {
+      get: () => null,
+      set(voice) {
+        chosen = voice;
+      },
+    });
+    window.speechSynthesis.getVoices = () =>
+      [{ lang: "en-GB", localService: false }, { lang: "en-GB", localService: true }] as SpeechSynthesisVoice[];
+    window.speechSynthesis.speak = (utterance) => {
+      spoken.push(`${chosen?.localService ? "device" : "internet"}: ${utterance.text}`);
+      chosen = null;
+      setTimeout(() => utterance.dispatchEvent(new Event("end")), 0);
+    };
+  });
+  const spoken = () => page.evaluate(() => (window as unknown as { spoken: string[] }).spoken);
+  api.standingAnswer = json({ ...ANSWER, about: "both" });
+  await page.goto("/en");
+  await attach(page, PDF);
+  await page.locator("#open-call-btn").click();
+  await page.getByTestId("call-type-toggle-btn").click();
+  await page.getByTestId("call-text-input").fill("What is the total?");
+  await page.getByTestId("call-text-input").press("Enter");
+  await expect(page.locator("#call-thread")).toContainText("The answer from your file is in the chat.");
+  await page.keyboard.press("Escape");
+  await answersOf(page).getByRole("button", { name: "Listen" }).click();
+  await page.locator("#open-call-btn").click();
+  await page.getByTestId("call-repeat-btn").click();
+  const withFile = (await spoken()).filter((text) => text.includes("Total SSP"));
+  expect(withFile).toHaveLength(2);
+  expect(withFile.every((text) => text.startsWith("device: "))).toBe(true);
+});
+
+test("an answer that loads while staff switch files off shows nothing of a file", async ({ page }) => {
+  let release = () => {};
+  const isReleased = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route("**/api/turns", async (route) => {
+    await isReleased;
+    await route.continue();
+  });
+  api.standingAnswer = json({ ...ANSWER, about: "both" });
+  await page.goto("/en");
+  await attach(page, PDF);
+  await composerOf(page).fill("What is the total?");
+  await composerOf(page).press("Enter");
+  await expect(pendingOf(page)).toContainText("Total SSP 1,5OO");
+  await page.route("**/api/documents/capability", (route) =>
+    route.fulfill({ json: { attachments: false, available: false, closed_because: "switched_off" } }),
+  );
+  await page.locator("#composer-file-input").setInputFiles(WORD_FILE);
+  await expect(pendingOf(page)).not.toContainText("Total SSP 1,5OO");
+  release();
+  await expect(answersOf(page)).toContainText(SSRA_REPLY);
+  expectNoneOf(await pageText(page));
 });
 
 test("on a small phone three files leave room for the chat", async ({ page }) => {

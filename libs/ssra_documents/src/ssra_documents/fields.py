@@ -146,6 +146,11 @@ _GOES_ON_AFTER_RE = re.compile(rf"{_BETWEEN}(?:\d|{_N}(?![^\W_]))")
 _CURRENCY_FIRST_RE = re.compile(rf"{_MINUS}{_CURRENCY}")
 # `_values_in` puts this in the place of each value that it has found.
 _TAKEN = "\u00b7"
+# Marks without a shape of their own. Those for the direction of writing can show 000,1 for 1,000.
+UNSEEN_RE = re.compile(
+    "[\u00ad\u061c\u180e\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufeff\ufff9-\ufffb"
+    "\U000e0000-\U000e007f]"
+)
 _DASH_BEFORE_RE = re.compile(r"[\-–−—]\s*\Z")
 
 
@@ -168,6 +173,8 @@ def _has_sign_outside(name: FieldName, value: str, before: str, after: str) -> b
 
 
 def _is_part_of_number(name: FieldName, value: str, before: str, after: str) -> bool:
+    # A quote shows the row without these marks, so "SSP 1" before one and "000" is a piece there.
+    before, after = UNSEEN_RE.sub("", before), UNSEEN_RE.sub("", after)
     if name in {FieldName.AMOUNT, FieldName.RATE} and _has_sign_outside(name, value, before, after):
         return True
     if name is FieldName.AMOUNT and _CURRENCY_FIRST_RE.match(value):

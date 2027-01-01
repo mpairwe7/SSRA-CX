@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Iterable, Iterator
+from copy import copy
 from functools import cached_property
 
 from ssra_documents.asking import Ask, PaperName, phrases, runs_of, word_set
@@ -74,6 +75,7 @@ _PERSONS = _OFFICERS | word_set("my personal mr mrs ms شخصي الشخصي sha
 _CASH = {"=cash", "=mobile money"}
 _CASH_ONLY = phrases("cash only|only cash|only in cash|نقدا فقط|كاش فقط|cash bas|kash bas")
 _SENTENCE_END_RE = re.compile(r"[.!?؟;؛]")
+_MOST_ROWS_BEFORE = 2
 
 
 # A mobile number as people here write it, or one with the code of South Sudan or a neighbour.
@@ -131,7 +133,7 @@ class Row:
         label = self.meanings | self.label
         if "=account" in label and self._has_long_number():
             return True
-        if "=phone" in self.meanings:
+        if "=phone" in label:
             return False
         return ("=bank" in label and self._has_long_number(8)) or (
             not _SEND.isdisjoint(self.words)
@@ -141,7 +143,7 @@ class Row:
 
     @cached_property
     def has_phone(self) -> bool:
-        is_labelled = "=phone" in self.meanings
+        is_labelled = "=phone" in self.meanings | self.label
         return any(
             _PHONE_RE.fullmatch(number) or (is_labelled and len(number) <= 15)
             for number in _phones_in(self.printed.text)
@@ -217,21 +219,29 @@ class Paper:
 
     def __init__(self, file: int, text: DocumentText) -> None:
         self.file = file
-        self.rows = [Row(file, place, row) for place, row in enumerate(text.rows)]
-        for row in self.rows:
+        self._every = [Row(file, place, row) for place, row in enumerate(text.rows)]
+        self.rows = self._every
+        """The rows that may answer. `on_page` leaves only those of one page."""
+        for row in self._every:
             if (header := self.header_of(row)) is not None:
                 row.label = header.meanings
             elif is_label_of(row, after := self.after(row)) and after is not None:
                 after.label = row.meanings
 
+    def on_page(self, page: int) -> Paper:
+        """Return the same paper, where only the rows of one page may answer."""
+        same = copy(self)
+        same.rows = [row for row in self._every if row.page == page]
+        return same
+
     def after(self, row: Row) -> Row | None:
         """Return the next row of the same page."""
-        later = self.rows[row.place + 1 : row.place + 2]
+        later = self._every[row.place + 1 : row.place + 2]
         return later[0] if later and later[0].page == row.page else None
 
     def header_of(self, row: Row) -> Row | None:
         """Return the row with the names of the columns, for a row of a table with several cells."""
-        return None if row.printed.header is None else self.rows[row.printed.header]
+        return None if row.printed.header is None else self._every[row.printed.header]
 
     @property
     def name(self) -> tuple[PaperName, Row] | None:
@@ -246,7 +256,7 @@ class Paper:
     def _called(self) -> tuple[int, PaperName, Row] | None:
         """Look for the name of a paper where a name stands: in a heading or at the top."""
         best: tuple[int, PaperName, Row] | None = None
-        for row in self.rows:
+        for row in self._every:
             if not row.printed.is_heading or not row.words:
                 continue
             found = _name_in(row)
@@ -260,20 +270,27 @@ class Paper:
         return list(dict.fromkeys(self._asking_rows()))
 
     def _asking_rows(self) -> Iterator[Row]:
-        begun: list[Row] = []
-        words: list[str] = []
-        for row in self.rows:
-            if begun and begun[-1].page != row.page:
-                begun, words = [], []
+        begun: list[tuple[Row, list[str]]] = []
+        for row in self._every:
+            if begun and begun[-1][0].page != row.page:
+                begun = []
+            # A sentence may go on in the next row. In the one after it only if the rows look like one
+            # text, or a page without a full stop would be one sentence.
+            begun = begun[-_MOST_ROWS_BEFORE:] if _goes_on(row) else begun[-1:]
             *ended, rest = _SENTENCE_END_RE.split(row.printed.text)
             for k, sentence in enumerate([*ended, rest]):
-                here = [*words, *words_in(sentence)] if k == 0 else words_in(sentence)
-                rows = [*begun, row] if k == 0 else [row]
+                before = begun if k == 0 else []
+                here = [*(word for _, words in before for word in words), *words_in(sentence)]
+                rows = [*(earlier for earlier, _ in before), row]
                 if _asks_for_cash(here, rows):
                     yield from rows
-            # A sentence may go on in the next row, but no further, or a page without a full stop
-            # would be one sentence.
-            begun, words = [row], words_in(rest)
+            begun = [*([] if ended else begun), (row, words_in(rest))]
+
+
+def _goes_on(row: Row) -> bool:
+    """Tell whether a row looks like the middle of a sentence: no capital at its start, and no label."""
+    first = next((letter for letter in row.printed.text if letter.isalpha()), "")
+    return bool(first) and not first.isupper() and ":" not in row.printed.text
 
 
 def is_label_of(row: Row, after: Row | None) -> bool:

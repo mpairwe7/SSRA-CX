@@ -193,8 +193,9 @@ def test_who_wonders_whether_to_pay_sees_what_can_be_checked(question: str) -> N
         assert warning is None or warning in answer.warnings
 
 
-def test_which_of_two_papers_is_real_is_not_said_either() -> None:
-    answer = ask("which one is real?", NOTICE, _SCAM)
+@pytest.mark.parametrize("question", ["which one is real?", "which one is the real?"])
+def test_which_of_two_papers_is_real_is_not_said_either(question: str) -> None:
+    answer = ask(question, NOTICE, _SCAM)
     assert (answer.kind, {quote.file for quote in answer.quotes}) == ("genuine", {0, 1})
 
 
@@ -203,6 +204,19 @@ def test_a_demand_for_cash_is_never_hidden_behind_a_general_question(question: s
     answer = ask(question, _SCAM)
     assert (answer.kind, answer.about, answer.warnings) == ("not_found", "both", ["asks_for_cash"])
     assert ask(question, _SCAM, just_attached=False).about == "ssra"
+
+
+def test_a_new_file_that_asks_for_cash_is_shown_though_the_question_names_another() -> None:
+    receipt = ("RECEIPT", *(f"Item {i} SSP {i},500" for i in range(1, 20)), "Total SSP 190,000")
+    letter = ("NOTICE", "Pay the inspector SSP 90,000 in cash.")
+    for question in ("what is the total on the receipt", "show me all amounts on the receipt"):
+        answer = ask(question, receipt, letter)
+        assert answer.warnings == ["asks_for_cash"]
+        assert [quote.text for quote in answer.quotes if quote.file == 1] == list(letter)
+        assert len(answer.quotes) <= 12
+        # Once it was shown, a question about the receipt is about the receipt.
+        again = ask(question, receipt, letter, just_attached=False)
+        assert (again.warnings, {quote.file for quote in again.quotes}) == ([], {0})
 
 
 def test_whether_the_amount_is_right_is_about_the_total() -> None:
@@ -249,6 +263,38 @@ def test_two_files_are_put_side_by_side() -> None:
     assert ask("are they the same?", receipt).kind != "compared"
 
 
+def test_a_file_that_is_not_there_has_no_answer() -> None:
+    for question in (
+        "how much in the third file",
+        "is the third file real?",
+        "explain the third file",
+    ):
+        answer = ask(question, NOTICE, ("RECEIPT", "Total SSP 500"))
+        assert (answer.kind, answer.about, answer.quotes) == ("not_found", "paper", [])
+        assert answer.looks_like == []
+    assert quotes(ask("how much in the second file", NOTICE, ("RECEIPT", "Total SSP 500"))) == [
+        "Total SSP 500"
+    ]
+
+
+def test_another_page_changes_nothing_for_a_question_about_one_page() -> None:
+    first, second = text("Total SSP 100"), text("Paid SSP 200")
+    later = [row.model_copy(update={"page": 2}) for row in second.rows]
+    both = first.model_copy(update={"rows": [*first.rows, *later]})
+    for question in ("how much do I pay on page 1", "what is the total on page 1"):
+        assert quotes(ask(question, both)) == quotes(ask(question, first)) == ["Total SSP 100"]
+    assert quotes(ask("how much do I pay on page 2", both)) == ["Paid SSP 200"]
+    assert ask("how much do I pay on page 3", both).kind == "not_found"
+
+
+def test_a_comparison_says_when_the_files_have_more() -> None:
+    long = tuple(
+        f"Clause number {word}" for word in "one two three four five six seven eight nine".split()
+    )
+    assert ask("Are they the same?", long, long).more is True
+    assert ask("Are they the same?", long[:3], long[:3]).more is False
+
+
 def test_a_question_can_name_one_of_the_files_or_a_page() -> None:
     receipt = ("OFFICIAL RECEIPT", "Total SSP 700")
     assert quotes(ask("what is the total on the receipt", NOTICE, receipt)) == ["Total SSP 700"]
@@ -283,6 +329,8 @@ def test_a_question_can_name_one_of_the_files_or_a_page() -> None:
         ("Settle your bill in cash at the office",),
         ("Cash only. SSP 50,000",),
         ("Pay SSP 50,000 to Paybill 247247",),
+        ("Pay the amount", "shown below", "in cash"),
+        ("You must pay the amount", "that we agreed, at once and", "in cash"),
     ],
 )
 def test_a_paper_that_asks_for_cash_is_warned_about_whatever_is_asked(
@@ -302,6 +350,9 @@ def test_a_paper_that_asks_for_cash_is_warned_about_whatever_is_asked(
         ("Do not send money by mobile money.",),
         ("Paid in cash",),
         ("Pay at the bank.", "Cash desk closed"),
+        ("Pay to: SSRA", "Receipt No: 77", "Cash"),
+        ("Pay the amount", "shown below.", "in cash desk 4"),
+        ("pay the amount", "one", "two", "cash desk"),
         ("لا تدفع نقدا",),
         ("Please send your letter to the office",),
     ],
@@ -326,6 +377,14 @@ def test_a_paper_that_only_speaks_of_cash_gets_no_warning(rows: tuple[str, ...])
 )
 def test_a_phone_number_is_warned_about(row: str, has_phone: bool) -> None:
     assert ("names_a_phone" in ask("what is this", (row,)).warnings) is has_phone
+
+
+def test_a_phone_number_under_its_label_is_warned_about_as_one_beside_it() -> None:
+    beside, below = (
+        ask("what is this", ("Phone: 12345678",)),
+        ask("what is this", ("Phone:", "12345678")),
+    )
+    assert beside.warnings == below.warnings == ["names_a_phone"]
 
 
 FORGED = ("SOUTH SUDAN REVENUE AUTHORITY", "Dear taxpayer,", "You owe a balance of SSP 500,000")

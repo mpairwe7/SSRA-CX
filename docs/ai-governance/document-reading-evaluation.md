@@ -49,7 +49,7 @@ A **number** is each number in the text. A **value** is what a visitor sees: an 
 
 In no case did an answer quote a row that the file does not have, mix up two files, show a misread number without its doubt, or say yes or no to "is this real?". In 52 test answers, 20 other rows were quoted beside the wanted ones.
 
-These are the numbers after the changes that followed the independent review of 2027-01-01. Before them, 80 test questions were right about whom to ask, and 77 in all. Since then a question that names a tax always goes to SSRA too, and one test question was written for the earlier rule. Its expected answer was left as it was.
+These are the numbers after the changes that followed the independent review of 2027-01-01. Before them, 80 test questions were right about whom to ask, and 77 in all. Since then a question that names a tax always goes to SSRA too, and one test question was written for the earlier rule. Its expected answer was left as it was. The rules changed once more after the code review of 2027-01-02, and the numbers stayed the same.
 
 One author wrote the rules, the papers and the questions. So real questions will do worse. The wordings in Arabic and Juba Arabic have not been checked by a speaker (`OQ-008`).
 

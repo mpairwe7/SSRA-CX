@@ -14,6 +14,7 @@ from enum import StrEnum
 from ssra_documents.words import meanings_of, stem, words_in
 
 MAX_QUESTION = 4_096
+WORDS_OF_A_PHRASE = 5
 # Who writes more than this tells a story first, and only its questions count.
 _WORDS_OF_A_STORY = 60
 _SENTENCE_END_RE = re.compile(r"(?<=[.!?؟\n])")
@@ -40,13 +41,18 @@ def word_set(text: str) -> frozenset[str]:
 
 def phrases(*texts: str) -> frozenset[str]:
     """Return phrases in the one spelling of `words_in`. A bar stands between two phrases."""
-    return frozenset(" ".join(words_in(part)) for text in texts for part in text.split("|"))
+    split = [words_in(part) for text in texts for part in text.split("|")]
+    if any(len(words) > WORDS_OF_A_PHRASE for words in split):
+        raise ValueError("a phrase is longer than what `runs_of` finds")
+    return frozenset(map(" ".join, split))
 
 
-def runs_of(words: Sequence[str], longest: int = 4) -> frozenset[str]:
-    """Return every run of up to four words, so that looking for a phrase is one look into a set."""
+def runs_of(words: Sequence[str]) -> frozenset[str]:
+    """Return every run of words as long as a phrase, so that looking for one is a look into a set."""
     return frozenset(
-        " ".join(words[i : i + n]) for n in range(1, longest + 1) for i in range(len(words) - n + 1)
+        " ".join(words[i : i + n])
+        for n in range(1, WORDS_OF_A_PHRASE + 1)
+        for i in range(len(words) - n + 1)
     )
 
 

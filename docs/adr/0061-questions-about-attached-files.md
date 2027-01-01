@@ -47,7 +47,7 @@ Three rules make this harder than elsewhere:
 - Every doubt of ADR-058 stays visible: an amount, date or number that the reader is not sure of is marked, here too. Each answer says if pages were left out.
 - "Is this letter real?", "did SSRA send this?" and "should I pay?" never get a yes or a no. The answer shows what can be checked and tells the visitor to ask SSRA.
 - A row that says where money should go, or whom to call, comes with a warning. This also holds without the word "account", as in "Bank details: 0112233445566".
-- A demand for cash in the file is the first thing that the answer says, whatever was asked. A button then asks SSRA whether tax is paid in cash.
+- A demand for cash in a file is the first thing that the answer says, whatever was asked. If the question names another file, the first answer also shows the rows that ask for cash. Later questions show the warning when they are about that file. A button asks SSRA whether tax is paid in cash.
 - Who asks for an explanation or a translation gets the main rows, and the sentence that the assistant can do neither.
 - If only the file has an answer, one sentence says that SSRA Assist has none. What only an officer may decide keeps its full text.
 - A value goes into the chat only if the visitor presses a button that says so, for example to ask whether an account is official. It is then the visitor's own message.
@@ -67,9 +67,9 @@ Three rules make this harder than elsewhere:
 ## 4. Consequences
 
 - The assistant finds and quotes. It does not explain a paper in its own words, translate it or sum it up. That needs a language model, and so a decision of its own.
-- If the core API runs in several processes, a question can reach one that cannot open the text. The page then reads the file again, which costs time but loses nothing. The demo has one process.
+- If the core API runs in several processes, a question can reach one that cannot open the text. The page then reads the file again and asks once more. If that question too reaches another process, it stays without an answer from the file. So several processes need an entrance that sends one visitor to the same process. The demo has one process.
 - The rules know the words of English, Arabic and Juba Arabic. No speaker has reviewed the last two (`OQ-008`).
-- A visitor can read the questions and answers only as long as the page is open.
+- An answer from a file is there only as long as the page is open. The question itself is stored like any other message of the chat, unless the visitor has switched the history off.
 
 ## 5. Confirmation
 

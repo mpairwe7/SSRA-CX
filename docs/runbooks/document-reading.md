@@ -192,7 +192,7 @@ The image of the reader sets four values itself: `SSRA_DOCUMENT_MODELS_DIR` and 
 
 | Word | Status | Meaning |
 |---|---|---|
-| `too_large` | 413 | More than 10 MiB, or a question of more than 1 MiB |
+| `too_large` | 413 | A file of more than 10 MiB, or a question whose whole body, with the sealed texts, is more than 1 MiB. The words of a question may have 4,096 characters. More than that is a 422 without `reason` |
 | `unsupported_kind`, `kind_differs_from_content_type` | 415 | Not PDF, JPEG, PNG, WebP or TIFF, or not what the header says |
 | `malware_found` | 422 | The scanner found malware |
 | `encrypted_or_damaged_pdf`, `no_pages`, `empty_page`, `unreadable_image`, `image_too_large`, `too_large_to_open`, `unreadable_document` | 422 | The reader could not open it safely, or could not read a page in full. A picture that is more than ten times as long as wide is `image_too_large` |

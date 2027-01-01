@@ -28,10 +28,22 @@ def test_a_sealed_text_opens_where_it_was_made_and_shows_nothing() -> None:
     assert here.seal(TEXT) != sealed, "two sealed texts never have the same nonce"
 
 
-@pytest.mark.parametrize("other", [sealer(), sealer(b"another purpose")])
-def test_another_process_or_purpose_cannot_open_it(other: TextSealer) -> None:
+def test_another_process_cannot_open_it() -> None:
     with pytest.raises(SealBrokenError):
-        other.open(sealer().seal(TEXT))
+        sealer().open(sealer().seal(TEXT))
+
+
+def test_the_same_key_opens_nothing_that_was_sealed_for_another_purpose(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def same_key(bit_length: int) -> bytes:
+        return bytes(bit_length // 8)
+
+    monkeypatch.setattr(sealing.AESGCM, "generate_key", same_key)
+    sealed = sealer().seal(TEXT)
+    assert sealer().open(sealed) == TEXT, "the keys are the same"
+    with pytest.raises(SealBrokenError):
+        sealer(b"another purpose").open(sealed)
 
 
 def test_one_changed_bit_anywhere_breaks_the_seal() -> None:

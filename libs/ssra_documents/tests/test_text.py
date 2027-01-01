@@ -109,6 +109,10 @@ def test_marks_that_nobody_sees_are_left_out() -> None:
     """A mark that turns the direction of writing could show 000,1 for 1,000."""
     rows = rows_of("Total \u202eSSP 1,000\u202c", "\u200b\u2066\u2069", "a\x00b\u2028c")
     assert texts(rows) == ["Total SSP 1,000", "a b c"]
+    # Here such a mark cuts a number in two, and the quote shows it as one.
+    [row] = rows_of("Total SSP 1\u200b000")
+    assert (row.text, row.values[0].value) == ("Total SSP 1000", "SSP 1")
+    assert Doubt.PART_OF_NUMBER in row.values[0].doubts
 
 
 def test_every_value_has_its_doubts_also_beyond_those_that_the_check_shows() -> None:

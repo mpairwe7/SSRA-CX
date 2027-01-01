@@ -20,7 +20,7 @@ from ssra_api.documents.application import (
     MAX_SEALED_TEXT,
     DocumentChecks,
 )
-from ssra_api.documents.domain import DocumentRefusedError, Refusal
+from ssra_api.documents.domain import Refusal
 from ssra_core import metrics, utc_now
 from ssra_security import sealing
 from test_documents import (
@@ -30,7 +30,6 @@ from test_documents import (
     SECRET_TEXT,
     Api,
     Gateway,
-    _bare_app,  # pyright: ignore[reportPrivateUsage]
     no_settings,  # noqa: F401  # pyright: ignore[reportUnusedImport] (an automatic fixture)
 )
 
@@ -274,15 +273,6 @@ def test_a_question_that_asks_for_its_answer_to_be_kept_is_refused(api: Api) -> 
     talk(api, steps)
 
 
-def _ask_bare(api: Api, content: bytes | AsyncGenerator[bytes]) -> httpx.Response:
-    async def run() -> httpx.Response:
-        transport = httpx.ASGITransport(app=_bare_app(api.gateway))
-        async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as client:
-            return await client.post(ASK, content=content)
-
-    return asyncio.run(run())
-
-
 def test_a_body_ends_as_soon_as_it_is_too_large(api: Api) -> None:
     sent: list[int] = []
 
@@ -291,12 +281,10 @@ def test_a_body_ends_as_soon_as_it_is_too_large(api: Api) -> None:
             sent.append(1)
             yield b" " * (MIB // 2)
 
-    with pytest.raises(DocumentRefusedError) as refusal:
-        _ask_bare(api, endless())
-    assert (refusal.value.reason, refusal.value.status_code) == (Refusal.TOO_LARGE, 413)
+    refused(api.request("POST", ASK, content=endless()), 413, Refusal.TOO_LARGE)
     assert len(sent) == 3
     # One mebibyte is read. That it is no question is another matter.
-    assert _ask_bare(api, b" " * MIB).status_code == 422
+    assert api.request("POST", ASK, content=b" " * MIB).status_code == 422
 
 
 def test_the_api_takes_three_of_the_longest_texts_and_no_more(api: Api) -> None:
@@ -383,6 +371,4 @@ def test_a_slow_sender_loses_its_place(api: Api, monkeypatch: pytest.MonkeyPatch
         await asyncio.sleep(5)
 
     monkeypatch.setattr(documents_api, "UPLOAD_SECONDS", 0.2)
-    with pytest.raises(DocumentRefusedError) as refusal:
-        _ask_bare(api, slow())
-    assert refusal.value.reason == Refusal.TIME_LIMIT
+    refused(api.request("POST", ASK, content=slow()), 504, Refusal.TIME_LIMIT)
