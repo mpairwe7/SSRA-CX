@@ -5,6 +5,7 @@ from __future__ import annotations
 import re
 import subprocess
 from functools import cache
+from itertools import count
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -22,14 +23,14 @@ def _headings(file: Path) -> frozenset[str]:
     for heading in re.findall(r"^#{1,6} +(.+?) *$", text, re.MULTILINE):
         shown = re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1", heading).lower()
         name = re.sub(r"[^\w\- ]", "", shown).replace(" ", "-")
-        repeated = sum(re.fullmatch(rf"{re.escape(name)}(-\d+)?", n) is not None for n in names)
-        names.append(f"{name}-{repeated}" if repeated else name)
+        repeated = (f"{name}-{number}" for number in count(1))
+        names.append(name if name not in names else next(n for n in repeated if n not in names))
     return frozenset(names)
 
 
 def _broken(file: Path, text: str) -> list[str]:
     broken: list[str] = []
-    for link in re.findall(r"\]\(([^)\s]+)\)", _without_code(text)):
+    for link in re.findall(r"\]\(([^)\s]+)(?:\s[^)]*)?\)", _without_code(text)):
         if re.match(r"[a-z]+:", link):
             continue
         path, _, heading = link.partition("#")
@@ -54,7 +55,13 @@ def test_every_link_of_the_documents_leads_somewhere() -> None:
 
 def test_a_broken_link_is_found() -> None:
     page = ROOT / "docs" / "runbooks" / "README.md"
-    good = "[a](./configuration.md#let-visitors-in) [b](https://example.com/#x) `[c](./none.md)`"
+    good = '[a](./configuration.md "title") [b](https://example.com/#x) `[c](./none.md)`'
     assert _broken(page, good) == []
-    bad = "[a](./configuration.md#no-such-heading) [b](./none.md) [c](#nor-this)"
+    bad = '[a](./configuration.md#no-such-heading) [b](./none.md "title") [c](#nor-this)'
     assert _broken(page, bad) == ["./configuration.md#no-such-heading", "./none.md", "#nor-this"]
+
+
+def test_repeated_headings_get_numbers_as_on_github(tmp_path: Path) -> None:
+    page = tmp_path / "page.md"
+    page.write_text("# Foo-1\n# Foo\n# Foo\n## `a_b`: [x](y)!\n", encoding="utf-8")
+    assert _headings(page) == {"foo-1", "foo", "foo-2", "a_b-x"}
