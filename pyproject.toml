@@ -29,6 +29,7 @@ dependencies = [
     "ssra-llm",
     "ssra-mcp",
     "ssra-rules",
+    "ssra-documents",
     "ssra-adapters",
     "ssra-testing",
     "ssra-api",
@@ -77,6 +78,7 @@ exclude = [
     "services/asr-whisper",  # container-only CPU ASR server (hash-locked requirements.txt, ADR-0033)
     "services/tts-orpheus",  # container-only CPU Orpheus GGUF + SNAC ONNX TTS server (ADR-0039)
     "services/tts-speecht5",  # container-only CPU SpeechT5 ONNX Tier-2 TTS fallback server (ADR-0039)
+    "services/document-reader",  # container-only CPU document reader with ONNX models (ADR-058)
 ]
 
 [tool.uv.sources]
@@ -85,6 +87,7 @@ ssra-security = { workspace = true }
 ssra-llm = { workspace = true }
 ssra-mcp = { workspace = true }
 ssra-rules = { workspace = true }
+ssra-documents = { workspace = true }
 ssra-adapters = { workspace = true }
 ssra-testing = { workspace = true }
 ssra-api = { workspace = true }
@@ -128,8 +131,8 @@ venvPath = "."
 venv = ".venv"
 include = ["libs", "services", "mcp-servers", "evals", "tools", "tests/python"]
 extraPaths = ["tests/python"]
-# services/asr-whisper, services/tts-orpheus, and services/tts-speecht5 run in their own hash-locked CPU venv (onnxruntime/numpy), checked by their tests instead.
-exclude = ["**/node_modules", "**/.venv", "**/__pycache__", "services/asr-whisper", "services/tts-orpheus", "services/tts-speecht5"]
+# services/asr-whisper, services/tts-orpheus, services/tts-speecht5 and services/document-reader run in their own hash-locked CPU venv (onnxruntime/numpy), checked by their tests instead.
+exclude = ["**/node_modules", "**/.venv", "**/__pycache__", "services/asr-whisper", "services/tts-orpheus", "services/tts-speecht5", "services/document-reader"]
 reportMissingTypeStubs = false
 reportUnknownMemberType = false
 reportUnknownVariableType = false

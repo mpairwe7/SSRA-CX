@@ -1,0 +1,61 @@
+"""Says whether a page can be read, and what the sender can do about it."""
+
+from __future__ import annotations
+
+from enum import StrEnum
+
+from ssra_documents.fields import LOWEST_CONFIDENCE, SUPPORTED_LANGUAGES
+from ssra_documents.reading import DocumentReading, PageReading
+
+
+class Legibility(StrEnum):
+    LEGIBLE = "legible"
+    PARTLY = "partly_legible"
+    NOT = "not_legible"
+
+
+class Advice(StrEnum):
+    NO_TEXT = "no_text_found"
+    BLURRED = "blurred"
+    FAINT = "faint_or_dark"
+    LANGUAGE = "language_not_supported"
+    HIDDEN_TEXT = "hidden_text"
+    MORE_PAGES = "more_pages_than_read"
+
+
+# Variance of the second derivative of the grey page at a width of 1,000 pixels.
+_BLURRED_BELOW = 60.0
+
+
+def page_legibility(page: PageReading) -> tuple[Legibility, set[Advice]]:
+    letters = sum(len(line.text) for line in page.lines)
+    if letters < 10:
+        return Legibility.NOT, {Advice.NO_TEXT}
+    clear = sum(len(line.text) for line in page.lines if line.confidence >= LOWEST_CONFIDENCE)
+    share = clear / letters
+    advice: set[Advice] = set()
+    if page.hidden_words:
+        advice.add(Advice.HIDDEN_TEXT)
+    if share >= 0.9:
+        return Legibility.LEGIBLE, advice
+    advice.add(Advice.BLURRED if page.sharpness < _BLURRED_BELOW else Advice.FAINT)
+    return (Legibility.PARTLY if share >= 0.5 else Legibility.NOT), advice
+
+
+def document_legibility(
+    reading: DocumentReading, *, language: str
+) -> tuple[Legibility, list[Advice]]:
+    """Return the worst page's result, with all advice."""
+    order = [Legibility.LEGIBLE, Legibility.PARTLY, Legibility.NOT]
+    worst = Legibility.LEGIBLE
+    advice: set[Advice] = set()
+    for page in reading.pages:
+        result, page_advice = page_legibility(page)
+        worst = max(worst, result, key=order.index)
+        advice |= page_advice
+    if language not in SUPPORTED_LANGUAGES:
+        advice.add(Advice.LANGUAGE)
+        worst = max(worst, Legibility.PARTLY, key=order.index)
+    if reading.page_count > len(reading.pages):
+        advice.add(Advice.MORE_PAGES)
+    return worst, sorted(advice)

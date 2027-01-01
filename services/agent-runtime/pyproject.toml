@@ -13,6 +13,7 @@ dependencies = [
     "httpx==0.29.0",
     "pyyaml==6.0.4",
     "ssra-core",
+    "ssra-documents",
     "ssra-security",
     "ssra-llm",
     "ssra-rules",
@@ -40,6 +41,7 @@ packages = ["src/ssra_runtime"]
 
 [tool.uv.sources]
 ssra-core = { workspace = true }
+ssra-documents = { workspace = true }
 ssra-security = { workspace = true }
 ssra-llm = { workspace = true }
 ssra-rules = { workspace = true }
