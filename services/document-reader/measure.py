@@ -88,7 +88,10 @@ def poor_photo(page: np.ndarray, seed: int) -> np.ndarray:
 _PIECE_RE = re.compile(r"\d+(?:[.,]\d+)*|[^\s\d]+")
 _NEXT_GROUP_RE = re.compile(r"(?<=\d) \d{3}(?!\d)")
 # A minus before a value, and not the dash that joins two of them as in `18%-20%`.
-_MINUS_BESIDE_RE = re.compile(r"(?<![^\s(])[-–−‐‑] {0,3}$")
+_MINUS_BESIDE_RE = re.compile(r"(?<![^\s(])[-–−‐‑] *$")
+# The groups before `000` in `1 250 000`. A year as in `2024 250` is none.
+_GROUP_BEFORE_RE = re.compile(r"(?<![\d.,])\d{1,3} $")
+_GROUP_RE = re.compile(r"\d{3}(?!\d)")
 # Stands in a key where the number goes on outside the box. No page has this character.
 _GOES_ON = "\ue000"
 
@@ -108,7 +111,8 @@ class Key(NamedTuple):
         A number counts as a whole, also when the box holds only a part of it. Otherwise the box of a
         reading that lost the end of a number would cut the key in the same way. Its neighbours stay
         outside. In `1 250 000` the box may end after a group, and then a mark says that it goes on.
-        A minus that stands just before the box belongs to the key as well.
+        The same holds for a box that begins after a group. A minus just before the box belongs to the
+        key as well.
 
         A file can store an amount before the label that stands to its left. So each piece that
         begins anew is sorted by its place, and a tab stands between two pieces.
@@ -131,12 +135,20 @@ class Key(NamedTuple):
                 continue
             first = places[0][0]
             if last is None or first < last[1]:
-                lost = last is None and _MINUS_BESIDE_RE.search(self.text, max(0, start - 4), start)
-                pieces.append((first, ("-" if lost else "") + self.text[start:end]))
+                lost = self._lost_before(start) if last is None else ""
+                pieces.append((first, lost + self.text[start:end]))
             else:
                 pieces[-1] = (pieces[-1][0], pieces[-1][1] + self.text[last[0] : end])
             last = end, places[-1][0]
         return "\t".join(text for _, text in sorted(pieces))
+
+    def _lost_before(self, start: int) -> str:
+        """Return what belongs to the word at `start` and stands outside the box on its left."""
+        before = self.text[max(0, start - 100) : start]
+        if _MINUS_BESIDE_RE.search(before):
+            return "-"
+        is_group = _GROUP_RE.match(self.text, start) and _GROUP_BEFORE_RE.search(before)
+        return _GOES_ON if is_group else ""
 
     def _spans(self) -> Iterator[tuple[int, int]]:
         """Return where each number and word stands. What begins further left is another one."""
@@ -246,12 +258,22 @@ def _stands_at(value: str, stated: str) -> list[int]:
     plain = _plain_value(value)
     letters = " *".join(map(re.escape, plain))
     before = r"(?<!\d)(?<!\d[.,/])(?<!\d[.,/] )" if value[0].isdigit() else ""
-    if plain[0] != "-":
-        # An amount without its minus is another amount.
-        before += "".join(f"(?<!-{' ' * spaces})" for spaces in range(4))
     after = rf"(?! ?[.,/]?\d|{_GOES_ON})" if value[-1].isdigit() else ""
     text = western_digits(stated).translate(_DASHES).casefold()
-    return [found.start() for found in re.finditer(before + letters + after, text)]
+    return [
+        found.start()
+        for found in re.finditer(before + letters + after, text)
+        if not _has_lost_its_start(plain, text[: found.start()])
+    ]
+
+
+def _has_lost_its_start(value: str, before: str) -> bool:
+    """Tell whether a minus or the first groups of the number stand before the value."""
+    if value[0] != "-" and before.rstrip(" ").endswith("-"):
+        return True
+    return _GROUP_RE.match(value) is not None and (
+        before.endswith(_GOES_ON) or _GROUP_BEFORE_RE.search(before) is not None
+    )
 
 
 def right_values(values: list[str], stated: str) -> list[bool]:

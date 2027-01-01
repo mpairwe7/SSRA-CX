@@ -31,7 +31,8 @@ def test_the_key_has_no_text_from_outside_the_page() -> None:
         ("SSP 25", "SSP\t100"),
         ("SSP 100", "a refund of -SSP 100"),
         ("SSP 100", "a refund of - SSP 100"),
-        ("SSP 100", "a refund of -  SSP 100"),
+        ("SSP 100", "a refund of -      SSP 100"),
+        ("250 SSP", "a fee of 1 250 SSP"),
         ("SSP 100", "SSP\t100"),
         ("SSP 25100", "SSP 25\t100"),
     ],
@@ -175,11 +176,13 @@ def test_only_the_whole_number_at_its_place_is_right(
         ("-10%", "10%", "10%", 1),
         ("-10%", "10%", "-10%", 0),
         ("a refund of – SSP 100", "SSP", "SSP 100", 1),
-        ("a refund of -  SSP 100", "SSP", "SSP 100", 1),
+        ("a refund of -      SSP 100", "SSP", "SSP 100", 1),
+        ("1 250 SSP", "250", "250 SSP", 1),
+        ("FY 2024 250 SSP", "250", "250 SSP", 0),
         ("18%-20%", "20%", "20%", 0),
     ],
 )
-def test_a_minus_beside_the_box_still_belongs_to_the_value(
+def test_what_stands_just_before_the_box_still_belongs_to_the_value(
     stated: str, since: str, read: str, mistakes: int
 ) -> None:
     key, page = one_line(stated, read, until=stated)

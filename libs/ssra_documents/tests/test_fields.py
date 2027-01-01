@@ -221,7 +221,8 @@ def test_the_kind_comes_from_the_bytes(first: bytes, kind: str | None) -> None:
         ("(5,000 SSP)", "5,000 SSP"),
         ("Loss (SSP 5,000)", "SSP 5,000"),
         ("Refund - 5,000 SSP", "5,000 SSP"),
-        ("Refund -  5,000 SSP", "5,000 SSP"),
+        ("Refund -      5,000 SSP", "5,000 SSP"),
+        ("Fee 5,000 SSP 3 copies", "SSP 3"),
         ("Refund FY 2024 - SSP 5,000", "SSP 5,000"),
         ("Rate - 5%", "5%"),
     ],
@@ -346,6 +347,8 @@ def test_a_dash_between_two_values_is_no_minus(
     ("line", "values"),
     [
         ("Tax FY 2024 SSP 5,000", ["SSP 5,000"]),
+        ("Tax 100 SSP 18%", ["100 SSP", "18%"]),
+        ("Fee 5,000 SSP 12/05/2024", ["5,000 SSP", "12/05/2024"]),
         ("500 SSP 2024", ["SSP 2024"]),
         ("50 SSP 100 SSP", ["50 SSP", "100 SSP"]),
         ("5,000 SSP 10,000 SSP", ["5,000 SSP", "10,000 SSP"]),
