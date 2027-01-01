@@ -2,6 +2,7 @@
 
 ## 2027-01-01
 
+- The second voice of the public demo needs about a third less time for a reply and is as clear as before (ADR-056). It no longer repeats words where a long sentence is cut, and loses fewer replies.
 - A signed channel message has to state its time in `X-Hub-Timestamp`, and the signature covers it. Before, a message without a time passed, and a recorded one could be sent again. `verify_webhook_hmac` always needs `timestamp_header`, and `require_timestamp` is gone.
 - `task switches` stops a tool, a channel or a model in a running stack, without a restart (ADR-055). After an installation outside reference mode, run its `confirm` once. Until then only public answers work.
 - Production needs a new access list for Valkey and certificates in the folder `switches`. The templates of the OpenBao agent have both. The operator makes the file `valkey_operator_password`, and its hash belongs into the field `operator_password_sha256` of `secret/data/ssra/prod/valkey`.

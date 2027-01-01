@@ -1,0 +1,5 @@
+# Makes the 8-bit decoder of the second voice while the image is built (ADR-056). Not in the image.
+# onnxruntime has the same version as in services/asr-whisper, which reads the file.
+onnx
+onnx-ir
+onnxruntime

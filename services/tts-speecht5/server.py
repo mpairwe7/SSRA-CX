@@ -2,7 +2,8 @@
 
 Serves SHA-256-pinned `Xenova/speecht5_tts` (base `microsoft/speecht5_tts`, MIT):
 - `encoder_model_int8.onnx` (87.8 MB)
-- `decoder_model_merged.onnx` (244.5 MB FP32 decoder; the 4-bit one slurs words, ADR-050)
+- `decoder_model_merged_blockwise_int8.onnx` (83.5 MB, made from the FP32 decoder by
+  `quantize_decoder.py` while the image is built; the 4-bit one slurs words, ADR-056)
 - `decoder_postnet_and_vocoder.onnx` (55.4 MB FP32 HiFi-GAN vocoder)
 - `tokenizer.json` (81-token pure character vocabulary — zero GPL `espeak-ng`)
 - `speaker_embeddings.bin` (2 KB CMU Arctic float32 x-vector)
@@ -344,7 +345,10 @@ def split_tts_chunks(text: str, *, max_chars: int = CHUNK_MAX_CHARS) -> list[str
             if len(clause) <= max_chars:
                 units.append(clause)
             else:
-                units.extend(_split_long_unit_on_words(clause, max_chars))
+                # A piece that stops within a clause needs a comma: without one the model often
+                # repeats its last words or does not end (ADR-056).
+                *cut, rest = _split_long_unit_on_words(clause, max_chars - 1)
+                units.extend([*(f"{piece.rstrip(':')}," for piece in cut), rest])
 
     chunks: list[str] = []
     buf = ""
@@ -718,7 +722,7 @@ def _load_models() -> None:
         import numpy as np
 
         enc_path = MODEL_DIR / "encoder_model_int8.onnx"
-        dec_path = MODEL_DIR / "decoder_model_merged.onnx"
+        dec_path = MODEL_DIR / "decoder_model_merged_blockwise_int8.onnx"
         voc_path = MODEL_DIR / "decoder_postnet_and_vocoder.onnx"
         tok_path = MODEL_DIR / "tokenizer.json"
         spk_path = MODEL_DIR / "speaker_embeddings.bin"

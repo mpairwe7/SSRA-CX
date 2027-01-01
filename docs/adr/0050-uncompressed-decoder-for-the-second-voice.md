@@ -1,6 +1,6 @@
 # ADR-050: Uncompressed Decoder for the Second Voice
 
-- **Status:** Accepted for the R&D Space; not a production authorization (`OQ-018` remains open)
+- **Status:** Accepted for the R&D Space; not a production authorization (`OQ-018` remains open). The choice of the decoder file is superseded by [ADR-056](./0056-compressed-decoder-made-while-the-image-is-built.md); the second draw stays.
 - **Date:** 2026-12-31
 - **Deciders:** SSRA Assist engineering
 - **Reversal Cost:** Low. The model file has a pinned revision and hash, and nothing else depends on it.

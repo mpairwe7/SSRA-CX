@@ -129,6 +129,9 @@ hf_cache:
       model_file: "onnx/decoder_model_merged.onnx"
       license: "MIT"
       sha256: "c055656c559c5d17055a87d5c7ec544326b8852d372f171ce27c52945d836465"
+      # The image holds this file instead, which its build makes from the one above (ADR-056).
+      built_decoder_file: "decoder_model_merged_blockwise_int8.onnx"
+      built_decoder_sha256: "6f4967294a9926e68bf5c70efc75186793f48f74ee16df277b6bca31b2bd99a0"
       encoder_file: "onnx/encoder_model_int8.onnx"
       encoder_sha256: "ebeeed288a988c958c48b454c97305c38e0d10cbd4caaa54954759a988ec6967"
       vocoder_file: "onnx/decoder_postnet_and_vocoder.onnx"

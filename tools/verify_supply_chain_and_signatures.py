@@ -934,6 +934,24 @@ def main() -> None:
         and f"--checksum=sha256:{speecht5_tts['speaker_sha256']}" in space_df_text
         and f"resolve/{speecht5_tts['revision']}/{speecht5_tts['model_file']}" in space_df_text
     ), "Dockerfile must pin SpeechT5 ONNX Tier-2 TTS revisions, labels, and SHA-256 digests"
+    # ADR-056: the image build makes the 8-bit decoder itself, with the ONNX Runtime that reads it
+    built_decoder = f"/out/{speecht5_tts['built_decoder_file']}"
+    built_decoder_sha = speecht5_tts["built_decoder_sha256"]
+    assert (
+        f'echo "{built_decoder_sha}  {built_decoder}" | sha256sum -c -' in space_df_text
+        and f'ai.ssra.tts.tier2.decoder.sha256="{built_decoder_sha}"' in space_df_text
+    ), "Dockerfile must check and label the SHA-256 digest of the SpeechT5 decoder that it makes"
+    onnxruntime_pins = [
+        re.findall(
+            r"^onnxruntime==\S+",
+            (ROOT / "services" / lock).read_text(encoding="utf-8"),
+            re.MULTILINE,
+        )
+        for lock in ("asr-whisper/requirements.txt", "tts-speecht5/quantize-requirements.txt")
+    ]
+    assert onnxruntime_pins[0] and onnxruntime_pins[0] == onnxruntime_pins[1], (
+        f"the SpeechT5 decoder must be made with the ONNX Runtime that reads it: {onnxruntime_pins}"
+    )
     assert "llama-server" in sunflower_df and "llama-server" in space_df_text, (
         "CPU model Dockerfiles must use the native llama.cpp server"
     )

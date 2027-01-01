@@ -308,6 +308,12 @@ def test_speecht5_server_normalization_chunking_and_audio_math() -> None:
     )
     assert len(chunks) >= 3 and all(len(c) <= 60 for c in chunks)
     assert len(server.split_tts_chunks("x" * 190, max_chars=80)) == 3
+    # Without a comma the model often repeats the last words of such a piece, or does not end it.
+    assert server.split_tts_chunks("one two three four five.", max_chars=12) == [
+        "one two,",
+        "three four,",
+        "five.",
+    ]
 
     vocab = {"<unk>": 3, "</s>": 2, "\u2581": 4, "H": 35, "i": 10, ".": 26}
     assert server.tokenize_speecht5("Hi.", vocab) == [4, 35, 10, 26, 2]
@@ -688,7 +694,7 @@ def test_speecht5_single_chunk_kv_cache_stop_token_and_load_models(
 
     for fname in (
         "encoder_model_int8.onnx",
-        "decoder_model_merged.onnx",
+        "decoder_model_merged_blockwise_int8.onnx",
         "decoder_postnet_and_vocoder.onnx",
     ):
         (tmp_path / fname).write_bytes(b"onnx-stub")
