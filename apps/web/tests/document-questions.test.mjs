@@ -94,7 +94,8 @@ test("three of the longest files fit, and more is refused here", async (t) => {
     { ...QUESTION, files: [] },
     { ...QUESTION, files: SEALED },
     { ...QUESTION, files: [SEALED, SEALED, SEALED, SEALED] },
-    { ...QUESTION, files: [SEALED, null] },
+    { ...QUESTION, files: [null, null] },
+    { ...QUESTION, files: [SEALED, ""] },
     { ...QUESTION, files: ["../../etc"] },
     { ...QUESTION, files: [`${LONGEST_SEALED}a`] },
   ]) {

@@ -286,7 +286,9 @@ class Paper:
                 rows = [*(earlier for earlier, _ in before), row]
                 if _asks_for_cash(here, rows):
                     yield from rows
-            begun = [*([] if ended else begun), (row, words_in(rest))]
+            # No sentence goes on over a row such as "Receipt No: 77".
+            is_over = ended or ":" in row.printed.text
+            begun = [*([] if is_over else begun), (row, words_in(rest))]
 
 
 def _goes_on(row: Row) -> bool:

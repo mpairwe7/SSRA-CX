@@ -3218,13 +3218,20 @@
             "application/json": {
               "schema": {
                 "additionalProperties": false,
-                "description": "A question about documents that were checked before, with the `sealed_text` of each.",
+                "description": "A question about documents that were checked before, with the `sealed_text` of each.\n\nA document without such a text has null in its place, so that \"the second file\" stays the second.",
                 "properties": {
                   "files": {
                     "items": {
-                      "maxLength": 300000,
-                      "minLength": 1,
-                      "type": "string"
+                      "anyOf": [
+                        {
+                          "maxLength": 300000,
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
                     },
                     "maxItems": 3,
                     "minItems": 1,

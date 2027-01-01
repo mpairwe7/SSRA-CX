@@ -129,16 +129,29 @@ class DocumentChecks:
         return sealed if len(sealed) <= MAX_SEALED_TEXT else None
 
     def answer(
-        self, question: str, *, language: str, just_attached: bool, sealed_texts: Sequence[str]
+        self,
+        question: str,
+        *,
+        language: str,
+        just_attached: bool,
+        sealed_texts: Sequence[str | None],
     ) -> DocumentAnswer:
-        """Answer a question from the texts alone. It can take some seconds, so call it in a thread."""
+        """Answer a question from the texts alone. It can take some seconds, so call it in a thread.
+
+        None stands in the place of a file that could not be read.
+        """
         try:
-            opened = [self._sealer.open(sealed) for sealed in sealed_texts]
+            texts = [
+                None
+                if sealed is None
+                else DocumentText.model_validate_json(self._sealer.open(sealed))
+                for sealed in sealed_texts
+            ]
         except SealBrokenError:
             raise DocumentRefusedError(Refusal.SEALED_TEXT_UNKNOWN) from None
         return answer_question(
             question,
             language=language,
             just_attached=just_attached,
-            texts=[DocumentText.model_validate_json(text) for text in opened],
+            texts=texts,
         )

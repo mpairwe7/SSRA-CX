@@ -4734,8 +4734,8 @@ function renderPwaShellHtml(locale, nonce, { attachmentsOn = true } = {}) {
             asked = await askFiles({ conv, question, language: payload.locale, signal: controller.signal, tellProgress });
           }
           reply = asked.reply ?? null;
+          pending.fromFile = asked.fromFile;
           if (!reply && isStillOpen()) {
-            pending.fromFile = asked.fromFile;
             if (pending.content !== PREPARING) tellProgress(PREPARING);
             reply = await askRuntime();
           }
@@ -4758,15 +4758,17 @@ function renderPwaShellHtml(locale, nonce, { attachmentsOn = true } = {}) {
           renderApp();
           return;
         }
-        // Files can be switched off while the answer of SSRA loads. Then nothing of a file comes back.
-        if (asked.fromFile && attachmentsOn) {
-          if (asked.fromFile.answer && reply.meta.has_no_answer) {
+        // If files were switched off while the answer of SSRA loaded, the pending answer lost its part of
+        // the file. It does not come back, also when files are on again.
+        const { fromFile } = pending;
+        if (fromFile) {
+          if (fromFile.answer && reply.meta.has_no_answer) {
             // The file has answered, so one sentence says that SSRA has nothing to add.
-            reply.content = LOCALE_UI_STRINGS[asked.fromFile.lang].docRead.chat.nothingFromSsra;
+            reply.content = LOCALE_UI_STRINGS[fromFile.lang].docRead.chat.nothingFromSsra;
             reply.meta.ui_component = null;
           }
-          reply.fromFile = asked.fromFile;
-          conv.accountsFromFiles = [...(conv.accountsFromFiles ?? []), ...accountsIn(asked.fromFile.answer)];
+          reply.fromFile = fromFile;
+          conv.accountsFromFiles = [...(conv.accountsFromFiles ?? []), ...accountsIn(fromFile.answer)];
         }
         if (reply.meta.kind === "answer") for (const att of asked.files ?? []) att.wasAsked = true;
         // By voice only the answer of SSRA is said. The words of a file are for the eyes (ADR-061).
@@ -8267,7 +8269,8 @@ function renderPwaShellHtml(locale, nonce, { attachmentsOn = true } = {}) {
         signal.removeEventListener("abort", stopReading);
       }
 
-      async function postFileQuestion(question, language, files, signal) {
+      /** Each file keeps its place in the question, so that "the second file" stays the second. */
+      async function postFileQuestion(question, language, files, usable, signal) {
         try {
           const resp = await fetch("/api/documents/ask", {
             method: "POST",
@@ -8276,8 +8279,8 @@ function renderPwaShellHtml(locale, nonce, { attachmentsOn = true } = {}) {
               // Who writes a long story asks at its end.
               question: Array.from(question).slice(-MAX_FILE_QUESTION_LENGTH).join(""),
               language,
-              just_attached: files.some((att) => !att.wasAsked),
-              files: files.map((att) => att.read.reading.sealed_text),
+              just_attached: usable.some((att) => !att.wasAsked),
+              files: files.map((att) => (usable.includes(att) ? att.read.reading.sealed_text : null)),
             }),
             signal,
           });
@@ -8338,7 +8341,7 @@ function renderPwaShellHtml(locale, nonce, { attachmentsOn = true } = {}) {
           outcome = {};
           if (!usable.length) break;
           tellProgress(t.chat.looking, lang);
-          outcome = await postFileQuestion(question.content, language, usable, signal);
+          outcome = await postFileQuestion(question.content, language, files, usable, signal);
           if (outcome.problem !== "sealed_text_unknown") break;
           for (const att of usable) att.read = { wasSent: true };
         }
@@ -8347,17 +8350,25 @@ function renderPwaShellHtml(locale, nonce, { attachmentsOn = true } = {}) {
           return fail(t.problems.stopped + (isMaybeRead ? " " + t.maybeRead : ""));
         }
         if (outcome.problem === "reading_unavailable") await askDocumentReader({ again: true });
-        if (!attachmentsOn) return fail(t.problems.reading_unavailable);
+        // Files were switched off in between, and perhaps on again.
+        if (filesByChat.get(conv.id) !== attached) return fail(t.problems.reading_unavailable);
 
         const isNew = files.some((att) => !att.wasAsked);
+        // "Not found" can be about a file that was not read, so then each of them is named again.
+        const isToBeNamed = (att) => toAsk.includes(att) || !att.wasAsked || outcome.answer?.kind === "not_found";
         const problems = files
-          .filter((att) => attached.includes(att) && !usable.includes(att) && (toAsk.includes(att) || !att.wasAsked))
+          .filter((att) => attached.includes(att) && !usable.includes(att) && isToBeNamed(att))
           .map((att) => ({ name: att.name, text: whyNotUsed(att, t) }));
         if (outcome.problem) return fail(problemText(outcome, t), { lang, problems });
         if (!usable.length) {
-          const fromFile = problems.length ? { lang, problems, isLeftOut: !toAsk.length } : undefined;
-          if (!toAsk.length) return { fromFile, files };
-          return fail(t.chat.notAnswered, fromFile, toAsk.some((att) => attached.includes(att) && !isOfNoUse(att)));
+          const left = toAsk.filter((att) => attached.includes(att));
+          // No further try can read them, so SSRA answers without them. About "What is in this file?",
+          // the question of the page for an empty message, SSRA has nothing to say.
+          const isForSsra =
+            !toAsk.length || (left.length > 0 && left.every(isOfNoUse) && question.content !== t.chat.overviewQuestion);
+          const fromFile = problems.length ? { lang, problems, isLeftOut: isForSsra } : undefined;
+          if (isForSsra) return { fromFile, files };
+          return fail(t.chat.notAnswered, fromFile, left.some((att) => !isOfNoUse(att)));
         }
         const { answer } = outcome;
         if (answer.about === "ssra") return { fromFile: problems.length ? { lang, problems } : undefined, files };
@@ -8369,7 +8380,7 @@ function renderPwaShellHtml(locale, nonce, { attachmentsOn = true } = {}) {
           lang,
           isNew,
           asked: question.content,
-          names: usable.map((att) => att.name),
+          names: files.map((att) => att.name),
           notes,
           problems,
           answer,
@@ -9180,7 +9191,9 @@ function publicFileQuestion(text) {
     Array.isArray(files) &&
     files.length >= 1 &&
     files.length <= MAX_ASKED_FILES &&
-    files.every(isSealedText);
+    files.some(isSealedText) &&
+    // The page sends null in the place of a file that could not be read.
+    files.every((file) => file === null || isSealedText(file));
   if (!isQuestion || !areFiles) return null;
   return {
     question,

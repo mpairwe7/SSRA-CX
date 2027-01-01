@@ -186,7 +186,7 @@ The image of the reader sets four values itself: `SSRA_DOCUMENT_MODELS_DIR` and 
 
 ## Words in an answer
 
-`GET /v1/documents/capability` says whether documents are read. `POST /v1/documents/check?language=en` takes the file itself as the body, with its `Content-Type`, and answers with the values or with a reason. `POST /v1/documents/ask` takes a question with the `sealed_text` of one to three checked files as JSON, and answers with rows of the files.
+`GET /v1/documents/capability` says whether documents are read. `POST /v1/documents/check?language=en` takes the file itself as the body, with its `Content-Type`, and answers with the values or with a reason. `POST /v1/documents/ask` takes a question with the `sealed_text` of one to three checked files as JSON, and answers with rows of the files. A file that could not be read has `null` in its place, so the numbers of the others stay the same.
 
 **Why a file was refused (`reason`):**
 

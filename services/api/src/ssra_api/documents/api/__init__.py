@@ -8,7 +8,7 @@ from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Request, Response
 from fastapi.exceptions import RequestValidationError
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 from ssra_core import LocaleCode, metrics
 from ssra_documents import (
     MAX_DOCUMENT_BYTES,
@@ -78,7 +78,10 @@ class DocumentCheck(BaseModel):
 
 
 class DocumentQuestion(BaseModel):
-    """A question about documents that were checked before, with the `sealed_text` of each."""
+    """A question about documents that were checked before, with the `sealed_text` of each.
+
+    A document without such a text has null in its place, so that "the second file" stays the second.
+    """
 
     model_config = ConfigDict(extra="forbid")
 
@@ -86,9 +89,16 @@ class DocumentQuestion(BaseModel):
     language: LocaleCode
     just_attached: bool = False
     files: Annotated[
-        list[Annotated[str, Field(min_length=1, max_length=MAX_SEALED_TEXT)]],
+        list[Annotated[str, Field(min_length=1, max_length=MAX_SEALED_TEXT)] | None],
         Field(min_length=1, max_length=MAX_FILES),
     ]
+
+    @field_validator("files")
+    @classmethod
+    def _has_a_text(cls, files: list[str | None]) -> list[str | None]:
+        if not any(files):
+            raise ValueError("at least one document needs its sealed text")
+        return files
 
 
 @router.get("/capability", response_model=DocumentCapability)

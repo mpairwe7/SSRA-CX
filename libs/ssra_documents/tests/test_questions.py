@@ -35,11 +35,11 @@ def text(*lines: str | dict[str, Any], **page: Any) -> DocumentText:
 
 def ask(
     question: str,
-    *papers: DocumentText | tuple[str, ...],
+    *papers: DocumentText | tuple[str, ...] | None,
     language: str = "en",
     just_attached: bool = True,
 ) -> DocumentAnswer:
-    texts = [paper if isinstance(paper, DocumentText) else text(*paper) for paper in papers]
+    texts = [text(*paper) if isinstance(paper, tuple) else paper for paper in papers]
     return answer_question(question, language=language, just_attached=just_attached, texts=texts)
 
 
@@ -217,6 +217,10 @@ def test_a_new_file_that_asks_for_cash_is_shown_though_the_question_names_anothe
         # Once it was shown, a question about the receipt is about the receipt.
         again = ask(question, receipt, letter, just_attached=False)
         assert (again.warnings, {quote.file for quote in again.quotes}) == ([], {0})
+    assert ask("what is the total on the receipt", receipt, letter).more is False
+    demands = ("NOTICE", *(f"Pay inspector {name} in cash." for name in ("A", "B", "C", "D")))
+    answer = ask("what is the total on the receipt", receipt, demands)
+    assert (len([quote for quote in answer.quotes if quote.file == 1]), answer.more) == (3, True)
     general = ask("How do I get a receipt?", receipt, letter)
     assert (general.about, general.warnings) == ("both", ["asks_for_cash"])
     assert quotes(general) == list(letter)
@@ -298,6 +302,25 @@ def test_a_comparison_says_when_the_files_have_more() -> None:
     assert ask("Are they the same?", long[:3], long[:3]).more is False
 
 
+def test_a_file_that_was_not_read_keeps_its_place() -> None:
+    receipt = ("OFFICIAL RECEIPT", "Total SSP 700")
+    for question, file in (("how much is in file 2", 1), ("how much is in the last file", 2)):
+        answer = ask(question, None, receipt, NOTICE)
+        assert {quote.file for quote in answer.quotes} == {file}, question
+    for question in ("how much is in file 1", "how much is in the first file"):
+        answer = ask(question, None, receipt, NOTICE)
+        assert (answer.kind, answer.about, answer.quotes) == ("not_found", "paper", []), question
+    assert ask("how much is in the last file", receipt, None).kind == "not_found"
+
+
+def test_a_question_about_a_rate_goes_to_the_file_alone_only_if_it_points_at_it() -> None:
+    invoice = ("INVOICE", "VAT rate 18%", "Total SSP 700")
+    for question in ("What is the VAT rate on this invoice?", "VAT rate in this file?"):
+        assert ask(question, invoice).about == "paper", question
+    for question in ("What is the VAT rate?", "Is the VAT rate on this invoice allowed by law?"):
+        assert ask(question, invoice).about == "both", question
+
+
 def test_a_question_can_name_one_of_the_files_or_a_page() -> None:
     receipt = ("OFFICIAL RECEIPT", "Total SSP 700")
     assert quotes(ask("what is the total on the receipt", NOTICE, receipt)) == ["Total SSP 700"]
@@ -354,6 +377,7 @@ def test_a_paper_that_asks_for_cash_is_warned_about_whatever_is_asked(
         ("Paid in cash",),
         ("Pay at the bank.", "Cash desk closed"),
         ("Pay to: SSRA", "Receipt No: 77", "Cash"),
+        ("Pay to: SSRA", "Receipt No: 77", "cash desk closed"),
         ("Pay the amount", "shown below.", "in cash desk 4"),
         ("pay the amount", "one", "two", "cash desk"),
         ("لا تدفع نقدا",),

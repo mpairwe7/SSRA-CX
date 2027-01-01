@@ -376,14 +376,15 @@ def _chosen(
     return [chosen[place] for place in sorted(chosen)], False
 
 
-def _wanted_papers(question: Question, papers: Sequence[Paper]) -> Sequence[Paper]:
+def _wanted_papers(question: Question, papers: Sequence[Paper], *, count: int) -> Sequence[Paper]:
     """Return the files that the question names, such as "the second file" or "on the invoice".
 
-    For "the third file" of two, this is none.
+    *count* includes the files without a text. For "the third file" of two this is none, and also if
+    the third one has no text.
     """
     if question.file is not None:
-        place = question.file - 1 if question.file > 0 else len(papers) - 1
-        return papers[place : place + 1]
+        place = question.file - 1 if question.file > 0 else count - 1
+        return [paper for paper in papers if paper.file == place]
     named = [paper for paper in papers if paper.name and paper.name[0] in question.papers]
     return named or papers
 
@@ -538,12 +539,15 @@ def _answered(
 
 
 def answer_question(
-    text: str, *, language: str, just_attached: bool, texts: Sequence[DocumentText]
+    text: str, *, language: str, just_attached: bool, texts: Sequence[DocumentText | None]
 ) -> DocumentAnswer:
-    """Answer a question about one to three files with rows that are printed in them."""
+    """Answer a question about one to three files with rows that are printed in them.
+
+    A file that could not be read has None in its place, so that "the second file" stays the second.
+    """
     question = understand(text, language=language, just_attached=just_attached)
-    every = [Paper(file, text) for file, text in enumerate(texts)]
-    papers = _wanted_papers(question, every)
+    every = [Paper(file, text) for file, text in enumerate(texts) if text is not None]
+    papers = _wanted_papers(question, every, count=len(texts))
     if not papers:
         kind, about, rows, more = AnswerKind.NOT_FOUND, About.PAPER, [], False
     elif question.is_known or language in SUPPORTED_LANGUAGES:
@@ -562,7 +566,7 @@ def answer_question(
         unread = [p for p in every if p not in papers and p.rows_that_ask_for_cash]
         seen = [row for paper in unread for row in paper.rows_that_ask_for_cash[:3]]
         room = MAX_QUOTES - len(seen)
-        more = more or len(rows) > room
+        more = more or len(rows) > room or any(len(p.rows_that_ask_for_cash) > 3 for p in unread)
         together = {(row.file, row.place): row for row in [*rows[:room], *seen]}
         rows = [together[place] for place in sorted(together)]
         papers = [paper for paper in every if paper in papers or paper in unread]

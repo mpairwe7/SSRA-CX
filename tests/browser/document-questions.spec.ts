@@ -63,7 +63,7 @@ const ANSWER = {
 };
 
 interface Question {
-  files: string[];
+  files: (string | null)[];
   just_attached: boolean;
   language: string;
   question: string;
@@ -299,11 +299,45 @@ test("with two files each quote stands under the name of its file, and a bad fil
   await expect(answer).toContainText("locked.pdf: This PDF has a password or is damaged.");
   await expect(chipsOf(page).nth(2)).toContainText("Not read");
   await expect(noteOf(page)).not.toContainText("When you send your question");
-  expect(api.questions[0]?.files).toEqual(["sealed-a", "sealed-b"]);
+  expect(api.questions[0]?.files).toEqual(["sealed-a", "sealed-b", null]);
 
   // A file that can never be read is not sent again, and its problem is not repeated.
   await expect(await send(page, "And the dates?")).not.toContainText("locked.pdf");
   expect(api.checked).toHaveLength(3);
+});
+
+test("a file that cannot be read keeps its place among the others", async ({ page }) => {
+  api.checks.push(refusal(422, "encrypted_or_damaged_pdf"));
+  api.answers.push(json({ ...ANSWER, quotes: [{ ...AMOUNT_ROW, file: 1 }] }));
+  await page.goto("/en");
+  await attach(page, { ...PDF, name: "locked.pdf" }, PDF, SECOND_PDF);
+  const answer = await send(page, "What is the total in file 2?");
+  await expect(answer.getByRole("heading", { level: 3 })).toHaveText([NAME]);
+  expect(api.questions[0]?.files).toEqual([null, "sealed-2", "sealed-3"]);
+
+  api.answers.push(json({ ...ANSWER, kind: "not_found", quotes: [] }));
+  const first = await send(page, "What is the total in file 1?");
+  await expect(first).toContainText("locked.pdf: This PDF has a password or is damaged.");
+});
+
+test("when no file can be read at all, SSRA answers and the page says why", async ({ page, request }) => {
+  api.checks.push(refusal(422, "encrypted_or_damaged_pdf"), refusal(422, "encrypted_or_damaged_pdf"));
+  await page.goto("/en");
+  await attach(page, PDF);
+  const answer = await send(page, "When is PAYE due?");
+  await expect(answer).toContainText("This PDF has a password or is damaged.");
+  await expect(answer).toContainText("SSRA Assist answered your question without this file.");
+  await expect(answer).toContainText(SSRA_REPLY);
+  expect(await chatTurns(request)).toEqual(["When is PAYE due?"]);
+
+  await page.getByRole("button", { name: "New conversation" }).first().click();
+  await attach(page, PDF);
+  await composerOf(page).press("Enter");
+  const empty = answersOf(page).last();
+  await expect(empty).toContainText("Your question was not answered.");
+  await expect(empty).toContainText("This PDF has a password or is damaged.");
+  expect(await chatTurns(request)).toHaveLength(1);
+  expect(api.questions).toHaveLength(0);
 });
 
 test("SSRA answers beside the file or alone, and gets only the typed words", async ({ page, request }) => {
@@ -674,7 +708,7 @@ test("a text that the service no longer knows is read again once, without a ques
   api.checks.push(damaged, damaged);
   api.answers.push(unknown);
   const unread = await send(page, "And where?");
-  await expect(unread).toContainText("Your question was not answered.");
+  await expect(unread).toContainText("SSRA Assist answered your question without this file.");
   await expect(unread).toContainText("notice.pdf: This PDF has a password or is damaged.");
   await expect(unread).not.toContainText("Send your question once more");
 });
@@ -936,7 +970,8 @@ test("an answer from a file is repeated only by a voice of this device too", asy
   expect(withFile.every((text) => text.startsWith("device: "))).toBe(true);
 });
 
-test("an answer that loads while staff switch files off shows nothing of a file", async ({ page }) => {
+for (const isOnAgain of [false, true])
+test(`an answer that loads while staff switch files off${isOnAgain ? " and on" : ""} shows nothing of a file`, async ({ page }) => {
   let release = () => {};
   const isReleased = new Promise<void>((resolve) => {
     release = resolve;
@@ -956,6 +991,11 @@ test("an answer that loads while staff switch files off shows nothing of a file"
   );
   await page.locator("#composer-file-input").setInputFiles(WORD_FILE);
   await expect(pendingOf(page)).not.toContainText("Total SSP 1,5OO");
+  if (isOnAgain) {
+    await page.unroute("**/api/documents/capability");
+    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+    await expect(page.getByTestId("composer-add-btn")).toBeVisible();
+  }
   release();
   await expect(answersOf(page)).toContainText(SSRA_REPLY);
   expectNoneOf(await pageText(page));

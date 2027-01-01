@@ -42,7 +42,8 @@ Three rules make this harder than elsewhere:
 **For the visitor**
 
 - A question that is sent with a file is the consent to read it. Without a question, the page asks "What is in this file?".
-- "From your file" shows the printed rows with file and page. "From SSRA" shows the answer of the assistant, with its sources. A question about the file only, or about SSRA only, gets one of the two. A question that names a tax, such as "when is PAYE due?", always gets both, because a forged letter must not be the only one that answers it. "How much PAYE was taken?" is for the file.
+- "From your file" shows the printed rows with file and page. "From SSRA" shows the answer of the assistant, with its sources. A question about the file only, or about SSRA only, gets one of the two. A question that names a tax, such as "when is PAYE due?" or "what is the VAT rate?", gets both, because a forged letter must not be the only one that answers it. Two kinds of question are for the file alone: "how much PAYE was taken?", and one that points at the file, such as "what is the VAT rate on this invoice?". If such a question also asks what is allowed or required, it gets both.
+- "The second file" is the second of the attached files, also if the first one could not be read. A question about a file that could not be read gets no answer from another one, and the page says why it was not read.
 - The file stays with its conversation for further questions, up to three files at a time. Closing or reloading the page ends this.
 - Every doubt of ADR-058 stays visible: an amount, date or number that the reader is not sure of is marked, here too. Each answer says if pages were left out.
 - "Is this letter real?", "did SSRA send this?" and "should I pay?" never get a yes or a no. The answer shows what can be checked and tells the visitor to ask SSRA.
@@ -56,12 +57,12 @@ Three rules make this harder than elsewhere:
 **Sealed text**
 
 - `POST /v1/documents/check` also returns `sealed_text`: the rows, values and doubts, compressed, then encrypted and authenticated with AES-256-GCM. The key is random, belongs to one process, and ends with it. A sealed text is valid for 60 minutes.
-- `POST /v1/documents/ask` takes a question and one to three sealed texts. It logs neither. If it cannot open one, it answers 409 `sealed_text_unknown`, and the page reads the file again and asks once more.
+- `POST /v1/documents/ask` takes a question and one to three sealed texts, with `null` in the place of a file that could not be read. It logs neither. If it cannot open one, it answers 409 `sealed_text_unknown`, and the page reads the file again and asks once more.
 - The web server passes both on at `/api/documents/check` and `/api/documents/ask`, under the same rules for origin, size and rate as before. One visitor may ask two questions at once, and all together eight. The dashboard switch for reading closes both.
 
 **What stays out**
 
-- No word of a file enters the runtime. It gets only what the visitor typed, and only when the question is also for SSRA, or when no attached file can be read, for example a text file. The answer then says that it is without the file.
+- No word of a file enters the runtime. It gets only what the visitor typed, and only when the question is also for SSRA, or when no attached file can be read, for example a text file or a PDF with a password. The answer then says that it is without the file. If the visitor typed nothing, the question "What is in this file?" stays without an answer.
 - The stored history of the page holds a fixed sentence and the number of files, not their names, words or answers.
 
 ## 4. Consequences

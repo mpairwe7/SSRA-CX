@@ -139,6 +139,10 @@ def test_follow_up_questions_and_three_files(api: Api) -> None:
         ]
         later = await client.post(ASK, json=body("كم الإجمالي؟", second, language="ar"))
         assert [q["text"] for q in later.json()["quotes"]] == ["Total SSP 9,000"]
+        gap = await client.post(
+            ASK, json={**body("what is the total in file 2?"), "files": [None, second]}
+        )
+        assert [(q["file"], q["text"]) for q in gap.json()["quotes"]] == [(1, "Total SSP 9,000")]
         general = await client.post(ASK, json=body("How do I register for a TIN?", first))
         assert (general.json()["about"], general.json()["quotes"]) == ("ssra", [])
 
@@ -243,6 +247,7 @@ def test_no_question_is_answered_while_the_reading_is_closed(
         b"[" * 100_000,
         b"\xff\xfe",
         json.dumps({**body("total?", "AAAA"), "files": []}).encode(),
+        json.dumps({**body("total?", "AAAA"), "files": [None, None]}).encode(),
         json.dumps(body("total?", *["AAAA"] * 4)).encode(),
         json.dumps(body("total?", "A" * 600_001)).encode(),
         json.dumps(body("", "AAAA")).encode(),
