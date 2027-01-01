@@ -368,7 +368,7 @@ def test_siem_ocsf_cef_export_and_inter_model_handoff_validator() -> None:
 
 
 def test_keycloak_26_realm_export_and_docker_invariants() -> None:
-    """Verify Keycloak 26.4.11 ssra-realm.json and validate_keycloak_realm_export branches."""
+    """Verify ssra-realm.json and validate_keycloak_realm_export branches."""
     import json
     from pathlib import Path
 

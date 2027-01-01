@@ -260,8 +260,8 @@ def verify_cicd_pipeline_model(repo_root: Path) -> list[dict[str, str]]:
         )
 
     stages = model.get("stages")
-    assert isinstance(stages, dict) and len(stages) >= 6, (
-        "cicd-pipeline-model.yaml must model all 6 DevSecOps stages"
+    assert isinstance(stages, dict) and len(stages) >= 7, (
+        "cicd-pipeline-model.yaml must model all 7 DevSecOps stages"
     )
     for stage_id, stage_cfg in stages.items():
         assert isinstance(stage_cfg, dict), f"Stage '{stage_id}' must be a mapping"
@@ -315,7 +315,7 @@ def verify_cicd_pipeline_model(repo_root: Path) -> list[dict[str, str]]:
             "category": "CICD_MODEL",
             "status": "PASS",
             "message": (
-                "Verified 6-stage CI/CD DAG model parity, dual archive+binary SHA-256 scanner pins, "
+                "Verified 7-stage CI/CD DAG model parity, dual archive+binary SHA-256 scanner pins, "
                 "GitLab full-history parity, Trivy 0.69.4 compromise denylist, and OWASP CICD-SEC-01..10 controls."
             ),
         }

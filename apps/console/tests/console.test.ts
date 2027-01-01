@@ -982,7 +982,7 @@ describe("@ssra/console ASVS L3 Passkey & Knowledge Release Workflow", () => {
     );
     expect(bidiField.value).toBe("SSRA Treasury");
 
-    // Keycloak 26.4.11 OIDC + PKCE S256 + WebAuthn Passkey Sign-In, Sign-Up & Callback
+    // Keycloak OIDC + PKCE S256 + WebAuthn Passkey Sign-In, Sign-Up & Callback
     expect(executeConsoleProxy({ session: null, pathname: "/signin" }).status).toBe(200);
     expect(executeConsoleProxy({ session: null, pathname: "/signup" }).status).toBe(200);
     expect(executeConsoleProxy({ session: null, pathname: "/signin/callback" }).status).toBe(200);

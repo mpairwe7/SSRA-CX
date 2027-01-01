@@ -17,9 +17,9 @@ Run the merge-blocking rendered browser checks for the taxpayer web shell, publi
 corepack pnpm exec playwright test
 ```
 
-`task test` invokes the same command after the Python and workspace TypeScript suites. In CI, Chromium is installed before `task test` runs.
+`task test:browser` invokes the same command, and `task test` runs it after the Python and workspace TypeScript suites. In CI, only the job `frontend-security` runs it, and keeps its report if it fails.
 
-`task test` sets `TMPDIR=/tmp` for this command. Chromium stores its temporary profile under `TMPDIR`, and a network-mounted `TMPDIR` (for example CIFS) caused intermittent `Target page, context or browser has been closed` and `net::ERR_ABORTED` failures: 1 in 264 trivial page loads on a CIFS `TMPDIR`, against 0 in 3,508 on local disk (2026-10-23). When running the command directly, use a local `TMPDIR` as well.
+`task test:browser` sets `TMPDIR=/tmp` for this command. Chromium stores its temporary profile under `TMPDIR`, and a network-mounted `TMPDIR` (for example CIFS) caused intermittent `Target page, context or browser has been closed` and `net::ERR_ABORTED` failures: 1 in 264 trivial page loads on a CIFS `TMPDIR`, against 0 in 3,508 on local disk (2026-10-23). When running the command directly, use a local `TMPDIR` as well.
 
 The Playwright configuration starts only these loopback services:
 

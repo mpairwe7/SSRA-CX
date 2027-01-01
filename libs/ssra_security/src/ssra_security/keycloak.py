@@ -32,6 +32,10 @@ from ssra_security.replay_store import SecurityReplayStore, ceil_ttl_seconds
 
 ALLOWED_WEBAUTHN_ALGORITHMS: frozenset[str] = frozenset({"ES256", "EdDSA", "-7", "-8"})
 ALLOWED_JWT_SIGNING_ALGORITHMS: frozenset[str] = frozenset({"ES256", "RS256", "PS256", "EdDSA"})
+# Keycloak refuses the whole realm file when a scope mapping has any other field.
+SCOPE_MAPPING_FIELDS: frozenset[str] = frozenset(
+    {"self", "client", "clientTemplate", "clientScope", "roles"}
+)
 ALLOWED_IDP_ALIASES: frozenset[str] = frozenset({"ssra-national-idp", "keycloak-local"})
 ALLOWED_TOKEN_EXCHANGE_ACTORS: frozenset[str] = frozenset(
     {"ssra-agent-runtime", "ssra-agentgateway", "ssra-web-bff", "ssra-staff-console"}
@@ -217,14 +221,33 @@ def validate_keycloak_realm_export(
             "Keycloak identityProviders must enforce trustEmail=False (CVE-2026-14781) and validateSignature='true' (CVE-2026-18569)",
             status_code=400,
         )
+    for idp in idps:
+        config = idp["config"]
+        keys_from = urlsplit(str(config.get("jwksUrl") or ""))
+        if config.get("useJwksUrl") == "true" and keys_from.scheme != "https":
+            raise SSRAError(
+                McpErrorCode.VALIDATION_FAILED,
+                f"Keycloak does not import identity provider '{idp.get('alias')}' without an https jwksUrl",
+                status_code=400,
+            )
+        if idp.get("enabled") is not False and (keys_from.hostname or "").endswith(".invalid"):
+            raise SSRAError(
+                McpErrorCode.VALIDATION_FAILED,
+                f"Identity provider '{idp.get('alias')}' has no real address yet and must stay disabled",
+                status_code=400,
+            )
     scope_mappings = realm_data.get("scopeMappings", [])
     console_scope_roles: set[str] = set()
     if isinstance(scope_mappings, list):
         for sm in scope_mappings:
-            if (
-                isinstance(sm, dict)
-                and (sm.get("client") or sm.get("clientId")) == "ssra-staff-console"
-            ):
+            unknown = set(sm) - SCOPE_MAPPING_FIELDS if isinstance(sm, dict) else set()
+            if unknown:
+                raise SSRAError(
+                    McpErrorCode.VALIDATION_FAILED,
+                    f"Keycloak does not import a scope mapping with the fields {sorted(unknown)}",
+                    status_code=400,
+                )
+            if isinstance(sm, dict) and sm.get("client") == "ssra-staff-console":
                 roles_list = sm.get("roles", [])
                 if isinstance(roles_list, list):
                     console_scope_roles.update(str(r) for r in roles_list)

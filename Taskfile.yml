@@ -34,6 +34,16 @@ tasks:
     cmds:
       - uv run python tools/configure.py check {{.CLI_ARGS}}
 
+  images:check:
+    desc: Ask the registries whether every pinned container image exists (needs the internet)
+    cmds:
+      - uv run python tools/verify_image_pins.py
+
+  stack:drill:
+    desc: Start the data services of the production stack with synthetic certificates, check them and remove everything (needs Docker or Podman)
+    cmds:
+      - uv run python tools/drill_production_data.py {{.CLI_ARGS}}
+
   lint:
     desc: Run Ruff, basedpyright (strict), import-linter, JSON Schema validation, SAST/DAST/CI-model verification, gitleaks, Biome, and TypeScript tsc
     preconditions:
@@ -68,16 +78,27 @@ tasks:
       - corepack pnpm audit --audit-level=high
 
   test:
-    desc: Run Python (pytest + Hypothesis), rules engine mutation testing, coverage gates (>=98% domain and overall), TypeScript (Vitest), and rendered-browser (Playwright) test suites
-    preconditions:
+    desc: Run every test (test:code, then test:browser)
+    cmds:
+      - task: test:code
+      - task: test:browser
+
+  test:code:
+    desc: Run Python (pytest + Hypothesis) with the coverage gates (>=98% domain and overall), rules engine mutation testing, and TypeScript (Vitest) test suites
+    preconditions: &node-runtime
       - sh: node tools/verify_node_runtime.mjs
         msg: Activate a Node.js runtime that satisfies package.json engines.node before running task test.
     cmds:
-      # Do not inherit a shared or mounted TMPDIR: pytest requires an owner-safe local root.
-      - PYTEST_DEBUG_TEMPROOT=/tmp uv run pytest -q
       - uv run python tools/verify_rules_mutations.py
+      # This runs all Python tests, and fails if one fails or too little of the code ran.
+      # Do not inherit a shared or mounted TMPDIR: pytest requires an owner-safe local root.
       - PYTEST_DEBUG_TEMPROOT=/tmp uv run python tools/check_coverage_gate.py
       - corepack pnpm run test
+
+  test:browser:
+    desc: Run the rendered-browser (Playwright) test suite
+    preconditions: *node-runtime
+    cmds:
       # Chromium keeps its profile under TMPDIR; a network-mounted TMPDIR causes intermittent target crashes.
       - TMPDIR=/tmp corepack pnpm exec playwright test
 

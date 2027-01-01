@@ -5,6 +5,8 @@ vault {
   ca_cert = "/etc/ssra-pki/openbao-ca.crt"
 }
 
+# The agent runs as root. Each secret gets the group of its folder, which the services are in, and no
+# service can write it: docs/runbooks/configuration.md says how to make the folder.
 auto_auth {
   method "jwt" {
     mount_path = "auth/spiffe"
@@ -17,87 +19,87 @@ auto_auth {
   sink "file" {
     config = {
       path = "/run/ssra-secrets/openbao_token"
-      mode = 0400
+      mode = 0440
     }
   }
 }
 
 template {
   destination = "/run/ssra-secrets/postgres_password"
-  perms       = "0400"
+  perms       = "0440"
   contents    = "{{ with secret \"secret/data/ssra/prod/postgres\" }}{{ .Data.data.password }}{{ end }}"
 }
 
 template {
   destination = "/run/ssra-secrets/keycloak_admin_password"
-  perms       = "0400"
+  perms       = "0440"
   contents    = "{{ with secret \"secret/data/ssra/prod/keycloak\" }}{{ .Data.data.bootstrap_admin_password }}{{ end }}"
 }
 
 template {
   destination = "/run/ssra-secrets/openbao_transit_key"
-  perms       = "0400"
+  perms       = "0440"
   contents    = "{{ with secret \"secret/data/ssra/prod/transit\" }}{{ .Data.data.key }}{{ end }}"
 }
 
 template {
   destination = "/run/ssra-secrets/valkey_password"
-  perms       = "0400"
+  perms       = "0440"
   contents    = "{{ with secret \"secret/data/ssra/prod/valkey\" }}{{ .Data.data.password }}{{ end }}"
 }
 
 template {
   destination = "/run/ssra-secrets/valkey_acl"
-  perms       = "0400"
+  perms       = "0440"
   contents    = "{{ with secret \"secret/data/ssra/prod/valkey\" }}user default off\nuser ssra on >{{ .Data.data.password }} ~ssra:sec:* +set +get +exists +getdel +eval +ping\n{{ end }}"
 }
 
 # Start-up secrets of agentgateway, agent-runtime and channel-gateway. At least 32 characters each.
 template {
   destination          = "/run/ssra-secrets/gateway_internal_token"
-  perms                = "0400"
+  perms                = "0440"
   error_on_missing_key = true
   contents             = "{{ with secret \"secret/data/ssra/prod/runtime\" }}{{ .Data.data.gateway_internal_token }}{{ end }}"
 }
 
 template {
   destination          = "/run/ssra-secrets/confirm_hmac_secret"
-  perms                = "0400"
+  perms                = "0440"
   error_on_missing_key = true
   contents             = "{{ with secret \"secret/data/ssra/prod/runtime\" }}{{ .Data.data.confirm_hmac_secret }}{{ end }}"
 }
 
 template {
   destination          = "/run/ssra-secrets/flag_hmac_secret"
-  perms                = "0400"
+  perms                = "0440"
   error_on_missing_key = true
   contents             = "{{ with secret \"secret/data/ssra/prod/runtime\" }}{{ .Data.data.flag_hmac_secret }}{{ end }}"
 }
 
 template {
   destination          = "/run/ssra-secrets/token_exchange_secret"
-  perms                = "0400"
+  perms                = "0440"
   error_on_missing_key = true
   contents             = "{{ with secret \"secret/data/ssra/prod/runtime\" }}{{ .Data.data.token_exchange_secret }}{{ end }}"
 }
 
 template {
   destination          = "/run/ssra-secrets/channel_webhook_secret"
-  perms                = "0400"
+  perms                = "0440"
   error_on_missing_key = true
   contents             = "{{ with secret \"secret/data/ssra/prod/runtime\" }}{{ .Data.data.channel_webhook_secret }}{{ end }}"
 }
 
 template {
   destination          = "/run/ssra-secrets/metrics_token"
-  perms                = "0400"
+  perms                = "0440"
   error_on_missing_key = true
   contents             = "{{ with secret \"secret/data/ssra/prod/runtime\" }}{{ .Data.data.metrics_token }}{{ end }}"
 }
 
 template {
   destination          = "/run/ssra-secrets/oidc_signing_private_key_pem"
-  perms                = "0400"
+  perms                = "0440"
   error_on_missing_key = true
   contents             = "{{ with secret \"secret/data/ssra/prod/runtime\" }}{{ .Data.data.oidc_signing_private_key_pem }}{{ end }}"
 }
@@ -138,10 +140,11 @@ template {
   contents    = "{{ with pkiCert \"pki_int/issue/ssra-internal-24h\" \"common_name=agentgateway\" \"ttl=24h\" }}{{ .Cert }}\n{{ .CA }}{{ .Key | writeToFile \"/run/ssra-pki/agentgateway/client.key\" \"10001\" \"10001\" \"0400\" }}{{ .CA | writeToFile \"/run/ssra-pki/agentgateway/ca.crt\" \"\" \"\" \"0444\" }}{{ end }}"
 }
 
+# The PostgreSQL driver of Keycloak reads a key in the PKCS #8 form only.
 template {
-  destination = "/run/ssra-pki/keycloak/ca.crt"
+  destination = "/run/ssra-pki/keycloak/client.crt"
   perms       = "0444"
-  contents    = "{{ with secret \"pki_int/cert/ca\" }}{{ .Data.certificate }}{{ end }}"
+  contents    = "{{ with pkiCert \"pki_int/issue/ssra-internal-24h\" \"common_name=keycloak\" \"ttl=24h\" \"private_key_format=pkcs8\" }}{{ .Cert }}\n{{ .CA }}{{ .Key | writeToFile \"/run/ssra-pki/keycloak/client.key\" \"10001\" \"10001\" \"0400\" }}{{ .CA | writeToFile \"/run/ssra-pki/keycloak/ca.crt\" \"\" \"\" \"0444\" }}{{ end }}"
 }
 
 template {

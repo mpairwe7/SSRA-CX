@@ -1,5 +1,5 @@
 /**
- * Keycloak 26.4.11 OIDC + PKCE S256 + WebAuthn Passkey (`urn:ssra:acr:passkey`) Sign-In,
+ * Keycloak OIDC + PKCE S256 + WebAuthn Passkey (`urn:ssra:acr:passkey`) Sign-In,
  * Sign-Up (`prompt=create`), Callback & Role Routing for Admin, Staff, and Auditor Dashboards
  * (`apps/console/src/oidc-keycloak.ts`).
  *
@@ -174,7 +174,7 @@ export function sanitizeReturnTo(raw: string | null | undefined): string | undef
 }
 
 /**
- * Build deterministic Keycloak 26.4.11 OIDC endpoints from a realm issuer URL,
+ * Build deterministic Keycloak OIDC endpoints from a realm issuer URL,
  * enforcing HTTPS in production (`sslRequired: "all"`).
  */
 export function buildKeycloakOidcEndpoints(
@@ -255,7 +255,7 @@ export interface BuildKeycloakAuthUrlParams {
 }
 
 /**
- * Construct a Keycloak 26.4.11 OAuth 2.1 Authorization Code + PKCE `S256` URL
+ * Construct a Keycloak OAuth 2.1 Authorization Code + PKCE `S256` URL
  * for `/signin` (`acr_values=urn:ssra:acr:passkey` or `prompt=login`) and `/signup` (`prompt=create` + `screen_hint=signup`).
  */
 export function buildKeycloakAuthorizationUrl(params: BuildKeycloakAuthUrlParams): {
