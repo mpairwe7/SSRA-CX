@@ -59,13 +59,27 @@ ADD --checksum=sha256:9e2991fce96c3b49c508304e656052f4f6b860fe8432164fcd976eee19
     https://huggingface.co/onnx-community/snac_24khz-ONNX/resolve/f317cdff7efb7b2a63148c9e68bbb0320fe629a1/onnx/decoder_model.onnx \
     /snac_24khz_decoder.onnx
 
+# The decoder of the second voice in 8 bits, made from the pinned uncompressed one (ADR-056). The hash
+# of the result is checked too: the same versions write the same file on every x86-64 computer.
+FROM ${PYTHON_IMAGE} AS speecht5_decoder
+COPY services/tts-speecht5/quantize-requirements.txt /tmp/requirements.txt
+RUN --mount=type=cache,target=/root/.cache/pip,sharing=locked \
+    pip install --disable-pip-version-check --require-hashes --no-deps -r /tmp/requirements.txt
+ADD --checksum=sha256:c055656c559c5d17055a87d5c7ec544326b8852d372f171ce27c52945d836465 \
+    https://huggingface.co/Xenova/speecht5_tts/resolve/1723781b8ce2d02f0400c8337be04ae8ee3d6d56/onnx/decoder_model_merged.onnx \
+    /tmp/decoder_model_merged.onnx
+COPY services/tts-speecht5/quantize_decoder.py /tmp/quantize_decoder.py
+RUN mkdir /out && \
+    python -I /tmp/quantize_decoder.py /tmp/decoder_model_merged.onnx /out/decoder_model_merged_blockwise_int8.onnx && \
+    echo "6f4967294a9926e68bf5c70efc75186793f48f74ee16df277b6bca31b2bd99a0  /out/decoder_model_merged_blockwise_int8.onnx" | sha256sum -c -
+
 FROM scratch AS speecht5_model
 ADD --checksum=sha256:ebeeed288a988c958c48b454c97305c38e0d10cbd4caaa54954759a988ec6967 \
     https://huggingface.co/Xenova/speecht5_tts/resolve/1723781b8ce2d02f0400c8337be04ae8ee3d6d56/onnx/encoder_model_int8.onnx \
     /encoder_model_int8.onnx
-ADD --checksum=sha256:c055656c559c5d17055a87d5c7ec544326b8852d372f171ce27c52945d836465 \
-    https://huggingface.co/Xenova/speecht5_tts/resolve/1723781b8ce2d02f0400c8337be04ae8ee3d6d56/onnx/decoder_model_merged.onnx \
-    /decoder_model_merged.onnx
+COPY --from=speecht5_decoder \
+    /out/decoder_model_merged_blockwise_int8.onnx \
+    /decoder_model_merged_blockwise_int8.onnx
 ADD --checksum=sha256:26408d9b8b3e83e66a3ef614a5621b84cacdcabd81b3a6a2fa984eb788566e6c \
     https://huggingface.co/Xenova/speecht5_tts/resolve/1723781b8ce2d02f0400c8337be04ae8ee3d6d56/onnx/decoder_postnet_and_vocoder.onnx \
     /decoder_postnet_and_vocoder.onnx
@@ -307,6 +321,7 @@ FROM space-with-sunflower AS space-rd
 LABEL ai.ssra.tts.tier2.model.repo="Xenova/speecht5_tts" \
       ai.ssra.tts.tier2.model.revision="1723781b8ce2d02f0400c8337be04ae8ee3d6d56" \
       ai.ssra.tts.tier2.model.sha256="c055656c559c5d17055a87d5c7ec544326b8852d372f171ce27c52945d836465" \
+      ai.ssra.tts.tier2.decoder.sha256="6f4967294a9926e68bf5c70efc75186793f48f74ee16df277b6bca31b2bd99a0" \
       ai.ssra.tts.tier2.model.license="MIT"
 ENV SSRA_RUNTIME_MODE=reference \
     SSRA_DEPLOYMENT_STAGE=r-and-d \

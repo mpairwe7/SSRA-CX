@@ -1,6 +1,6 @@
 # ADR-039: Orpheus-3B Multilingual Q4_K_M GGUF + SNAC 24 kHz ONNX as Primary/Default CPU TTS
 
-- **Status:** Accepted for local/reference and R&D Space use; not production authorization (`OQ-018` remains open). The decoder of the second voice in Amendment 2 is superseded by [ADR-050](./0050-uncompressed-decoder-for-the-second-voice.md)
+- **Status:** Accepted for local/reference and R&D Space use; not production authorization (`OQ-018` remains open). The decoder of the second voice in Amendment 2 is superseded by [ADR-050](./0050-uncompressed-decoder-for-the-second-voice.md) and then by [ADR-056](./0056-compressed-decoder-made-while-the-image-is-built.md)
 - **Date:** 2026-12-19
 - **Deciders:** SSRA Assist engineering maintainers (requested by the project owner)
 - **Reversal Cost:** Low

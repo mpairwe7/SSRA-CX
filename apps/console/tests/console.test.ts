@@ -1247,7 +1247,7 @@ describe("@ssra/console ASVS L3 Passkey & Knowledge Release Workflow", () => {
     expect(html).toContain("PENDING_LIVE_GATEWAY_MODEL");
     expect(html).toContain("faster-whisper-51-african-languages");
     expect(html).toContain("Orpheus-3B Q4_K_M");
-    expect(html).toContain("SpeechT5 q4");
+    expect(html).toContain("Orpheus-3B Q4_K_M / SpeechT5");
     expect(html).toContain("[\u2212-][0-9]");
     expect(html).toContain("UNAVAILABLE");
     expect(html).toContain("OQ-013");

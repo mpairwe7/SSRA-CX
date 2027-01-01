@@ -3007,13 +3007,13 @@ export function renderOpsDashboardHtml(rawPathname, nonce, publicWebOrigin, opti
           return renderAuthenticatedPageHeader(
             group + " · Officer Call Desk & G122 Carryover",
             title,
-            "Monitor live toll-free voice sessions (Sunbird/faster-whisper-51-african-languages + Orpheus-3B Q4_K_M / SpeechT5 q4), inspect pre-call chat carryover briefs, and take over transferred calls.",
+            "Monitor live toll-free voice sessions (Sunbird/faster-whisper-51-african-languages + Orpheus-3B Q4_K_M / SpeechT5), inspect pre-call chat carryover briefs, and take over transferred calls.",
           ) +
           '<div class="ops-stat-grid cols-4">' +
             renderStatCard({ label: "Waiting for Officer", figure: "1", unit: "caller", deltaText: "ILLUSTRATIVE_FALLBACK", hint: "Dinka (din) · Nimule Customs sample" }) +
             renderStatCard({ label: "Voice Sessions Active", figure: "2", unit: "calls", deltaText: "ILLUSTRATIVE_FALLBACK", hint: "Juba Arabic (pga) & English (en) sample" }) +
             renderStatCard({ label: "ASR Word Error Rate", figure: "—", deltaText: "<= 12% gate · UNAVAILABLE", hint: "Sunbird/faster-whisper-51-african-languages (int8 CPU)" }) +
-            renderStatCard({ label: "TTS Phrase Cache Hit", figure: "91.5", unit: "%", deltaText: "ILLUSTRATIVE_FALLBACK", hint: "Orpheus-3B Q4_K_M / SpeechT5 q4 sample" }) +
+            renderStatCard({ label: "TTS Phrase Cache Hit", figure: "91.5", unit: "%", deltaText: "ILLUSTRATIVE_FALLBACK", hint: "Orpheus-3B Q4_K_M / SpeechT5 sample" }) +
           "</div>" +
           '<div class="ov-cols">' +
             '<section class="ops-panel" aria-label="4-section call desk queue">' +
@@ -3111,8 +3111,8 @@ export function renderOpsDashboardHtml(rawPathname, nonce, publicWebOrigin, opti
             });
           }
           const voiceRoutes = [
-            ["en", "English (Official)", "Tier A", "Sunbird/faster-whisper-51-african-languages + Orpheus-3B Q4_K_M / SpeechT5 q4"],
-            ["pga", "Juba Arabic (Lingua Franca)", "Tier A", "Sunbird/faster-whisper-51-african-languages + Orpheus-3B Q4_K_M / SpeechT5 q4"],
+            ["en", "English (Official)", "Tier A", "Sunbird/faster-whisper-51-african-languages + Orpheus-3B Q4_K_M / SpeechT5"],
+            ["pga", "Juba Arabic (Lingua Franca)", "Tier A", "Sunbird/faster-whisper-51-african-languages + Orpheus-3B Q4_K_M / SpeechT5"],
             ["ar", "Arabic (RTL)", "Tier A", "Sunbird/faster-whisper-51-african-languages + Orpheus-3B Q4_K_M"],
             ["din", "Thuɔŋjäŋ (Dinka)", "Tier B", "ASR fallback + Glossary-grounded text"],
             ["nus", "Thok Naath (Nuer)", "Tier B", "ASR fallback + Honest MT badge"],
@@ -3404,7 +3404,7 @@ export function renderOpsDashboardHtml(rawPathname, nonce, publicWebOrigin, opti
               '<div class="ops-panel-body">' +
                 '<table class="ops-table"><thead><tr><th>Component</th><th>Model / Engine</th><th>Status</th></tr></thead><tbody>' +
                   '<tr><td>Primary LLM (default reference)</td><td><code>Sunbird/Sunflower-Qwen3.5-9B</code> (CPU llama.cpp Q4_K_M; optional FP8 vLLM <code>:8001/v1</code>)</td><td><span class="ops-chip warn">Sample</span></td></tr>' +
-                  '<tr><td>Multilingual TTS (:18100)</td><td><code>mradermacher/orpheus-3b-tts-multilingual-GGUF</code> (Q4_K_M) + <code>Xenova/speecht5_tts</code> (q4)</td><td><span class="ops-chip warn">Sample</span></td></tr>' +
+                  '<tr><td>Multilingual TTS (:18100)</td><td><code>mradermacher/orpheus-3b-tts-multilingual-GGUF</code> (Q4_K_M) + <code>Xenova/speecht5_tts</code> (8-bit)</td><td><span class="ops-chip warn">Sample</span></td></tr>' +
                   '<tr><td>Agent Runtime (:18001)</td><td><code>ssra-agent-runtime</code> + <code>Sunbird/faster-whisper-51-african-languages</code> (int8)</td><td><span class="ops-chip warn">Sample</span></td></tr>' +
                   '<tr><td>Episodic Vector DB (:26333)</td><td><code>Qdrant v1.19.0</code> (<code>ssra_episodic_memory_v2</code>)</td><td><span class="ops-chip warn">Sample</span></td></tr>' +
                   '<tr><td>Core DB &amp; Cache</td><td><code>PostgreSQL 18</code> + <code>Valkey 8</code></td><td><span class="ops-chip warn">Sample</span></td></tr>' +
