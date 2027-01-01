@@ -217,6 +217,9 @@ def test_a_new_file_that_asks_for_cash_is_shown_though_the_question_names_anothe
         # Once it was shown, a question about the receipt is about the receipt.
         again = ask(question, receipt, letter, just_attached=False)
         assert (again.warnings, {quote.file for quote in again.quotes}) == ([], {0})
+    general = ask("How do I get a receipt?", receipt, letter)
+    assert (general.about, general.warnings) == ("both", ["asks_for_cash"])
+    assert quotes(general) == list(letter)
 
 
 def test_whether_the_amount_is_right_is_about_the_total() -> None:
@@ -416,6 +419,14 @@ def test_an_account_under_its_label_or_in_a_table_is_warned_about() -> None:
     assert "do_not_pay" in below.warnings
     lines, grid = table(["Bank", "Account", "Amount"], ["Example", "0112233445566", "SSP 5,000"])
     assert "do_not_pay" in ask("how much", text(*lines, tables=[grid])).warnings
+
+
+def test_a_label_for_a_phone_does_not_hide_an_account() -> None:
+    for row in ("Bank 0112233445566", "Send the money to 0112233445566"):
+        assert "do_not_pay" in ask("is this real", (*FORGED, "Phone:", row)).warnings
+    lines, grid = table(["Bank", "Number", "Phone"], ["Example", "0112233445566", "0921000111"])
+    assert "do_not_pay" in ask("Where do I pay?", text(*lines, tables=[grid])).warnings
+    assert "do_not_pay" not in ask("is this real", (*FORGED, "Tel No", "0921 000 111")).warnings
 
 
 def test_a_long_number_without_a_name_is_shown_to_who_wonders_whether_the_paper_is_real() -> None:

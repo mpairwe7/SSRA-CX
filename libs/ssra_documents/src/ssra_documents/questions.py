@@ -566,6 +566,8 @@ def answer_question(
         together = {(row.file, row.place): row for row in [*rows[:room], *seen]}
         rows = [together[place] for place in sorted(together)]
         papers = [paper for paper in every if paper in papers or paper in unread]
+        if unread and about is About.SSRA:
+            about = About.BOTH  # Otherwise nobody would see these rows.
     return DocumentAnswer(
         kind=kind,
         about=about,

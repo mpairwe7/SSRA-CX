@@ -133,7 +133,9 @@ class Row:
         label = self.meanings | self.label
         if "=account" in label and self._has_long_number():
             return True
-        if "=phone" in label:
+        # "Phone" in the row above, or over one column, says nothing against a bank or "send it to".
+        names_a_place_for_money = "=bank" in label or not _SEND.isdisjoint(self.words)
+        if "=phone" in self.meanings or ("=phone" in self.label and not names_a_place_for_money):
             return False
         return ("=bank" in label and self._has_long_number(8)) or (
             not _SEND.isdisjoint(self.words)
