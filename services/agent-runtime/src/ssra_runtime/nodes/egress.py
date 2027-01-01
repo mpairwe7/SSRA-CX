@@ -3,23 +3,16 @@
 from __future__ import annotations
 
 import logging
-import re
 from typing import Any
 
 from ssra_core import get_current_trace_id
 from ssra_llm import PromptRegistry
 from ssra_security import HashChainedAuditLedger
 
+from ssra_runtime.plan_trace import flag_codes, plan_trace
 from ssra_runtime.state import ConversationGraphState
 
 _audit_logger = logging.getLogger("ssra.audit")
-_CODE_RE = re.compile(r"[A-Z][A-Z0-9_]*")
-
-
-def _flag_codes(flags: list[str]) -> list[str]:
-    """Return the code of each safety flag. After the colon, a flag can quote the answer."""
-    codes = (flag.partition(":")[0] for flag in flags)
-    return sorted({code if _CODE_RE.fullmatch(code) else "UNRECOGNISED_FLAG" for code in codes})
 
 
 def _stopped_by(state: ConversationGraphState) -> str | None:
@@ -50,6 +43,8 @@ def egress_node(
     intent = state.get("intent")
     artifacts = state.get("artifacts", [])
     trace_id = get_current_trace_id()
+    run = state.get("plan_run")
+    trace = plan_trace(run, state.get("budget"), state.get("verdict")) if run else None
 
     event = audit_ledger.append(
         actor="ssra-agent-runtime",
@@ -63,7 +58,7 @@ def egress_node(
             "tier": tier.value if tier else "T0",
             "policy_decision": state.get("policy_decision", "ALLOW"),
             "stopped_by": _stopped_by(state),
-            "safety_flags": _flag_codes(state.get("safety_flags", [])),
+            "safety_flags": flag_codes(state.get("safety_flags", [])),
             "tools": list(dict.fromkeys(f"{a.server}/{a.tool}" for a in artifacts)),
             "artifact_ids": [a.id for a in artifacts],
             "citation_ids": [c.id for c in (answer.citations if answer else [])],
@@ -73,6 +68,7 @@ def egress_node(
             "trace_id": trace_id,
             "generation": state.get("generation_trace"),
             "retrieval": _retrieval_record(state.get("retrieval_diagnostics")),
+            "plan_trace": trace,
         },
     )
     _audit_logger.info(
@@ -93,4 +89,5 @@ def egress_node(
     return {
         "running_summary": updated_summary,
         "audit_event_hash": event.hash,
+        "plan_trace": trace,
     }

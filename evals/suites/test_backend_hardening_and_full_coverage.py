@@ -2180,7 +2180,7 @@ def test_agentic_tool_audit_phases_1_to_4_regression() -> None:
         provenance={"record_id": "r1", "as_of": "2026-10-16"},
         data_classification="PUBLIC",
     )
-    assert not verify_plan_outcomes(None, [bad_paye_bands]).verified
+    assert verify_plan_outcomes(None, [bad_paye_bands]).faults
 
     bad_wht_math = ToolArtifact(
         id="a2",
@@ -2196,7 +2196,7 @@ def test_agentic_tool_audit_phases_1_to_4_regression() -> None:
         provenance={"record_id": "r2", "as_of": "2026-10-16"},
         data_classification="PUBLIC",
     )
-    assert not verify_plan_outcomes(None, [bad_wht_math]).verified
+    assert verify_plan_outcomes(None, [bad_wht_math]).faults
 
     bad_duty_math = ToolArtifact(
         id="a3",
@@ -2213,7 +2213,7 @@ def test_agentic_tool_audit_phases_1_to_4_regression() -> None:
         provenance={"record_id": "r3", "as_of": "2026-10-16"},
         data_classification="PUBLIC",
     )
-    assert not verify_plan_outcomes(None, [bad_duty_math]).verified
+    assert verify_plan_outcomes(None, [bad_duty_math]).faults
 
     corrupted_paye = ToolArtifact(
         id="a4",
@@ -2229,7 +2229,7 @@ def test_agentic_tool_audit_phases_1_to_4_regression() -> None:
         provenance={"record_id": "r4", "as_of": "2026-10-16"},
         data_classification="PUBLIC",
     )
-    assert not verify_plan_outcomes(None, [corrupted_paye]).verified
+    assert verify_plan_outcomes(None, [corrupted_paye]).faults
 
     # 4. Database & State Tools: PostgresRlsSessionContext timeouts/Auditor read-only & Appointment/Case state guards
     with pytest.raises(SSRAError):

@@ -23,6 +23,7 @@ from ssra_llm import PromptRegistry
 
 from ssra_runtime.guardrails.eq_detector import build_empathetic_preamble
 from ssra_runtime.nodes.llm_compose import compose_with_llm
+from ssra_runtime.nodes.planner import ROOM_FOR_SEVERAL
 from ssra_runtime.safety_replies import (
     NOT_RECEIVED_SHORT,
     NOT_SAVED_SHORT,
@@ -221,11 +222,6 @@ def compose_node(state: ConversationGraphState) -> dict[str, Any]:
                 abstained=True,
             )
         }
-    step_failed_suffix = (
-        " Note: a secondary calculation step was unavailable; please retry or check https://etax.nra.gov.ss/."
-        if any(b.startswith("STEP_FAILED:") for b in top_blockers)
-        else ""
-    )
 
     def _append_secondary_customs_clause(
         cits_out: list[Citation],
@@ -384,7 +380,6 @@ def compose_node(state: ConversationGraphState) -> dict[str, Any]:
         if wf_stack and wf_stack[-1].get("status") != "COMPLETED" and capabilities.max_len >= 240:
             paused_step = int(wf_stack[-1].get("current_step", 1))
             text += f" (Guided journey paused at Step {paused_step} — reply 'continue' to resume.)"
-        text += step_failed_suffix
         return {
             "citations": citations,
             "answer": Answer(
@@ -445,7 +440,6 @@ def compose_node(state: ConversationGraphState) -> dict[str, Any]:
                 f"the withholding tax at {rate}% is {wht} SSP, with {net} SSP net payable."
             )
         text += _append_secondary_customs_clause(wht_cits, numbers)
-        text += step_failed_suffix
         return {
             "citations": wht_cits,
             "answer": Answer(
@@ -1090,7 +1084,7 @@ def compose_node(state: ConversationGraphState) -> dict[str, Any]:
         if (
             len(decomposed_subqueries) > 1
             and len(results) > 1
-            and capabilities.max_len >= 600
+            and capabilities.max_len >= ROOM_FOR_SEVERAL
             and intent_name == IntentName.KNOWLEDGE_QA
         ):
             max_compound = min(len(decomposed_subqueries), 3)
@@ -1123,16 +1117,15 @@ def compose_node(state: ConversationGraphState) -> dict[str, Any]:
         content_text = str(top["content"])
         numbers: list[NumericClaim] = []
         for tf_art in artifacts:
-            if tf_art.tool == "get_tax_fact":
-                fact_obj = tf_art.structured_content.get("fact") or {}
-                if "value" in fact_obj and "unit" in fact_obj and "key" in fact_obj:
-                    numbers.append(
-                        NumericClaim(
-                            value=str(fact_obj["value"]),
-                            unit=NumericUnit(str(fact_obj["unit"])),
-                            source_ref=str(fact_obj["key"]),
-                        )
+            if tf_art.tool == "list_tax_facts":
+                numbers.extend(
+                    NumericClaim(
+                        value=str(fact["value"]),
+                        unit=NumericUnit(str(fact["unit"])),
+                        source_ref=str(fact["key"]),
                     )
+                    for fact in tf_art.structured_content["facts"]
+                )
         ui_props: dict[str, Any] = {"citations": [c.model_dump(mode="json") for c in citations_out]}
         generation_trace: dict[str, Any] | None = None
         llm_phrased = False
@@ -1183,11 +1176,6 @@ def compose_node(state: ConversationGraphState) -> dict[str, Any]:
             if llm_outcome.text is not None:
                 content_text = llm_outcome.text
                 llm_phrased = True
-        retrieval_diag = state.get("retrieval_diagnostics") or {}
-        skipped_anchors = [str(a) for a in (retrieval_diag.get("skipped_anchors") or ()) if a]
-        if skipped_anchors:
-            ui_props["partial_coverage"] = True
-            ui_props["skipped_anchors"] = skipped_anchors
         wf_stack = state.get("workflow_stack") or []
         if wf_stack:
             ui_props["resumable_workflow"] = wf_stack[-1]
@@ -1204,17 +1192,11 @@ def compose_node(state: ConversationGraphState) -> dict[str, Any]:
         )
         if subject_unclear:
             kn_preamble = f"{safety_reply(SafetyReply.IF_ABOUT_TAX, locale)}{kn_preamble}"
-        partial_note = (
-            " Note: Additional statutory sections for this multi-part question were deferred due to "
-            "per-turn verification limits; please ask a follow-up question for the remaining topic."
-            if skipped_anchors
-            else ""
-        )
         if llm_phrased or len(selected_chunks) == 1:
             segments_out = [
                 AnswerSegment(
                     text=fit_and_structure_answer_text(
-                        f"{kn_preamble}{content_text}{partial_note}",
+                        f"{kn_preamble}{content_text}",
                         capabilities.max_len,
                     ),
                     citation_ids=[c.id for c in citations_out],
@@ -1231,8 +1213,6 @@ def compose_node(state: ConversationGraphState) -> dict[str, Any]:
                 seg_body = str(chk["content"])
                 if idx == 0 and kn_preamble:
                     seg_body = f"{kn_preamble}{seg_body}"
-                if idx == len(selected_chunks) - 1 and partial_note:
-                    seg_body = f"{seg_body}{partial_note}"
                 segments_out.append(
                     AnswerSegment(
                         text=fit_and_structure_answer_text(seg_body, per_seg_cap),

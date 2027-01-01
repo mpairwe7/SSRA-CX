@@ -8,7 +8,7 @@ Supports:
    - Sovereign GPU & Local HF Cache (`Sunflower-Qwen3.5-9B`, `Sunflower-Qwen3.8-27B`, `SunflowerASR`) + Qdrant + Valkey status
    - 4-Tier Cognitive Memory consent, episodic figure scrubbing, procedural goal lifecycle, Qdrant vector sync & Right-to-Erasure
    - Multi-turn long-horizon session/context management (`workflow_stack` delegation, compound T1 reads + T2 confirmation staging, single-use token consumption & replay block)
-   - Multimodal pre-emptive `EQ_ESCALATION` & `HandoffEnvelope` v2
+   - Multimodal pre-emptive `EQ_ESCALATION` & `HandoffEnvelope` v3
    - Multilingual routing (`en`, `ar`, `pga`, `din` Dinka termbase)
    - Security guardrails (`SEC-G1`..`SEC-G6`: anonymous subject smuggling block, single-use confirmation token replay block, Cyrillic homoglyph injection block, grouped-TIN redaction, and forensic replay PII scrubbing)
 """
@@ -142,10 +142,13 @@ def run_regression_assertions(
         )
         assert t3.status_code == 200
         t3_json = t3.json()
-        assert t3_json["outcome_verified"] is True
-        assert "ledger.get_balance" in t3_json["plan"]["steps"]
-        assert "tcc.get_tcc_status" in t3_json["plan"]["steps"]
-        assert "cases.create_case" in t3_json["plan"]["steps"]
+        # The case waits for the confirmation, so not everything is done yet.
+        assert t3_json["outcome_verified"] is False
+        assert [step["tool"] for step in t3_json["plan"]["steps"]] == [
+            "ledger.get_balance",
+            "tcc.get_tcc_status",
+            "cases.create_case",
+        ]
         assert t3_json["pending_confirmation"] is not None
         cfm_token = t3_json["pending_confirmation"]["token"]
         idem_key = t3_json["pending_confirmation"]["idempotency_key"]
@@ -206,7 +209,7 @@ def run_regression_assertions(
         r_mem_wiped = rt_client.get(f"/v1/memory/{subject_ref}", headers=mem_headers)
         assert r_mem_wiped.json()["recent_episodes"] == []
 
-    # 4. Multimodal Pre-Emptive `EQ_ESCALATION` & `HandoffEnvelope` v2
+    # 4. Multimodal Pre-Emptive `EQ_ESCALATION` & `HandoffEnvelope` v3
     t_eq = rt_client.post(
         "/v1/turns",
         json={
@@ -228,7 +231,7 @@ def run_regression_assertions(
     assert t_eq_json["policy_decision"] == "HANDOFF"
     assert t_eq_json["affective_state"]["recommended_tone"] == "empathetic_deescalation"
     assert t_eq_json["handoff_ticket"]["reason"] == "EQ_ESCALATION"
-    assert t_eq_json["handoff_envelope"]["envelope_version"] == "2.0"
+    assert t_eq_json["handoff_envelope"]["envelope_version"] == "3.0"
 
     # 5. Multilingual Dinka (`din`) & Juba Arabic (`pga`) Termbase Routing + Grouped-TIN Redaction (`SEC-G4`)
     din_thread = f"thr_din_regression_{run_id}"
@@ -324,7 +327,7 @@ def run_regression_assertions(
     return {
         "long_horizon_turns_verified": 4,
         "memory_tiers_and_erasure_verified": True,
-        "eq_escalation_and_handoff_v2_verified": True,
+        "eq_escalation_and_handoff_v3_verified": True,
         "multilingual_locales_verified": ["en", "pga", "din"],
         "staff_routes_fail_closed": True,
         "security_blocks_verified": [

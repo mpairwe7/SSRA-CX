@@ -16,9 +16,10 @@ from ssra_core import (
     HandoffTicket,
     Intent,
     LocaleCode,
-    Plan,
     RiskTier,
 )
+
+from ssra_runtime.plan import Plan
 
 
 class TurnBudget(BaseModel):
@@ -76,6 +77,9 @@ class RuntimeTurnResponse(BaseModel):
     affective_state: AffectiveSnapshot | None = None
     english_router_envelope: EnglishRouterEnvelope | None = None
     plan: Plan | None = None
-    outcome_verified: bool = True
+    verdict: dict[str, Any] | None = None
+    """What was reached, as in the audit log. A fixed reply has none."""
+    outcome_verified: bool | None = None
+    """True when everything that was asked is done. Nothing when there was nothing to verify."""
     safety_flags: list[str] = Field(default_factory=list)
     audit_event_hash: str

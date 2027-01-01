@@ -2,10 +2,10 @@
 
 from __future__ import annotations
 
+from itertools import batched
 from typing import Any
 
 from ssra_core import (
-    AuthLevel,
     IntentName,
     LocaleCode,
     McpErrorCode,
@@ -13,12 +13,18 @@ from ssra_core import (
     juba_today,
 )
 
-from ssra_runtime.nodes.verifier import verify_plan_outcomes
+from ssra_runtime.nodes.planner import (
+    ROOM_FOR_SEVERAL,
+    call_planned_tool,
+    call_planned_tools,
+    planned_steps,
+)
 from ssra_runtime.retrieval import postprocess_retrieved_chunks_with_diagnostics
 from ssra_runtime.retrieval.evidence_decisions import evidence_gate
 from ssra_runtime.schemas import ToolArtifact
 from ssra_runtime.state import ConversationGraphState
 from ssra_runtime.tools import GovernedMcpGatewayClient
+from ssra_runtime.tools.mcp_client import MAX_TOOL_LIST_ITEMS
 
 # Deterministic mapping from knowledge section_anchor to authoritative TaxFact keys
 _ANCHOR_TO_TAX_FACT_KEYS: dict[str, tuple[str, ...]] = {
@@ -116,6 +122,7 @@ _GUIDE_TOPICS: dict[IntentName, str] = {
     IntentName.GUIDED_TIN_REGISTRATION: "ssra:tin-registration",
     IntentName.GUIDED_TCC: "ssra:tax-compliance-certificate",
 }
+_SEARCH = "knowledge.search_knowledge"
 _ACCESS_ERROR_CODES = frozenset({McpErrorCode.NOT_AUTHORIZED, McpErrorCode.STEP_UP_REQUIRED})
 
 
@@ -129,14 +136,22 @@ def execute_knowledge_qa_subgraph(
     except SSRAError as exc:
         if exc.code in _ACCESS_ERROR_CODES:
             raise
-        plan = state.get("plan")
-        failed = plan.steps[0] if plan is not None and plan.steps else "knowledge.search_corpus"
-        outcome = verify_plan_outcomes(plan, [], failed_steps=[failed])
-        return {
-            "artifacts": list(state.get("artifacts", [])),
-            "budget": state.get("budget"),
-            "outcome_verification": outcome.model_dump(mode="json"),
-        }
+        return {"artifacts": list(state.get("artifacts", []))}
+
+
+def _calculator_arguments(tool: str, slots: dict[str, Any]) -> dict[str, Any]:
+    match tool:
+        case "tax-facts.calculate_paye_estimate":
+            return {"gross_monthly_ssp": str(slots["amount_ssp"])}
+        case "tax-facts.calculate_withholding_estimate":
+            # In a request for both, `amount_ssp` is the salary.
+            amount = slots["wht_amount_ssp" if slots.get("compound_wht") else "amount_ssp"]
+            category = str(slots.get("wht_category", "goods_and_services"))
+            return {"gross_amount_ssp": str(amount), "category": category}
+        case "customs.estimate_duties":
+            return {"hs_code": str(slots["hs_code"]), "cif_value_usd": str(slots["cif_value_usd"])}
+        case _:
+            return {"hs_code": str(slots["hs_code"])}
 
 
 def _run_public_tools(
@@ -148,158 +163,28 @@ def _run_public_tools(
     intent_name = intent.intent if intent else IntentName.KNOWLEDGE_QA
     slots = state.get("slots", {})
     locale = state.get("locale", LocaleCode.EN)
-    auth_level = state.get("auth_level", AuthLevel.ANONYMOUS)
-    subject_ref = state.get("subject_ref")
-    budget = state.get("budget")
     artifacts: list[ToolArtifact] = list(state.get("artifacts", []))
 
-    plan = state.get("plan")
-    failed_steps: list[str] = []
-
-    if intent_name == IntentName.OUT_OF_SCOPE:
-        return {"artifacts": artifacts, "budget": budget}
-    if slots.get("amount_needed"):
-        return {"artifacts": artifacts, "budget": budget}
-
-    def _invoke_secondary_customs_if_present() -> None:
-        hs_code_comp = str(slots.get("hs_code", "")).strip()
-        if not hs_code_comp:
-            return
-        cif_comp = str(slots.get("cif_value_usd", "")).strip()
-        try:
-            if cif_comp:
-                artifacts.append(
-                    gateway.invoke_tool(
-                        server_name="customs",
-                        tool_name="estimate_duties",
-                        arguments={"hs_code": hs_code_comp, "cif_value_usd": cif_comp},
-                        auth_level=auth_level,
-                        subject_ref=subject_ref,
-                        budget=budget,
-                    )
-                )
-            else:
-                artifacts.append(
-                    gateway.invoke_tool(
-                        server_name="customs",
-                        tool_name="lookup_tariff",
-                        arguments={"hs_code": hs_code_comp},
-                        auth_level=auth_level,
-                        subject_ref=subject_ref,
-                        budget=budget,
-                    )
-                )
-        except SSRAError:
-            failed_steps.append("customs.estimate_duties" if cif_comp else "customs.lookup_tariff")
-
-    if intent_name == IntentName.CALCULATE_PAYE:
-        gross = str(slots["amount_ssp"])
-        art = gateway.invoke_tool(
-            server_name="tax-facts",
-            tool_name="calculate_paye_estimate",
-            arguments={"gross_monthly_ssp": gross},
-            auth_level=auth_level,
-            subject_ref=subject_ref,
-            budget=budget,
-        )
-        artifacts.append(art)
-        if slots.get("compound_wht"):
-            wht_gross = str(slots["wht_amount_ssp"])
-            wht_cat = str(slots.get("wht_category", "goods_and_services"))
-            try:
-                wht_art = gateway.invoke_tool(
-                    server_name="tax-facts",
-                    tool_name="calculate_withholding_estimate",
-                    arguments={"gross_amount_ssp": wht_gross, "category": wht_cat},
-                    auth_level=auth_level,
-                    subject_ref=subject_ref,
-                    budget=budget,
-                )
-                artifacts.append(wht_art)
-            except SSRAError:
-                failed_steps.append("tax-facts.calculate_withholding_estimate")
-        _invoke_secondary_customs_if_present()
-        verif = verify_plan_outcomes(plan, artifacts, failed_steps=failed_steps)
-        return {
-            "artifacts": artifacts,
-            "budget": budget,
-            "outcome_verification": verif.model_dump(mode="json"),
-        }
-
-    if intent_name == IntentName.CALCULATE_WITHHOLDING:
-        gross = str(slots["amount_ssp"])
-        wht_cat = str(slots.get("wht_category", "goods_and_services"))
-        art = gateway.invoke_tool(
-            server_name="tax-facts",
-            tool_name="calculate_withholding_estimate",
-            arguments={"gross_amount_ssp": gross, "category": wht_cat},
-            auth_level=auth_level,
-            subject_ref=subject_ref,
-            budget=budget,
-        )
-        artifacts.append(art)
-        _invoke_secondary_customs_if_present()
-        verif = verify_plan_outcomes(plan, artifacts, failed_steps=failed_steps)
-        return {
-            "artifacts": artifacts,
-            "budget": budget,
-            "outcome_verification": verif.model_dump(mode="json"),
-        }
+    if intent_name == IntentName.OUT_OF_SCOPE or slots.get("amount_needed"):
+        return {"artifacts": artifacts}
 
     if intent_name == IntentName.VERIFY_OFFICIAL_CHANNEL:
         if slots.get("verification_mode") == "sender":
-            tool_name, argument = "verify_sender", "sender_id_or_url"
+            tool, argument = "official-channels.verify_sender", "sender_id_or_url"
         else:
-            tool_name, argument = "verify_payment_account", "account_or_portal"
+            tool, argument = "official-channels.verify_payment_account", "account_or_portal"
         checks = [
-            gateway.invoke_tool(
-                server_name="official-channels",
-                tool_name=tool_name,
-                arguments={argument: candidate},
-                auth_level=auth_level,
-                subject_ref=subject_ref,
-                budget=budget,
-            )
+            call_planned_tool(state, gateway, tool, {argument: candidate})
             for candidate in state.get("channel_candidates") or [str(slots["candidate_channel"])]
         ]
         # The answer reports the first check, so one unofficial item outweighs any official ones.
         checks.sort(key=lambda art: art.structured_content["status"] == "OFFICIAL_VERIFIED")
-        artifacts.extend(checks)
-        return {"artifacts": artifacts, "budget": budget}
+        return {"artifacts": [*artifacts, *checks]}
 
-    # Customs HS code tariff lookup / duty estimate (T0 public customs tools; Principle 1 safe abstention on unknown HS codes)
-    hs_code = str(slots.get("hs_code", "")).strip()
-    if hs_code:
-        cif_usd = str(slots.get("cif_value_usd", "")).strip()
-        try:
-            if cif_usd:
-                cust_art = gateway.invoke_tool(
-                    server_name="customs",
-                    tool_name="estimate_duties",
-                    arguments={"hs_code": hs_code, "cif_value_usd": cif_usd},
-                    auth_level=auth_level,
-                    subject_ref=subject_ref,
-                    budget=budget,
-                )
-                artifacts.append(cust_art)
-            else:
-                tariff_art = gateway.invoke_tool(
-                    server_name="customs",
-                    tool_name="lookup_tariff",
-                    arguments={"hs_code": hs_code},
-                    auth_level=auth_level,
-                    subject_ref=subject_ref,
-                    budget=budget,
-                )
-                artifacts.append(tariff_art)
-        except SSRAError:
-            return {"artifacts": artifacts, "budget": budget}
-        verif = verify_plan_outcomes(plan, artifacts, failed_steps=failed_steps)
-        return {
-            "artifacts": artifacts,
-            "budget": budget,
-            "outcome_verification": verif.model_dump(mode="json"),
-        }
+    tools = [step.tool for step in planned_steps(state)]
+    if tools and _SEARCH not in tools:
+        calls = {tool: _calculator_arguments(tool, slots) for tool in tools}
+        return {"artifacts": [*artifacts, *call_planned_tools(state, gateway, calls)]}
 
     # Default: search published knowledge corpus using canonical English-Router query when available
     router_env = state.get("english_router_envelope")
@@ -313,19 +198,17 @@ def _run_public_tools(
     as_of_today = juba_today()
 
     def search(text: str) -> ToolArtifact:
-        return gateway.invoke_tool(
-            server_name="knowledge",
-            tool_name="search_knowledge",
-            arguments={
+        return call_planned_tool(
+            state,
+            gateway,
+            _SEARCH,
+            {
                 "query": text,
                 "language": locale.value,
                 "top_k": 5,
                 "as_of": as_of_today.isoformat(),
                 "subject_is_known": bool(guided_query) or state.get("tax_subject_known", False),
             },
-            auth_level=auth_level,
-            subject_ref=subject_ref,
-            budget=budget,
         )
 
     # The Arabic chunks match only on Arabic words, so the English query alone finds another
@@ -406,52 +289,27 @@ def _run_public_tools(
         capabilities = state.get("capabilities")
         max_len = capabilities.max_len if capabilities is not None else 4000
         allow_multi_anchor = (
-            len(decomposed) > 1 and max_len >= 600 and intent_name == IntentName.KNOWLEDGE_QA
+            len(decomposed) > 1
+            and max_len >= ROOM_FOR_SEVERAL
+            and intent_name == IntentName.KNOWLEDGE_QA
         )
         anchor_limit = min(len(decomposed), 3) if allow_multi_anchor else 1
-        seen_anchors: set[str] = set()
-        seen_fact_keys: set[str] = set()
-        hydrated_anchors: list[str] = []
-        skipped_anchors: list[str] = []
-        for res_chk in top_results:
-            anchor = str(res_chk.get("section_anchor", ""))
-            if not anchor or anchor in seen_anchors:
-                continue
-            needed_keys = [
-                fkey
-                for fkey in _ANCHOR_TO_TAX_FACT_KEYS.get(anchor, ())
-                if fkey not in seen_fact_keys
-            ]
-            if (
-                budget is not None
-                and seen_anchors
-                and (budget.tool_calls_used + len(needed_keys) > budget.max_tool_calls)
-            ):
-                if anchor not in skipped_anchors:
-                    skipped_anchors.append(anchor)
-                continue
-            seen_anchors.add(anchor)
-            hydrated_anchors.append(anchor)
-            for fkey in needed_keys:
-                seen_fact_keys.add(fkey)
-                tf_art = gateway.invoke_tool(
-                    server_name="tax-facts",
-                    tool_name="get_tax_fact",
-                    arguments={"key": fkey},
-                    auth_level=auth_level,
-                    subject_ref=subject_ref,
-                    budget=budget,
-                )
-                artifacts.append(tf_art)
-            if len(seen_anchors) >= anchor_limit:
-                break
+        sections = dict.fromkeys(
+            str(chunk["section_anchor"]) for chunk in top_results if chunk.get("section_anchor")
+        )
+        hydrated_anchors = list(sections)[:anchor_limit]
+        fact_keys = dict.fromkeys(
+            key for anchor in hydrated_anchors for key in _ANCHOR_TO_TAX_FACT_KEYS.get(anchor, ())
+        )
+        # A longer result would lose the facts after this length.
+        for keys in batched(fact_keys, MAX_TOOL_LIST_ITEMS):
+            artifacts.append(
+                call_planned_tool(state, gateway, "tax-facts.list_tax_facts", {"keys": list(keys)})
+            )
         retrieval_diagnostics["hydrated_anchors"] = hydrated_anchors
-        if skipped_anchors:
-            retrieval_diagnostics["skipped_anchors"] = skipped_anchors
 
     return {
         "artifacts": artifacts,
-        "budget": budget,
         "safety_flags": sorted(set(safety_flags)),
         "retrieval_diagnostics": retrieval_diagnostics,
         "knowledge_snapshot_version": snapshot_version,

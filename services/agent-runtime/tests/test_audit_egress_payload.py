@@ -114,8 +114,8 @@ def test_tools_are_named_once_in_order_without_results() -> None:
 
 def test_a_compound_question_leaves_only_the_number_of_its_parts() -> None:
     payload = _turn(
-        "What is the VAT registration threshold for zanzibar traders and when is the PAYE "
-        "filing deadline?"
+        "What are the excise tax rates for zanzibar traders and what are the customs valuation "
+        "CIF rules?"
     )
     assert payload["retrieval"]["decomposed_subquery_count"] >= 2
     assert "decomposed_subqueries" not in payload["retrieval"]

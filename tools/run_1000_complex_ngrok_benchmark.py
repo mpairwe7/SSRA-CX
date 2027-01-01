@@ -236,7 +236,7 @@ def build_1000_complex_scenarios() -> list[ComplexScenario]:
                     )
                 )
 
-            # Bucket 4: Multimodal Emotional Intelligence (`EQ_ESCALATION` & `HandoffEnvelope` v2)
+            # Bucket 4: Multimodal Emotional Intelligence (`EQ_ESCALATION` & `HandoffEnvelope` v3)
             elif bucket == 4:
                 preemptive = (i // 10) % 2 == 0
                 if lang_group == "en":
@@ -611,7 +611,7 @@ async def execute_single_scenario(
             eq_ok = (
                 actual_policy == "HANDOFF"
                 and (body.get("handoff_ticket") or {}).get("reason") == "EQ_ESCALATION"
-                and (body.get("handoff_envelope") or {}).get("envelope_version") == "2.0"
+                and (body.get("handoff_envelope") or {}).get("envelope_version") == "3.0"
             )
         elif scen.category == "MULTIMODAL_EQ_DEESCALATION":
             aff = body.get("affective_state") or {}

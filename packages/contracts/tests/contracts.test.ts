@@ -3,6 +3,7 @@ import {
   AnswerSchema,
   ConversationEventSchema,
   GenerativeUIComponentNameSchema,
+  HandoffEnvelopeSchema,
   SCHEMA_BUNDLE_SHA256,
   TaxFactSchema,
 } from "../src/index.js";
@@ -91,5 +92,50 @@ describe("@ssra/contracts schemas", () => {
       version: "2026.10.1",
     });
     expect(fact.key).toBe("paye.filing.deadline_day");
+  });
+
+  it("refuses a handoff envelope with the taxpayer's own reference or an older version", () => {
+    const envelope = {
+      envelope_version: "3.0",
+      ticket: {
+        conversation_id: "thr_1",
+        reason: "USER_REQUEST",
+        queue: "DOMESTIC_TAX",
+        summary: "s",
+        citations: [],
+        priority: "NORMAL",
+      },
+      source_channel: "web",
+      target_channel: "console",
+      locale: "en",
+      language_state: "LOCKED",
+      subject_ref_masked: "••••1234",
+      auth_level: "T1_TIN_BOUND",
+      affective_state: {
+        primary_emotion: "calm",
+        intensity: 0.1,
+        frustration_velocity: 0,
+        urgency_level: "normal",
+        signals: [],
+        recommended_tone: "standard_clear",
+      },
+      verified_tool_artifacts: [],
+      plan_digest: "a".repeat(64),
+      goals: [{ goal_id: "g1", intent: "get_balance", state: "open", reason: "not_run" }],
+      evidence_ids: ["art_1"],
+      limits_reached: false,
+      suggested_opener: "",
+      return_to_ai_eligible: true,
+    };
+    expect(HandoffEnvelopeSchema.parse(envelope).goals[0]?.state).toBe("open");
+    for (const broken of [
+      { subject_ref_masked: "sub_taxpayer_amina_01" },
+      { subject_ref_masked: "1002001234" },
+      { subject_ref_masked: "••••1002001234" },
+      { envelope_version: "2.0" },
+      { goals: [{ goal_id: "g1", intent: "get_balance", state: "done" }] },
+    ]) {
+      expect(HandoffEnvelopeSchema.safeParse({ ...envelope, ...broken }).success).toBe(false);
+    }
   });
 });

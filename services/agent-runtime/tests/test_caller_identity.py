@@ -14,11 +14,12 @@ from typing import Any
 
 import pytest
 from identity_issuer import ISSUER, SyntheticIssuer, write_jwks
-from ssra_core import AuthLevel, McpErrorCode, RiskTier, SSRAError, utc_now
+from ssra_core import AuthLevel, IntentName, McpErrorCode, RiskTier, SSRAError, utc_now
 from ssra_runtime import SSRAConversationRuntime
 from ssra_runtime.caller_identity import CallerIdentityPolicy
 from ssra_runtime.main import create_runtime_app
 from ssra_runtime.nodes.confirm import PendingConfirmation, confirm_or_execute_write_node
+from ssra_runtime.plan import Goal, Plan, PlanRun, ToolStep
 from ssra_security import IdentityRefusedError
 from ssra_testing import AsgiTestClient
 
@@ -260,6 +261,20 @@ def _request_payment_slip(step_up_verified_at: datetime | None) -> SSRAError:
         action_digest=token.action_digest,
         summary_text="Payment slip",
     )
+    plan = Plan(
+        plan_id="pln_pay",
+        policy_version="a" * 64,
+        goals=(Goal(goal_id="g1", intent=IntentName.GUIDED_FILING_AND_PAYMENT, tier=RiskTier.T3),),
+        steps=(
+            ToolStep(
+                step_id="s1",
+                goal_id="g1",
+                tool="payments-info.generate_payment_reference",
+                tier=RiskTier.T3,
+                effect="write",
+            ),
+        ),
+    )
     with pytest.raises(SSRAError) as answer:
         confirm_or_execute_write_node(
             {
@@ -273,6 +288,8 @@ def _request_payment_slip(step_up_verified_at: datetime | None) -> SSRAError:
                 "pending_confirmation": pending,
                 "confirmation_token_in": token.token,
                 "idempotency_key_in": token.idempotency_key,
+                "plan_run": PlanRun(plan),
+                "goal_ids": ("g1",),
             },
             runtime.gateway,
             runtime.audit_ledger,

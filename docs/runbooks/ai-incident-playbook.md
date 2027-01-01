@@ -35,6 +35,7 @@ Each line is one event, in JSON. `resource` names the conversation (`thread://..
 | Question | Action | Fields of `payload` |
 |---|---|---|
 | What did a turn do? | `conversation.turn.egress` | `channel`, `locale`, `intent`, `tier`, `policy_decision`, `tools`, `artifact_ids`, `citation_ids`, `abstained` |
+| What did the person ask for, and what stayed open? | each event of a turn | `plan_trace`: `plan` (goals, steps, refusals), `digest`, `steps` (how each ended, its calls and `artifact_ids`), `verdict` (`status`, `open_goals`, `faults`, `is_cut`), `limits` ([ADR-060](../adr/0060-an-answer-says-what-was-not-done.md)) |
 | Did a guard stop it, and why? | `conversation.turn.egress` | `stopped_by`, `safety_flags` |
 | Which versions answered? | `conversation.turn.egress` | `knowledge_snapshot`, `prompt_version`, `generation`, `retrieval`, `trace_id` |
 | Was a turn answered in safe mode or from the cache? | `conversation.turn.safe_mode_egress`, `conversation.turn.cache_hit_egress` | `reason` (safe mode), `citation_ids` (cache) |

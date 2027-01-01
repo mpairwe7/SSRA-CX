@@ -56,4 +56,6 @@
 | **`appointments`** | `cancel_appointment` | `T2` | `false` | `true` | `services/api` (`appointments`) | Phase 2 |
 | **`notifications`** | `send_template_message` | `T2` | `false` | `true` | `services/channel-gateway` (Staff/Sys) | Phase 3/4 |
 
+`list_tax_facts` takes `keys` or `prefix`, not both. With `keys` (1 to 25 different keys) it returns exactly these facts in the order asked, each with its `record_id`, date and legal source. If one key has no approved fact, the whole call fails with `NOT_FOUND` and names it. An answer reads the facts of all its sections this way, in one call for each 25 facts.
+
 *\* Marked tools remain disabled behind feature flags until SSRA confirms upstream API availability and authorisation (`OQ-001`, `OQ-006`).*

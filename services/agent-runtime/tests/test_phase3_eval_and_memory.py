@@ -326,11 +326,10 @@ def test_phase3_runtime_retrieval_and_acronym_regressions() -> None:
         )
     )
     assert t_compound.answer.abstained is False
-    assert t_compound.answer.ui_component is not None
-    assert t_compound.answer.ui_component.props.get("partial_coverage") is True
-    assert "deferred due to per-turn verification limits" in " ".join(
-        s.text for s in t_compound.answer.segments
-    )
+    assert {c.section_anchor for c in t_compound.citations} == {
+        "Chapter-XV-Excise-Tax-Schedule",
+        "Part-V-Sec-12-Customs-Valuation-FX",
+    }
 
     assert collapse_spaced_tax_acronyms("miss penny at in") == "miss penny at in"
     assert (

@@ -16,10 +16,10 @@ from ssra_core import (
     HandoffTicket,
     Intent,
     LocaleCode,
-    Plan,
     RiskTier,
 )
 
+from ssra_runtime.plan import PlanRun, Request, Verdict
 from ssra_runtime.schemas import PendingConfirmation, ToolArtifact, TurnBudget
 
 
@@ -37,6 +37,7 @@ class ConversationGraphState(TypedDict, total=False):
     raw_user_text: str
     redacted_user_text: str
     confirmation_token_in: str | None
+    repeats_the_request: bool  # The confirmed action comes from this same message.
     idempotency_key_in: str | None
     deterministic_handled: bool
     affective_state: AffectiveSnapshot | None
@@ -48,7 +49,14 @@ class ConversationGraphState(TypedDict, total=False):
     intent: Intent | None
     slots: dict[str, Any]
     tier: RiskTier
-    plan: Plan | None
+    plan_run: PlanRun
+    requests: dict[str, Request]  # By goal: what the person asked for.
+    parts: list[ConversationGraphState]  # What each pass of the turn gets in place of the whole.
+    goal_ids: tuple[str, ...]  # The goals that this pass serves.
+    asking_part: ConversationGraphState | None  # It asked the person for an amount.
+    guide_part: ConversationGraphState | None  # It showed a step of a guide, which can go on.
+    verdict: Verdict
+    plan_trace: dict[str, Any] | None
     workflow_stack: list[dict[str, Any]]
     policy_decision: str  # ALLOW | DENY | STEP_UP | HANDOFF
     selected_subgraph: str

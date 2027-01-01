@@ -2,8 +2,9 @@
 
 Verifies after specialist subgraph & MCP tool execution that:
 1. Every executed `ToolArtifact` carries deterministic provenance (`record_id`, `as_of`, or `snapshot_version`).
-2. Multi-step plan post-conditions hold and any domain blockers (e.g., overdue balance blocking TCC issuance,
-   overdue filing status, or secondary step failures) are explicitly surfaced for grounded composition.
+2. No tool returned figures that contradict each other.
+It also names domain blockers (e.g., an overdue balance that blocks TCC issuance) for the answer.
+Whether every request of the person was served is the verdict of the plan (`plan.py`).
 """
 
 from __future__ import annotations
@@ -11,8 +12,8 @@ from __future__ import annotations
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 
 from pydantic import BaseModel, ConfigDict, Field
-from ssra_core import Plan
 
+from ssra_runtime.plan import Plan
 from ssra_runtime.schemas import ToolArtifact
 
 
@@ -21,11 +22,10 @@ class OutcomeVerificationResult(BaseModel):
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
-    verified: bool
-    planned_step_count: int
-    completed_artifact_count: int
-    provenance_complete: bool
+    faults: list[str] = Field(default_factory=list)
+    """What makes an artifact unfit for an answer."""
     blocker_codes: list[str] = Field(default_factory=list)
+    """The faults, and what the taxpayer has to settle first."""
     remediation_notes: list[str] = Field(default_factory=list)
 
 
@@ -137,30 +137,15 @@ def _detect_quiet_tool_fault(art: ToolArtifact) -> str | None:
 
 
 def verify_plan_outcomes(
-    plan: Plan | None,
-    artifacts: list[ToolArtifact],
-    *,
-    failed_steps: list[str] | None = None,
+    plan: Plan | None, artifacts: list[ToolArtifact]
 ) -> OutcomeVerificationResult:
     """Verify tool artifact provenance and cross-step statutory post-conditions."""
-    planned_count = len(plan.steps) if plan is not None else 1
-    blockers: list[str] = [f"STEP_FAILED:{s}" for s in (failed_steps or [])]
-    if not artifacts:
-        return OutcomeVerificationResult(
-            verified=(len(blockers) == 0),
-            planned_step_count=planned_count,
-            completed_artifact_count=0,
-            provenance_complete=True,
-            blocker_codes=blockers,
-            remediation_notes=[],
-        )
-
-    provenance_ok = True
-    quiet_fault_ok = True
+    faults: list[str] = []
+    blockers: list[str] = []
     notes: list[str] = []
-
-    has_tcc_step = any(a.tool == "get_tcc_status" for a in artifacts) or (
-        plan is not None and "tcc.get_tcc_status" in plan.steps
+    planned = {step.tool for step in plan.steps if step.kind == "tool"} if plan else set[str]()
+    has_tcc_step = "tcc.get_tcc_status" in planned or any(
+        a.tool == "get_tcc_status" for a in artifacts
     )
 
     for art in artifacts:
@@ -173,13 +158,11 @@ def verify_plan_outcomes(
             or art.provenance.get("source_id")
         )
         if not has_prov:
-            provenance_ok = False
-            blockers.append(f"MISSING_PROVENANCE:{art.server}.{art.tool}")
+            faults.append(f"MISSING_PROVENANCE:{art.server}.{art.tool}")
 
         quiet_fault = _detect_quiet_tool_fault(art)
         if quiet_fault is not None:
-            quiet_fault_ok = False
-            blockers.append(f"QUIET_FAULT_DETECTED:{art.server}.{art.tool}:{quiet_fault}")
+            faults.append(f"QUIET_FAULT_DETECTED:{art.server}.{art.tool}:{quiet_fault}")
             notes.append(
                 f"Tool '{art.server}.{art.tool}' returned an inconsistent figure ({quiet_fault}); "
                 "verify directly on https://etax.nra.gov.ss/."
@@ -215,10 +198,7 @@ def verify_plan_outcomes(
                 )
 
     return OutcomeVerificationResult(
-        verified=provenance_ok and quiet_fault_ok and not failed_steps,
-        planned_step_count=planned_count,
-        completed_artifact_count=len(artifacts),
-        provenance_complete=provenance_ok,
-        blocker_codes=list(dict.fromkeys(blockers)),
+        faults=list(dict.fromkeys(faults)),
+        blocker_codes=list(dict.fromkeys([*faults, *blockers])),
         remediation_notes=list(dict.fromkeys(notes)),
     )

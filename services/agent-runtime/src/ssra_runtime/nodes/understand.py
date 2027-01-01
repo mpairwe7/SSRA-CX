@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from dataclasses import replace
 from datetime import date, datetime, time, timedelta
 from pathlib import Path
 from typing import Any
@@ -10,6 +11,7 @@ from typing import Any
 import yaml
 from ssra_core import (
     JUBA_TZ,
+    ChannelCapabilities,
     Intent,
     IntentName,
     LocaleCode,
@@ -39,13 +41,27 @@ from ssra_runtime.nodes.channel_candidates import (
     asks_about_a_web_address,
     find_channel_candidates,
 )
+from ssra_runtime.nodes.goals import (
+    FoundGoal,
+    FoundGoals,
+    asks_for_more,
+    asks_only_for_a_person,
+    find_goals,
+)
 from ssra_runtime.nodes.language_state import (
     LanguageStateLiteral,
     build_english_router_envelope,
 )
 from ssra_runtime.nodes.officer_requests import asks_for_officer_decision, asks_what_it_means
-from ssra_runtime.nodes.planner import build_execution_plan
+from ssra_runtime.nodes.planner import (
+    ROOM_FOR_SEVERAL,
+    PartDraft,
+    TurnPlan,
+    build_execution_plan,
+    build_turn_plan,
+)
 from ssra_runtime.nodes.scam_reports import reports_a_suspicious_contact
+from ssra_runtime.plan import PlanRun, Request
 from ssra_runtime.safety_replies import UNVERIFIED_CONTACT
 from ssra_runtime.state import ConversationGraphState
 
@@ -625,6 +641,19 @@ def classify_intent_deterministic(
     asks_about_an_address = asks_about_a_web_address(own_words) and not asks_for_officer_decision(
         own_words
     )
+    # Checked before the rule below, because "speak to an official on the phone" has its words.
+    if (
+        not is_explicit_channel_verify
+        and not asks_about_an_address
+        and not asks_for_officer_decision(own_words)
+        and asks_only_for_a_person(own_words, locale=locale)
+    ):
+        return Intent(
+            intent=IntentName.HUMAN_HANDOFF,
+            slots={},
+            language=locale,
+            confidence=0.97,
+        )
     if (
         is_explicit_channel_verify
         or asks_about_an_address
@@ -1318,8 +1347,79 @@ def _resolve_multiturn_followup(
     return intent_obj, updated_stack
 
 
+def _part(
+    found: FoundGoal, state: ConversationGraphState, language_state: LanguageStateLiteral
+) -> tuple[ConversationGraphState, PartDraft]:
+    """Return what the pass for this goal gets in place of the whole message, and what it answers."""
+    intent, words = found.intent, found.text
+    envelope = build_english_router_envelope(
+        collapse_spaced_tax_acronyms(words),
+        source_locale=state.get("locale", LocaleCode.EN),
+        language_state=language_state,
+    )
+    channel_candidates: list[str] = []
+    if intent.intent == IntentName.VERIFY_OFFICIAL_CHANNEL:
+        # Every candidate is looked up, and one unofficial candidate is enough for the warning. So the
+        # contact that the router calls unverified must be among them.
+        routed = str(intent.slots["candidate_channel"])
+        identifiers = find_channel_candidates(words).identifiers
+        channel_candidates = [routed, *(item for item in identifiers if item != routed)]
+    # Risk tier NEVER comes from the model; it comes deterministically from risk-tiers.yaml
+    tier = _INTENT_TIERS.get(intent.intent.value, RiskTier.T0)
+    part: ConversationGraphState = {
+        "channel_candidates": channel_candidates,
+        "english_router_envelope": envelope.model_copy(
+            update={"extracted_slots": dict(intent.slots)}
+        ),
+        "intent": intent,
+        "redacted_user_text": words,
+        "slots": {**state.get("slots", {}), **intent.slots},
+        "tier": tier,
+    }
+    return part, build_execution_plan(
+        intent=intent, canonical_query=envelope.canonical_en_query, tier=tier
+    )
+
+
+def _continued(
+    found: FoundGoal, state: ConversationGraphState, language_state: LanguageStateLiteral
+) -> FoundGoal:
+    """Return the goal with what the turn before says about it, when its words alone say nothing."""
+    if found.intent.intent != IntentName.KNOWLEDGE_QA:
+        return found
+    envelope = build_english_router_envelope(
+        collapse_spaced_tax_acronyms(found.text),
+        source_locale=state.get("locale", LocaleCode.EN),
+        language_state=language_state,
+    )
+    resolved, _ = _resolve_multiturn_followup(
+        intent_obj=found.intent,
+        routing_text=envelope.canonical_en_query,
+        own_words=found.text,
+        prior_intent=state.get("prior_intent"),
+        prior_slots=state.get("prior_slots") or {},
+        workflow_stack=[],
+    )
+    return FoundGoal(validate_inter_model_handoff(resolved), found.text)
+
+
+def _with_plan(
+    understood: ConversationGraphState, parts: list[ConversationGraphState], planned: TurnPlan
+) -> dict[str, Any]:
+    return {
+        **understood,
+        "parts": [
+            {**part, "goal_ids": goal_ids}
+            for part, goal_ids in zip(parts, planned.goals_of_parts, strict=True)
+            if goal_ids
+        ],
+        "plan_run": PlanRun(planned.plan),
+        "requests": planned.requests,
+    }
+
+
 def understand_node(state: ConversationGraphState) -> dict[str, Any]:
-    """Execute Stage 4 & 5: English-Router normalization, intent classification, tier lookup, and bounded goal planning."""
+    """Find everything that the message asks for, and make the plan of the turn."""
     # Microsoft agent-framework#8132: Preserve or promote restored intent/tier on AG-UI confirmation resume turns
     existing_pending = state.get("pending_confirmation")
     existing_intent = state.get("intent")
@@ -1339,11 +1439,22 @@ def understand_node(state: ConversationGraphState) -> dict[str, Any]:
             update={"intent": resumed_intent_name, "slots": merged_resumed_slots}
         )
         tier = _INTENT_TIERS.get(resumed_intent.intent.value, state.get("tier", RiskTier.T2))
-        return {
+        resumed: ConversationGraphState = {
             "intent": resumed_intent,
             "slots": dict(resumed_intent.slots),
             "tier": tier,
         }
+        action = Request(
+            resumed_intent.intent, f"{existing_pending.server}.{existing_pending.tool}"
+        )
+        # Only the action on the card runs. If the message is the one that the card came from, the turn
+        # before has answered the rest of it.
+        said = state.get("redacted_user_text") or state.get("raw_user_text", "")
+        asks_more = not state.get("repeats_the_request", False) and asks_for_more(
+            said, resumed_intent, locale=state.get("locale", LocaleCode.EN)
+        )
+        planned = build_turn_plan([PartDraft(resumed_intent, tier, (action,))], is_cut=asks_more)
+        return _with_plan(resumed, [resumed], planned)
 
     text = state.get("redacted_user_text") or state.get("raw_user_text", "")
     locale = state.get("locale", LocaleCode.EN)
@@ -1382,38 +1493,35 @@ def understand_node(state: ConversationGraphState) -> dict[str, Any]:
         workflow_stack=list(state.get("workflow_stack") or []),
     )
     intent_obj = validate_inter_model_handoff(resolved_intent)
-    merged_slots: dict[str, Any] = {**state.get("slots", {}), **intent_obj.slots}
-    router_env = router_env.model_copy(update={"extracted_slots": dict(intent_obj.slots)})
-
-    # Risk tier NEVER comes from the model; it comes deterministically from risk-tiers.yaml
-    tier = _INTENT_TIERS.get(intent_obj.intent.value, RiskTier.T0)
-
-    planner_enabled = evaluate_flag(
+    plans_everything = evaluate_flag(
         "FF_AUTONOMOUS_GOAL_PLANNER",
         subject_ref=subject_id,
         channel=channel_str,
         locale=locale.value,
     )
-    plan = build_execution_plan(
-        intent=intent_obj,
-        canonical_query=router_env.canonical_en_query,
-        tier=tier,
-        planner_enabled=planner_enabled,
+    found = (
+        find_goals(text, intent_obj, locale=locale)
+        if plans_everything
+        else FoundGoals((FoundGoal(intent_obj, text),))
     )
-
-    channel_candidates: list[str] = []
-    if intent_obj.intent == IntentName.VERIFY_OFFICIAL_CHANNEL:
-        # Every candidate is looked up, and one unofficial candidate is enough for the warning. So the
-        # contact that the router calls unverified must be among them.
-        routed = str(intent_obj.slots["candidate_channel"])
-        found = find_channel_candidates(text).identifiers
-        channel_candidates = [routed, *(item for item in found if item != routed)]
-    return {
-        "channel_candidates": channel_candidates,
-        "english_router_envelope": router_env,
-        "intent": intent_obj,
-        "slots": merged_slots,
+    goals = list(found.goals)
+    if len(goals) > 1 and state.get("prior_intent"):
+        # "What about 600,000? Connect me to an officer." goes on with the turn before, and only the
+        # first request shows it.
+        goals = [_continued(goal, state, lang_state) for goal in goals]
+    read = [_part(goal, state, lang_state) for goal in goals]
+    parts = [part for part, _ in read]
+    drafts = [draft for _, draft in read]
+    if not plans_everything:
+        drafts = [replace(drafts[0], steps=drafts[0].steps[:1])]
+    understood: ConversationGraphState = {
+        **parts[0],
+        "english_router_envelope": router_env.model_copy(
+            update={"extracted_slots": dict(goals[0].intent.slots)}
+        ),
+        "redacted_user_text": text,
         "workflow_stack": updated_wf_stack,
-        "tier": tier,
-        "plan": plan,
     }
+    has_little_room = state.get("capabilities", ChannelCapabilities()).max_len < ROOM_FOR_SEVERAL
+    planned = build_turn_plan(drafts, holds_one_answer=has_little_room, is_cut=found.is_cut)
+    return _with_plan(understood, parts, planned)

@@ -1,5 +1,14 @@
 # Changelog
 
+## 2027-01-02
+
+- A message can ask for several things, and each one gets its part of the answer (ADR-060). What was not done is named with the reason. Before, the answer was silent about it.
+- "Connect me to an officer", "call me back" and similar sentences are understood in English, Arabic and Juba Arabic. The assistant still cannot pass a request on, and says how to contact SSRA.
+- `outcome_verified` in the answer of `POST /v1/turns` can be `null`: when there was nothing to verify, when a card waits for the person, or when an officer has to decide. It is `true` only if everything that was asked is done. `verdict` is new and lists what stayed open.
+- The envelope for an officer has version 3.0, with the goals, their state and the evidence. `subject_ref_masked` refuses a value that is not masked. `Plan` left `ssra_core`, and the runtime has its own.
+- The audit events of a turn have `plan_trace`. The goal outcome `partly_resolved` is new in spans. Token numbers that nobody counted are left out, where there was an estimate before.
+- `tax-facts.list_tax_facts` takes `keys`, up to 25 in one call. Update the tool gateway before the runtime or together with it.
+
 ## 2027-01-01
 
 - SSRA Assist can read PDF files and photos on our own computers and show what it read, with a doubt at each number that may be wrong (ADR-058). It is off, except in the public R&D demo (next line). The [runbook](docs/runbooks/document-reading.md) shows how to switch it on, and production also needs SSRA's approval and a ClamAV server.

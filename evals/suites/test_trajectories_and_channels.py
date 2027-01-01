@@ -440,7 +440,7 @@ def test_toolathlon_compound_multi_tool_and_quiet_fault_loop_guards() -> None:
         None,
         [corrupted_paye, corrupted_wht, corrupted_duty, corrupted_bal, corrupted_tariff],
     )
-    assert verif.verified is False
+    assert len(verif.faults) == 5
     assert (
         "QUIET_FAULT_DETECTED:customs.lookup_tariff:CUSTOMS_TARIFF_INVARIANT_VIOLATION"
         in verif.blocker_codes

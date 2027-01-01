@@ -981,11 +981,9 @@ def test_ssra_agentic_cx_eq_language_state_goal_planner_and_4tier_memory() -> No
     assert should_trigger_eq_escalation(adv_snap) is False
 
     # Exercise frustration, anxious, and confused EQ branches + preambles across en, ar, pga
-    from ssra_core import Intent
     from ssra_runtime import (
         ToolArtifact,
         build_empathetic_preamble,
-        build_execution_plan,
         verify_plan_outcomes,
     )
 
@@ -1067,22 +1065,7 @@ def test_ssra_agentic_cx_eq_language_state_goal_planner_and_4tier_memory() -> No
     assert "register tin" in router_env.canonical_en_query
     assert "TIN 1002003004" in router_env.preserved_statutory_tokens
 
-    # Exercise planner disabled mode & verifier edge cases (invalid decimal, missing provenance, overdue filing)
-    disabled_plan = build_execution_plan(
-        intent=Intent(intent=IntentName.OUT_OF_SCOPE, language=LocaleCode.EN),
-        canonical_query="out of scope",
-        tier=RiskTier.T0,
-        planner_enabled=False,
-    )
-    assert disabled_plan.steps == ["single.out_of_scope"]
-    routed_plan = build_execution_plan(
-        intent=Intent(intent=IntentName.OUT_OF_SCOPE, language=LocaleCode.EN),
-        canonical_query="out of scope",
-        tier=RiskTier.T0,
-        planner_enabled=True,
-    )
-    assert routed_plan.steps == ["route.out_of_scope"]
-
+    # Exercise verifier edge cases (invalid decimal, missing provenance, overdue filing)
     bad_art = ToolArtifact(
         id="art_bad",
         server="ledger",
@@ -1102,25 +1085,14 @@ def test_ssra_agentic_cx_eq_language_state_goal_planner_and_4tier_memory() -> No
         data_classification="CONFIDENTIAL",
     )
     verif_empty = verify_plan_outcomes(None, [])
-    assert verif_empty.verified is True
-    verif_edge = verify_plan_outcomes(routed_plan, [bad_art, overdue_filing_art])
-    assert verif_edge.verified is False
+    assert verif_empty.faults == []
+    verif_edge = verify_plan_outcomes(None, [bad_art, overdue_filing_art])
+    assert "MISSING_PROVENANCE:ledger.get_balance" in verif_edge.faults
+    assert "FILING_STATUS_NOT_CURRENT" not in verif_edge.faults
     assert "FILING_STATUS_NOT_CURRENT" in verif_edge.blocker_codes
 
     # 3. Compound Multi-Step Autonomous Goal Execution (`get_balance` + `get_tcc_status`) + Outcome Verifier
-    from ssra_runtime.graphs.self_service import execute_self_service_subgraph
-
     rt = SSRAConversationRuntime()
-    no_plan_res = execute_self_service_subgraph(
-        {
-            "intent": Intent(intent=IntentName.GET_BALANCE, language=LocaleCode.EN),
-            "auth_level": AuthLevel.T1_TIN_BOUND,
-            "subject_ref": "sub_taxpayer_amina_01",
-            "plan": None,
-        },
-        rt.gateway,
-    )
-    assert len(no_plan_res["artifacts"]) == 1
     compound_ev = make_conversation_event(
         "Please check my tax balance and check my TCC status",
         locale=LocaleCode.EN,
@@ -1132,41 +1104,38 @@ def test_ssra_agentic_cx_eq_language_state_goal_planner_and_4tier_memory() -> No
         subject_ref="sub_taxpayer_amina_01",
     )
     assert compound_resp.plan is not None
-    assert "ledger.get_balance" in compound_resp.plan.steps
-    assert "tcc.get_tcc_status" in compound_resp.plan.steps
+    assert [s.tool for s in compound_resp.plan.steps if s.kind == "tool"] == [
+        "ledger.get_balance",
+        "tcc.get_tcc_status",
+    ]
     assert len(compound_resp.artifacts) >= 2
     assert compound_resp.outcome_verified is True
     assert "TCC status:" in compound_resp.answer.segments[0].text
 
-    # 4. HandoffEnvelope v2 on T4 escalation (en, ar, pga)
+    # 4. HandoffEnvelope v3 on T4 escalation (en, ar, pga)
     for h_loc in (LocaleCode.EN, LocaleCode.AR, LocaleCode.PGA):
         t4_ev = make_conversation_event(
             "My goods are detained and I need a penalty waiver immediately",
             locale=h_loc,
-            thread_id=f"thr_t4_env_v2_{h_loc.value}",
+            thread_id=f"thr_t4_env_v3_{h_loc.value}",
         )
         t4_resp = rt.run_turn(t4_ev)
         assert t4_resp.handoff_envelope is not None
-        assert t4_resp.handoff_envelope.envelope_version == "2.0"
+        assert t4_resp.handoff_envelope.envelope_version == "3.0"
         assert t4_resp.handoff_envelope.return_to_ai_eligible is False
 
-    # Test secondary step failure resilience in execute_self_service_subgraph
+    # A record that cannot be read leaves the other one in the answer
     switches = rt.gateway.stop_switches
     switches.stop(StopKind.TOOL, "tcc.get_tcc_status", reason="test", by="test")
     try:
-        partial_res = execute_self_service_subgraph(
-            {
-                "intent": Intent(intent=IntentName.GET_BALANCE, language=LocaleCode.EN),
-                "auth_level": AuthLevel.T1_TIN_BOUND,
-                "subject_ref": "sub_taxpayer_amina_01",
-                "plan": compound_resp.plan,
-            },
-            rt.gateway,
+        partial_res = rt.run_turn(
+            compound_ev,
+            auth_level=AuthLevel.T1_TIN_BOUND,
+            subject_ref="sub_taxpayer_amina_01",
         )
-        assert len(partial_res["artifacts"]) == 1
-        assert (
-            "STEP_FAILED:tcc.get_tcc_status" in partial_res["outcome_verification"]["blocker_codes"]
-        )
+        assert [artifact.tool for artifact in partial_res.artifacts] == ["get_balance"]
+        assert partial_res.outcome_verified is False
+        assert "I could not check your TCC status now." in partial_res.answer.segments[-1].text
     finally:
         switches.resume(StopKind.TOOL, "tcc.get_tcc_status")
 
@@ -1782,7 +1751,9 @@ def test_october_2026_south_sudan_business_flows_wht_customs_verify_and_guided_i
     assert cust_tariff_turn.answer.abstained is False
     assert cust_tariff_turn.artifacts[0].tool == "lookup_tariff"
     assert cust_tariff_turn.plan is not None
-    assert cust_tariff_turn.plan.steps == ["customs.lookup_tariff"]
+    assert [s.tool for s in cust_tariff_turn.plan.steps if s.kind == "tool"] == [
+        "customs.lookup_tariff"
+    ]
     assert cust_tariff_turn.artifacts[0].structured_content["duty_rate_percent"] == "35"
     assert cust_tariff_turn.artifacts[0].structured_content["excise_rate_percent"] == "50"
 
@@ -1809,7 +1780,9 @@ def test_october_2026_south_sudan_business_flows_wht_customs_verify_and_guided_i
     assert auth_dec_turn.policy_decision == "ALLOW"
     assert auth_dec_turn.answer.abstained is False
     assert auth_dec_turn.plan is not None
-    assert auth_dec_turn.plan.steps == ["customs.get_declaration_status"]
+    assert [s.tool for s in auth_dec_turn.plan.steps if s.kind == "tool"] == [
+        "customs.get_declaration_status"
+    ]
     assert auth_dec_turn.artifacts[0].tool == "get_declaration_status"
     assert "SSD-NIM-2026-••89" in auth_dec_turn.answer.segments[0].text
     assert "3250000" in auth_dec_turn.answer.segments[0].text
@@ -1822,8 +1795,9 @@ def test_october_2026_south_sudan_business_flows_wht_customs_verify_and_guided_i
         subject_ref="sub_taxpayer_deng_02",
     )
     assert compound_dec_tcc.plan is not None
-    assert "customs.get_declaration_status" in compound_dec_tcc.plan.steps
-    assert "tcc.get_tcc_status" in compound_dec_tcc.plan.steps
+    assert {"customs.get_declaration_status", "tcc.get_tcc_status"} <= {
+        s.tool for s in compound_dec_tcc.plan.steps if s.kind == "tool"
+    }
     assert "SSD-NIM-2026-••89" in compound_dec_tcc.answer.segments[0].text
     assert "3250000 SSP" in compound_dec_tcc.answer.segments[0].text
     assert "TCC status:" in compound_dec_tcc.answer.segments[0].text
@@ -2776,23 +2750,29 @@ def test_phase1_eval_faithfulness_guardrails_slots_and_voice_lock() -> None:
     )
     assert compute_turn_faithfulness(ungrounded_resp) == (0.0, 0.0, "ungrounded")
 
-    partial_resp = bad_resp.model_copy(
+    faulty_resp = bad_resp.model_copy(
         update={
             "safety_flags": [],
+            "verdict": {"status": "nothing", "open_goals": [], "faults": ["QUIET_FAULT_DETECTED"]},
             "citations": [tin_cit],
             "answer": Answer(
-                segments=[AnswerSegment(text="Partial", citation_ids=["chk_tin_1"])],
+                segments=[AnswerSegment(text="Faulty", citation_ids=["chk_tin_1"])],
                 citations=[tin_cit],
                 numbers=[],
                 abstained=False,
             ),
         }
     )
-    assert compute_turn_faithfulness(partial_resp) == (0.5, 0.5, "partially_grounded")
+    assert compute_turn_faithfulness(faulty_resp) == (0.5, 0.5, "partially_grounded")
+    # An answer to only one of two requests is still grounded.
+    partial_resp = faulty_resp.model_copy(
+        update={"verdict": {"status": "partial", "open_goals": [], "faults": []}}
+    )
+    assert compute_turn_faithfulness(partial_resp) == (1.0, 1.0, "grounded")
 
     with patch.dict("os.environ", {"SSRA_RUNTIME_MODE": "reference"}):
         app_client = AsgiTestClient(create_runtime_app(runtime=rt))
-        for stub_resp in (bad_resp, ungrounded_resp, partial_resp, recovered_resp):
+        for stub_resp in (bad_resp, ungrounded_resp, faulty_resp, recovered_resp):
             with patch.object(rt, "run_turn", return_value=stub_resp):
                 r_stub = app_client.post(
                     "/v1/turns",

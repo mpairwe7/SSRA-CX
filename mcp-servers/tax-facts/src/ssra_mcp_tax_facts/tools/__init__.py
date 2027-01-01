@@ -6,7 +6,7 @@ from datetime import date
 from typing import Any
 
 from ssra_adapters import B2BEInvoiceValidationRequest, MockTaxAdmin30Adapter
-from ssra_core import RiskTier, juba_today
+from ssra_core import RiskTier, TaxFactContract, juba_today
 from ssra_mcp import (
     JSON_SCHEMA_2020_12,
     RegisteredTool,
@@ -16,6 +16,15 @@ from ssra_mcp import (
 )
 from ssra_rules import TaxFactsRegistry
 
+_FACT_KEY_SCHEMA = {"type": "string", "minLength": 2}
+
+
+def _provenance_of(fact: TaxFactContract) -> dict[str, str]:
+    return {
+        "record_id": f"tax_fact:{fact.key}:{fact.version}",
+        "as_of": fact.effective_from.isoformat(),
+    }
+
 
 def build_tax_facts_tools(registry: TaxFactsRegistry) -> list[RegisteredTool]:
     ta30_adapter = MockTaxAdmin30Adapter()
@@ -24,22 +33,20 @@ def build_tax_facts_tools(registry: TaxFactsRegistry) -> list[RegisteredTool]:
         as_of_str = args.get("as_of")
         as_of_date = date.fromisoformat(str(as_of_str)) if as_of_str else juba_today()
         fact = registry.get_fact(str(args["key"]), as_of=as_of_date)
-        return {
-            "fact": fact.model_dump(mode="json"),
-            "record_id": f"tax_fact:{fact.key}:{fact.version}",
-            "as_of": fact.effective_from.isoformat(),
-        }
+        return {"fact": fact.model_dump(mode="json"), **_provenance_of(fact)}
 
     def _list_tax_facts(args: dict[str, Any], _ctx: ToolContext) -> dict[str, Any]:
+        keys = args.get("keys")
         prefix = args.get("prefix")
         today = juba_today()
-        facts = registry.list_facts(
-            prefix=str(prefix) if prefix else None,
-            as_of=today,
-        )
+        if keys:
+            # A key without an approved fact fails the whole call, so that no caller can miss it.
+            facts = [registry.get_fact(str(key), as_of=today) for key in keys]
+        else:
+            facts = registry.list_facts(prefix=str(prefix) if prefix else None, as_of=today)
         return {
             "snapshot_version": registry.snapshot_version,
-            "facts": [f.model_dump(mode="json") for f in facts],
+            "facts": [{**f.model_dump(mode="json"), **_provenance_of(f)} for f in facts],
             "record_id": f"tax_facts:{registry.snapshot_version}",
             "as_of": today.isoformat(),
         }
@@ -110,7 +117,7 @@ def build_tax_facts_tools(registry: TaxFactsRegistry) -> list[RegisteredTool]:
                 "additionalProperties": False,
                 "required": ["key"],
                 "properties": {
-                    "key": {"type": "string", "minLength": 2},
+                    "key": _FACT_KEY_SCHEMA,
                     "as_of": {"type": "string", "format": "date"},
                 },
             },
@@ -131,7 +138,7 @@ def build_tax_facts_tools(registry: TaxFactsRegistry) -> list[RegisteredTool]:
         ),
         RegisteredTool(
             name="list_tax_facts",
-            description="List active SSRA TaxFact records filtered by optional key prefix.",
+            description="List active SSRA TaxFact records, each with its statutory citation: the facts with the given keys in that order, or all facts with an optional key prefix.",
             tier=RiskTier.T0,
             annotations=ToolAnnotations(readOnlyHint=True, idempotentHint=True),
             input_schema={
@@ -139,8 +146,16 @@ def build_tax_facts_tools(registry: TaxFactsRegistry) -> list[RegisteredTool]:
                 "type": "object",
                 "additionalProperties": False,
                 "properties": {
+                    "keys": {
+                        "type": "array",
+                        "items": _FACT_KEY_SCHEMA,
+                        "minItems": 1,
+                        "maxItems": 25,
+                        "uniqueItems": True,
+                    },
                     "prefix": {"type": "string"},
                 },
+                "not": {"required": ["keys", "prefix"]},
             },
             output_schema={
                 "$schema": JSON_SCHEMA_2020_12,
