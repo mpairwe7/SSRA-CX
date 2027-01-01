@@ -31,6 +31,18 @@ def _load_tool() -> ModuleType:
 
 
 tool = _load_tool()
+READERS = tool.readers
+
+
+@pytest.fixture(autouse=True)
+def the_key_of_the_entrance_is_mine(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Only root can give a file to user 101, so this test stands in for that user."""
+    me = tool.os.getuid()
+    monkeypatch.setattr(
+        tool,
+        "readers",
+        lambda: [(s, f, me if s == "SSRA_EDGE_TLS_DIR" else u, g) for s, f, u, g in READERS()],
+    )
 
 
 def _finished_production_file(tmp_path: Path, **changes: str) -> Path:
@@ -42,6 +54,11 @@ def _finished_production_file(tmp_path: Path, **changes: str) -> Path:
     certificates = tmp_path / "pki"
     for name in tool.certificate_folders():
         (certificates / name).mkdir(parents=True)
+    entrance = tmp_path / "entrance"
+    entrance.mkdir()
+    for name, mode in (("tls.crt", 0o444), ("tls.key", 0o400)):
+        (entrance / name).write_text(MARKER, encoding="utf-8")
+        (entrance / name).chmod(mode)
     values = tool.read_env_file(ROOT / ".env.production.example")
     values = {
         name: value.replace(tool.SECRETS_FOLDER, str(folder)) for name, value in values.items()
@@ -51,6 +68,7 @@ def _finished_production_file(tmp_path: Path, **changes: str) -> Path:
         "SSRA_VALKEY_ACL_FILE": str(folder / "valkey_acl"),
         "SSRA_VALKEY_OPERATOR_PASSWORD_FILE": str(folder / "valkey_operator_password"),
         "SSRA_PKI_DIR": str(certificates),
+        "SSRA_EDGE_TLS_DIR": str(entrance),
         "KC_BOOTSTRAP_ADMIN_USERNAME": "first-admin",
         **changes,
     }
@@ -119,6 +137,12 @@ def test_the_finished_production_file_is_right_but_production_stays_closed(
         ("KC_BOOTSTRAP_ADMIN_PASSWORD", MARKER, "do not pass it on"),
         ("SSRA_POSTGRES_PASSWORD_FILE", "/", "no such file"),
         ("SSRA_PKI_DIR", f"/{MARKER}", "has no folder postgres"),
+        ("SSRA_EDGE_TLS_DIR", f"/{MARKER}", "has no file tls.crt"),
+        ("SSRA_EDGE_TLS_DIR", f"/{MARKER}", "has no file tls.key"),
+        ("SSRA_EDGE_PORT", "8443", "is also the port for TLS"),
+        ("SSRA_EDGE_TRUSTED_PROXIES_FILE", f"/{MARKER}", "no such file"),
+        ("SSRA_LLM_UPSTREAM_URL", f"https://{MARKER}.example/v1", "the gateway has no way out"),
+        ("SSRA_DECISION_UPSTREAM_URL", f"http://{MARKER}:1/v1", "the gateway has no way out"),
         ("SSRA_CONFIRM_HMAC_SECRET", MARKER, "give SSRA_CONFIRM_HMAC_SECRET_FILE instead"),
         ("SSRA_METRICS_TOKEN_FILE", f"/{MARKER}", "no such file"),
         ("STORE_RAW_PROMPTS", "true", "must stay off"),
@@ -337,7 +361,9 @@ def test_a_prepared_folder_keeps_the_group_for_later_secrets(tmp_path: Path) -> 
 
 
 def test_the_check_knows_which_user_reads_each_file() -> None:
-    found = {(setting, folder): (user, groups) for setting, folder, user, groups in tool.readers()}
+    found = {(setting, folder): (user, groups) for setting, folder, user, groups in READERS()}
+    assert found["SSRA_EDGE_TLS_DIR", ""] == (101, {101})
+    assert found["SSRA_EDGE_TRUSTED_PROXIES_FILE", ""] == (101, {101})
     assert found["SSRA_VALKEY_ACL_FILE", ""] == (999, {1000, 10001})
     assert found["SSRA_PKI_DIR", "postgres"] == (999, {999, 10001})
     assert found["SSRA_PKI_DIR", "nats"] == (10001, {10001})
@@ -396,6 +422,73 @@ def test_a_key_belongs_to_its_service_alone(
     shown = capsys.readouterr().out
     assert fault in shown
     assert MARKER not in shown
+
+
+@pytest.mark.parametrize(
+    ("file", "mode", "says"),
+    [
+        ("tls.key", 0o440, "tls.key has to belong to user"),
+        ("tls.crt", 0o000, "cannot read tls.crt"),
+        ("", 0o300, "cannot read it"),
+        ("", 0o000, "cannot look at it (Permission denied)"),
+    ],
+)
+def test_the_entrance_can_read_its_certificate_and_keeps_its_key(
+    file: str, mode: int, says: str, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    path = _finished_production_file(tmp_path)
+    place = tmp_path / "entrance" / file
+    before = place.stat().st_mode
+    place.chmod(mode)
+    try:
+        assert _check(path, "production") == 1
+    finally:
+        place.chmod(before)
+    shown = capsys.readouterr().out
+    assert f"SSRA_EDGE_TLS_DIR: {says}" in shown or (
+        "SSRA_EDGE_TLS_DIR: user" in shown and says in shown
+    )
+    assert "has no file" not in shown
+    assert MARKER not in shown
+
+
+@pytest.mark.parametrize(
+    ("text", "says"),
+    [
+        ("# nobody\n", None),
+        ("set_real_ip_from 192.0.2.10; # balancer\n  set_real_ip_from 2001:db8::/32;\n", None),
+        ("set_real_ip_from 0.0.0.0/0;\n", "line 1 names every computer"),
+        ("# all\nset_real_ip_from ::/0;\n", "line 2 names every computer"),
+        ("set_real_ip_from 192.0.2.10\n", "line 1 is not"),
+        ("set_real_ip_from balancer.example;\n", "line 1 is not"),
+        ("set_real_ip_from 192.0.2.300;\n", "line 1 is not"),
+        ("real_ip_header X-Real-IP;\n", "line 1 is not"),
+    ],
+)
+def test_the_file_of_the_trusted_proxies_names_addresses_only(
+    text: str, says: str | None, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    file = tmp_path / "proxies.conf"
+    file.write_text(text, encoding="utf-8")
+    path = _finished_production_file(tmp_path, SSRA_EDGE_TRUSTED_PROXIES_FILE=str(file))
+    assert _check(path, "production") == (0 if says is None else 1)
+    shown = capsys.readouterr().out
+    assert says is None or f"SSRA_EDGE_TRUSTED_PROXIES_FILE: {says}" in shown
+
+
+def test_the_shipped_list_of_proxies_passes_the_check(tmp_path: Path) -> None:
+    shipped = str(ROOT / "infra/edge/trusted-proxies.conf")
+    path = _finished_production_file(tmp_path, SSRA_EDGE_TRUSTED_PROXIES_FILE=shipped)
+    assert _check(path, "production") == 0
+
+
+def test_the_gateway_may_use_a_model_of_the_stack(tmp_path: Path) -> None:
+    path = _finished_production_file(
+        tmp_path,
+        SSRA_LLM_UPSTREAM_URL="http://vllm-sovereign:8001/v1",
+        SSRA_DECISION_UPSTREAM_URL="http://sunflower-llm:8001/v1",
+    )
+    assert _check(path, "production") == 0
 
 
 def _authority(name: str, signed_by: str) -> bytes:

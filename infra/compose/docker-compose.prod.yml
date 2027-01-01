@@ -80,9 +80,6 @@ services:
     depends_on:
       data-volume-owners:
         condition: service_completed_successfully
-    networks:
-      - sovereign_internal_net
-      - data_net
     deploy:
       resources:
         limits:
@@ -123,7 +120,6 @@ services:
       - wal_stream:/var/lib/postgresql/wal_stream:rw
       - ${SSRA_PKI_DIR:-/run/ssra-pki}/wal-archiver:/run/pki:ro
     networks:
-      - sovereign_internal_net
       - data_net
     depends_on:
       data-volume-owners:
@@ -166,9 +162,6 @@ services:
       SUNFLOWER_PARALLEL: "1"
     expose:
       - "8001"
-    networks:
-      - sovereign_internal_net
-      - ai_net
     healthcheck:
       test: ["CMD", "python", "-c", "import sys,urllib.request;sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8001/health', timeout=4).status == 200 else 1)"]
       interval: 15s
@@ -208,6 +201,8 @@ services:
     command:
       - "--model"
       - "/home/developer/huggingface_cache/hub/models--Sunbird--Sunflower-Qwen3.5-9B/snapshots/c56081c5024b1c11186a69898f5f6a7a2dabe454"
+      - "--port"
+      - "8001"
       - "--served-model-name"
       - "ssra-sovereign/sunflower-qwen3.5-9b"
       - "--quantization"
@@ -232,8 +227,9 @@ services:
         source: /home/developer/huggingface_cache
         target: /home/developer/huggingface_cache
         read_only: true
+    expose:
+      - "8001"
     networks:
-      - sovereign_internal_net
       - ai_net
     deploy:
       resources:
@@ -274,10 +270,6 @@ services:
       - valkey_password
     volumes:
       - ${SSRA_PKI_DIR:-/run/ssra-pki}/api:/run/pki:ro
-    networks:
-      edge_net: {}
-      sovereign_internal_net: {}
-      data_net: {}
     deploy:
       resources:
         limits:
@@ -312,10 +304,6 @@ services:
     volumes:
       - ../keycloak/ssra-realm.json:/opt/keycloak/data/import/ssra-realm.json:ro
       - ${SSRA_PKI_DIR:-/run/ssra-pki}/keycloak:/run/pki:ro
-    networks:
-      - edge_net
-      - auth_net
-      - data_net
     environment:
       KC_DB: postgres
       KC_DB_URL: jdbc:postgresql://postgres:5432/ssra_cx?connectTimeout=10&sslmode=verify-full&sslrootcert=/run/pki/ca.crt&sslcert=/run/pki/client.crt&sslkey=/run/pki/client.key
@@ -335,7 +323,7 @@ services:
       KC_HTTP_MANAGEMENT_PORT: "9000"
       KC_HTTP_MAX_QUEUED_REQUESTS: "256"
       KC_LOG_CONSOLE_OUTPUT: "json"
-      KC_CACHE: ispn
+      KC_CACHE: local
       KC_HEALTH_ENABLED: "true"
       KC_METRICS_ENABLED: "true"
       KC_FEATURES: passkeys,token-exchange-standard:v2,dpop
@@ -382,10 +370,6 @@ services:
     volumes:
       - ${SSRA_PKI_DIR:-/run/ssra-pki}/agentgateway:/run/pki:ro
       - agentgateway_audit_log:/var/lib/ssra-audit:rw
-    networks:
-      - sovereign_internal_net
-      - data_net
-      - ai_net
     deploy:
       resources:
         limits:
@@ -426,7 +410,15 @@ services:
     networks:
       - data_net
 
+  # Ends TLS for visitors (ADR-057). Without a certificate it does not start. The port of the base file
+  # stays for this computer only, because that one is plain HTTP.
   edge-gateway:
+    volumes:
+      - ../edge/tls.conf:/etc/nginx/ssra/server.d/tls.conf:ro
+      - ${SSRA_EDGE_TLS_DIR:-/run/ssra-edge-tls}:/etc/nginx/ssra/tls:ro
+      - ${SSRA_EDGE_TRUSTED_PROXIES_FILE:-../edge/trusted-proxies.conf}:/etc/nginx/ssra/http.d/trusted-proxies.conf:ro
+    ports:
+      - "${SSRA_EDGE_TLS_ADDRESS:-127.0.0.1}:${SSRA_EDGE_TLS_PORT:-8443}:8443"
     deploy:
       resources:
         limits:
@@ -472,10 +464,6 @@ services:
     volumes:
       - ${SSRA_PKI_DIR:-/run/ssra-pki}/agent-runtime:/run/pki:ro
       - agent_runtime_audit_log:/var/lib/ssra-audit:rw
-    networks:
-      sovereign_internal_net: {}
-      data_net: {}
-      ai_net: {}
     deploy:
       resources:
         limits:
@@ -538,9 +526,6 @@ services:
       interval: 5s
       timeout: 3s
       retries: 5
-    networks:
-      - sovereign_internal_net
-      - data_net
     deploy:
       resources:
         limits:
@@ -561,9 +546,6 @@ services:
       - "--tlscacert=/run/pki/ca.crt"
     volumes:
       - ${SSRA_PKI_DIR:-/run/ssra-pki}/nats:/run/pki:ro
-    networks:
-      - sovereign_internal_net
-      - data_net
     deploy:
       resources:
         limits:
@@ -578,9 +560,6 @@ services:
       SSRA_REVOCATION_STORE_PATH: /var/run/ssra-revocations/web-revocations.json
     volumes:
       - frontend_revocation_state:/var/run/ssra-revocations:rw
-    networks:
-      edge_net: {}
-      auth_net: {}
     deploy:
       resources:
         limits:
@@ -595,9 +574,6 @@ services:
       SSRA_REVOCATION_STORE_PATH: /var/run/ssra-revocations/console-revocations.json
     volumes:
       - console_revocation_state:/var/run/ssra-revocations:rw
-    networks:
-      - edge_net
-      - auth_net
     deploy:
       resources:
         limits:
@@ -611,8 +587,6 @@ services:
     volumes:
       - ../observability/otel-collector-prod-tls.yaml:/etc/otelcol/config-prod-tls.yaml:ro
       - ${SSRA_PKI_DIR:-/run/ssra-pki}/otel-collector:/run/pki:ro
-    networks:
-      - data_net
 
   loki:
     profiles: ["observability", "prod", "dr"]
@@ -620,8 +594,6 @@ services:
     volumes:
       - ../observability/loki-prod-tls.yaml:/etc/loki/prod-tls.yaml:ro
       - ${SSRA_PKI_DIR:-/run/ssra-pki}/loki:/run/pki:ro
-    networks:
-      - data_net
 
   tempo:
     profiles: ["observability", "prod", "dr"]
@@ -629,8 +601,6 @@ services:
     volumes:
       - ../observability/tempo-prod-tls.yaml:/etc/tempo/prod-tls.yaml:ro
       - ${SSRA_PKI_DIR:-/run/ssra-pki}/tempo:/run/pki:ro
-    networks:
-      - data_net
 
   # The alerts belong to production, so they start without `--profile observability`.
   alertmanager:
@@ -646,29 +616,27 @@ services:
       # Takes the place of the plain-text file: the gateway asks Prometheus for a certificate too.
       - ../observability/scrape-agentgateway-prod-tls.yml:/etc/prometheus/scrape-agentgateway.yml:ro
       - ${SSRA_PKI_DIR:-/run/ssra-pki}/prometheus:/run/pki:ro
-    networks:
-      - data_net
 
+# The tiers of the base file, with the names that infra/edge/nftables-sovereign.conf uses.
 networks:
   edge_net:
-    driver: bridge
     driver_opts:
       com.docker.network.bridge.name: br-edge
-  data_net:
-    driver: bridge
-    internal: true
-    driver_opts:
-      com.docker.network.bridge.name: br-data
   auth_net:
-    driver: bridge
-    internal: true
     driver_opts:
       com.docker.network.bridge.name: br-auth
+  app_net:
+    driver_opts:
+      com.docker.network.bridge.name: br-app
   ai_net:
-    driver: bridge
-    internal: true
     driver_opts:
       com.docker.network.bridge.name: br-ai
+  data_net:
+    driver_opts:
+      com.docker.network.bridge.name: br-data
+  ops_net:
+    driver_opts:
+      com.docker.network.bridge.name: br-ops
 
 secrets:
   postgres_password:

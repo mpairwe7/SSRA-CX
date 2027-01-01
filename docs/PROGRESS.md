@@ -5,6 +5,18 @@
 **Current Status:** Phases 0–4 contain reference implementations; Gates R0 and R1 are approved for non-production remediation. Production readiness remains blocked by provider, staff identity, analytics provenance, durable-state questions, artifact/model trust, and later phase gates. Local verification is separate from production approval.
 **Single Source of Truth:** [`docs/00-master-prompt.md`](./00-master-prompt.md)
 
+## 0.79 TLS at the Entrance & Networks That Follow the Connections (2027-01-01)
+
+- **Visitors (ADR-057; `infra/edge/nginx.conf`, `trusted-proxies.conf`):** The limits of the entrance count each visitor, also behind a load balancer that the operator names. Nobody else can state an address. An IPv6 network of 64 bits has one limit.
+- **TLS (`infra/edge/tls.conf`):** The production entrance speaks TLS 1.3 with the certificate of the operator and does not start without it. Before, it spoke plain HTTP only. Plain HTTP stays on port 8088 of the computer itself. The unused template is gone.
+- **Networks (`infra/compose/docker-compose.yml`):** Six networks, and each service is only where it talks to something. Before, every service of the production stack could reach every other one, also the web servers the database. `infra/edge/nftables-sovereign.conf` and the address plan of OpenTofu follow.
+- **Listeners (`infra/security/listeners.yaml`):** One list of all published and exposed ports, with who uses them and why. `task lint` compares it with the Compose files, the networks and the firewall rules. The drills compare it with the ports that are really open. Keycloak had two that nobody had listed (7800 and 57800). They are closed, because one Keycloak needs no cluster.
+- **Text model of the overlay:** `vllm-sovereign` now listens on 8001, the port that the routes name.
+- **Settings:** `SSRA_EDGE_TLS_DIR`, `SSRA_EDGE_TLS_ADDRESS`, `SSRA_EDGE_TLS_PORT` and `SSRA_EDGE_TRUSTED_PROXIES_FILE` are new. The check names a missing or unreadable certificate, a line that trusts everybody, and a model that the gateway cannot reach.
+- **Drill (`tools/drill_edge.py`, `task stack:drill`, CI job `production-data`):** Starts the real entrance with small servers behind it. It passed with Podman 5.4.2, five times in a row, and so did the drill of the data services. The first runs showed that Podman sometimes mounted the memory for `/var/run` over the certificate, so the certificate is now mounted elsewhere.
+- **Not done:** The drill had not run with Docker when this was written. The firewall file was checked for its syntax and not loaded. Host name, authority and load balancer are open (OQ-003). No dependency was added.
+- **Threat-model delta:** A web server that is taken over no longer reaches PostgreSQL, Valkey or NATS. A visitor can no longer use up the limits of others behind the same load balancer, once it is named.
+
 ## 0.78 A Faster Second Voice (2027-01-01)
 
 - **Decoder (ADR-056; `Dockerfile`, `services/tts-speecht5/quantize_decoder.py`, `infra/space/start.sh`, `ai/routing/model-routing.yaml`):** The image build makes an 8-bit decoder from the pinned uncompressed one and packs only the result. A step takes 6.9 ms instead of 12.3 ms on a laptop, and a reply of 340 characters 12.9 s instead of 19.7 s. After one deployment such a reply had hit the limit of 34 s. In a comparison of 90 takes each, all were understood with both decoders.

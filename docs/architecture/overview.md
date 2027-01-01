@@ -47,9 +47,22 @@ The Compose files are not identical deployment topologies:
 
 | Profile | Declared components | Important limits |
 |---|---|---|
-| `infra/compose/docker-compose.yml` | Hardened `edge-gateway` L7 API Gateway & Load Balancer (NGINX 1.29 Unprivileged, `least_conn`, rate limits, SSE streaming), PostgreSQL + pgvector, Valkey, NATS, Keycloak, Core API, governed `agentgateway` (`ssra_runtime.gateway_server` on `:8090`), agent runtime, channel gateway, taxpayer frontend, and staff console. | This is the general local service stack; it does not declare all 11 MCP servers, voice services, or workers as separate containers. Production TLS 1.3 PKI certs (`infra/edge/tls-1.3.conf.template`) and NCA hosting require `OQ-003`. |
+| `infra/compose/docker-compose.yml` | Hardened `edge-gateway` L7 API Gateway & Load Balancer (NGINX 1.29 Unprivileged, `least_conn`, rate limits, SSE streaming), PostgreSQL + pgvector, Valkey, NATS, Keycloak, Core API, governed `agentgateway` (`ssra_runtime.gateway_server` on `:8090`), agent runtime, channel gateway, taxpayer frontend, and staff console. | This is the general local service stack; it does not declare all 11 MCP servers, voice services, or workers as separate containers. Its entrance speaks plain HTTP for this computer only. |
 | `infra/compose/docker-compose.gpu.yml` | Local CPU llama.cpp Sunflower GGUF model server, CPU-only Orpheus-3B Q4_K_M GGUF + SNAC 24 kHz ONNX TTS (`services/tts-orpheus`, ADR-039), optional FP8 vLLM, PostgreSQL, Valkey, Qdrant, Core API, governed `ssra-agentgateway` (`:8090`), agent runtime, taxpayer frontend, and staff console. | This benchmark/reference profile enforces governed LLM egress via `ssra-agentgateway` but omits Keycloak, NATS, channel gateway, MCP server containers, and workers. Both GGUF model artifacts remain blocked from production by `OQ-018`. |
-| `infra/compose/docker-compose.yml` + `infra/compose/docker-compose.prod.yml` (`--profile prod` / `dr`) | The production/DR overlay extends the general stack with `edge-gateway` resource limits, PostgreSQL WAL archiving, secret mounts, pinned inference services, and resource controls. | This is a production-intended configuration artifact; multi-replica horizontal scaling requires closing `OQ-015` (PostgreSQL LangGraph checkpointing & Valkey shared sessions) and NCA hosting approval (`OQ-003`). |
+| `infra/compose/docker-compose.yml` + `infra/compose/docker-compose.prod.yml` (`--profile prod` / `dr`) | The production/DR overlay extends the general stack with TLS 1.3 at `edge-gateway` (`infra/edge/tls.conf`), resource limits, PostgreSQL WAL archiving, secret mounts, pinned inference services, and resource controls. | This is a production-intended configuration artifact; multi-replica horizontal scaling requires closing `OQ-015` (PostgreSQL LangGraph checkpointing & Valkey shared sessions) and NCA hosting approval (`OQ-003`), which also decides the host name and the certificate. |
+
+The general stack and its overlay have six networks ([ADR-057](../adr/0057-entrance-and-network-tiers.md)). A service is on a network only if it talks to something there:
+
+| Network | Services |
+|---|---|
+| `edge_net` | `edge-gateway`, `frontend`, `console`, `channel-gateway` |
+| `auth_net` | `edge-gateway`, `keycloak` |
+| `app_net` | `frontend`, `api`, `agent-runtime`, `blackbox-exporter` |
+| `ai_net` | `agent-runtime`, `agentgateway`, `sunflower-llm`, `vllm-sovereign` |
+| `data_net` | `postgres`, `postgres-wal-archiver`, `valkey`, `nats`, `keycloak`, `agent-runtime`, `agentgateway`, `switches` |
+| `ops_net` | `otel-collector`, `prometheus`, `alertmanager`, `loki`, `tempo`, `blackbox-exporter`, `api`, `agent-runtime`, `agentgateway` |
+
+Only `edge_net` has a way out. `infra/security/listeners.yaml` names each connection, and `task lint` compares it with the Compose files and the firewall rules.
 
 ADR-016 records Docker Compose as the current container-operation direction; the Kubernetes/RKE2/k3s items in earlier reference material are not the current Compose deployment baseline. NCA hosting and production authorization remain subject to OQ-003 and SSRA approval.
 

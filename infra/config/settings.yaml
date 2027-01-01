@@ -143,7 +143,7 @@ groups:
   - title: Request limits of the public page
     note: "The web server applies these to each visitor, except where a line says otherwise. A limit is a whole number from 1. An empty or wrong value means the default."
     settings:
-      SSRA_TRUSTED_PROXY_HOPS: {kind: integer, space: "1", what: "Where the web server finds the address of a visitor. Unset: a request with `X-Forwarded-For` meets only the total limits, and sign-in requests of all such visitors share five times the limit of one. `0`: there is no proxy, and the address of the connection counts. `1` to `10`: the entry that many places from the right of `X-Forwarded-For`. With too high a number, visitors can invent their address."}
+      SSRA_TRUSTED_PROXY_HOPS: {kind: integer, production: "1", space: "1", what: "Where the web server finds the address of a visitor. In the production stack it is 1, because nginx always sends one address. Unset: a request with `X-Forwarded-For` meets only the total limits, and sign-in requests of all such visitors share five times the limit of one. `0`: there is no proxy, and the address of the connection counts. `1` to `10`: the entry that many places from the right of `X-Forwarded-For`. With too high a number, visitors can invent their address."}
       SSRA_LIMIT_CONCURRENT_CALLS: {kind: integer, space: optional, what: "Questions and voice requests that may be open at the same time, for all visitors together. Default 32."}
       SSRA_LIMIT_CONCURRENT_CALLS_PER_CLIENT: {kind: integer, space: optional, what: "The same, for one visitor. Default 8."}
       SSRA_LIMIT_TURNS_BURST: {kind: integer, space: optional, what: "Questions that may come at once. Default 60."}
@@ -166,6 +166,13 @@ groups:
       SSRA_AUDIT_LOG_PATH: {production: /var/lib/ssra-audit/audit.jsonl, what: "File of the audit log. Without it the log is lost at a restart, and production does not start. In the Compose stacks it has to lie in `/var/lib/ssra-audit`, because only that folder is kept."}
       WAL_ARCHIVE_S3_BUCKET: {decision: OQ-003, what: "Has no effect yet. It is meant for copies of the database log outside this computer. Today the log stays on two volumes of the same computer."}
 
+  - title: Entrance of the production stack
+    note: "[Set up a production stack](#let-visitors-in) says how these belong together."
+    settings:
+      SSRA_EDGE_TLS_DIR: {production: /run/ssra-edge-tls, what: "Folder with the certificate for visitors: `tls.crt`, which is the certificate followed by its chain, and `tls.key`. Without them the entrance does not start."}
+      SSRA_EDGE_TLS_ADDRESS: {production: 127.0.0.1, what: "Address of this computer at which visitors or a load balancer arrive. `127.0.0.1` lets in nobody from outside."}
+      SSRA_EDGE_TRUSTED_PROXIES_FILE: {what: "File with the proxies that may state the address of a visitor, as `set_real_ip_from ADDRESS;`. Empty: no proxy is believed, and behind one all visitors share the limits of one."}
+
   - title: Ports on this computer
     settings:
       SSRA_NGROK_PORT: {kind: integer, local: "3032", what: "Public page, for a tunnel."}
@@ -181,7 +188,8 @@ groups:
       POSTGRES_PORT: {kind: integer, local: "25432", what: "Database."}
       SSRA_QDRANT_HOST_PORT: {kind: integer, local: "26333", what: "Qdrant."}
       SSRA_VALKEY_HOST_PORT: {kind: integer, local: "26379", what: "Valkey."}
-      SSRA_EDGE_PORT: {kind: integer, local: "8443", production: "8443", what: "nginx, the entrance of the base and production stack."}
+      SSRA_EDGE_PORT: {kind: integer, local: "8088", production: "8088", what: "nginx, the entrance of the base and production stack, without TLS. For this computer only."}
+      SSRA_EDGE_TLS_PORT: {kind: integer, production: "8443", what: "The entrance of the production stack for visitors, with TLS."}
 
   - title: Models and graphics cards of the GPU stack
     settings:

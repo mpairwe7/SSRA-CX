@@ -23,6 +23,7 @@ output "microsegmented_subnets" {
     app_net  = "10.88.3.0/24"
     data_net = "10.88.4.0/24"
     ai_net   = "10.88.5.0/24"
+    ops_net  = "10.88.6.0/24"
   }
 }
 

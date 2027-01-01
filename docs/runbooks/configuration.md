@@ -43,21 +43,22 @@ The Compose files read `.env` in the main folder. The GPU stack passes every lin
 
    If it is lost, remove the file and make a new password as above, put its new line into OpenBao, wait until the agent has written `valkey_acl` again, and restart Valkey.
 3. Put the certificates of the services into the folder of `SSRA_PKI_DIR`, one folder for each service. The [restore runbook](./dr-restore-drill.md) names them, and the OpenBao agent writes them. Look at [who may read the files](#who-may-read-the-files).
-4. Check the settings as the user who can open the folder of the secrets:
+4. Put the certificate for visitors in its place ([how](#let-visitors-in)). Without it the entrance does not start.
+5. Check the settings as the user who can open the folder of the secrets:
 
    ```bash
    uv run python tools/configure.py check --target production --env-file .env.production
    ```
 
    `WRONG` is a fault to correct. `DECIDE` is a setting that is switched on although SSRA has not decided about it: switch it off. `CLOSED` names what keeps production closed whatever the settings are.
-5. Start the stack:
+6. Start the stack:
 
    ```bash
    docker compose --env-file .env.production -f infra/compose/docker-compose.yml -f infra/compose/docker-compose.prod.yml --profile prod up -d --wait
    ```
 
    Prometheus and Alertmanager start with it. Send a test alert and see it arrive before you rely on it.
-6. Say that nothing has to be stopped. Until then, only public answers work ([what the command does](./README.md#2-emergency-kill-switches-model-tool-channel)):
+7. Say that nothing has to be stopped. Until then, only public answers work ([what the command does](./README.md#2-emergency-kill-switches-model-tool-channel)):
 
    ```bash
    docker compose --env-file .env.production -f infra/compose/docker-compose.yml -f infra/compose/docker-compose.prod.yml --profile operator run --rm switches confirm --by "your name"
@@ -68,6 +69,41 @@ PostgreSQL, Valkey and NATS read their certificates when they start. The agent r
 The database log is copied to a second volume on the same computer only. Until SSRA has chosen a place for backups (OQ-003), copy both volumes to another computer yourself.
 
 Production answers 503 until SSRA has answered the questions that the check names and has approved the start. Do not set `SSRA_RUNTIME_MODE=reference` to get around this: it would serve synthetic data to taxpayers.
+
+### Let visitors in
+
+The entrance (nginx) takes visitors with TLS 1.3 on port 8443. SSRA has not yet chosen the host name, the authority for the certificate and the load balancer (OQ-003).
+
+1. Put `tls.crt` and `tls.key` into the folder of `SSRA_EDGE_TLS_DIR`. `tls.crt` holds the certificate, followed by its chain:
+
+   ```bash
+   sudo install -d -m 755 /run/ssra-edge-tls
+   sudo install -m 444 tls.crt /run/ssra-edge-tls/tls.crt
+   sudo install -o 101 -g 101 -m 400 tls.key /run/ssra-edge-tls/tls.key
+   ```
+
+   `/run` is empty after a restart of the computer. Choose another folder if nothing fills it again.
+2. Set `SSRA_EDGE_TLS_ADDRESS` to the address of this computer at which visitors or the load balancer arrive. While it is `127.0.0.1`, nobody from outside gets in.
+3. Is a load balancer or another proxy in front? It has to speak TLS to the entrance and to send `X-Forwarded-For`. Copy `infra/edge/trusted-proxies.conf`, add one line for each address of the proxy, and put the full path of the copy into `SSRA_EDGE_TRUSTED_PROXIES_FILE`. Never name a network from which visitors come, and not the address of the Docker network itself: both would let visitors invent an address.
+4. After the start, ask 60 times from one computer. Some of the answers have to be `429`:
+
+   ```bash
+   curl -s -o /dev/null -w '%{http_code}\n' 'https://HOST/signin?[1-60]' | sort | uniq -c
+   ```
+
+   Ask once from another computer at the same time. If that one gets `429` too, the entrance does not see the addresses of the visitors: look at step 3.
+
+After a renewal, replace the two files in the folder and tell nginx:
+
+```bash
+docker compose --env-file .env.production -f infra/compose/docker-compose.yml -f infra/compose/docker-compose.prod.yml exec edge-gateway nginx -s reload
+```
+
+After a change of the file with the proxies, start the entrance anew with `up -d --force-recreate edge-gateway` instead.
+
+The entrance also answers without TLS at `127.0.0.1:8088`, for the computer itself only. An older `.env.production` may still have `SSRA_EDGE_PORT=8443`, which is now the port for TLS.
+
+The [restore runbook](./dr-restore-drill.md) loads the firewall rules. Every port and every connection is in `infra/security/listeners.yaml` ([ADR-057](../adr/0057-entrance-and-network-tiers.md)).
 
 ### Who may read the files
 
@@ -80,6 +116,7 @@ Docker mounts a file with the owner and the mode that it has on this computer.
 | The file of `SSRA_ALERTMANAGER_WEBHOOK_FILE` | `65534` | `0400` |
 | Keys (`*.key`) in the folders `postgres`, `wal-archiver` and `valkey` | `999` | `0400` |
 | Keys in the folder `prometheus` | `65534` | `0400` |
+| `tls.key` in the folder of `SSRA_EDGE_TLS_DIR` | `101` | `0400` |
 | Keys in all other folders | `10001` | `0400` |
 | Certificates (`*.crt`) and `identity-jwks.json` | Anybody | `0444` |
 
@@ -87,13 +124,13 @@ Docker mounts a file with the owner and the mode that it has on this computer.
 
 The check names every file that does not fit this table. It does not see whether a certificate has run out or has the wrong name.
 
-### Try the data services first
+### Try the data services and the entrance first
 
 ```bash
 task stack:drill
 ```
 
-The drill starts PostgreSQL, its log archiver, Valkey, NATS and Keycloak from the production files, with certificates and secrets that it makes for this run. It checks them and removes everything again. It takes a few minutes, opens no port and does not touch a running stack. It needs Docker, or Podman with podman-compose. CI runs it for every change ([ADR-054](../adr/0054-production-data-services-that-start.md)).
+The drill starts PostgreSQL, its log archiver, Valkey, NATS and Keycloak from the production files, with certificates and secrets that it makes for this run. It checks them and removes everything again. Then it does the same with the entrance and small servers behind it ([ADR-057](../adr/0057-entrance-and-network-tiers.md)). It takes a few minutes, opens no port and does not touch a running stack. It needs Docker, or Podman with podman-compose. CI runs it for every change ([ADR-054](../adr/0054-production-data-services-that-start.md)).
 
 ## Change the public demo
 
@@ -273,7 +310,7 @@ The web server applies these to each visitor, except where a line says otherwise
 
 | Setting | What it does | Values | Works in |
 |---|---|---|---|
-| `SSRA_TRUSTED_PROXY_HOPS` | Where the web server finds the address of a visitor. Unset: a request with `X-Forwarded-For` meets only the total limits, and sign-in requests of all such visitors share five times the limit of one. `0`: there is no proxy, and the address of the connection counts. `1` to `10`: the entry that many places from the right of `X-Forwarded-For`. With too high a number, visitors can invent their address. | integer | GPU stack, base stack, production stack, Space dashboard |
+| `SSRA_TRUSTED_PROXY_HOPS` | Where the web server finds the address of a visitor. In the production stack it is 1, because nginx always sends one address. Unset: a request with `X-Forwarded-For` meets only the total limits, and sign-in requests of all such visitors share five times the limit of one. `0`: there is no proxy, and the address of the connection counts. `1` to `10`: the entry that many places from the right of `X-Forwarded-For`. With too high a number, visitors can invent their address. | integer | GPU stack, base stack, production stack, Space dashboard |
 | `SSRA_LIMIT_CONCURRENT_CALLS` | Questions and voice requests that may be open at the same time, for all visitors together. Default 32. | integer | GPU stack, base stack, production stack, Space dashboard |
 | `SSRA_LIMIT_CONCURRENT_CALLS_PER_CLIENT` | The same, for one visitor. Default 8. | integer | GPU stack, base stack, production stack, Space dashboard |
 | `SSRA_LIMIT_TURNS_BURST` | Questions that may come at once. Default 60. | integer | GPU stack, base stack, production stack, Space dashboard |
@@ -298,6 +335,16 @@ The web server applies these to each visitor, except where a line says otherwise
 | `SSRA_AUDIT_LOG_PATH` | File of the audit log. Without it the log is lost at a restart, and production does not start. In the Compose stacks it has to lie in `/var/lib/ssra-audit`, because only that folder is kept. |  | GPU stack, base stack, production stack |
 | `WAL_ARCHIVE_S3_BUCKET` | Has no effect yet. It is meant for copies of the database log outside this computer. Today the log stays on two volumes of the same computer. Production waits for OQ-003. |  | production stack |
 
+### Entrance of the production stack
+
+[Set up a production stack](#let-visitors-in) says how these belong together.
+
+| Setting | What it does | Values | Works in |
+|---|---|---|---|
+| `SSRA_EDGE_TLS_DIR` | Folder with the certificate for visitors: `tls.crt`, which is the certificate followed by its chain, and `tls.key`. Without them the entrance does not start. |  | production stack |
+| `SSRA_EDGE_TLS_ADDRESS` | Address of this computer at which visitors or a load balancer arrive. `127.0.0.1` lets in nobody from outside. |  | production stack |
+| `SSRA_EDGE_TRUSTED_PROXIES_FILE` | File with the proxies that may state the address of a visitor, as `set_real_ip_from ADDRESS;`. Empty: no proxy is believed, and behind one all visitors share the limits of one. |  | production stack |
+
 ### Ports on this computer
 
 | Setting | What it does | Values | Works in |
@@ -315,7 +362,8 @@ The web server applies these to each visitor, except where a line says otherwise
 | `POSTGRES_PORT` | Database. | integer | GPU stack |
 | `SSRA_QDRANT_HOST_PORT` | Qdrant. | integer | GPU stack |
 | `SSRA_VALKEY_HOST_PORT` | Valkey. | integer | GPU stack |
-| `SSRA_EDGE_PORT` | nginx, the entrance of the base and production stack. | integer | base stack, production stack |
+| `SSRA_EDGE_PORT` | nginx, the entrance of the base and production stack, without TLS. For this computer only. | integer | base stack, production stack |
+| `SSRA_EDGE_TLS_PORT` | The entrance of the production stack for visitors, with TLS. | integer | production stack |
 
 ### Models and graphics cards of the GPU stack
 

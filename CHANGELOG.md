@@ -10,6 +10,11 @@
 - Model calls have a daily limit for all gateway processes together, and one for each conversation. Outside reference mode, `SSRA_LLM_INPUT_COST_PER_1K_USD` and `SSRA_LLM_OUTPUT_COST_PER_1K_USD` have to be set when a model is used. `0` is allowed.
 - After 5 blocked messages, 10 refused look-ups or a mixture (a blocked message counts twice) without a quiet hour in between, an account gets no personal data until an hour after the last one. General questions still work.
 - `SSRA_REDIS_URL` is gone. Use `SSRA_VALKEY_URL`.
+- The production entrance speaks TLS 1.3 on port 8443 and does not start without `tls.crt` and `tls.key` in the folder of `SSRA_EDGE_TLS_DIR` (ADR-057). `SSRA_EDGE_TLS_ADDRESS` chooses the address. Its default is this computer only.
+- Plain HTTP of the entrance moves from port 8443 to 8088. Change `SSRA_EDGE_PORT` in an existing `.env` file.
+- Behind a load balancer, name it in the file of `SSRA_EDGE_TRUSTED_PROXIES_FILE`. Without that, all visitors share the limits of one.
+- The base and production stacks have six networks instead of one for all. With Docker, the ports of Keycloak (8080, 9000) and the core API (8000) no longer open on the computer. Use `docker compose exec`. After the update, run `docker compose down` once, without `-v`, so that the old network goes.
+- A new port or a new connection between services needs a line in `infra/security/listeners.yaml`.
 - Outside reference mode, a request acts for a taxpayer only with a signed identity token. Claims in the body or in `X-SSRA-Subject-Ref` alone get 401 (ADR-051).
 - In production, tool calls go through the gateway only. It checks the identity token itself and asks each client for a certificate. Prometheus needs one too, in the folder `prometheus` of `SSRA_PKI_DIR`. The secret `SSRA_TOKEN_EXCHANGE_SECRET` belongs to the gateway only.
 - An address of the gateway in a production `.env` file has to start with `https://`.

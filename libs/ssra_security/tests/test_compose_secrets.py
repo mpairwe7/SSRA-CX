@@ -198,6 +198,10 @@ def test_base_stack_declares_reference_mode(service: str) -> None:
 )
 def test_every_published_port_listens_on_loopback_only(name: str) -> None:
     doc = yaml.safe_load((_COMPOSE_DIR / name).read_text(encoding="utf-8"))
+    # The operator of the production stack chooses the address of this one port. It speaks TLS only.
+    tls_of_the_entrance = "${SSRA_EDGE_TLS_ADDRESS:-127.0.0.1}:${SSRA_EDGE_TLS_PORT:-8443}:8443"
+    if name == "docker-compose.prod.yml":
+        doc["services"]["edge-gateway"]["ports"].remove(tls_of_the_entrance)
     reachable_from_outside = {
         f"{service} {port}"
         for service, cfg in doc["services"].items()

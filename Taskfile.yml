@@ -47,9 +47,10 @@ tasks:
       - uv run python tools/verify_image_pins.py
 
   stack:drill:
-    desc: Start the data services of the production stack with synthetic certificates, check them and remove everything (needs Docker or Podman)
+    desc: Start the data services and the entrance of the production stack with synthetic certificates, check them and remove everything (needs Docker or Podman)
     cmds:
       - uv run python tools/drill_production_data.py {{.CLI_ARGS}}
+      - uv run python tools/drill_edge.py
 
   lint:
     desc: Run Ruff, basedpyright (strict), import-linter, JSON Schema validation, SAST/DAST/CI-model verification, gitleaks, Biome, and TypeScript tsc
