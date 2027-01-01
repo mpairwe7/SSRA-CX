@@ -24,7 +24,8 @@
 - **Pieces (`services/tts-speecht5/server.py`):** A piece of text that is cut within a clause ends with a comma. Before, about one in six takes of such a piece repeated words until the step limit, with both decoders.
 - **Dependencies (verified 2027-01-01, 7-day cooldown via `--exclude-newer 2026-12-25`):** `onnx 1.24.0` (Apache-2.0, 2026-12-18), `onnx-ir 1.2.0` (Apache-2.0, 2026-12-07) and `ml-dtypes 0.7.0` (Apache-2.0, 2026-11-16), pinned with hashes in `services/tts-speecht5/quantize-requirements.txt`. They are used in a build stage only. The other packages there have the versions of `services/asr-whisper/requirements.txt`, apart from `sympy 1.14.0` and `mpmath 1.3.0` (both BSD).
 - **Result of the build:** `decoder_model_merged_blockwise_int8.onnx`, SHA-256 `6f4967294a9926e68bf5c70efc75186793f48f74ee16df277b6bca31b2bd99a0`. The build stops if it differs.
-- **Not done:** The time on the demo is not measured yet. The check after the deployment does that. The voice was judged by a recogniser, in English only (OQ-008).
+- **On the demo:** After the deployment, ten replies of 340 characters took 12.4 to 16.3 s. Before, it was 25 to 33 s.
+- **Not done:** The voice was judged by a recogniser, in English only (OQ-008).
 - **Threat-model delta:** The decoder is no longer a file of the publisher but one that the build makes. The hashes of the download, the tools and the result are checked, so a changed part stops the build.
 
 ## 0.77 Stop Switches, Shared Limits & a Watch on Callers (2027-01-01)
