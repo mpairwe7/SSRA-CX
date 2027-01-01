@@ -9,6 +9,7 @@ from ssra_core import McpErrorCode, SSRAError
 from ssra_documents import DocumentKind, DocumentReading
 
 MAX_CHECKS_AT_ONCE = 4
+MAX_QUESTIONS_AT_ONCE = 8
 RETRY_AFTER_SECONDS = 10
 
 
@@ -46,6 +47,7 @@ class Refusal(StrEnum):
     SCAN_UNAVAILABLE = "scan_unavailable"
     READING_UNAVAILABLE = "reading_unavailable"
     TIME_LIMIT = "time_limit_exceeded"
+    SEALED_TEXT_UNKNOWN = "sealed_text_unknown"
 
 
 # The words that the document reader has for a document that it cannot read.
@@ -64,9 +66,9 @@ READER_REFUSALS = frozenset(
 _ANSWERS: dict[Refusal, tuple[int, str]] = {
     Refusal.IDEMPOTENCY_KEY: (
         400,
-        "A document check keeps no answer, so it takes no Idempotency-Key.",
+        "Answers about a document are not kept, so no Idempotency-Key is taken.",
     ),
-    Refusal.TOO_LARGE: (413, "The document is larger than the limit."),
+    Refusal.TOO_LARGE: (413, "The request is larger than the limit."),
     Refusal.UNSUPPORTED_KIND: (415, "Only PDF, JPEG, PNG, WebP and TIFF documents are read."),
     Refusal.KIND_DIFFERS: (415, "The document is of another kind than its Content-Type says."),
     Refusal.MALWARE: (422, "The malware scan refused the document. It was not read."),
@@ -75,12 +77,16 @@ _ANSWERS: dict[Refusal, tuple[int, str]] = {
     Refusal.SCAN_UNAVAILABLE: (503, "The malware scan is not available. Nothing was read."),
     Refusal.READING_UNAVAILABLE: (503, "The document reader is not available."),
     Refusal.TIME_LIMIT: (504, "Reading the document took too long."),
+    Refusal.SEALED_TEXT_UNKNOWN: (
+        409,
+        "The text of a document cannot be opened here any more. Have the document read again.",
+    ),
     **dict.fromkeys(READER_REFUSALS, (422, "The document could not be read.")),
 }
 
 
 class DocumentRefusedError(SSRAError):
-    """Ends a check. Status and text belong to the word, so no text of another service gets out."""
+    """Ends a check or a question. Status and text belong to the word, so no text of another service gets out."""
 
     def __init__(self, reason: Refusal | ClosedBecause) -> None:
         if isinstance(reason, ClosedBecause):

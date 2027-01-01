@@ -284,6 +284,7 @@ def test_reference_mode_without_a_scanner_says_that_nothing_was_scanned(referenc
     assert response.headers["cache-control"] == "no-store"
     body = response.json()
     fields = body.pop("fields")
+    assert isinstance(body.pop("sealed_text"), str)
     assert body == {
         "reading_id": "rdg_" + "a" * 32,
         "document_sha256": hashlib.sha256(PDF).hexdigest(),

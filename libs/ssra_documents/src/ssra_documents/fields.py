@@ -103,7 +103,7 @@ _PATTERNS: tuple[tuple[FieldName, re.Pattern[str]], ...] = (
     (
         FieldName.ACCOUNT_NUMBER,
         re.compile(
-            rf"(?:\baccount|\ba/c|رقم الحساب){_AFTER_LABEL}(?P<value>{_LONG_NUMBER})",
+            rf"(?:\baccount|\ba/c|\bacct?\b\.?|رقم الحساب){_AFTER_LABEL}(?P<value>{_LONG_NUMBER})",
             re.IGNORECASE,
         ),
     ),
@@ -212,8 +212,8 @@ def _plain(text: str) -> str:
     return "".join(western_digits(text).split()).casefold()
 
 
-def _values_in(text: str) -> list[_Value]:
-    """Return the values in the order in which they are printed."""
+def _values_in(text: str) -> list[tuple[int, _Value]]:
+    """Return the values in the order in which they are printed, with the place of each."""
     left = text
     found: list[tuple[int, _Value]] = []
     for name, pattern in _PATTERNS:
@@ -226,17 +226,17 @@ def _values_in(text: str) -> list[_Value]:
             is_part = _is_part_of_number(name, value, left[:start], left[end:])
             is_in_brackets = left[:start].rstrip().endswith("(")
             found.append((start, _Value(name, value, is_part, is_in_brackets)))
-    return [value for _, value in sorted(found)]
+    return sorted(found)
 
 
-def _values_with_second(line: TextLine) -> Iterator[tuple[_Value, bool]]:
+def _values_with_second(line: TextLine) -> Iterator[tuple[int, _Value, bool]]:
     """Return each value of a line, and whether the second reading has the same one at its place.
 
     In "tax SSP 100, penalty SSP 200" the second reading may have the two amounts the other way round.
     """
     second = _values_in(line.second_text or "")
-    for place, value in enumerate(_values_in(line.text)):
-        yield value, place < len(second) and value.is_like(second[place])
+    for place, (start, value) in enumerate(_values_in(line.text)):
+        yield start, value, place < len(second) and value.is_like(second[place][1])
 
 
 def _status(name: FieldName, doubts: set[Doubt]) -> FieldStatus:
@@ -245,11 +245,33 @@ def _status(name: FieldName, doubts: set[Doubt]) -> FieldStatus:
     return FieldStatus.USE_WITH_WARNING
 
 
-def _doubts(
-    found: _Value, is_confirmed: bool, line: TextLine, page: PageReading, language: str
-) -> set[Doubt]:
-    """Return the doubts that come from the value and its line. Others concern the whole page."""
+class PageDoubts(NamedTuple):
+    """What casts doubt on every value of a page."""
+
+    page: PageReading
+    language: str
+    is_unreliable: bool
+    has_arabic: bool
+
+    @classmethod
+    def of(cls, page: PageReading, reading: DocumentReading, *, language: str) -> PageDoubts:
+        return cls(page, language, page.has_unreliable_numbers, reading.has_arabic_text)
+
+
+class CheckedValue(NamedTuple):
+    """A value of one line with its doubts."""
+
+    start: int
+    name: FieldName
+    value: str
+    status: FieldStatus
+    doubts: list[Doubt]
+    suggestion: str | None
+
+
+def _doubts(found: _Value, is_confirmed: bool, line: TextLine, about: PageDoubts) -> set[Doubt]:
     name, value, is_part, _ = found
+    page = about.page
     doubts = doubts_about_numbers(value, line.second_text, is_value=True)
     if line.second_text is not None and not is_confirmed:
         doubts.add(Doubt.SECOND_READING_DIFFERS)
@@ -263,12 +285,16 @@ def _doubts(
         doubts.add(Doubt.IDENTITY)
     if line.confidence < LOWEST_CONFIDENCE:
         doubts.add(Doubt.LOW_CONFIDENCE)
-    if language not in SUPPORTED_LANGUAGES:
+    if about.language not in SUPPORTED_LANGUAGES:
         doubts.add(Doubt.LANGUAGE)
     if line.table is not None and not page.tables[line.table].is_regular:
         doubts.add(Doubt.IRREGULAR_TABLE)
     if page.hidden_words:
         doubts.add(Doubt.HIDDEN_TEXT)
+    if about.is_unreliable:
+        doubts.add(Doubt.UNRELIABLE_PAGE)
+    if about.has_arabic and line.source is TextSource.OCR:
+        doubts.add(Doubt.NO_SECOND_READING)
     return doubts
 
 
@@ -279,33 +305,41 @@ def _suggestion(value: str) -> str | None:
     return suggested if suggested != western_digits(value) else None
 
 
+def checked_values(line: TextLine, about: PageDoubts) -> Iterator[CheckedValue]:
+    """Return the values of a line in the order in which they are printed."""
+    for start, found, is_confirmed in _values_with_second(line):
+        doubts = _doubts(found, is_confirmed, line, about)
+        yield CheckedValue(
+            start=start,
+            name=found.name,
+            value=found.text,
+            status=_status(found.name, doubts),
+            doubts=sorted(doubts),
+            suggestion=_suggestion(found.text),
+        )
+
+
 def extract_fields(reading: DocumentReading, *, language: str) -> tuple[list[ExtractedField], bool]:
     """Return the values that a person may want to use, and whether the document has more of them."""
     fields: list[ExtractedField] = []
-    has_arabic = reading.has_arabic_text
     for page in reading.pages:
-        is_unreliable = page.has_unreliable_numbers
+        about = PageDoubts.of(page, reading, language=language)
         for line in page.lines:
-            for found, is_confirmed in _values_with_second(line):
+            for found in checked_values(line, about):
                 if len(fields) == MAX_FIELDS:
                     return fields, True
-                doubts = _doubts(found, is_confirmed, line, page, language)
-                if is_unreliable:
-                    doubts.add(Doubt.UNRELIABLE_PAGE)
-                if has_arabic and line.source is TextSource.OCR:
-                    doubts.add(Doubt.NO_SECOND_READING)
                 fields.append(
                     ExtractedField(
                         id=f"p{page.page}-f{len(fields) + 1}",
                         name=found.name,
-                        value=found.text,
+                        value=found.value,
                         confidence=line.confidence,
                         source=line.source,
-                        status=_status(found.name, doubts),
+                        status=found.status,
                         page=page.page,
                         bbox=line.box,
-                        doubts=sorted(doubts),
-                        suggestion=_suggestion(found.text),
+                        doubts=found.doubts,
+                        suggestion=found.suggestion,
                     )
                 )
     return fields, False

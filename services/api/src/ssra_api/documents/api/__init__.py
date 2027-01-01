@@ -1,25 +1,29 @@
-"""API router for documents bounded context: may documents be checked here, and check one."""
+"""API router for documents bounded context: may documents be checked here, check one, ask about it."""
 
 from __future__ import annotations
 
 import asyncio
 import os
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Request, Response
-from pydantic import BaseModel, ConfigDict
+from fastapi.exceptions import RequestValidationError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from ssra_core import LocaleCode, metrics
 from ssra_documents import (
     MAX_DOCUMENT_BYTES,
     MEDIA_TYPES,
     SUPPORTED_LANGUAGES,
     Advice,
+    DocumentAnswer,
     ExtractedField,
     Legibility,
 )
+from ssra_documents.asking import MAX_QUESTION
+from ssra_documents.questions import MAX_FILES
 from ssra_documents.reading import ModelVersion
 
-from ssra_api.documents.application import CheckedDocument, DocumentChecks
+from ssra_api.documents.application import MAX_SEALED_TEXT, CheckedDocument, DocumentChecks
 from ssra_api.documents.application.settings import (
     DEFAULT_MAX_PAGES,
     DocumentSettings,
@@ -29,8 +33,9 @@ from ssra_api.documents.domain import ClosedBecause, DocumentRefusedError, Malwa
 from ssra_api.documents.infrastructure.clamd import ClamdScanner
 from ssra_api.documents.infrastructure.gateway import GatewayReader
 
-# The web server holds the whole document before it sends it, so a slow sender is no visitor.
+# The web server holds the whole request before it sends it, so a slow sender is no visitor.
 UPLOAD_SECONDS = 30
+MAX_QUESTION_BYTES = 1024 * 1024
 
 router = APIRouter(prefix="/v1/documents", tags=["documents"])
 
@@ -50,7 +55,11 @@ class DocumentCapability(BaseModel):
 
 
 class DocumentCheck(BaseModel):
-    """What the document shows, not what is true. Apart from the values it has none of the text."""
+    """What the document shows, not what is true.
+
+    Apart from the values it has none of the text. `sealed_text` has the printed rows, and only this
+    process can open it, for an hour.
+    """
 
     model_config = ConfigDict(extra="forbid")
 
@@ -65,6 +74,21 @@ class DocumentCheck(BaseModel):
     reader_version: str
     models: dict[str, ModelVersion]
     kept: Literal[False] = False
+    sealed_text: Annotated[str, Field(max_length=MAX_SEALED_TEXT)] | None
+
+
+class DocumentQuestion(BaseModel):
+    """A question about documents that were checked before, with the `sealed_text` of each."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    question: Annotated[str, Field(min_length=1, max_length=MAX_QUESTION)]
+    language: LocaleCode
+    just_attached: bool = False
+    files: Annotated[
+        list[Annotated[str, Field(min_length=1, max_length=MAX_SEALED_TEXT)]],
+        Field(min_length=1, max_length=MAX_FILES),
+    ]
 
 
 @router.get("/capability", response_model=DocumentCapability)
@@ -86,30 +110,36 @@ async def get_document_capability() -> DocumentCapability:
     )
 
 
-async def _read_upload(request: Request) -> bytes:
-    """Read the document, and stop as soon as it is too large."""
-    document = bytearray()
-    async for chunk in request.stream():
-        document += chunk
-        if len(document) > MAX_DOCUMENT_BYTES:
-            raise DocumentRefusedError(Refusal.TOO_LARGE)
-    return bytes(document)
+async def _read_body(request: Request, *, most: int) -> bytes:
+    """Read the body, and stop as soon as it is too large or takes too long."""
+    body = bytearray()
+    try:
+        async with asyncio.timeout(UPLOAD_SECONDS):
+            async for chunk in request.stream():
+                body += chunk
+                if len(body) > most:
+                    raise DocumentRefusedError(Refusal.TOO_LARGE)
+    except TimeoutError:
+        raise DocumentRefusedError(Refusal.TIME_LIMIT) from None
+    return bytes(body)
 
 
-async def _check(request: Request, language: str) -> CheckedDocument:
+def _open_settings(request: Request) -> DocumentSettings:
+    """Return the settings, or refuse the request if documents are not checked here."""
     settings = read_settings(os.environ)
     if isinstance(settings, ClosedBecause):
         raise DocumentRefusedError(settings)
     if "idempotency-key" in request.headers:
         # The middleware would keep the answer, with the values of the document, for a second request.
         raise DocumentRefusedError(Refusal.IDEMPOTENCY_KEY)
+    return settings
+
+
+async def _check(request: Request, language: str) -> CheckedDocument:
+    settings = _open_settings(request)
     checks: DocumentChecks = request.app.state.document_checks
     with checks.place():
-        try:
-            async with asyncio.timeout(UPLOAD_SECONDS):
-                document = await _read_upload(request)
-        except TimeoutError:
-            raise DocumentRefusedError(Refusal.TIME_LIMIT) from None
+        document = await _read_body(request, most=MAX_DOCUMENT_BYTES)
         return await checks.check(
             document,
             declared_type=request.headers.get("content-type", "").partition(";")[0].strip().lower(),
@@ -178,4 +208,69 @@ async def check_document(
         fields=checked.fields,
         reader_version=reading.reader_version,
         models=reading.models,
+        sealed_text=checked.sealed_text,
     )
+
+
+def _answer(checks: DocumentChecks, body: bytes) -> DocumentAnswer:
+    try:
+        asked = DocumentQuestion.model_validate_json(body)
+    except ValidationError as exc:
+        # The errors would repeat the question, so only their places go on.
+        errors = exc.errors(include_url=False, include_context=False, include_input=False)
+        raise RequestValidationError(errors) from None
+    return checks.answer(
+        asked.question,
+        language=asked.language.value,
+        just_attached=asked.just_attached,
+        sealed_texts=asked.files,
+    )
+
+
+_QUESTION: dict[str, Any] = {
+    "requestBody": {
+        "required": True,
+        "content": {
+            "application/json": {
+                "schema": {
+                    name: value
+                    for name, value in DocumentQuestion.model_json_schema(
+                        ref_template="#/components/schemas/{model}"
+                    ).items()
+                    # `LocaleCode` is among the schemas of the whole API already.
+                    if name != "$defs"
+                }
+            }
+        },
+    }
+}
+
+
+@router.post(
+    "/ask",
+    response_model=DocumentAnswer,
+    openapi_extra=_QUESTION,
+    responses={
+        400: {"description": "An Idempotency-Key was sent, but no answer is kept."},
+        409: {"description": "A sealed text is too old, altered or from another process."},
+        413: {"description": "The request is too large."},
+        422: {"description": "The body is no question about one to three documents."},
+        503: {"description": "Closed or busy."},
+        504: {"description": "The request took too long to arrive."},
+    },
+)
+async def ask_about_documents(request: Request, response: Response) -> DocumentAnswer:
+    """Answer a question with printed rows of the documents. No model takes part, and nothing is stored.
+
+    Each refusal apart from 422 has a fixed word in `reason`.
+    """
+    _open_settings(request)
+    checks: DocumentChecks = request.app.state.document_checks
+    with checks.place_for_question():
+        body = await _read_body(request, most=MAX_QUESTION_BYTES)
+        answer = await asyncio.to_thread(_answer, checks, body)
+    metrics.inc(
+        "document_questions_total", labels={"kind": answer.kind.value, "about": answer.about.value}
+    )
+    response.headers["Cache-Control"] = "no-store"
+    return answer

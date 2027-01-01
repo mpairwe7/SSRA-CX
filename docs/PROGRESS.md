@@ -5,6 +5,17 @@
 **Current Status:** Phases 0–4 contain reference implementations; Gates R0 and R1 are approved for non-production remediation. Production readiness remains blocked by provider, staff identity, analytics provenance, durable-state questions, artifact/model trust, and later phase gates. Local verification is separate from production approval.
 **Single Source of Truth:** [`docs/00-master-prompt.md`](./00-master-prompt.md)
 
+## 0.82 Questions About Attached Files (2027-01-01)
+
+- **Chat (ADR-061; `apps/web/server.js`):** A visitor attaches up to three files, asks, asks again and compares, as in other chat products. "From your file" shows printed rows with their page and each doubt, "From SSRA" the answer of the assistant. A suggested question never goes to a file.
+- **Rules (`libs/ssra_documents`, `POST /v1/documents/ask`):** Words are compared, and no language model takes part. So the assistant finds and quotes, and does not explain or translate a paper. A demand for cash is always said first.
+- **Nothing is kept (`libs/ssra_security/src/ssra_security/sealing.py`):** The page holds the text of a file in a sealed form that only the process that read it can open, for 60 minutes. Nothing of a file enters a turn, a log, a metric or the stored chats.
+- **Measured ([results](./ai-governance/document-reading-evaluation.md#questions-about-a-file)):** 76 of 84 test questions were answered fully right. One author wrote rules, papers and questions, so real ones will do worse.
+- **Found while trying it, and fixed:** "Should I pay?" about a letter that demands cash got no warning. "Which dates are in this file?" missed a date without the word "date". On a phone the page showed the end of a long answer and not its beginning, also for answers without a file.
+- **Found by an independent review, and fixed (15 points):** An account or a phone number without its usual label got no warning. "Did SSRA send this?" got the words of the letter as an answer. A new file alone answered "when is PAYE due?". A question that was sent too early went out without its file. Missing pages were named only once. An answer could show up in another conversation. An account number stayed in the stored title. One visitor could take all places for questions.
+- **Not done:** No speaker has checked the new Arabic and Juba Arabic texts and words (`OQ-008`). No real papers were used (`OQ-029`). On a phone with a slow network it was not tried. An explanation of a paper by a language model needs a decision of the product owner (ADR-058).
+- **Threat-model delta:** New row for questions about files, and SEC-16 names the sealed text. No dependency was added, no limit of a server was raised, and no risk tier changed.
+
 ## 0.81 Documents in the R&D Demo & Switches on the Dashboard (2027-01-01)
 
 - **Demo (ADR-059; `Dockerfile` target `space-rd`, `infra/space/start.sh`):** The product owner asked to switch the reading of documents on for evaluation. The demo image has the reader and its five models, and reads two pages of a document. Production and the other images stay without models and closed (`OQ-012`, `OQ-017`, `OQ-018`).

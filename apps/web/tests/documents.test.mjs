@@ -31,6 +31,7 @@ const READING = {
   ],
   reader_version: "1.0.0",
   models: { latin: { name: "synthetic-model", sha256: DIGEST } },
+  sealed_text: "c2VhbGVk-_",
   kept: false,
 };
 const SHOWN_READING = {
@@ -52,6 +53,7 @@ const SHOWN_READING = {
     },
   ],
   reader_version: "1.0.0",
+  sealed_text: "c2VhbGVk-_",
   kept: false,
 };
 
@@ -262,6 +264,21 @@ test("a word that is new or malformed never hides a value", async (t) => {
       doubts: ["brand_new", "other", "other"],
     },
   ]);
+});
+
+test("a sealed text that is missing or malformed leaves the reading without one", async (t) => {
+  let sealed_text;
+  const { base } = await startWeb(t, {
+    env: { SSRA_LIMIT_DOCUMENTS_BURST: "100" },
+    onCall: (_req, res) => answer(res, 200, { ...READING, sealed_text }),
+  });
+  for (sealed_text of [undefined, null, "", "<b>", "a b", 7, ["YQ"], "a".repeat(300_001)]) {
+    const reading = await (await check(base)).json();
+    assert.equal(reading.sealed_text, null, String(sealed_text).slice(0, 20));
+    assert.equal(reading.fields.length, 1);
+  }
+  sealed_text = "a".repeat(300_000);
+  assert.equal((await (await check(base)).json()).sealed_text, sealed_text);
 });
 
 /** The fixed words of an enum in the Python code, which the service sends and the page explains. */

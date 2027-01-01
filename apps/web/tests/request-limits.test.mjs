@@ -124,6 +124,19 @@ test("deletions have 8 slots of their own, whoever the client is", () => {
   assert.ok(limiter.takeSlot(request("10.0.0.2"), "forget"));
 });
 
+test("questions about files have 8 slots, and one visitor takes 2 at most", () => {
+  const limiter = createRequestLimiter({ env: {} });
+  const take = (client) => limiter.takeSlot(request(client), "fileQuestions");
+  const own = [take("10.0.0.1"), take("10.0.0.1"), take("10.0.0.1")];
+  assert.deepEqual(own.map(Boolean), [true, true, false]);
+  for (const client of ["10.0.0.2", "10.0.0.3", "10.0.0.4"]) {
+    assert.ok(take(client) && take(client), "others still get theirs");
+  }
+  assert.equal(take("10.0.0.5"), null);
+  own[0]();
+  assert.ok(take("10.0.0.5"));
+});
+
 test("documents have 3 tokens, 3 more each minute, and 2 slots for all visitors", () => {
   const { clock, limiter } = setup();
   const visitor = () => request("10.0.0.1");
