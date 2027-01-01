@@ -90,6 +90,12 @@ def main(argv: Sequence[str] | None = None) -> int:
         if known is not None and args.name not in known:
             print(f"There is no {args.kind} '{args.name}'. Known: {sorted(known)}", file=sys.stderr)
             return 2
+        if known is None and args.command == "off" and args.name != EVERYTHING:
+            print(
+                "Nobody checks the name of a model. Compare it with SSRA_LLM_MODEL of the gateway, "
+                "or stop every model with '*'.",
+                file=sys.stderr,
+            )
     try:
         store = ValkeySecurityReplayStore.from_env(key_prefix=STOP_KEY_PREFIX)
         if store is None:

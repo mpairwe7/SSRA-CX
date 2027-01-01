@@ -33,7 +33,7 @@ Three controls existed in name only.
 - If Valkey does not answer, the last known stops hold for 60 seconds. After that nobody knows what is stopped. Then only public answers without a model go on.
 - Outside reference mode, a list of stops counts only after an operator has confirmed it with `confirm`. A store that is new or has lost its data has no confirmation. Earlier stops stay in force until then, and of two service levels the lower service counts.
 - A stop that cannot be read still stops. One that cannot be written to the audit log stops too, and the log entry is tried again every 2 seconds.
-- `task switches` is the only way to change them. It refuses names that do not exist.
+- `task switches` is the only way to change them. It refuses a tool or a channel that does not exist. The names of the models are settings of a stack, so it cannot check them. It says so, and `'*'` stops every model.
 - In production, Valkey lets only the account `operator` change a stop. The services can read it. The operator keeps the password of that account. OpenBao has only its hash, because the services hold a token that may read there.
 
 ### Limits

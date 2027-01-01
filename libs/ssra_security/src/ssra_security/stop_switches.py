@@ -9,6 +9,7 @@ from __future__ import annotations
 import logging
 import threading
 import time
+from collections import deque
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -32,6 +33,7 @@ _NAMESPACE, _KEY = "stop", "switches"
 REFRESH_SECONDS = 2.0
 GRACE_SECONDS = 60.0
 EVERYTHING = "*"
+_MOST_UNREPORTED = 1000  # Changes that wait while the audit log is out of order.
 WRITES = "writes"
 SERVICE = "service"
 LOWEST_LEVEL = 5
@@ -151,7 +153,7 @@ class StopSwitches:
         self._clock = clock
         self._lock = threading.Lock()
         self._stops = Stops()
-        self._reported = self._stops
+        self._unreported: deque[Stops] = deque(maxlen=_MOST_UNREPORTED)
         self._asked_at: float | None = None
         self._read_at: float | None = None
 
@@ -188,18 +190,21 @@ class StopSwitches:
                 sorted(self._stops.records),
                 self._stops.is_known,
             )
-        if self._stops != self._reported:
-            self._report()
+            self._unreported.append(self._stops)
+        self._report()
 
     def _report(self) -> None:
-        """Tell who wants to know. What fails is tried again at the next look, and the stop counts."""
+        """Tell who wants to know about each change, in order.
+
+        What fails is tried again at the next look. The stop counts at once.
+        """
         try:
-            if self.on_change is not None:
-                self.on_change(self._stops)
+            while self._unreported:
+                if self.on_change is not None:
+                    self.on_change(self._unreported[0])
+                self._unreported.popleft()
         except Exception as exc:
             _log.error("stop_switches_change_not_reported error=%s", type(exc).__name__)
-        else:
-            self._reported = self._stops
 
     def stop(
         self, kind: StopKind, name: str, *, reason: str, by: str, level: int | None = None

@@ -56,10 +56,17 @@ def test_a_misspelled_name_is_refused(
     assert StopSwitches(store).current().records == {}
 
 
-def test_any_model_can_be_stopped(store: InMemorySecurityReplayStore) -> None:
+def test_any_model_can_be_stopped(
+    store: InMemorySecurityReplayStore, capsys: pytest.CaptureFixture[str]
+) -> None:
     """The names of the models are settings of a stack, so the command does not know them."""
     assert main(["off", "model", "some/model-1", *WHY]) == 0
+    assert "Nobody checks the name of a model" in capsys.readouterr().err
     assert StopSwitches(store).current().stops_model("some/model-1")
+    assert not StopSwitches(store).current().stops_model("another")
+    assert main(["off", "model", "*", *WHY]) == 0
+    assert capsys.readouterr().err == ""
+    assert StopSwitches(store).current().stops_model("another")
 
 
 def test_a_list_that_can_no_longer_be_read_is_not_shown_as_empty(

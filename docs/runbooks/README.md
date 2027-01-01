@@ -59,6 +59,7 @@ docker compose --env-file .env.production -f infra/compose/docker-compose.yml -f
 | Nobody knows yet | `task switches -- level 5 --by NAME --reason TEXT` | One fixed text with the address of the e-Tax portal |
 
 - `task switches -- list` shows what is stopped, by whom, when and why.
+- `task switches -- off model '*' --by NAME --reason TEXT` stops every model. To stop a single one, give its exact name from `SSRA_LLM_MODEL` in place of `'*'`. Nobody checks that name, so look at a few answers afterwards.
 - To lift a stop, use for example `task switches -- on tool 'ledger.*'`. The full service comes back with `task switches -- level 1 --by NAME --reason TEXT`.
 - `Nobody knows whether this worked` means that Valkey gave no answer. The change may have arrived. Look with `list` as soon as Valkey answers again.
 - The log line `stop_switches_change_not_reported` means that a stop works but is not in the audit log yet. Repair the storage of the log. The entry is tried again every 2 seconds.
