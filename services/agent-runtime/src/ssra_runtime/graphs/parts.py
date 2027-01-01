@@ -107,8 +107,7 @@ def run_parts(
             turn["verdict"] = run.verdict(faults)
         if withdrawn := drop_unseen_confirmation(turn):
             _apply(turn, withdrawn)
-            for goal in run.plan.goals:
-                run.withdraw(goal.goal_id)
+            run.withdraw_the_write()
             turn["verdict"] = run.verdict(faults)
     _complete_envelope(turn, run)
     return turn

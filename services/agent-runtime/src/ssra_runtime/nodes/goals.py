@@ -578,8 +578,11 @@ def find_goals(text: str, primary: Intent, *, locale: LocaleCode) -> FoundGoals:
             r.is_question for r in readings if r.intent.intent == IntentName.OUT_OF_SCOPE
         )
     else:
-        asks_nothing = primary.intent in {*GUIDES, IntentName.KNOWLEDGE_QA} and (
-            own is None or not readings[own].is_goal
+        # "Next step" names no subject of its own, and the turn before says which guide goes on.
+        asks_nothing = (
+            primary.intent in {*GUIDES, IntentName.KNOWLEDGE_QA}
+            and (own is None or not readings[own].is_goal)
+            and "guided_step_number" not in primary.slots
         )
     if (
         locale in _LOCALES_WITH_QUESTION_WORDS

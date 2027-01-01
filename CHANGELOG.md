@@ -8,6 +8,7 @@
 - The envelope for an officer has version 3.0, with the goals, their state and the evidence. `subject_ref_masked` refuses a value that is not masked. `Plan` left `ssra_core`, and the runtime has its own.
 - The audit events of a turn have `plan_trace`. The goal outcome `partly_resolved` is new in spans. Token numbers that nobody counted are left out, where there was an estimate before.
 - `tax-facts.list_tax_facts` takes `keys`, up to 25 in one call. Update the tool gateway before the runtime or together with it.
+- A question in English is no longer answered with the Juba Arabic version of a section. Questions in Arabic that say "tax number" without "TIN" get the section about registration.
 
 ## 2027-01-01
 

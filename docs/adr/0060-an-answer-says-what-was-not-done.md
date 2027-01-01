@@ -92,6 +92,7 @@ A person who asked for a balance and for an officer has to learn that only one o
 
 - A sentence that asks for nothing about tax and is no question, such as "Write me a poem", is not named in the answer.
 - "You are not helping. Officer!" is not understood as a request for a person.
+- "Next step" continues a guide only at the beginning of a message.
 - Three short Arabic sentences about a late penalty, a certificate and a call back can start the check for a scam.
 - A question about a subject that the list of tax topics does not have is noticed in English only. The Arabic and Juba Arabic wordings have not been reviewed by a speaker (`OQ-008`).
 - The author of the rules also wrote the test messages. They are not messages of taxpayers.

@@ -531,6 +531,18 @@ def test_a_card_without_room_for_its_question_is_taken_back() -> None:
     assert text_of(small).endswith("Ask for the rest in a new message.")
 
 
+def test_only_the_goal_of_the_lost_card_is_taken_back() -> None:
+    details = "of the payment in Juba " * 9
+    turn = ask(
+        f"Calculate PAYE. Please open a support case for my eTax receipt {details}. Then call me back.",
+        signed_in=True,
+        max_len=600,
+    )
+    assert turn.pending_confirmation is None
+    assert text_of(turn).startswith("Please tell me the gross monthly salary")
+    assert open_goals(turn) == {"calculate_paye": "awaits_person", "create_case": "not_run"}
+
+
 # --- Two requests of one kind -----------------------------------------------------------------------
 def test_two_appointments_are_two_requests() -> None:
     turn = ask("Book an appointment in Juba. Book an appointment in Wau.", signed_in=True)
@@ -568,6 +580,19 @@ def test_two_calculations_give_two_estimates() -> None:
     turn = ask("What is the PAYE on 500,000 SSP? What is the PAYE on 800,000 SSP?")
     assert tools_of(turn) == ["tax-facts.calculate_paye_estimate"] * 2
     assert "500000" in text_of(turn) and "800000" in text_of(turn)
+
+
+def test_the_next_step_of_a_guide_is_not_lost_beside_a_question() -> None:
+    runtime = SSRAConversationRuntime()
+    ask("How do I register for a TIN?", runtime=runtime)
+    turn = ask("Next step. What is the PAYE deadline?", runtime=runtime)
+    assert turn.plan is not None
+    assert [goal.intent for goal in turn.plan.goals] == [
+        IntentName.GUIDED_TIN_REGISTRATION,
+        IntentName.KNOWLEDGE_QA,
+    ]
+    assert text_of(turn).startswith("Step 2")
+    assert "day 15" in text_of(turn)
 
 
 def test_a_question_does_not_take_the_details_of_the_one_beside_it() -> None:
