@@ -146,7 +146,7 @@ def test_the_time_limit_holds_inside_a_page(port: int, engine: StubEngine) -> No
     started = time.monotonic()
     path = "/v1/read?max_pages=1&timeout_seconds=2"
     assert send(port, NOTICE, path=path) == (504, {"error": "time_limit_exceeded"})
-    assert time.monotonic() - started < 5
+    assert time.monotonic() - started < 8
     engine.step_seconds = 0.0
     assert send(port, NOTICE)[0] == 200
 

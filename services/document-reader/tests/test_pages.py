@@ -101,7 +101,7 @@ def test_a_long_strip_is_refused() -> None:
 
 
 def test_a_page_cannot_state_a_book() -> None:
-    page = b"".join(text_at(60, 800 - 4 * row, "word " * 300) for row in range(200))
+    page = b"".join(text_at(60, 800 - 4 * row, f"w{row:03} " * 300) for row in range(200))
     stated = opened(pdf_with(page))[0]["native_lines"]
     assert 90_000 < sum(len(line["text"]) for line in stated) < 102_000
 
