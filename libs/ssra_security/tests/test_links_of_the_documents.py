@@ -9,6 +9,8 @@ from itertools import count
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[3]
+# `](page.md)` or `](page.md "title")`, and a line `[name]: page.md`.
+_LINK = re.compile(r"(?:\]\(|^ {0,3}\[[^\]]+\]: +)([^)\s]+)(?=[)\s]|$)", re.MULTILINE)
 
 
 def _without_code(text: str) -> str:
@@ -30,7 +32,7 @@ def _headings(file: Path) -> frozenset[str]:
 
 def _broken(file: Path, text: str) -> list[str]:
     broken: list[str] = []
-    for link in re.findall(r"\]\(([^)\s]+)(?:\s[^)]*)?\)", _without_code(text)):
+    for link in _LINK.findall(_without_code(text)):
         if re.match(r"[a-z]+:", link):
             continue
         path, _, heading = link.partition("#")
@@ -57,7 +59,7 @@ def test_a_broken_link_is_found() -> None:
     page = ROOT / "docs" / "runbooks" / "README.md"
     good = '[a](./configuration.md "title") [b](https://example.com/#x) `[c](./none.md)`'
     assert _broken(page, good) == []
-    bad = '[a](./configuration.md#no-such-heading) [b](./none.md "title") [c](#nor-this)'
+    bad = '[a](./configuration.md#no-such-heading) [b](./none.md "title") [c][d]\n\n[d]: #nor-this'
     assert _broken(page, bad) == ["./configuration.md#no-such-heading", "./none.md", "#nor-this"]
 
 
