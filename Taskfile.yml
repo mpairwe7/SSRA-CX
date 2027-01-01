@@ -34,6 +34,16 @@ tasks:
     cmds:
       - uv run python tools/configure.py check {{.CLI_ARGS}}
 
+  images:check:
+    desc: Ask the registries whether every pinned container image exists (needs the internet)
+    cmds:
+      - uv run python tools/verify_image_pins.py
+
+  stack:drill:
+    desc: Start the data services of the production stack with synthetic certificates, check them and remove everything (needs Docker or Podman)
+    cmds:
+      - uv run python tools/drill_production_data.py {{.CLI_ARGS}}
+
   lint:
     desc: Run Ruff, basedpyright (strict), import-linter, JSON Schema validation, SAST/DAST/CI-model verification, gitleaks, Biome, and TypeScript tsc
     preconditions:

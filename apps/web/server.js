@@ -8043,7 +8043,7 @@ function renderKeycloakRealmAuthHtml({
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <script nonce="${nonce}">${renderThemeBootstrapScript()}</script>
-  <title>${isRegister ? "Register with SSRA Single Sign-On" : "Sign in to SSRA Single Sign-On"} — Keycloak 26.4.11</title>
+  <title>${isRegister ? "Register with SSRA Single Sign-On" : "Sign in to SSRA Single Sign-On"}</title>
   <style nonce="${nonce}">
     :root {
       --bg-0: #F8FAFC;
@@ -8223,7 +8223,7 @@ function renderKeycloakRealmAuthHtml({
         <span class="kc-wordmark">SSRA Sovereign Identity</span>
       </div>
       <header class="kc-head">
-        <span class="kc-badge">${ICONS.shieldCheck} Keycloak 26.4.11 · Realm: ssra · PKCE S256</span>
+        <span class="kc-badge">${ICONS.shieldCheck} Demo sign-in · Realm: ssra · PKCE S256</span>
         <h1>${isRegister ? "Register your SSRA account" : "Sign in with SSRA Single Sign-On"}</h1>
         <p class="kc-sub">${
           isRegister

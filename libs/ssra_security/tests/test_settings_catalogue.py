@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import datetime as dt
 import importlib.util
 import stat
 import sys
@@ -10,6 +11,9 @@ from types import ModuleType
 
 import pytest
 import yaml
+from cryptography import x509
+from cryptography.hazmat.primitives import hashes, serialization
+from cryptography.hazmat.primitives.asymmetric import ec
 
 ROOT = Path(__file__).resolve().parents[3]
 MARKER = "do-not-show-this-value"
@@ -321,3 +325,105 @@ def test_the_documented_production_start_includes_the_alerts() -> None:
     ]
     for name in ("prometheus", "alertmanager"):
         assert any(f"--profile {profile} " in command for profile in services[name]["profiles"])
+
+
+def test_a_prepared_folder_keeps_the_group_for_later_secrets(tmp_path: Path) -> None:
+    folder = tmp_path / "secrets"
+    folder.mkdir()
+    folder.chmod(0o2755)
+    assert tool.main(["secrets", str(folder)]) == 0
+    assert stat.S_IMODE(folder.stat().st_mode) == 0o2700
+
+
+def test_the_check_knows_which_user_reads_each_file() -> None:
+    found = {(setting, folder): (user, groups) for setting, folder, user, groups in tool.readers()}
+    assert found["SSRA_VALKEY_ACL_FILE", ""] == (999, {1000, 10001})
+    assert found["SSRA_PKI_DIR", "postgres"] == (999, {999, 10001})
+    assert found["SSRA_PKI_DIR", "nats"] == (10001, {10001})
+    assert found["SSRA_PKI_DIR", "api"] == (10001, {10001})
+    assert found["SSRA_ALERTMANAGER_WEBHOOK_FILE", ""] == (65534, {65534})
+    assert {folder for _, folder in found if folder} == set(tool.certificate_folders())
+
+
+@pytest.mark.parametrize("mode", [0o400, 0o440, 0o600])
+def test_a_secret_that_the_service_cannot_read_is_a_fault(
+    mode: int, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The file belongs to whoever runs this test, as it would belong to the administrator."""
+    path = _finished_production_file(tmp_path)
+    (tmp_path / "secrets" / "postgres_password").chmod(mode)
+    assert _check(path, "production") == 1
+    shown = capsys.readouterr().out
+    assert "SSRA_POSTGRES_PASSWORD_FILE: user 999 of a service cannot read it" in shown
+    assert "SSRA_POSTGRES_PASSWORD_FILE: user 10001 of a service cannot read it" in shown
+
+
+@pytest.mark.parametrize(
+    ("owner", "group", "mode", "reads"),
+    [
+        (1, 2, 0o440, False),
+        (1, 10001, 0o440, True),
+        (999, 2, 0o400, True),
+        (1, 2, 0o444, True),
+        (1, 10001, 0o404, False),
+    ],
+)
+def test_the_first_class_that_fits_decides_who_reads_a_file(
+    owner: int, group: int, mode: int, reads: bool
+) -> None:
+    info = tool.os.stat_result((stat.S_IFREG | mode, 0, 0, 1, owner, group, 0, 0, 0, 0))
+    assert tool.may(info, 999, {999, 10001}, 4) is reads
+
+
+def test_a_key_belongs_to_its_service_alone(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    path = _finished_production_file(tmp_path)
+    key = tmp_path / "pki" / "postgres" / "postgres.key"
+    key.write_text(MARKER, encoding="utf-8")
+    key.chmod(0o400)
+    fault = "SSRA_PKI_DIR: postgres/postgres.key has to belong to user"
+    assert _check(path, "production") == 1
+    assert f"{fault} 999 with mode 0400" in capsys.readouterr().out
+
+    me = tool.os.getuid()
+    monkeypatch.setattr(tool, "readers", lambda: [("SSRA_PKI_DIR", "postgres", me, {0})])
+    assert _check(path, "production") == 0
+    key.chmod(0o440)
+    capsys.readouterr()
+    assert _check(path, "production") == 1
+    shown = capsys.readouterr().out
+    assert fault in shown
+    assert MARKER not in shown
+
+
+def _authority(name: str, signed_by: str) -> bytes:
+    key = ec.generate_private_key(ec.SECP384R1())
+    now = dt.datetime.now(dt.UTC)
+    subject, issuer = (
+        x509.Name([x509.NameAttribute(x509.NameOID.COMMON_NAME, n)]) for n in (name, signed_by)
+    )
+    certificate = (
+        x509.CertificateBuilder()
+        .subject_name(subject)
+        .issuer_name(issuer)
+        .public_key(key.public_key())
+        .serial_number(1)
+        .not_valid_before(now)
+        .not_valid_after(now + dt.timedelta(days=1))
+        .sign(key, hashes.SHA384())
+    )
+    return certificate.public_bytes(serialization.Encoding.PEM)
+
+
+def test_an_authority_without_its_root_is_a_fault(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """PostgreSQL and Valkey then refuse every certificate (seen in the drill of ADR-054)."""
+    path = _finished_production_file(tmp_path)
+    file = tmp_path / "pki" / "postgres" / "ca.crt"
+    root, middle = _authority("root", "root"), _authority("middle", "root")
+    for content, faults in ((root, 0), (middle + root, 0), (middle, 1), (b"no certificate", 1)):
+        file.write_bytes(content)
+        assert _check(path, "production") == faults
+    assert "SSRA_PKI_DIR: postgres/ca.crt has to hold" in capsys.readouterr().out

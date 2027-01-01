@@ -16,6 +16,7 @@ import os
 import posixpath
 import re
 import secrets
+import stat
 import subprocess
 import sys
 from collections.abc import Mapping
@@ -25,6 +26,7 @@ from typing import Any, Literal, get_args
 from urllib.parse import urlparse
 
 import yaml
+from cryptography import x509
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
 from ssra_security.readiness import evaluate_sovereign_and_production_readiness
@@ -38,6 +40,8 @@ SECRETS_FOLDER = "/run/ssra-secrets"
 # Compose stops when these names are empty. The production stack then takes the password from the file.
 TEXT_FOR_COMPOSE = "the-password-is-in-the-file"
 CODE_FOLDERS = ("services/", "libs/", "apps/", "mcp-servers/", "packages/", "infra/")
+# The user of every image that this repository builds.
+OWN_USER = "10001:10001"
 TABLES_START = "<!-- settings: written by tools/configure.py -->"
 
 Target = Literal["local", "production", "space"]
@@ -199,6 +203,68 @@ def certificate_folders() -> list[str]:
     return re.findall(r"\$\{SSRA_PKI_DIR[^}]*\}/([\w-]+):", text)
 
 
+def readers() -> list[tuple[str, str, int, set[int]]]:
+    """Return what production mounts from this computer, and who reads it.
+
+    Each entry has the setting, the folder in it, the user of the service and its groups.
+    """
+    overlay = _compose_file("docker-compose.prod.yml")
+    parts = (_compose_file("docker-compose.yml")["services"], overlay["services"])
+    found: list[tuple[str, str, int, set[int]]] = []
+    for name in sorted({name for part in parts for name in part}):
+        service = [part.get(name, {}) for part in parts]
+        user, group = [OWN_USER, *(s["user"] for s in service if "user" in s)][-1].split(":")
+        groups = {int(group), *(int(g) for s in service for g in s.get("group_add", []))}
+        mounts = [overlay["secrets"][n]["file"] for s in service for n in s.get("secrets", [])]
+        mounts += [
+            volume for s in service for volume in s.get("volumes", []) if isinstance(volume, str)
+        ]
+        for mount in mounts:
+            if match := re.match(r"\$\{(SSRA_\w+_(?:FILE|DIR)):-[^}]*\}(?:/([\w-]+))?", mount):
+                found.append((match[1], match[2] or "", int(user), groups))
+    return found
+
+
+def may(info: os.stat_result, user: int, groups: set[int], need: int) -> bool:
+    """Tell whether this user has these rights (4 to read, 5 to open a folder)."""
+    shift = 6 if info.st_uid == user else 3 if info.st_gid in groups else 0
+    return (info.st_mode >> shift) & need == need
+
+
+def _mount_faults(env: Mapping[str, str], faulty: set[str]) -> list[str]:
+    """Return the files that a service cannot use. Docker keeps the owner and the mode of a file."""
+    faults: list[str] = []
+    for setting, folder, user, groups in readers():
+        value = env.get(setting) or ("/run/ssra-pki" if folder else "")
+        path = COMPOSE / value / folder
+        if not value or setting in faulty or not path.exists():
+            continue
+        if not may(path.stat(), user, groups, 5 if folder else 4):
+            faults.append(f"{setting}: user {user} of a service cannot read {folder or 'it'}")
+        for file in sorted(path.iterdir()) if folder else ():
+            name = f"{folder}/{file.name}"
+            info = file.stat()
+            if file.suffix == ".key":
+                if info.st_uid != user or info.st_mode & 0o077 or not info.st_mode & 0o400:
+                    faults.append(f"{setting}: {name} has to belong to user {user} with mode 0400")
+            elif not may(info, user, groups, 4):
+                faults.append(f"{setting}: user {user} of a service cannot read {name}")
+            if file.name == "ca.crt" and not _has_a_root(file):
+                faults.append(
+                    f"{setting}: {name} has to hold the authority that signed itself too, or "
+                    "PostgreSQL and Valkey refuse every certificate"
+                )
+    return faults
+
+
+def _has_a_root(file: Path) -> bool:
+    try:
+        found = x509.load_pem_x509_certificates(file.read_bytes())
+    except (OSError, ValueError):
+        return False
+    return any(certificate.subject == certificate.issuer for certificate in found)
+
+
 def audit_folders() -> set[str]:
     """Return the folders that the production stack keeps for audit logs."""
     text = (COMPOSE / "docker-compose.prod.yml").read_text(encoding="utf-8")
@@ -337,6 +403,7 @@ def find_faults(env: Mapping[str, str], target: Target, catalogue: Catalogue) ->
             for name in certificate_folders()
             if not (COMPOSE / (env.get("SSRA_PKI_DIR") or "/run/ssra-pki") / name).is_dir()
         ]
+        faults += _mount_faults(env, faulty)
         started = {
             **{
                 name: str(COMPOSE / value) if value and name.endswith("_FILE") else value
@@ -459,7 +526,8 @@ def write_secrets(folder: Path, catalogue: Catalogue) -> tuple[list[str], list[s
     user numbers. So the folder is closed to everybody else, and the files in it can be read.
     """
     folder.mkdir(mode=0o700, parents=True, exist_ok=True)
-    folder.chmod(0o700)
+    # The mark that gives new files the group of the folder stays (docs/runbooks/configuration.md).
+    folder.chmod(0o700 | (folder.stat().st_mode & stat.S_ISGID))
     made: list[str] = []
     kept: list[str] = []
     for setting in dict.fromkeys(catalogue.by_name.values()):

@@ -16,7 +16,33 @@ x-readiness-secret-files: &readiness-secret-files
   SSRA_OIDC_SIGNING_PRIVATE_KEY_PEM_FILE: /run/secrets/oidc_signing_private_key_pem
 
 services:
+  # Runs once and ends. Docker gives a new volume to root, and the data services have no privilege to
+  # change that. It changes the owner of the top folders only, so it may run at every start (ADR-054).
+  data-volume-owners:
+    image: pgvector/pgvector:0.8.7-pg18@sha256:38681dc6eaf55308e2a4c6de392d131652dcfac70e1263e35cd9b5ea3fe39782
+    user: "0:0"
+    entrypoint: ["chown"]
+    command: ["999:999", "/volumes/pgdata", "/volumes/wal_archive", "/volumes/wal_stream", "/volumes/valkey_data"]
+    read_only: true
+    network_mode: none
+    security_opt:
+      - no-new-privileges:true
+      - seccomp:../policies/seccomp-sovereign-default.json
+    cap_drop:
+      - ALL
+    cap_add:
+      - CHOWN
+    pids_limit: 16
+    restart: "no"
+    volumes:
+      - pgdata:/volumes/pgdata:rw
+      - wal_archive:/volumes/wal_archive:rw
+      - wal_stream:/volumes/wal_stream:rw
+      - valkey_data:/volumes/valkey_data:rw
+
   postgres:
+    # The group that may read the secret files (docs/runbooks/configuration.md).
+    group_add: ["10001"]
     command:
       - "postgres"
       - "-c"
@@ -35,6 +61,8 @@ services:
       - "ssl_ca_file=/run/pki/ca.crt"
       - "-c"
       - "ssl_min_protocol_version=TLSv1.3"
+      - "-c"
+      - "hba_file=/etc/postgresql/pg_hba.conf"
     environment:
       POSTGRES_PASSWORD: ""
       POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
@@ -43,7 +71,15 @@ services:
     volumes:
       - pgdata:/var/lib/postgresql:rw
       - wal_archive:/var/lib/postgresql/wal_archive:rw
+      - ../postgres/pg_hba.conf:/etc/postgresql/pg_hba.conf:ro
       - ${SSRA_PKI_DIR:-/run/ssra-pki}/postgres:/run/pki:ro
+    # Over TCP, because the server of the first start answers on the socket only. It also fails when
+    # the certificate of the server has run out.
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -d 'host=postgres hostaddr=127.0.0.1 user=ssra dbname=ssra_cx sslmode=verify-full sslrootcert=/run/pki/ca.crt sslcert=/run/pki/postgres.crt sslkey=/run/pki/postgres.key'"]
+    depends_on:
+      data-volume-owners:
+        condition: service_completed_successfully
     networks:
       - sovereign_internal_net
       - data_net
@@ -55,7 +91,7 @@ services:
           pids: 256
 
   postgres-wal-archiver:
-    image: pgvector/pgvector:pg18@sha256:4b6a6b8f28d2c6a92f99603f03923eb086c25780289fb0a756f5eb93f4c8551f
+    image: pgvector/pgvector:0.8.7-pg18@sha256:38681dc6eaf55308e2a4c6de392d131652dcfac70e1263e35cd9b5ea3fe39782
     profiles: ["prod", "dr"]
     user: "999:999"
     command:
@@ -90,6 +126,8 @@ services:
       - sovereign_internal_net
       - data_net
     depends_on:
+      data-volume-owners:
+        condition: service_completed_successfully
       postgres:
         condition: service_healthy
     deploy:
@@ -258,7 +296,7 @@ services:
     entrypoint:
       - "/bin/bash"
       - "-c"
-      - "set -eu; umask 077; cfg=/opt/keycloak/data/tmp/keycloak.conf; esc() { tr -d '\\r\\n' < \"$$1\" | sed 's/\\\\/\\\\\\\\/g; s/\\$$/\\\\\\$$/g'; }; printf 'db-password=%s\\nbootstrap-admin-password=%s\\n' \"$$(esc /run/secrets/postgres_password)\" \"$$(esc /run/secrets/keycloak_admin_password)\" > \"$$cfg\"; exec env -u KC_DB_PASSWORD -u KC_BOOTSTRAP_ADMIN_PASSWORD -u KEYCLOAK_ADMIN_PASSWORD /opt/keycloak/bin/kc.sh --config-file=\"$$cfg\" \"$$@\""
+      - "set -eu; umask 077; cfg=/opt/keycloak/data/tmp/keycloak.conf; esc() { tr -d '\\r\\n' < \"$$1\" | sed 's/\\\\/\\\\\\\\/g; s/\\$$/\\\\\\\\$$/g'; }; printf 'db-password=%s\\nbootstrap-admin-password=%s\\n' \"$$(esc /run/secrets/postgres_password)\" \"$$(esc /run/secrets/keycloak_admin_password)\" > \"$$cfg\"; exec env -u KC_DB_PASSWORD -u KC_BOOTSTRAP_ADMIN_PASSWORD -u KEYCLOAK_ADMIN_PASSWORD /opt/keycloak/bin/kc.sh --config-file=\"$$cfg\" \"$$@\""
       - "--"
     command:
       - "start"
@@ -269,7 +307,9 @@ services:
     read_only: true
     tmpfs:
       - /tmp:rw,noexec,nosuid,size=64m
-      - /opt/keycloak/data/tmp:rw,noexec,nosuid,size=64m
+      # Without the mode, the folder belongs to root and nobody else can write to it.
+      - /opt/keycloak/data/tmp:rw,noexec,nosuid,size=64m,mode=1777
+      - /opt/keycloak/data/transaction-logs:rw,noexec,nosuid,size=16m,mode=1777
     secrets:
       - postgres_password
       - keycloak_admin_password
@@ -282,7 +322,7 @@ services:
       - data_net
     environment:
       KC_DB: postgres
-      KC_DB_URL: jdbc:postgresql://postgres:5432/ssra_cx?connectTimeout=10&sslmode=verify-full&sslrootcert=/run/pki/ca.crt
+      KC_DB_URL: jdbc:postgresql://postgres:5432/ssra_cx?connectTimeout=10&sslmode=verify-full&sslrootcert=/run/pki/ca.crt&sslcert=/run/pki/client.crt&sslkey=/run/pki/client.key
       KC_DB_USERNAME: ssra
       KC_DB_PASSWORD: ""
       KC_BOOTSTRAP_ADMIN_PASSWORD: ""
@@ -303,7 +343,7 @@ services:
       KC_HEALTH_ENABLED: "true"
       KC_METRICS_ENABLED: "true"
       KC_FEATURES: passkeys,token-exchange-standard:v2,dpop
-      JAVA_OPTS_KC_HEAP: "1024m"
+      JAVA_OPTS_KC_HEAP: "-Xms256m -Xmx1024m"
     deploy:
       resources:
         limits:
@@ -428,6 +468,10 @@ services:
           pids: 256
 
   valkey:
+    group_add: ["10001"]
+    depends_on:
+      data-volume-owners:
+        condition: service_completed_successfully
     command:
       - "valkey-server"
       - "--port"
@@ -499,6 +543,7 @@ services:
           pids: 256
 
   frontend:
+    pids_limit: 128
     environment:
       SSRA_RUNTIME_MODE: production
       SSRA_REVOCATION_STORE_PATH: /var/run/ssra-revocations/web-revocations.json
@@ -515,6 +560,7 @@ services:
           pids: 128
 
   console:
+    pids_limit: 128
     environment:
       SSRA_RUNTIME_MODE: production
       SSRA_REVOCATION_STORE_PATH: /var/run/ssra-revocations/console-revocations.json
@@ -558,6 +604,7 @@ services:
       - data_net
 
   prometheus:
+    group_add: ["10001"]
     volumes:
       # Takes the place of the plain-text file: the gateway asks Prometheus for a certificate too.
       - ../observability/scrape-agentgateway-prod-tls.yml:/etc/prometheus/scrape-agentgateway.yml:ro

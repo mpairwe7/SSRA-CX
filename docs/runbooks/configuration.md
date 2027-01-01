@@ -14,15 +14,23 @@ The Compose files read `.env` in the main folder. The GPU stack passes every lin
 ## Set up a production stack
 
 1. Copy `.env.production.example` to `.env.production` and fill in the empty lines. A line that ends in `_FILE` takes the path of a file.
-2. Let OpenBao write the secrets to `/run/ssra-secrets/`. Without OpenBao, for example on a test server, make them with:
+2. Make the folder for the secrets before the OpenBao agent starts, and let the agent write into it:
+
+   ```bash
+   sudo install -d -o root -g 10001 -m 2700 /run/ssra-secrets
+   ```
+
+   `/run` is empty after a restart of the computer. Then make the folder again.
+
+   Without OpenBao, for example on a test server, make the secrets with:
 
    ```bash
    uv run python tools/configure.py secrets /run/ssra-secrets
    ```
 
-   Only the owner can open the folder. The files in it can be read, because the services run under other user numbers. A file that exists is never replaced. `openbao_token` and `valkey_acl` come from OpenBao and from the Valkey administrator.
-3. Put the certificates of the services into the folder of `SSRA_PKI_DIR`, one folder for each service. The [restore runbook](./dr-restore-drill.md) names them. The database does not start without its certificate. The check below sees a missing folder, but not a wrong certificate.
-4. Check the settings:
+   A file that exists is never replaced. `openbao_token` and `valkey_acl` come from OpenBao and from the Valkey administrator. The text of `valkey_acl` is in `infra/openbao/openbao-agent.hcl`.
+3. Put the certificates of the services into the folder of `SSRA_PKI_DIR`, one folder for each service. The [restore runbook](./dr-restore-drill.md) names them, and the OpenBao agent writes them. Look at [who may read the files](#who-may-read-the-files).
+4. Check the settings as the user who can open the folder of the secrets:
 
    ```bash
    uv run python tools/configure.py check --target production --env-file .env.production
@@ -37,9 +45,37 @@ The Compose files read `.env` in the main folder. The GPU stack passes every lin
 
    `--profile observability` starts Prometheus and Alertmanager. Without it nobody is told about a fault. Send a test alert and see it arrive before you rely on it.
 
+PostgreSQL, Valkey and NATS read their certificates when they start. The agent renews the files every day, and a certificate is valid for 24 hours. Restart the three services each day, because nothing does that on its own yet.
+
 The database log is copied to a second volume on the same computer only. Until SSRA has chosen a place for backups (OQ-003), copy both volumes to another computer yourself.
 
 Production answers 503 until SSRA has answered the questions that the check names and has approved the start. Do not set `SSRA_RUNTIME_MODE=reference` to get around this: it would serve synthetic data to taxpayers.
+
+### Who may read the files
+
+Docker mounts a file with the owner and the mode that it has on this computer.
+
+| Files | Owner and group | Mode |
+|---|---|---|
+| Secrets that the OpenBao agent writes | `root:10001`. The group comes from the folder of step 2 | `0440` |
+| Secrets that `tools/configure.py secrets` writes | You. Only you can open the folder | `0444` |
+| The file of `SSRA_ALERTMANAGER_WEBHOOK_FILE` | `65534` | `0400` |
+| Keys (`*.key`) in the folders `postgres`, `wal-archiver` and `valkey` | `999` | `0400` |
+| Keys in the folder `prometheus` | `65534` | `0400` |
+| Keys in all other folders | `10001` | `0400` |
+| Certificates (`*.crt`) and `identity-jwks.json` | Anybody | `0444` |
+
+`ca.crt` has to hold the authority that signed itself, or PostgreSQL and Valkey refuse every certificate. The agent writes only the authority `pki_int`. If another authority has signed that one, change the templates in `infra/openbao/openbao-agent.hcl` so that they write both, because the agent renews the file every day.
+
+The check names every file that does not fit this table. It does not see whether a certificate has run out or has the wrong name.
+
+### Try the data services first
+
+```bash
+task stack:drill
+```
+
+The drill starts PostgreSQL, its log archiver, Valkey, NATS and Keycloak from the production files, with certificates and secrets that it makes for this run. It checks them and removes everything again. It takes a few minutes, opens no port and does not touch a running stack. It needs Docker, or Podman with podman-compose. CI runs it for every change ([ADR-054](../adr/0054-production-data-services-that-start.md)).
 
 ## Change the public demo
 

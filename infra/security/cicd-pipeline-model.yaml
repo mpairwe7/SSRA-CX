@@ -80,8 +80,20 @@ stages:
     timeout_minutes: 10
     blocking: true
     verifiers:
+      - "python3 -I tools/verify_image_pins.py"
       - "trivy fs --scanners vuln,misconfig,secret --include-dev-deps --skip-dirs .venv,node_modules --severity HIGH,CRITICAL --skip-version-check --exit-code 1 ."
       - "trivy sbom --severity HIGH,CRITICAL --skip-version-check --exit-code 1 infra/observability/cyclonedx-sbom.json"
+
+  production-data:
+    title: "Production Data Services Started With Synthetic Certificates & Secrets (Docker Compose Drill)"
+    ssdf_practices: ["PW.8", "PW.9"]
+    owasp_cicd_risks: ["CICD-SEC-07"]
+    permissions:
+      contents: "read"
+    timeout_minutes: 20
+    blocking: true
+    verifiers:
+      - "uv run python tools/drill_production_data.py"
 
   sast-dast:
     title: "Polyglot AST/Agentic SAST, Live In-Process ASGI DAST & SARIF v2.1.0 Gate"
@@ -160,7 +172,7 @@ cicd_sec_controls:
     control: "OASIS SARIF v2.1.0 unified security telemetry (evals/reports/latest-sec-pipeline-sarif.json) and reproducible evaluation/assurance reports."
 
 optimization_and_robustness:
-  parallel_fanout_jobs: 6
+  parallel_fanout_jobs: 7
   in_process_asgi_dast: true
   sha256_verified_binary_tarballs: true
   offline_capable_local_verification: true

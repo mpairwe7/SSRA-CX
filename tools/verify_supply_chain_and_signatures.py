@@ -351,6 +351,7 @@ def verify_ci_security_policy(repo_root: Path) -> None:
         "secret-history": {"contents": "read"},
         "workflow-security": {"actions": "read", "contents": "read"},
         "trivy-security": {"contents": "read"},
+        "production-data": {"contents": "read"},
         "sast-dast": {"contents": "read"},
         "frontend-security": {"contents": "read"},
     }
@@ -373,7 +374,7 @@ def verify_ci_security_policy(repo_root: Path) -> None:
             "declaring a second action version"
         )
 
-    for uv_job_name in ("verify", "sast-dast", "frontend-security"):
+    for uv_job_name in ("verify", "production-data", "sast-dast", "frontend-security"):
         uv_job_steps = _workflow_steps(jobs[uv_job_name], ci_path, uv_job_name)
         uv_step = _find_step_with_uses(
             uv_job_steps,

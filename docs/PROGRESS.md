@@ -5,6 +5,26 @@
 **Current Status:** Phases 0–4 contain reference implementations; Gates R0 and R1 are approved for non-production remediation. Production readiness remains blocked by provider, staff identity, analytics provenance, durable-state questions, artifact/model trust, and later phase gates. Local verification is separate from production approval.
 **Single Source of Truth:** [`docs/00-master-prompt.md`](./00-master-prompt.md)
 
+## 0.76 Production Data Services That Start & a Drill (2027-01-01)
+
+- **Start (ADR-054; `infra/compose/docker-compose.prod.yml`):** Of the five data services of the production overlay, only NATS could start. Now a service that runs once gives the data volumes to their user, Keycloak can write to its temporary folders, and its heap option is one that Java knows. A password with `${` or `$$` in it arrives unchanged.
+- **PostgreSQL (`infra/postgres/pg_hba.conf`):** Every client needs TLS and a certificate of the internal authority. The log goes only to the certificate of the archiver. Before, the password was enough, also without TLS.
+- **Files (`infra/openbao/openbao-agent.hcl`, `tools/configure.py check`):** The agent writes the secrets for a group that the services are in, and a certificate for Keycloak. The check names files that a service cannot read, keys that others can read, and an authority without its root. The [runbook](./runbooks/configuration.md#who-may-read-the-files) has one table for all owners and modes.
+- **Drill (`tools/drill_production_data.py`, `task stack:drill`, CI job `production-data`):** Starts the five services with synthetic certificates and secrets, checks them and removes everything.
+- **Checked:** The drill passed with Podman 5.4.2, with new volumes and with volumes that root owned first.
+- **Not done:** The drill had not run with Docker when this was written. The OpenBao agent was not started, so its new file modes are not proven with a real one. PostgreSQL, Valkey and NATS need a restart each day to use renewed certificates. NATS keeps its data in memory only, and nothing writes to it yet. The services of this repository were not started with the production files, and nothing was restored from the log (OQ-003). No dependency was added.
+- **Threat-model delta:** A stolen database password alone no longer opens PostgreSQL. Secrets are readable for one group instead of root alone, inside a folder that only root can open.
+
+## 0.75 Images That Exist & a Realm That Keycloak Accepts (2027-01-01)
+
+- **Images (ADR-053; `infra/compose`, `infra/keycloak/Dockerfile`):** Four pinned digests existed in no registry, so neither the base nor the production stack could start. Now: `pgvector/pgvector:0.8.7-pg18`, `valkey/valkey:8.1.13-alpine`, `nats:2.14.11-alpine` and `quay.io/keycloak/keycloak:26.8.4`. Digests, dates and release notes verified 2027-01-01, each older than seven days.
+- **Check (`tools/verify_image_pins.py`, `task images:check`, CI job `trivy-security`):** Asks the registries whether all 19 pinned images exist.
+- **Start (`infra/compose/docker-compose.yml`):** PostgreSQL and Valkey run as the users of their images. Before, they stopped at once, because root had no privileges to change the user.
+- **Realm (`infra/keycloak/ssra-realm.json`, `ssra-realm.dev.json`):** Keycloak imports both files. The national identity provider is off until SSRA names it (OQ-005).
+- **Checked:** The four services became healthy with Podman 5.4.2, without published ports.
+- **Not done:** The production overlay with its certificates and secrets was not started, and neither were the services of this repository. The database image of the GPU stack is a local one that no check covers.
+- **Threat-model delta:** ASI04 names the new check. An identity provider without a real address can no longer be switched on by mistake.
+
 ## 0.74 Confirmations That Show Everything & Records With an Owner (2027-01-01)
 
 - **Confirmations (ADR-052; `services/agent-runtime/src/ssra_runtime/nodes/action_summary.py`, `graphs/self_service.py`):** The card is written from the arguments of the tool and names each of them. The token for the tool carries the conversation, and the tool refuses a confirmation from another one.

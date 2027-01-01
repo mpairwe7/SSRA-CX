@@ -344,7 +344,7 @@ def main() -> None:
         resp_direct_runtime.read()
         conn.close()
 
-        # Verify Keycloak 26.4.11 /realms/ssra OIDC + PKCE S256 Sign-In & Registration flows on apps/web/server.js
+        # Verify Keycloak /realms/ssra OIDC + PKCE S256 Sign-In & Registration flows on apps/web/server.js
         import base64
         import hashlib
         import urllib.parse

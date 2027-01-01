@@ -154,10 +154,38 @@ jobs:
           printf '%s\n' "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
           rm -f /tmp/trivy.tar.gz
 
+      - name: Check that every pinned container image exists
+        run: python3 -I tools/verify_image_pins.py
+
       - name: Run Trivy filesystem (vuln, misconfig, secret) and CycloneDX 1.6 SBOM scans
         run: |
           trivy fs --scanners vuln,misconfig,secret --include-dev-deps --skip-dirs .venv,node_modules --severity HIGH,CRITICAL --skip-version-check --exit-code 1 .
           trivy sbom --severity HIGH,CRITICAL --skip-version-check --exit-code 1 infra/observability/cyclonedx-sbom.json
+
+  production-data:
+    name: Production data services with certificates (Docker Compose drill)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup uv (reviewed security fix)
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.13.7"
+          checksum: "c5221ff41b7892bfc223543883600125f6a47fe845093e0f5bdff4f359196d83"
+          enable-cache: false
+
+      - name: Sync locked Python workspace
+        run: uv sync --locked
+
+      - name: Start the data services of the production stack with synthetic certificates and check them
+        run: uv run python tools/drill_production_data.py
 
   sast-dast:
     name: Polyglot AST/Agentic SAST, Live ASGI DAST & SARIF v2.1.0 Gate

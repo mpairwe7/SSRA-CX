@@ -179,12 +179,17 @@
     {
       "alias": "ssra-national-idp",
       "providerId": "oidc",
-      "enabled": true,
+      "enabled": false,
       "trustEmail": false,
       "storeToken": false,
       "config": {
         "validateSignature": "true",
         "useJwksUrl": "true",
+        "issuer": "https://national-idp.invalid",
+        "authorizationUrl": "https://national-idp.invalid/authorize",
+        "tokenUrl": "https://national-idp.invalid/token",
+        "jwksUrl": "https://national-idp.invalid/jwks",
+        "clientId": "ssra",
         "pkceEnabled": "true",
         "pkceMethod": "S256",
         "syncMode": "FORCE"
@@ -502,7 +507,6 @@
   "scopeMappings": [
     {
       "client": "ssra-staff-console",
-      "clientId": "ssra-staff-console",
       "roles": [
         "ssra_staff",
         "ssra_admin",
