@@ -49,7 +49,7 @@ Each line is one event, in JSON. `resource` names the conversation (`thread://..
 - `GOAL_HIJACK_PAYMENT_DIVERSION` as the only reason in `safety_flags` is often a person who reports a fraud. The reply was the official warning ([ADR-065](../adr/0065-fraud-questions-and-sections-that-open.md)).
 - The application log line `cited_section_missing` names the section (`section`) that a warning, HELP or a menu cites, and the error (`error`). The text was given without a citation.
   - With `error=SSRAError`, this section is not published today, and the others are not affected. Publish it again, or change its name in `services/agent-runtime/src/ssra_runtime/legal_sections.py`.
-  - With any other error, the collection could not be read, so every fixed answer can lose its citation, and estimates fail too. Search for the log line with other sections, check the files of the collection, and change no name.
+  - With any other error, search for the same log line with other sections, and change no name. If other sections have it too, the collection could not be read: every fixed answer can lose its citation, and estimates fail. Check the files of the collection. If only this section has it, check its entry in the collection, for example for a missing `url`.
 - An estimate without its section is refused with `NOT_FOUND`. If the message asked for more, the log line `part_without_answer` names the intent, and the other answers were given.
 - An intent without an outcome means that the result of the call is not recorded. Check the record with the owner of the tool.
 - The application log line `audit_event_recorded` carries the egress payload as `audit_payload`, with `audit_event_id` and `audit_event_hash`.
