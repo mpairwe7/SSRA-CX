@@ -359,7 +359,7 @@ def test_agentgateway_stateless_mcp_routing_spend_cap_and_a2a_stub() -> None:
     """Verify agentgateway stateless MCP routing, spend caps, A2A stub, and zero-trust header guards."""
     gw_client = AsgiTestClient(create_agentgateway_app(daily_usd_cap=10.0))
 
-    # 1. tools/list cached by server name
+    # 1. tools/list cached by server and level
     r_list = gw_client.post(
         "/mcp",
         headers={"Mcp-Method": "tools/list", "Mcp-Name": "tax-facts"},
@@ -375,11 +375,14 @@ def test_agentgateway_stateless_mcp_routing_spend_cap_and_a2a_stub() -> None:
         json={
             "jsonrpc": "2.0",
             "method": "tools/call",
-            "params": {"name": "get_tax_fact", "arguments": {"key": "paye.filing.deadline_day"}},
+            "params": {
+                "name": "list_tax_facts",
+                "arguments": {"keys": ["paye.filing.deadline_day"]},
+            },
         },
     )
     assert r_call.status_code == 200
-    assert r_call.json()["structured_content"]["fact"]["value"] == "15"
+    assert r_call.json()["structured_content"]["facts"][0]["value"] == "15"
 
     # 3. A2A v1.0 stub is blocked in MVP (ADR-014)
     r_a2a = gw_client.post("/a2a/v1", json={})
@@ -2452,7 +2455,10 @@ def test_phase1_eval_faithfulness_guardrails_slots_and_voice_lock() -> None:
     from ssra_runtime.graphs import compute_turn_faithfulness
     from ssra_runtime.guardrails import validate_grounding, validate_neutrality_and_promises
     from ssra_runtime.nodes.compose import compose_node
-    from ssra_runtime.nodes.understand import classify_intent_deterministic
+    from ssra_runtime.nodes.understand import (
+        classify_intent_deterministic,
+        default_appointment_slot_id,
+    )
     from ssra_runtime.schemas import RuntimeTurnResponse
 
     fixed_now_eat = datetime(2026, 12, 19, 10, 0, tzinfo=JUBA_TZ)
@@ -2480,26 +2486,24 @@ def test_phase1_eval_faithfulness_guardrails_slots_and_voice_lock() -> None:
         appt_default = classify_intent_deterministic(
             "Book an appointment at Juba HQ", LocaleCode.EN
         )
-        assert appt_default.slots["office_code"] == "JUBA_HQ"
-        assert appt_default.slots["slot_id"] == "slot_2026_12_21_0900"
+        assert appt_default.slots == {"office_code": "JUBA_HQ"}
+        assert default_appointment_slot_id() == "slot_2026_12_21_0900"
 
+        # A time that nobody can book is none that the person named.
         for bad_slot_prompt in (
             "Book appointment on 2026-99-99",
             "Book appointment on 2020-01-01",
             "Book appointment on 2026-12-19",
             "Book appointment slot_2026_12_19_0900",
         ):
-            assert (
-                classify_intent_deterministic(bad_slot_prompt, LocaleCode.EN).slots["slot_id"]
-                == "slot_2026_12_21_0900"
-            )
+            assert classify_intent_deterministic(bad_slot_prompt, LocaleCode.EN).slots == {}
 
     scam_phone = classify_intent_deterministic(
         "Report a scam caller from +211912345678 demanding cash", LocaleCode.EN
     )
     assert scam_phone.slots["suspected_identifier"] == "+211912345678"
     scam_fallback = classify_intent_deterministic("Report a scam fake collector", LocaleCode.EN)
-    assert scam_fallback.slots["suspected_identifier"] == "+211-UNVERIFIED-COLLECTOR"
+    assert "suspected_identifier" not in scam_fallback.slots, "the person names no contact"
 
     assert (
         classify_intent_deterministic("Shil al gharama ta dariba", LocaleCode.PGA).intent.value

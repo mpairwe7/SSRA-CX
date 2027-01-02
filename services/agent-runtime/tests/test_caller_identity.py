@@ -20,7 +20,8 @@ from ssra_runtime.caller_identity import CallerIdentityPolicy
 from ssra_runtime.main import create_runtime_app
 from ssra_runtime.nodes.confirm import PendingConfirmation, confirm_or_execute_write_node
 from ssra_runtime.plan import Goal, Plan, PlanRun, ToolStep
-from ssra_security import ApprovedStep, IdentityRefusedError
+from ssra_runtime.skill_policy import SkillPolicy
+from ssra_security import ApprovedStep, ArgumentSource, IdentityRefusedError
 from ssra_testing import AsgiTestClient
 
 THREAD = "thr_owner_1"
@@ -244,6 +245,21 @@ def test_only_reference_mode_without_a_key_file_trusts_the_request(
 
 def _request_payment_slip(step_up_verified_at: datetime | None) -> SSRAError:
     """Confirm a step-up action. No sentence leads to one yet, so the write node gets it directly."""
+
+    def nothing_to_refuse(*_: object) -> frozenset[str]:
+        return frozenset()
+
+    def is_open(*_: object) -> bool:
+        return True
+
+    with pytest.MonkeyPatch.context() as patch:
+        # No skill has a tool that needs a step-up, so the skill policy would refuse before.
+        patch.setattr(SkillPolicy, "refusals", nothing_to_refuse)
+        patch.setattr(SkillPolicy, "is_open", is_open)
+        return _confirm_payment_slip(step_up_verified_at)
+
+
+def _confirm_payment_slip(step_up_verified_at: datetime | None) -> SSRAError:
     runtime = SSRAConversationRuntime()
     arguments = {"tax_type": "PAYE", "amount_ssp": "5000.00"}
     token = runtime.gateway.confirmation_manager.issue_token(
@@ -259,6 +275,10 @@ def _request_payment_slip(step_up_verified_at: datetime | None) -> SSRAError:
         server="payments-info",
         tool="generate_payment_reference",
         arguments=arguments,
+        sources=tuple(
+            ArgumentSource(name=name, origin="person", data_class="CONFIDENTIAL_TAXPAYER")
+            for name in arguments
+        ),
         action_digest=token.action_digest,
         summary_text="Payment slip",
     )

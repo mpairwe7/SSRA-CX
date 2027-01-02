@@ -33,7 +33,7 @@ from ssra_runtime.legal_sections import LegalSection, cite
 from ssra_runtime.nodes.guards import output_guard_node
 from ssra_runtime.safety_replies import SafetyReply, safety_reply
 from ssra_runtime.schemas import RuntimeTurnResponse
-from ssra_security import PlannedCall, StopKind
+from ssra_security import StopKind
 from ssra_testing import make_conversation_event
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -72,24 +72,16 @@ def _named_in_typescript(folder: Path) -> Iterator[tuple[str, str]]:
                 yield name, f"{path.name}:{number}"
 
 
-def _open(runtime: SSRAConversationRuntime, name: str) -> dict[str, Any]:
-    return runtime.gateway.invoke_tool(
-        server_name="knowledge",
-        tool_name="get_section",
-        arguments={"section_anchor": name},
-        auth_level=AuthLevel.ANONYMOUS,
-        subject_ref=None,
-        call=PlannedCall.alone(),
-    ).structured_content["section"]
+def _open(name: str) -> dict[str, Any]:
+    """Open a section in the published collection. No skill does this with a tool (ADR-067)."""
+    return KnowledgeCorpusAdapter().get_section(section_anchor=name)
 
 
-def _not_opened(
-    runtime: SSRAConversationRuntime, named: Iterator[tuple[str, str]]
-) -> dict[str, str]:
+def _not_opened(named: Iterator[tuple[str, str]]) -> dict[str, str]:
     missing: dict[str, str] = {}
     for name, place in named:
         try:
-            _open(runtime, name)
+            _open(name)
         except SSRAError as error:
             assert error.code == McpErrorCode.NOT_FOUND
             missing[place] = name
@@ -106,22 +98,20 @@ def runtime() -> SSRAConversationRuntime:
     return _reader()
 
 
-def test_every_section_named_in_the_code_opens(runtime: SSRAConversationRuntime) -> None:
+def test_every_section_named_in_the_code_opens() -> None:
     in_python = list(_named_in_python(RUNTIME))
     in_typescript = list(_named_in_typescript(CHAT_UI))
     assert {section.value for section in LegalSection} <= {name for name, _ in in_python}
     assert in_typescript
-    assert _not_opened(runtime, iter([*in_python, *in_typescript])) == {}
+    assert _not_opened(iter([*in_python, *in_typescript])) == {}
 
 
 @pytest.mark.parametrize("name", NO_SECTIONS)
-def test_a_wrong_name_is_found(name: str, runtime: SSRAConversationRuntime, tmp_path: Path) -> None:
+def test_a_wrong_name_is_found(name: str, tmp_path: Path) -> None:
     (tmp_path / "a.py").write_text(f'cit = Citation(\n    section_anchor="{name}",\n)\n')
     (tmp_path / "b.py").write_text(f'class S:\n    PAYE = "{name}"\n')
     (tmp_path / "c.ts").write_text(f'const pack = {{ sectionAnchor: "{name}" }};\n')
-    found = _not_opened(
-        runtime, iter([*_named_in_python(tmp_path), *_named_in_typescript(tmp_path)])
-    )
+    found = _not_opened(iter([*_named_in_python(tmp_path), *_named_in_typescript(tmp_path)]))
     assert found == {"a.py:2": name, "b.py:2": name, "c.ts:1": name}
 
 
@@ -129,7 +119,7 @@ def test_a_wrong_name_is_found(name: str, runtime: SSRAConversationRuntime, tmp_
 def test_a_citation_has_the_words_of_its_section(
     section: LegalSection, runtime: SSRAConversationRuntime
 ) -> None:
-    opened = _open(runtime, section)
+    opened = _open(section)
     citation = cite(section, "cit_synthetic")
     assert citation.model_dump() == {
         "id": "cit_synthetic",
@@ -165,7 +155,7 @@ def _ask(
 def _assert_cites(turn: RuntimeTurnResponse, *sections: LegalSection) -> None:
     assert [citation.section_anchor for citation in turn.answer.citations] == list(sections)
     for citation in turn.answer.citations:
-        opened = _open(_reader(), citation.section_anchor)
+        opened = _open(citation.section_anchor)
         for field in ("doc_title", "section_anchor", "effective_from", "url"):
             assert getattr(citation, field) == opened[field], field
 

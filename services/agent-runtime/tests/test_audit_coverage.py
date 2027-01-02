@@ -7,6 +7,7 @@ from typing import Any
 
 import pytest
 from ssra_core import AuthLevel, ChannelName, McpErrorCode, SSRAError
+from ssra_core.logging_config import redact_log_pii_text
 from ssra_runtime import SSRAConversationRuntime
 from ssra_runtime.nodes import confirm_or_execute_write_node
 from ssra_runtime.safety_replies import SafetyReply, safety_reply
@@ -488,7 +489,8 @@ def test_a_write_whose_outcome_is_not_stored_is_still_returned(
     assert [artifact.tool for artifact in turn.artifacts] == ["book_appointment"]
     (intent,) = _events(runtime, _INTENT)
     (record,) = _errors(caplog)
-    assert intent.id in record.getMessage()
+    # The log masks long numbers, and the last group of a random id can look like one.
+    assert redact_log_pii_text(intent.id) in record.getMessage()
 
 
 # Words

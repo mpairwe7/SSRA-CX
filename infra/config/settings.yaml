@@ -101,7 +101,9 @@ groups:
       SSRA_ENABLE_UPSTREAM_T3_TCC: {kind: choice, values: ["0", "1"], decision: OQ-001, what: "`1` opens requests for a tax clearance certificate."}
       SSRA_ENABLE_UPSTREAM_T3_PAYMENT_REF: {kind: choice, values: ["0", "1"], decision: OQ-006, what: "`1` opens the making of payment references."}
       SSRA_MCP_TRANSPORT: {kind: choice, values: [http], what: "`http` sends tool calls through the gateway. The production stack sets it."}
-      SSRA_STEP_GRANTS: {kind: choice, values: [observe, enforce], what: "At the gateway: `enforce` refuses a tool call that belongs to no plan, and `observe` only counts it. Both need `SSRA_GATEWAY_INTERNAL_TOKEN`. Outside reference mode it always refuses (ADR-062)."}
+      SSRA_STEP_GRANTS: {kind: choice, values: [observe, enforce], what: "At the gateway: `enforce` refuses a tool call that belongs to no plan, and `observe` only counts it. Both need `SSRA_GATEWAY_INTERNAL_TOKEN`. Outside reference mode it always refuses (ADR-062). A tool that no skill uses is refused in both modes (ADR-067)."}
+      SSRA_GATEWAY_PERSONAL_READS_IN_TEN_MINUTES: {kind: integer, what: "At the gateway: the most personal records that one person, or one conversation, may read in ten minutes, 40 if it is empty. 40 is a starting value that the security team sets (`OQ-032`). It counts and refuses as `SSRA_STEP_GRANTS` says (ADR-067)."}
+      SSRA_GATEWAY_WRITES_IN_TEN_MINUTES: {kind: integer, what: "The same for actions such as a case or an appointment, 5 if it is empty. 5 is a starting value too."}
       SSRA_AGENTGATEWAY_URL: {kind: url, what: "Address of the gateway for tool calls. The production stack sets it."}
 
   - title: Voice

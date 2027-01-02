@@ -115,14 +115,14 @@ def test_the_gateway_calls_no_stopped_tool(
                 "jsonrpc": "2.0",
                 "id": 1,
                 "method": "tools/call",
-                "params": {"name": "list_forms", "arguments": {}},
+                "params": {"name": "search_knowledge", "arguments": {"query": "PAYE"}},
             },
             headers={"Mcp-Method": "tools/call", "Mcp-Name": "knowledge"},
         ).status_code
 
-    operator.stop(StopKind.TOOL, "knowledge.list_forms", reason=REASON, by=OFFICER)
+    operator.stop(StopKind.TOOL, "knowledge.search_knowledge", reason=REASON, by=OFFICER)
     assert call() == 503
-    operator.resume(StopKind.TOOL, "knowledge.list_forms")
+    operator.resume(StopKind.TOOL, "knowledge.search_knowledge")
 
 
 @pytest.mark.parametrize("stop", ["model", "level"])

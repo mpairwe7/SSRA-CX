@@ -13,6 +13,8 @@ from ssra_core import (
     juba_today,
 )
 
+from ssra_runtime.arguments import Argument, from_code, from_person, from_tool
+from ssra_runtime.nodes.channel_candidates import UNVERIFIED_ACCOUNT
 from ssra_runtime.nodes.planner import (
     ROOM_FOR_SEVERAL,
     call_planned_tool,
@@ -21,6 +23,7 @@ from ssra_runtime.nodes.planner import (
 )
 from ssra_runtime.retrieval import postprocess_retrieved_chunks_with_diagnostics
 from ssra_runtime.retrieval.evidence_decisions import evidence_gate
+from ssra_runtime.safety_replies import UNVERIFIED_CONTACT
 from ssra_runtime.schemas import ToolArtifact
 from ssra_runtime.state import ConversationGraphState
 from ssra_runtime.tools import GovernedMcpGatewayClient
@@ -139,19 +142,35 @@ def execute_knowledge_qa_subgraph(
         return {"artifacts": list(state.get("artifacts", []))}
 
 
-def _calculator_arguments(tool: str, slots: dict[str, Any]) -> dict[str, Any]:
+def _contact(candidate: str) -> Argument:
+    """Return a contact to check. Fixed code puts a name there for one that the person only describes."""
+    is_ours = candidate in {UNVERIFIED_CONTACT, UNVERIFIED_ACCOUNT}
+    return from_code(candidate) if is_ours else from_person(candidate)
+
+
+def _calculator_arguments(tool: str, slots: dict[str, Any]) -> dict[str, Argument]:
     match tool:
         case "tax-facts.calculate_paye_estimate":
-            return {"gross_monthly_ssp": str(slots["amount_ssp"])}
+            return {"gross_monthly_ssp": from_person(str(slots["amount_ssp"]))}
         case "tax-facts.calculate_withholding_estimate":
             # In a request for both, `amount_ssp` is the salary.
             amount = slots["wht_amount_ssp" if slots.get("compound_wht") else "amount_ssp"]
-            category = str(slots.get("wht_category", "goods_and_services"))
-            return {"gross_amount_ssp": str(amount), "category": category}
+            category = slots.get("wht_category")
+            return {
+                "gross_amount_ssp": from_person(str(amount)),
+                "category": (
+                    from_code("goods_and_services")
+                    if category is None
+                    else from_person(str(category))
+                ),
+            }
         case "customs.estimate_duties":
-            return {"hs_code": str(slots["hs_code"]), "cif_value_usd": str(slots["cif_value_usd"])}
+            return {
+                "hs_code": from_person(str(slots["hs_code"])),
+                "cif_value_usd": from_person(str(slots["cif_value_usd"])),
+            }
         case _:
-            return {"hs_code": str(slots["hs_code"])}
+            return {"hs_code": from_person(str(slots["hs_code"]))}
 
 
 def _run_public_tools(
@@ -174,7 +193,7 @@ def _run_public_tools(
         else:
             tool, argument = "official-channels.verify_payment_account", "account_or_portal"
         checks = [
-            call_planned_tool(state, gateway, tool, {argument: candidate})
+            call_planned_tool(state, gateway, tool, {argument: _contact(candidate)})
             for candidate in state.get("channel_candidates") or [str(slots["candidate_channel"])]
         ]
         # The answer reports the first check, so one unofficial item outweighs any official ones.
@@ -188,26 +207,25 @@ def _run_public_tools(
 
     # Default: search published knowledge corpus using canonical English-Router query when available
     router_env = state.get("english_router_envelope")
-    raw_query = state.get("redacted_user_text") or state.get("raw_user_text", "SSRA eTax")
-    query = (
-        router_env.canonical_en_query
-        if router_env is not None and router_env.canonical_en_query.strip()
-        else raw_query
-    )
-    bounded_query = query.strip()[:500] or "SSRA eTax"
+    raw_query = (state.get("redacted_user_text") or state.get("raw_user_text", "")).strip()
+    query = (router_env.canonical_en_query.strip() if router_env is not None else "") or raw_query
+    # The router also has words for an empty message, and nobody said those.
+    asked = from_person(query[:500]) if raw_query else from_code("SSRA eTax")
     as_of_today = juba_today()
 
-    def search(text: str) -> ToolArtifact:
+    def search(text: Argument) -> ToolArtifact:
         return call_planned_tool(
             state,
             gateway,
             _SEARCH,
             {
                 "query": text,
-                "language": locale.value,
-                "top_k": 5,
-                "as_of": as_of_today.isoformat(),
-                "subject_is_known": bool(guided_query) or state.get("tax_subject_known", False),
+                "language": from_code(locale.value),
+                "top_k": from_code(5),
+                "as_of": from_code(as_of_today.isoformat()),
+                "subject_is_known": from_code(
+                    bool(guided_query) or state.get("tax_subject_known", False)
+                ),
             },
         )
 
@@ -217,16 +235,16 @@ def _run_public_tools(
     guided_query = " ".join(guided_queries if locale == LocaleCode.AR else guided_queries[:1])
     if guided_query and slots.get("guided_step_number"):
         # "Next step" says nothing to search for.
-        bounded_query = guided_query
-    kn_art = search(bounded_query)
+        asked = from_code(guided_query)
+    kn_art = search(asked)
     linked_topics = kn_art.structured_content.get("linked_topics", [])
     if (
         guided_query
-        and bounded_query != guided_query
+        and asked.value != guided_query
         and {_GUIDE_TOPICS.get(intent_name)}.issuperset(linked_topics)
     ):
-        bounded_query = guided_query
-        kn_art = search(bounded_query)
+        asked = from_code(guided_query)
+        kn_art = search(asked)
 
     # 5-stage December 2026 post-retrieval defense & CRAG gate:
     # Metadata/Snapshot/Approval ACL -> Indirect Injection Quarantine -> Conflict Quarantine -> Rerank -> CRAG
@@ -234,7 +252,7 @@ def _run_public_tools(
     raw_results = list(kn_art.structured_content.get("results", []))
     post_res = postprocess_retrieved_chunks_with_diagnostics(
         raw_results,
-        query=bounded_query,
+        query=asked.value,
         locale=locale.value,
         snapshot_version=snapshot_version,
         as_of=as_of_today,
@@ -304,7 +322,13 @@ def _run_public_tools(
         # A longer result would lose the facts after this length.
         for keys in batched(fact_keys, MAX_TOOL_LIST_ITEMS):
             artifacts.append(
-                call_planned_tool(state, gateway, "tax-facts.list_tax_facts", {"keys": list(keys)})
+                call_planned_tool(
+                    state,
+                    gateway,
+                    "tax-facts.list_tax_facts",
+                    # The sections that the search found choose the keys.
+                    {"keys": from_tool(_SEARCH, list(keys))},
+                )
             )
         retrieval_diagnostics["hydrated_anchors"] = hydrated_anchors
 

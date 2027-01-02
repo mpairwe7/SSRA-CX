@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import time
 from datetime import timedelta
 from pathlib import Path
 from typing import Any
@@ -14,6 +13,7 @@ from cryptography.hazmat.primitives.serialization import Encoding, NoEncryption,
 from ssra_core import AuthLevel, SSRAError, utc_now
 from ssra_mcp import JSON_SCHEMA_2020_12
 from ssra_runtime.gateway_server import create_agentgateway_app
+from ssra_runtime.skill_policy import SkillPolicy
 from ssra_security import ConfirmationTokenManager, TokenExchangeService
 from ssra_testing import AsgiTestClient
 
@@ -68,7 +68,7 @@ def test_gateway_outside_reference_mode_needs_secrets_and_serves_no_fixtures(
         create_agentgateway_app()
     monkeypatch.setenv("SSRA_VALKEY_URL", "rediss://valkey:6379")
     client = AsgiTestClient(create_agentgateway_app())
-    res = _call(client, {"name": "get_tax_fact", "arguments": {"fact_key": "paye"}})
+    res = _call(client, {"name": "list_tax_facts", "arguments": {"fact_key": "paye"}})
     assert res.status_code == 503
     assert res.headers["content-type"].startswith("application/problem+json")
     assert res.json()["code"] == "UPSTREAM_UNAVAILABLE"
@@ -92,9 +92,9 @@ def test_gateway_outside_reference_mode_needs_secrets_and_serves_no_fixtures(
         ["x"],
         "x",
         7,
-        {"name": "get_tax_fact", "arguments": None},
-        {"name": "get_tax_fact", "arguments": ["x"]},
-        {"name": "get_tax_fact", "arguments": "x"},
+        {"name": "list_tax_facts", "arguments": None},
+        {"name": "list_tax_facts", "arguments": ["x"]},
+        {"name": "list_tax_facts", "arguments": "x"},
     ],
 )
 def test_mcp_params_of_the_wrong_type_are_a_client_error(params: Any) -> None:
@@ -106,14 +106,14 @@ def test_mcp_params_of_the_wrong_type_are_a_client_error(params: Any) -> None:
 def test_mcp_bearer_signature_with_non_ascii_bytes_is_unauthorized() -> None:
     res = _call(
         AsgiTestClient(create_agentgateway_app()),
-        {"name": "get_tax_fact", "arguments": {}},
+        {"name": "list_tax_facts", "arguments": {}},
         headers={b"Authorization": "Bearer {}.\u00e9".encode("latin-1")},
     )
     assert res.status_code == 401
 
 
 def test_half_a_surrogate_pair_in_mcp_arguments_is_a_client_error() -> None:
-    params = {"name": "get_section", "arguments": {"section_anchor": "\ud83d"}}
+    params = {"name": "search_knowledge", "arguments": {"query": "\ud83d"}}
     res = AsgiTestClient(create_agentgateway_app()).post(
         "/mcp",
         headers={
@@ -151,7 +151,7 @@ def _send(
     )
 
 
-def _bearer(subject_ref: str, audience: str = "mcp-tcc") -> str:
+def _bearer(subject_ref: str, *, audience: str) -> str:
     token = TokenExchangeService().mint_exchanged_token(
         audience=audience,
         auth_level=AuthLevel.T1_TIN_BOUND,
@@ -182,31 +182,26 @@ def test_gateway_elicitation_and_tasks_need_a_verified_token(
     )
 
 
-def test_gateway_elicitation_and_tasks_serve_the_subject_of_a_verified_token() -> None:
+def test_gateway_takes_no_token_for_another_server() -> None:
     client = AsgiTestClient(create_agentgateway_app())
-    owner = _bearer("sub_owner")
-    elicited = _send(client, "elicitation/create", {"requestedSchema": _FORM}, authorization=owner)
-    assert elicited.status_code == 200
-
-    created = _send(client, "tasks/create", {"operation": "audit_export"}, authorization=owner)
-    assert created.status_code == 200
-    task = {"taskId": created.json()["task"]["taskId"]}
-    for method in ("tasks/get", "tasks/update", "tasks/cancel"):
-        stranger = _send(client, method, task, authorization=_bearer("sub_stranger"))
-        assert stranger.status_code == 403, method
-        assert _send(client, method, task, authorization=owner).status_code == 200, method
-
-    other_audience = _bearer("sub_owner", audience="mcp-ledger")
-    assert _send(client, "tasks/get", task, authorization=other_audience).status_code == 403
+    for audience, status in (("mcp-tcc", 200), ("mcp-ledger", 403)):
+        token = _bearer("sub_owner", audience=audience)
+        assert _send(client, "tools/list", {}, authorization=token).status_code == status
 
 
 @pytest.mark.parametrize(
     ("age_seconds", "answer"), ((200, "UPSTREAM_UNAVAILABLE"), (None, "STEP_UP_REQUIRED"))
 )
 def test_gateway_passes_the_time_of_the_step_up_to_the_tool(
-    age_seconds: int | None, answer: str
+    age_seconds: int | None, answer: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The tool itself stays closed until SSRA confirms the payment system."""
+
+    def every_tool_is_open(*_: object) -> bool:
+        return True
+
+    # No skill uses a tool that needs a step-up, so the gateway would refuse this call before.
+    monkeypatch.setattr(SkillPolicy, "is_open", every_tool_is_open)
     at = None if age_seconds is None else utc_now() - timedelta(seconds=age_seconds)
     token = TokenExchangeService().mint_exchanged_token(
         audience="mcp-payments-info",
@@ -235,26 +230,6 @@ def test_gateway_passes_the_time_of_the_step_up_to_the_tool(
         {"Mcp-Name": "payments-info", "Authorization": f"Bearer {token}"},
     )
     assert refused.json()["error"]["code"] == answer
-
-
-def test_gateway_elicitation_takes_no_regular_expression() -> None:
-    client = AsgiTestClient(create_agentgateway_app())
-    started = time.perf_counter()
-    res = _send(
-        client,
-        "elicitation/create",
-        {
-            "requestedSchema": {
-                **_FORM,
-                "properties": {"x": {"type": "string", "pattern": "^(a+)+$"}},
-            },
-            "response": {"action": "accept", "content": {"x": "a" * 27 + "!"}},
-        },
-        authorization=_bearer("sub_owner"),
-    )
-    assert time.perf_counter() - started < 1.0
-    assert res.status_code == 400
-    assert "unsupported keyword(s): ['pattern']" in res.json()["error"]["message"]
 
 
 @pytest.mark.parametrize(

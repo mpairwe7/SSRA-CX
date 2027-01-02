@@ -22,6 +22,7 @@ from ssra_core import (
 from ssra_core.channel_text import OMISSION_MARKER
 from ssra_security import ApprovedStep, AuditEvent, HashChainedAuditLedger
 
+from ssra_runtime.arguments import from_person, rejoin
 from ssra_runtime.nodes.action_summary import FROM_THE_PERSON, WORDS, describe_action
 from ssra_runtime.nodes.guards import output_guard_node
 from ssra_runtime.nodes.planner import call_planned_tool
@@ -316,9 +317,9 @@ def confirm_or_execute_write_node(
             gateway,
             f"{pending.server}.{pending.tool}",
             {
-                **pending.arguments,
-                "confirmation_token": token_in,
-                "idempotency_key": idem_in,
+                **rejoin(pending.arguments, pending.sources),
+                "confirmation_token": from_person(token_in),
+                "idempotency_key": from_person(idem_in),
             },
             step_up_verified_at=(
                 datetime.fromtimestamp(step_up_time, UTC) if step_up_time else None

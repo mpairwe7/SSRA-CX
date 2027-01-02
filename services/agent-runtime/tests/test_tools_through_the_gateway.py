@@ -299,15 +299,14 @@ def test_a_confirmation_counts_only_in_the_conversation_of_the_identity_token(
         assert confirm(THREAD).structured_content["record_id"]
 
 
-@pytest.mark.parametrize(("seconds", "attempts"), [(0.1, 3), (2.0, 1)])
+@pytest.mark.parametrize(("seconds", "attempts"), [(0.1, 2), (2.0, 1)])
 def test_behind_the_gateway_no_attempt_begins_after_the_time_of_the_turn(
     seconds: float,
     attempts: int,
     tools: GovernedMcpGatewayClient,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """One second is left. The runtime and the gateway both try twice, and after the third failure the
-    circuit breaker of the gateway lets nothing through."""
+    """One second is left. Only the gateway tries a read a second time."""
     now = 12.0
     began: list[float] = []
 

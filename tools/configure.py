@@ -54,7 +54,7 @@ TABLES_START = "<!-- settings: written by tools/configure.py -->"
 Target = Literal["local", "production", "space"]
 _SWITCH_VALUES = frozenset({"0", "1", "true", "false"})
 _READ_IN_CODE = re.compile(
-    r"""(?:getenv\(|environ\[|\.get\(|_env\w*\(|env_or_file\(\w+,|\benv_var=|\benv\.|process\.env\[|\blimit\()\s*["']?"""
+    r"""(?:getenv\(|environ\[|\.get\(|_env\w*\(|env_or_file\(\w+,|\benv_var=|\benv\.|process\.env\[|\blimit\(|_SETTING = )\s*["']?"""
     r"""([A-Z][A-Z0-9]*_[A-Z0-9_]+)\b"""
 )
 _READ_IN_SHELL = re.compile(r"\$\{([A-Z][A-Z0-9]*_[A-Z0-9_]+)")

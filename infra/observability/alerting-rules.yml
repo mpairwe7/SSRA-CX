@@ -215,14 +215,14 @@ groups:
           runbook_url: "https://github.com/mpairwe7/SSRA-CX/blob/main/docs/runbooks/README.md#2-emergency-kill-switches-model-tool-channel"
 
       - alert: SsraToolCallWithoutPlan
-        expr: sum(increase(ssra_step_decisions_total{reason=~"missing|not_genuine|expired|other_call|over_limit"}[10m])) > 0
+        expr: sum(increase(ssra_step_decisions_total{reason=~"missing|not_genuine|expired|other_call|over_limit|closed_tool|outside_skill|over_total"}[10m])) > 0
         for: 0m
         labels:
           severity: warning
           team: security
         annotations:
-          summary: "The gateway got a tool call that belongs to no plan of a turn"
-          description: "Either the runtime and the gateway have different versions, or somebody uses the token of the runtime. Look for step_not_allowed in the log of the gateway."
+          summary: "The gateway got a tool call that no plan, no skill or no total of a person allows"
+          description: "Either the runtime and the gateway have different versions, somebody uses the token of the runtime, or one person asks for very many records. Look for step_not_allowed in the log of the gateway. Its reason says which."
           runbook_url: "https://github.com/mpairwe7/SSRA-CX/blob/main/docs/runbooks/README.md#a-tool-call-without-a-plan"
 
       - alert: SsraStopSwitchesUnknown

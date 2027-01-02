@@ -30,6 +30,8 @@ class StepOutcome(StrEnum):
     AWAITS_PERSON = "awaits_person"
     NO_EVIDENCE = "no_evidence"
     OVER_BUDGET = "over_budget"
+    OVER_TOTAL = "over_total"
+    """The person asked for a lot in a short time. A new message does not help before a while."""
     NOT_ALLOWED = "not_allowed"
     FAILED = "failed"
     NOT_RUN = "not_run"
@@ -110,6 +112,9 @@ class Plan(_Contract):
         canonical = json.dumps(self.model_dump(mode="json"), sort_keys=True, separators=(",", ":"))
         return hashlib.sha256(canonical.encode()).hexdigest()
 
+    def intent_of(self, goal_id: str) -> IntentName:
+        return next(goal.intent for goal in self.goals if goal.goal_id == goal_id)
+
     def steps_of(self, goal_id: str) -> tuple[Step, ...]:
         return tuple(step for step in self.steps if step.goal_id == goal_id)
 
@@ -161,7 +166,18 @@ class TurnIsOverError(SSRAError):
         )
 
 
+class OverTotalError(SSRAError):
+    """The person, or the conversation, has no personal read or no action left for now (ADR-067)."""
+
+    def __init__(self) -> None:
+        super().__init__(
+            McpErrorCode.RATE_LIMITED, "This caller has no call left for now", status_code=429
+        )
+
+
 def outcome_of(error: SSRAError) -> StepOutcome:
+    if isinstance(error, OverTotalError):
+        return StepOutcome.OVER_TOTAL
     if error.code is McpErrorCode.RATE_LIMITED or isinstance(error, TurnIsOverError):
         return StepOutcome.OVER_BUDGET
     if error.code in {McpErrorCode.NOT_AUTHORIZED, McpErrorCode.STEP_UP_REQUIRED}:

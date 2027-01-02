@@ -257,22 +257,22 @@ def test_toolathlon_compound_multi_tool_and_quiet_fault_loop_guards() -> None:
     budget = TurnBudget()
     a1 = runtime.gateway.invoke_tool(
         server_name="tax-facts",
-        tool_name="get_tax_fact",
-        arguments={"key": "paye.filing.deadline_day"},
+        tool_name="list_tax_facts",
+        arguments={"keys": ["paye.filing.deadline_day"]},
         budget=budget,
     )
     a2 = runtime.gateway.invoke_tool(
         server_name="tax-facts",
-        tool_name="get_tax_fact",
-        arguments={"key": "paye.filing.deadline_day"},
+        tool_name="list_tax_facts",
+        arguments={"keys": ["paye.filing.deadline_day"]},
         budget=budget,
     )
     assert a1.id == a2.id  # Memoized artifact returned on second identical read call
     with pytest.raises(SSRAError, match="TOOL_LOOP_DETECTED"):
         runtime.gateway.invoke_tool(
             server_name="tax-facts",
-            tool_name="get_tax_fact",
-            arguments={"key": "paye.filing.deadline_day"},
+            tool_name="list_tax_facts",
+            arguments={"keys": ["paye.filing.deadline_day"]},
             budget=budget,
         )
 

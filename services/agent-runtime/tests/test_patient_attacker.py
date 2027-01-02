@@ -12,6 +12,7 @@ from ssra_runtime import SSRAConversationRuntime
 from ssra_runtime.caller_watch import LIMIT, POINTS, Signal
 from ssra_runtime.safety_replies import SafetyReply, safety_reply
 from ssra_runtime.schemas import RuntimeTurnResponse
+from ssra_runtime.skill_policy import SKILL_POLICY
 from ssra_runtime.tools import GovernedMcpGatewayClient
 from ssra_security import HashChainedAuditLedger, InMemorySecurityReplayStore
 from ssra_testing import make_conversation_event
@@ -105,9 +106,15 @@ def test_an_anonymous_prober_raises_one_alert_and_one_audit_event(
     assert [e.resource for e in events] == ["thread://thr_anon"]
 
 
+def _every_tool(_tool: str) -> bool:
+    return True
+
+
 def test_who_tries_many_receipts_loses_the_own_balance_too(
-    store: InMemorySecurityReplayStore,
+    store: InMemorySecurityReplayStore, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    # No skill uses a lookup by number today. Who opens one gets this rule with it.
+    monkeypatch.setattr(SKILL_POLICY, "is_open", _every_tool)
     gateway = GovernedMcpGatewayClient(replay_store=store)
     gateway.watch.audit_ledger = HashChainedAuditLedger()
 

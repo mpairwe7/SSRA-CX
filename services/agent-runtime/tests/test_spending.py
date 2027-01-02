@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import replace
 from datetime import date, timedelta
 from pathlib import Path
 from typing import Any
@@ -23,6 +24,7 @@ from ssra_llm import (
     conversation_ref,
 )
 from ssra_runtime.gateway_server import create_agentgateway_app
+from ssra_runtime.personal_totals import DEFAULT_READS, DEFAULT_WRITES
 from ssra_runtime.schemas import TurnBudget
 from ssra_runtime.spending import DailySpending, Reservation, TokenPrices
 from ssra_runtime.tools import GovernedMcpGatewayClient
@@ -306,17 +308,17 @@ def test_a_second_attempt_does_not_begin_after_the_time_of_the_turn(
     seconds: float, calls: int, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     now = 0.0
-    seen: list[httpx.Request] = []
+    seen: list[dict[str, Any]] = []
 
-    def fail(request: httpx.Request) -> httpx.Response:
+    def fail(arguments: dict[str, Any], _context: object) -> dict[str, Any]:
         nonlocal now
         now += seconds
-        seen.append(request)
-        return httpx.Response(503)
+        seen.append(arguments)
+        raise SSRAError(McpErrorCode.UPSTREAM_UNAVAILABLE, "no answer", status_code=503)
 
-    gateway = GovernedMcpGatewayClient(
-        gateway_base_url="http://127.0.0.1:8090", http_transport=httpx.MockTransport(fail)
-    )
+    gateway = GovernedMcpGatewayClient()
+    tools = gateway.servers["knowledge"]._tools  # pyright: ignore[reportPrivateUsage]
+    tools["search_knowledge"] = replace(tools["search_knowledge"], handler=fail)
     monkeypatch.setattr(mcp_client_module.time, "monotonic", lambda: now)
     with pytest.raises(SSRAError):
         gateway.invoke_tool(
@@ -335,4 +337,6 @@ def test_the_routes_state_the_limits_of_the_code(name: str) -> None:
         "dailyUsdCap": spending_module.DEFAULT_DAILY_USD_CAP,
         "perConversationDailyTokens": spending_module.DEFAULT_DAILY_TOKENS_PER_CONVERSATION,
         "perTurnMaxToolCalls": TurnBudget().max_tool_calls,
+        "personalReadsInTenMinutes": DEFAULT_READS,
+        "writesInTenMinutes": DEFAULT_WRITES,
     }

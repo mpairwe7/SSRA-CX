@@ -526,19 +526,30 @@ def test_owasp_mcp02_03_09_tool_hash_lockfile_and_gateway_elicitation(
             GovernedMcpGatewayClient(tool_lock_path=tampered_file)
 
     # 6. Call-time schema drift blocked (403)
-    gw.override_pinned_combined_hash_for_testing("knowledge.list_forms", "f" * 64)
-    with pytest.raises(SSRAError) as call_drift_err:
-        gw.invoke_tool(server_name="knowledge", tool_name="list_forms", arguments={})
+    def search() -> object:
+        return gw.invoke_tool(
+            server_name="knowledge", tool_name="search_knowledge", arguments={"query": "TIN"}
+        )
+
+    assert search()
+    gw.override_pinned_combined_hash_for_testing("knowledge.search_knowledge", "f" * 64)
+    with pytest.raises(SSRAError, match="hash drift detected") as call_drift_err:
+        search()
     assert call_drift_err.value.status_code == 403
 
-    # 7. agentgateway HTTP dispatch: elicitation/create, unsupported method, and 503 Retry-After
+    # 7. The gateway refuses elicitation, because no skill uses it (ADR-067). The server still checks it.
     gw_http = AsgiTestClient(create_agentgateway_app())
-    elicit_schema = {
-        "$schema": "https://json-schema.org/draft/2020-12/schema",
-        "type": "object",
-        "additionalProperties": False,
-        "required": ["corridor"],
-        "properties": {"corridor": {"type": "string", "enum": ["JUBA_NIMULE", "JUBA_KAYA"]}},
+    elicitation = {
+        "message": "Select the highway corridor for your checkpoint report.",
+        "ui_component": "ConfirmActionSheet",
+        "requestedSchema": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "type": "object",
+            "additionalProperties": False,
+            "required": ["corridor"],
+            "properties": {"corridor": {"type": "string", "enum": ["JUBA_NIMULE", "JUBA_KAYA"]}},
+        },
+        "response": {"action": "accept", "content": {"corridor": "JUBA_NIMULE"}},
     }
     elicit_token = TokenExchangeService().mint_exchanged_token(
         audience="mcp-official-channels",
@@ -546,59 +557,22 @@ def test_owasp_mcp02_03_09_tool_hash_lockfile_and_gateway_elicitation(
         subject_ref="sub_taxpayer_amina_01",
         conversation_id="thr_test",
     )
-    elicit_headers = {
-        "Mcp-Method": "elicitation/create",
-        "Mcp-Name": "official-channels",
-        "Authorization": f"Bearer {elicit_token}",
-    }
     r_elicit = gw_http.post(
         "/mcp",
-        headers=elicit_headers,
-        json={
-            "jsonrpc": "2.0",
-            "method": "elicitation/create",
-            "params": {
-                "message": "Select the highway corridor for your checkpoint report.",
-                "ui_component": "ConfirmActionSheet",
-                "requestedSchema": elicit_schema,
-                "response": {"action": "accept", "content": {"corridor": "JUBA_NIMULE"}},
-            },
+        headers={
+            "Mcp-Method": "elicitation/create",
+            "Mcp-Name": "official-channels",
+            "Authorization": f"Bearer {elicit_token}",
         },
+        json={"jsonrpc": "2.0", "method": "elicitation/create", "params": elicitation},
     )
-    assert r_elicit.status_code == 200
-    assert r_elicit.json()["verdict"]["accepted"] is True
-
-    # Invalid ui_component rejected (400)
-    r_bad_ui = gw_http.post(
-        "/mcp",
-        headers=elicit_headers,
-        json={
-            "jsonrpc": "2.0",
-            "method": "elicitation/create",
-            "params": {
-                "message": "Select corridor",
-                "ui_component": "RawHtmlForm",
-                "requestedSchema": elicit_schema,
-            },
-        },
-    )
-    assert r_bad_ui.status_code == 400
-
-    # Malformed elicitation response rejected (400 instead of 500)
-    r_bad_resp = gw_http.post(
-        "/mcp",
-        headers=elicit_headers,
-        json={
-            "jsonrpc": "2.0",
-            "method": "elicitation/create",
-            "params": {
-                "message": "Select corridor",
-                "requestedSchema": elicit_schema,
-                "response": {"action": "not_an_action"},
-            },
-        },
-    )
-    assert r_bad_resp.status_code == 400
+    assert r_elicit.status_code == 400
+    channels = create_official_channels_mcp_server()
+    assert channels.handle_elicitation_create(elicitation)["verdict"]["accepted"] is True
+    for wrong in ({"ui_component": "RawHtmlForm"}, {"response": {"action": "not_an_action"}}):
+        with pytest.raises(SSRAError) as refused:
+            channels.handle_elicitation_create({**elicitation, **wrong})
+        assert refused.value.status_code == 400
 
     # Unsupported MCP method at agentgateway rejected (400)
     r_unsup = gw_http.post(
@@ -618,7 +592,7 @@ def test_owasp_mcp02_03_09_tool_hash_lockfile_and_gateway_elicitation(
         json={
             "jsonrpc": "2.0",
             "method": "tools/call",
-            "params": {"name": "verify_epermit", "arguments": {"permit_ref": "EP-NIM-2026-0042"}},
+            "params": {"name": "lookup_tariff", "arguments": {"hs_code": "8703"}},
         },
     )
     assert r_503.status_code == 503

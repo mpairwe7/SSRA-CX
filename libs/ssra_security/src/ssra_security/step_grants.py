@@ -1,8 +1,9 @@
-"""The signed note that a tool call belongs to one step of one plan (ADR-062).
+"""The signed note that a tool call belongs to one step of one plan (ADR-062, ADR-067).
 
 The runtime signs it and the gateway checks it. It gives no right to anything: who the taxpayer is, and
 that a person confirmed a write, are proven as before. It keeps a call that no plan names, and a call
-with other arguments, from a tool, and it lets the gateway count the calls of a turn.
+with other arguments, from a tool, and it lets the gateway count the calls of a turn. It also says which
+intent the call serves and where each argument comes from, so that the gateway can ask the skill policy.
 """
 
 from __future__ import annotations
@@ -12,10 +13,10 @@ import hmac
 import json
 import time
 from enum import StrEnum
-from typing import Any, NamedTuple
+from typing import Annotated, Any, Literal, NamedTuple
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
-from ssra_core import RiskTier, new_id
+from ssra_core import IntentName, RiskTier, new_id
 
 from ssra_security.base64url import b64url_decode_strict, b64url_encode
 
@@ -24,21 +25,44 @@ STEP_GRANT_META_KEY = "ss.gov.ssra/step-grant"
 GRANT_SECONDS = 15
 CLOCK_DIFFERENCE_SECONDS = 5
 
-_KEY_CONTEXT = b"ssra step grant v1"
+_KEY_CONTEXT = b"ssra step grant v2"
 _CALL_CONTEXT = b"call:"
 _SHA256 = r"^[0-9a-f]{64}$"
 
 
+type DataClass = Literal["PUBLIC", "INTERNAL", "CONFIDENTIAL_TAXPAYER"]
+
+
+class ArgumentSource(BaseModel):
+    """Where one argument of a call comes from, and how far its value may travel.
+
+    The code that builds the call states it. `person` is a value out of the message of the person,
+    `code` is one that fixed code sets, and `tool:<server>.<tool>` is a result of that tool.
+    """
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    name: str = Field(min_length=1, max_length=64)
+    origin: str = Field(
+        pattern=r"^(person|code|attachment|model|tool:[a-z][a-z-]*\.[a-z][a-z0-9_]*)$",
+        max_length=128,
+    )
+    data_class: DataClass
+
+
 class PlannedCall(NamedTuple):
-    """The step of a plan that a tool call belongs to."""
+    """The step of a plan that a tool call belongs to, and what the skill policy has to know."""
 
     plan_digest: str
     step_id: str
+    intent: IntentName
+    arguments: tuple[ArgumentSource, ...]
 
     @classmethod
-    def alone(cls) -> PlannedCall:
+    def alone(cls, intent: IntentName, arguments: tuple[ArgumentSource, ...]) -> PlannedCall:
         """For a task of fixed calls, which has no plan. Each call then counts by itself."""
-        return cls(hashlib.sha256(new_id("pln").encode()).hexdigest(), "s1")
+        plan_digest = hashlib.sha256(new_id("pln").encode()).hexdigest()
+        return cls(plan_digest, "s1", intent, arguments)
 
 
 class StepGrant(BaseModel):
@@ -47,6 +71,8 @@ class StepGrant(BaseModel):
     grant_id: str = Field(min_length=8, max_length=64)
     plan_digest: str = Field(pattern=_SHA256)
     step_id: str = Field(pattern=r"^s\d{1,2}$")
+    intent: IntentName
+    arguments: Annotated[tuple[ArgumentSource, ...], Field(max_length=32)]
     tool: str = Field(max_length=128)
     tier: RiskTier
     call_digest: str = Field(pattern=_SHA256)
@@ -99,6 +125,8 @@ class StepGrants:
             grant_id=new_id("grt"),
             plan_digest=call.plan_digest,
             step_id=call.step_id,
+            intent=call.intent,
+            arguments=call.arguments,
             tool=tool,
             tier=tier,
             call_digest=self._call_digest(tool, tier, arguments, subject_ref),

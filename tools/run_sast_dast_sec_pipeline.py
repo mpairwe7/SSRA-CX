@@ -849,7 +849,7 @@ def run_live_in_process_dast() -> list[dict[str, str]]:
         )
         nul_key_res = gw_client.post(
             "/mcp",
-            content='{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"get_tax_fact","arguments":{"\\u0000fact_key":"paye"}}}',
+            content='{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"list_tax_facts","arguments":{"\\u0000keys":["paye"]}}}',
             headers={
                 "Content-Type": "application/json",
                 "MCP-Protocol-Version": MCP_PROTOCOL_VERSION,

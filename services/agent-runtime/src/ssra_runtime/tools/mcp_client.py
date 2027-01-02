@@ -67,7 +67,9 @@ from ssra_security import (
 
 from ssra_runtime.caller_watch import CallerWatch, Signal, too_many_refusals
 from ssra_runtime.guardrails.injection import check_prompt_injection
+from ssra_runtime.plan import OverTotalError
 from ssra_runtime.schemas import ToolArtifact, TurnBudget
+from ssra_runtime.skill_policy import SKILL_POLICY, no_skill_uses
 from ssra_runtime.tools.gateway_link import (
     IDENTITY_TOKEN_HEADER,
     TIME_LEFT_HEADER,
@@ -469,6 +471,8 @@ class GovernedMcpGatewayClient:
             if not isinstance(err_obj, dict):
                 err_obj = {}
             err_msg = str(err_obj.get("message") or f"MCP HTTP gateway error {resp.status_code}")
+            if err_obj.get("over_total") is True:
+                raise OverTotalError
             if resp.status_code == 429:
                 retry_after = resp.headers.get("Retry-After")
                 suffix = f" (Retry-After={retry_after}s)" if retry_after else ""
@@ -567,6 +571,9 @@ class GovernedMcpGatewayClient:
             )
 
         tool_key = f"{server_name}.{tool_name}"
+        if not SKILL_POLICY.is_open(tool_key):
+            # Also where the tools run inside the runtime, with no gateway before them (ADR-067).
+            raise no_skill_uses(tool_key)
         if self.stop_switches.current().stops_tool(server_name, tool_name, tool.tier):
             raise SSRAError(
                 McpErrorCode.UPSTREAM_UNAVAILABLE,
@@ -632,7 +639,6 @@ class GovernedMcpGatewayClient:
                 credentials["X-SSRA-Subject-Ref"] = subject_ref
 
         grants = step_grants() if call is not None and self._http_client is not None else None
-        # One grant for both attempts at a read, so that they count as one call.
         grant = (
             grants.sign(
                 call,
@@ -732,7 +738,8 @@ class GovernedMcpGatewayClient:
             envelope, _attempts = execute_with_idempotent_retry(
                 _call_once,
                 is_idempotent=is_retryable_read,
-                max_attempts=2,
+                # The gateway in another process tries a read again, so nobody does it here as well.
+                max_attempts=1 if self._http_client is not None else 2,
                 should_retry=lambda exc: (
                     # Without time left, the first error says what happened: the source was asked.
                     not (budget is not None and budget.is_late)

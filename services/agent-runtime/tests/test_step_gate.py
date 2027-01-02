@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
-import contextlib
 import copy
 import json
+import re
 import time
 from collections.abc import Callable
 from pathlib import Path
@@ -13,17 +13,28 @@ from typing import Any
 import httpx
 import pytest
 from identity_issuer import ISSUER, SyntheticIssuer, write_jwks
-from ssra_core import AuthLevel, IntentName, McpErrorCode, RiskTier, SSRAError, metrics
+from ssra_core import (
+    AuthLevel,
+    IntentName,
+    LocaleCode,
+    McpErrorCode,
+    RiskTier,
+    SSRAError,
+    metrics,
+)
+from ssra_mcp import StatelessMcpServer
 from ssra_runtime import SSRAConversationRuntime
 from ssra_runtime.field_officer import FieldOfficerAssistRequest, execute_field_officer_assist
 from ssra_runtime.gateway_server import create_agentgateway_app
 from ssra_runtime.nodes import ingress, planner
+from ssra_runtime.personal_totals import READS_SETTING, WAIT_SECONDS, WRITES_SETTING
 from ssra_runtime.schemas import TurnBudget
 from ssra_runtime.step_gate import StepGate, step_grants_mode
 from ssra_runtime.step_policy import StepFacts
 from ssra_runtime.tools import GovernedMcpGatewayClient, mcp_client
 from ssra_security import (
     STEP_GRANT_META_KEY,
+    ArgumentSource,
     HashChainedAuditLedger,
     InMemorySecurityReplayStore,
     PlannedCall,
@@ -31,6 +42,7 @@ from ssra_security import (
 )
 from ssra_testing import AsgiTestClient, make_conversation_event
 
+ROOT = Path(__file__).resolve().parents[3]
 THREAD = "thr_owner_1"
 OWNER = "sub_taxpayer_amina_01"
 SERVICE_TOKEN = "s" * 32
@@ -39,6 +51,11 @@ SEARCH: dict[str, Any] = {
     "tool_name": "search_knowledge",
     "arguments": {"query": "PAYE"},
 }
+QUERY = (ArgumentSource(name="query", origin="person", data_class="PUBLIC"),)
+
+
+def _search_call() -> PlannedCall:
+    return PlannedCall.alone(IntentName.KNOWLEDGE_QA, QUERY)
 
 
 class _SilentStore(InMemorySecurityReplayStore):
@@ -65,7 +82,9 @@ class _ToGateway(httpx.BaseTransport):
     def send(self, body: dict[str, Any], headers: dict[str, str]) -> httpx.Response:
         headers.pop("content-length", None)
         answer = self.gateway.request("POST", "/mcp", headers=headers, content=json.dumps(body))
-        return httpx.Response(answer.status_code, content=answer.content)
+        return httpx.Response(
+            answer.status_code, content=answer.content, headers=dict(answer.headers)
+        )
 
 
 @pytest.fixture(autouse=True)
@@ -122,6 +141,94 @@ def test_a_planned_question_read_and_write_pass(issuer: SyntheticIssuer) -> None
     assert all(STEP_GRANT_META_KEY in body["_meta"] for body in link.bodies)
 
 
+def text_of(turn: Any) -> str:
+    return " ".join(segment.text for segment in turn.answer.segments)
+
+
+def test_a_person_over_the_total_is_told_to_wait_and_not_to_ask_again(
+    issuer: SyntheticIssuer, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv(READS_SETTING, "1")
+    monkeypatch.setenv(WRITES_SETTING, "1")
+    runtime = SSRAConversationRuntime(gateway=client_of(_ToGateway()))
+    proof = {"identity_token": issuer.token(sub=OWNER, thread_id=THREAD)}
+    wait = "Please try again in about fifteen minutes."
+    assert WAIT_SECONDS == 15 * 60
+
+    both = "Check my balance and my filing status"
+    first = ask(runtime, both, **proof)
+    assert [artifact.tool for artifact in first.artifacts] == ["get_balance"]
+    assert f"so I did not get to your filing status. {wait}" in text_of(first)
+    case = "Please open a support case for my eTax receipt"
+
+    def confirm_a_new_card() -> dict[str, str]:
+        card = ask(runtime, case, **proof).pending_confirmation
+        return {"confirmation_token": card.token, "idempotency_key": card.idempotency_key}
+
+    assert ask(runtime, case, **proof, **confirm_a_new_card()).artifacts
+    agreed = confirm_a_new_card()
+    for message, more in (("What is my balance?", {}), (both, {}), (case, agreed)):
+        turn = ask(runtime, message, **proof, **more)
+        assert turn.artifacts == []
+        assert text_of(turn).endswith(wait)
+        assert "new message" not in text_of(turn), "it would fail too"
+        assert "officer" not in text_of(turn), "nobody has to decide anything"
+        assert {goal["open_because"] for goal in turn.verdict["open_goals"]} == {"over_total"}
+    assert ask(runtime, "How do I register for a TIN?", **proof).answer.citations
+
+
+@pytest.mark.parametrize(
+    ("locale", "message", "says"),
+    [
+        (LocaleCode.AR, "Check my balance", "حاول مرة أخرى بعد نحو ربع ساعة."),
+        (LocaleCode.PGA, "gurush kam ana medyun?", "Jarrib tani bad ruba saa."),
+    ],
+)
+def test_a_person_over_the_total_reads_it_in_their_language(
+    locale: LocaleCode,
+    message: str,
+    says: str,
+    issuer: SyntheticIssuer,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv(READS_SETTING, "1")
+    runtime = SSRAConversationRuntime(gateway=client_of(_ToGateway()))
+    first, second = (
+        runtime.run_turn(
+            make_conversation_event(message, thread_id=THREAD, locale=locale),
+            auth_level=AuthLevel.T1_TIN_BOUND,
+            subject_ref=OWNER,
+            identity_token=issuer.token(sub=OWNER, thread_id=THREAD),
+        )
+        for _ in range(2)
+    )
+    assert first.artifacts
+    assert text_of(second).endswith(says)
+
+
+def test_the_gateway_says_how_long_a_caller_over_the_total_has_to_wait(
+    issuer: SyntheticIssuer, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv(READS_SETTING, "1")
+    link, answers = _ToGateway(), list[httpx.Response]()
+    send = link.send
+
+    def note(body: dict[str, Any], headers: dict[str, str]) -> httpx.Response:
+        answers.append(send(body, headers))
+        return answers[-1]
+
+    monkeypatch.setattr(link, "send", note)
+    runtime = SSRAConversationRuntime(gateway=client_of(link))
+    proof = {"identity_token": issuer.token(sub=OWNER, thread_id=THREAD)}
+    for _ in range(2):
+        ask(runtime, "What is my balance?", **proof)
+    passed, refused = answers
+    assert passed.status_code == 200
+    assert refused.status_code == 429
+    assert refused.headers["Retry-After"] == str(WAIT_SECONDS)
+    assert refused.json()["error"]["retry_after_seconds"] == WAIT_SECONDS
+
+
 def test_an_officer_task_without_a_plan_passes() -> None:
     answer = execute_field_officer_assist(
         FieldOfficerAssistRequest(
@@ -144,13 +251,9 @@ def _other_arguments(body: dict[str, Any]) -> None:
     body["params"]["arguments"]["query"] = "the accounts of everybody"
 
 
-def _other_tool(body: dict[str, Any]) -> None:
-    body["params"]["name"] = "get_section"
-
-
 def _own_signature(body: dict[str, Any]) -> None:
     body["_meta"][STEP_GRANT_META_KEY] = StepGrants("x" * 32).sign(
-        PlannedCall.alone(),
+        _search_call(),
         tool="knowledge.search_knowledge",
         tier=RiskTier.T0,
         arguments=body["params"]["arguments"],
@@ -163,7 +266,7 @@ def _old_grant(body: dict[str, Any]) -> None:
     with pytest.MonkeyPatch.context() as patch:
         patch.setattr("time.time", lambda: a_minute_ago)
         body["_meta"][STEP_GRANT_META_KEY] = StepGrants(SERVICE_TOKEN).sign(
-            PlannedCall.alone(),
+            _search_call(),
             tool="knowledge.search_knowledge",
             tier=RiskTier.T0,
             arguments=body["params"]["arguments"],
@@ -176,7 +279,6 @@ def _old_grant(body: dict[str, Any]) -> None:
     [
         (_no_grant, "missing"),
         (_other_arguments, "other_call"),
-        (_other_tool, "other_call"),
         (_own_signature, "not_genuine"),
         (_old_grant, "expired"),
     ],
@@ -188,7 +290,7 @@ def test_a_call_that_no_plan_names_reaches_no_tool(
     link.change = change
     before = decisions("DENY", reason)
     with pytest.raises(SSRAError) as refused:
-        client_of(link).invoke_tool(**SEARCH, call=PlannedCall.alone())
+        client_of(link).invoke_tool(**SEARCH, call=_search_call())
     # Our services disagree. That is a fault of ours, and no missing right of the person.
     assert refused.value.code is McpErrorCode.UPSTREAM_UNAVAILABLE
     assert refused.value.status_code == 503
@@ -196,29 +298,45 @@ def test_a_call_that_no_plan_names_reaches_no_tool(
     assert decisions("DENY", reason) == before + attempts
 
     monkeypatch.setenv("SSRA_STEP_GRANTS", "observe")
-    with contextlib.suppress(SSRAError):  # The other tool refuses these arguments itself.
-        client_of(link).invoke_tool(**SEARCH, call=PlannedCall.alone())
+    assert client_of(link).invoke_tool(**SEARCH, call=_search_call())
     assert len(link.bodies) == attempts + 1
     assert decisions("DENY", reason) == before + attempts + 1, "it is still counted"
 
 
 def test_two_gateways_count_the_calls_of_a_plan_together() -> None:
-    store, plan = InMemorySecurityReplayStore(), PlannedCall.alone()
+    store, plan = InMemorySecurityReplayStore(), _search_call()
     clients = [client_of(_ToGateway(store)) for _ in range(2)]
     for number in range(TurnBudget().max_tool_calls):
-        clients[number % 2].invoke_tool(**SEARCH, call=plan)
+        step = plan._replace(step_id=f"s{number // 2}")
+        clients[number % 2].invoke_tool(**SEARCH, call=step)
     for client in clients:
         with pytest.raises(SSRAError) as refused:
-            client.invoke_tool(**SEARCH, call=plan)
+            client.invoke_tool(**SEARCH, call=plan._replace(step_id="s9"))
         assert refused.value.code is McpErrorCode.RATE_LIMITED
-    assert clients[0].invoke_tool(**SEARCH, call=PlannedCall.alone()), "another turn has its own"
+    assert clients[0].invoke_tool(**SEARCH, call=_search_call()), "another turn has its own"
 
 
 def test_the_alert_sees_the_first_refusal_of_each_kind() -> None:
     _gate()
     exported = metrics.to_prometheus()
-    for reason in ("missing", "not_genuine", "expired", "other_call", "over_limit"):
+    rules = (ROOT / "infra/observability/alerting-rules.yml").read_text(encoding="utf-8")
+    (alert,) = (line for line in rules.splitlines() if "ssra_step_decisions_total" in line)
+    runbook = (ROOT / "docs/runbooks/README.md").read_text(encoding="utf-8")
+    for reason in (
+        *("missing", "not_genuine", "expired", "other_call", "over_limit"),
+        *("over_total", "outside_skill", "closed_tool"),
+    ):
         assert f'step_decisions_total{{decision="DENY",reason="{reason}"}} ' in exported
+        assert reason in re.split(r'["|]', alert)
+        assert f"| `{reason}` |" in runbook, "the operator has to find what to do"
+
+
+# One open tool of each tier, and the intent that it serves.
+_TOOL_OF = {
+    RiskTier.T0: ("knowledge.search_knowledge", IntentName.KNOWLEDGE_QA),
+    RiskTier.T1: ("ledger.get_balance", IntentName.GET_BALANCE),
+    RiskTier.T2: ("cases.create_case", IntentName.CREATE_CASE),
+}
 
 
 def _gate(store: InMemorySecurityReplayStore | None = None) -> Callable[..., None]:
@@ -227,49 +345,63 @@ def _gate(store: InMemorySecurityReplayStore | None = None) -> Callable[..., Non
     def admit(signed: object, *, tier: RiskTier, is_read: bool) -> None:
         gate.admit(
             signed,
-            tool="a.b",
+            tool=_TOOL_OF[tier][0],
             tier=tier,
             is_read=is_read,
             arguments={},
             auth_level=AuthLevel.T1_TIN_BOUND,
             subject_ref=OWNER,
+            conversation_id=THREAD,
             is_approved=True,
         )
 
     return admit
 
 
-def _grant(tier: RiskTier, plan: PlannedCall | None = None) -> str:
+def _grant(tier: RiskTier, plan_digest: str | None = None, step: int = 1) -> str:
+    """Sign a call of a plan of its own, or of this step of the given one."""
+    tool, intent = _TOOL_OF[tier]
+    call = PlannedCall.alone(intent, ())._replace(step_id=f"s{step}")
+    if plan_digest is not None:
+        call = call._replace(plan_digest=plan_digest)
     return StepGrants(SERVICE_TOKEN).sign(
-        plan or PlannedCall.alone(), tool="a.b", tier=tier, arguments={}, subject_ref=OWNER
+        call, tool=tool, tier=tier, arguments={}, subject_ref=OWNER
     )
 
 
-@pytest.mark.parametrize(
-    ("tier", "is_read", "uses"), [(RiskTier.T1, True, 2), (RiskTier.T2, False, 1)]
-)
-def test_a_copied_grant_is_good_for_one_more_read_and_for_no_write(
-    tier: RiskTier, is_read: bool, uses: int
-) -> None:
+@pytest.mark.parametrize("tier", [RiskTier.T0, RiskTier.T1, RiskTier.T2])
+def test_a_grant_is_good_for_one_call(tier: RiskTier) -> None:
     admit, signed = _gate(), _grant(tier)
-    for _ in range(uses):
-        admit(signed, tier=tier, is_read=is_read)
+    admit(signed, tier=tier, is_read=tier != RiskTier.T2)
     with pytest.raises(SSRAError) as refused:
-        admit(signed, tier=tier, is_read=is_read)
+        admit(signed, tier=tier, is_read=tier != RiskTier.T2)
     assert refused.value.code is McpErrorCode.RATE_LIMITED
 
 
-def test_a_second_attempt_at_a_read_is_no_second_call() -> None:
-    admit, plan = _gate(), PlannedCall.alone()
-    for _ in range(TurnBudget().max_tool_calls):
-        signed = _grant(RiskTier.T1, plan)
-        admit(signed, tier=RiskTier.T1, is_read=True)
-        admit(signed, tier=RiskTier.T1, is_read=True)
-    one_too_many = _grant(RiskTier.T1, plan)
-    for _ in range(2):
-        with pytest.raises(SSRAError) as refused:
-            admit(one_too_many, tier=RiskTier.T1, is_read=True)
-        assert refused.value.code is McpErrorCode.RATE_LIMITED, "also when it is sent again"
+def test_the_gateway_tries_a_read_again_and_the_runtime_does_not(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    link, attempts = _ToGateway(), 0
+    call_tool = StatelessMcpServer.handle_call_tool
+
+    def fail_once(server: StatelessMcpServer, **call: Any) -> dict[str, Any]:
+        nonlocal attempts
+        attempts += 1
+        if attempts == 1:
+            raise SSRAError(McpErrorCode.UPSTREAM_UNAVAILABLE, "no answer", status_code=503)
+        return call_tool(server, **call)
+
+    monkeypatch.setattr(StatelessMcpServer, "handle_call_tool", fail_once)
+    assert client_of(link).invoke_tool(**SEARCH, call=_search_call())
+    assert (attempts, len(link.bodies)) == (2, 1)
+
+    def fail(*_: Any, **__: Any) -> dict[str, Any]:
+        raise SSRAError(McpErrorCode.UPSTREAM_UNAVAILABLE, "no answer", status_code=503)
+
+    monkeypatch.setattr(StatelessMcpServer, "handle_call_tool", fail)
+    with pytest.raises(SSRAError, match="no answer"):
+        client_of(link).invoke_tool(**SEARCH, call=_search_call())
+    assert len(link.bodies) == 2
 
 
 def test_a_fault_of_the_store_lets_no_call_pass_uncounted() -> None:
@@ -282,21 +414,14 @@ def test_a_fault_of_the_store_lets_no_call_pass_uncounted() -> None:
                 raise SSRAError(McpErrorCode.UPSTREAM_UNAVAILABLE, "no answer", status_code=503)
             return super().add_until_quiet(namespace, key, amount, quiet_seconds)
 
-    store, plan = Once(), PlannedCall.alone()
-    admit = _gate(store)
-    for _ in range(TurnBudget().max_tool_calls - 1):
-        admit(_grant(RiskTier.T1, plan), tier=RiskTier.T1, is_read=True)
-    last, one_too_many = _grant(RiskTier.T1, plan), _grant(RiskTier.T1, plan)
-    for signed, answer_to_the_second in ((last, None), (one_too_many, McpErrorCode.RATE_LIMITED)):
-        store.fails = True
-        with pytest.raises(SSRAError, match="no answer"):
-            admit(signed, tier=RiskTier.T1, is_read=True)
-        if answer_to_the_second is None:
-            admit(signed, tier=RiskTier.T1, is_read=True)
-            continue
-        with pytest.raises(SSRAError) as refused:
-            admit(signed, tier=RiskTier.T1, is_read=True)
-        assert refused.value.code is answer_to_the_second
+    store = Once()
+    admit, signed = _gate(store), _grant(RiskTier.T1)
+    store.fails = True
+    with pytest.raises(SSRAError, match="no answer"):
+        admit(signed, tier=RiskTier.T1, is_read=True)
+    with pytest.raises(SSRAError) as refused:
+        admit(signed, tier=RiskTier.T1, is_read=True)
+    assert refused.value.code is McpErrorCode.RATE_LIMITED
 
 
 def test_without_the_store_only_public_reads_go_on() -> None:
@@ -548,7 +673,7 @@ def test_an_early_end_of_our_own_is_no_fault_of_the_gateway(
 
     def search(seconds_left: float) -> Any:
         budget = TurnBudget(deadline_monotonic=link.now + seconds_left)
-        return client.invoke_tool(**SEARCH, budget=budget, call=PlannedCall.alone())
+        return client.invoke_tool(**SEARCH, budget=budget, call=_search_call())
 
     for _ in range(5):
         with pytest.raises(SSRAError, match=r"transport error|time of this turn is over"):

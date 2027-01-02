@@ -82,7 +82,8 @@ def complete_envelope(
                 for goal in verdict.goals
             ],
             "limits_reached": any(
-                run.outcome(step) is StepOutcome.OVER_BUDGET for step in run.plan.steps
+                run.outcome(step) in {StepOutcome.OVER_BUDGET, StepOutcome.OVER_TOTAL}
+                for step in run.plan.steps
             ),
         }
     )

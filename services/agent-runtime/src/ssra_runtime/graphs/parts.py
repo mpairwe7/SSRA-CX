@@ -49,6 +49,7 @@ from ssra_runtime.nodes.policy_gate import policy_gate_node
 from ssra_runtime.nodes.verifier import verify_plan_outcomes
 from ssra_runtime.plan import (
     GoalState,
+    OverTotalError,
     PlanRun,
     StepOutcome,
     UnplannedCallError,
@@ -77,7 +78,8 @@ def run_parts(
     gateway: GovernedMcpGatewayClient,
     audit_ledger: HashChainedAuditLedger,
 ) -> ConversationGraphState:
-    """Answer every part, and say what stays open. The error of the only goal is raised."""
+    """Answer every part, and say what stays open. The error of the only goal is raised, unless the
+    answer has words for it."""
     results: list[ConversationGraphState] = []
     try:
         budget = state.get("budget")
@@ -161,7 +163,7 @@ def _run_part(
     try:
         _act(state, run, gateway, audit_ledger)
     except SSRAError as error:
-        if len(run.plan.goals) == 1:
+        if len(run.plan.goals) == 1 and not isinstance(error, OverTotalError):
             raise
         for goal_id in goal_ids:
             run.finish_goal(goal_id, outcome_of(error))
@@ -422,10 +424,15 @@ def _joined_answer(
         shown.append(notice)
         paragraphs.append(notice.segments)
     elif not shown:
+        # Somebody who only has to wait needs no officer.
+        needs_an_officer = not untold or any(
+            goal.open_because is not StepOutcome.OVER_TOTAL for goal in untold
+        )
         if untold:
             paragraphs.append([AnswerSegment(text=say(untold))])
             untold = []
-        paragraphs.append([AnswerSegment(text=officer_notice)])
+        if needs_an_officer:
+            paragraphs.append([AnswerSegment(text=officer_notice)])
     # Beside a request that only an officer may decide, a warning of a fraud comes first.
     paragraphs = [*warnings, *paragraphs]
     if is_alone and shown and not untold and not verdict.is_cut:

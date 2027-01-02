@@ -56,6 +56,14 @@ jobs:
           printf '%s\n' "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
           rm -f /tmp/gitleaks.tar.gz
 
+      # The policies in `ai/policies` run in the real engine here (`tools/verify_opa_policy_parity.py`).
+      - name: Install OPA v1.23.3 (SHA-256 verified)
+        run: |
+          curl --fail --silent --show-error --location --proto '=https' --tlsv1.2 -o "$RUNNER_TEMP/opa" https://github.com/open-policy-agent/opa/releases/download/v1.23.3/opa_linux_amd64_static
+          printf '%s  %s\n' "eb9f15fa31dcef64b0becae753dbd3e27ec6fe7641748614d4ea7903af50bd1c" "$RUNNER_TEMP/opa" | sha256sum --check
+          install -D -m 0755 "$RUNNER_TEMP/opa" "$RUNNER_TEMP/bin/opa"
+          rm -f "$RUNNER_TEMP/opa"
+
       - name: Install dependencies (frozen lockfiles + 7-day cooldown)
         run: |
           pnpm install --frozen-lockfile

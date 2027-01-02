@@ -1,16 +1,29 @@
-"""A grant lets exactly one call pass, and for a few seconds only (ADR-062)."""
+"""A grant lets exactly one call pass, and for a few seconds only (ADR-062, ADR-067)."""
 
 from __future__ import annotations
 
+import json
 import time
 from typing import Any
 
 import pytest
-from ssra_core import RiskTier
-from ssra_security import GrantFault, GrantRefusedError, PlannedCall, StepGrants
+from pydantic import ValidationError
+from ssra_core import IntentName, RiskTier
+from ssra_security import (
+    ArgumentSource,
+    GrantFault,
+    GrantRefusedError,
+    PlannedCall,
+    StepGrants,
+    step_grants,
+)
 from ssra_security.base64url import b64url_decode_strict, b64url_encode
 
-CALL = PlannedCall("a" * 64, "s2")
+SOURCES = (
+    ArgumentSource(name="tax_type", origin="person", data_class="PUBLIC"),
+    ArgumentSource(name="year", origin="tool:ledger.list_payments", data_class="INTERNAL"),
+)
+CALL = PlannedCall("a" * 64, "s2", IntentName.GET_BALANCE, SOURCES)
 THE_CALL: dict[str, Any] = {
     "tool": "ledger.get_balance",
     "tier": RiskTier.T1,
@@ -37,7 +50,7 @@ def test_a_grant_passes_for_its_call_in_any_order_of_the_arguments(grants: StepG
         "arguments": {"year": 2026, "tax_type": "PAYE"},
     }
     grant = StepGrants("t" * 32).check(signed, **other_order)
-    assert (grant.plan_digest, grant.step_id) == CALL
+    assert (grant.plan_digest, grant.step_id, grant.intent, grant.arguments) == CALL
     assert grants.sign(CALL, **THE_CALL) != signed, "each grant has its own id"
 
 
@@ -103,4 +116,25 @@ def test_without_a_token_there_is_no_key() -> None:
 
 
 def test_a_call_without_a_plan_counts_by_itself() -> None:
-    assert PlannedCall.alone() != PlannedCall.alone()
+    intent = IntentName.KNOWLEDGE_QA
+    assert PlannedCall.alone(intent, ()) != PlannedCall.alone(intent, ())
+
+
+@pytest.mark.parametrize("origin", ["", "PERSON", "tool:", "tool:ledger", "somebody", "person "])
+def test_an_origin_that_nobody_knows_cannot_be_stated(origin: str) -> None:
+    with pytest.raises(ValidationError):
+        ArgumentSource(name="year", origin=origin, data_class="PUBLIC")
+
+
+def test_a_grant_that_leaves_out_the_intent_or_the_origins_is_not_genuine(
+    grants: StepGrants, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A runtime that is older than the gateway signs such a grant, also with the right key."""
+    body = json.loads(b64url_decode_strict(grants.sign(CALL, **THE_CALL).split(".")[0]))
+    sign = grants._mac  # pyright: ignore[reportPrivateUsage]
+    for field in ("intent", "arguments"):
+        less = json.dumps({k: v for k, v in body.items() if k != field}).encode()
+        signed = f"{b64url_encode(less)}.{b64url_encode(sign(less))}"
+        assert fault_of(grants, signed) is GrantFault.NOT_GENUINE
+    monkeypatch.setattr(step_grants, "_KEY_CONTEXT", b"ssra step grant v1")
+    assert fault_of(grants, StepGrants("t" * 32).sign(CALL, **THE_CALL)) is GrantFault.NOT_GENUINE

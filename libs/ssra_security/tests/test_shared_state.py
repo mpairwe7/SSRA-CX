@@ -14,6 +14,7 @@ import threading
 import time
 import uuid
 from collections.abc import Generator
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 
 import pytest
@@ -49,6 +50,42 @@ def test_a_sum_grows_until_nothing_was_added_for_a_while(state: SharedState) -> 
     assert state.add_until_quiet("budget", "a", 1, 1) == 1
 
 
+def test_one_more_counts_in_every_group_or_in_none(state: SharedState) -> None:
+    def one_more(*groups: tuple[str, ...], once: str | None = None) -> bool:
+        return state.count_within("totals", groups, limit=2, quiet_seconds=1, once=once)
+
+    def sums(*keys: str) -> list[int]:
+        return [state.add_until_quiet("totals", key, 0, 1) for key in keys]
+
+    assert one_more(("person:1", "person:0"), ("place:1", "place:0"))
+    assert one_more(("person:2", "person:1"), ("other:2", "other:1"))
+    assert not one_more(("new:2", "new:1"), ("person:2", "person:1")), "the older piece counts too"
+    assert sums("person:1", "person:2", "place:1", "other:2", "new:2") == [1, 1, 1, 1, 0]
+
+    assert one_more(("a", "b"), once="card")
+    assert one_more(("a", "b"), once="card"), "the same card again"
+    assert sums("a") == [1]
+    assert one_more(("a", "b"))
+    assert one_more(("a", "b"), once="card"), "it was counted before the limit was reached"
+    assert not one_more(("a", "b"), once="another card")
+    assert sums("a") == [2]
+    time.sleep(1.1)
+    assert one_more(("a", "b"), once="another card"), "a refused card was not remembered"
+    assert sums("a") == [1]
+
+
+def test_two_at_the_same_time_are_not_both_the_last_one(state: SharedState) -> None:
+    """Also when one of them already counts in the next piece of time."""
+
+    def one_more(number: int) -> bool:
+        piece = number % 2
+        group = (f"p:{piece}", f"p:{1 - piece}")
+        return state.count_within("totals", [group], limit=5, quiet_seconds=60, once=None)
+
+    with ThreadPoolExecutor(8) as threads:
+        assert sum(threads.map(one_more, range(40))) == 5
+
+
 def test_a_field_stays_until_it_is_removed(state: SharedState) -> None:
     assert state.read_fields("stop", "switches") == {}
     state.write_field("stop", "switches", "tool:a", "reason with spaces\r\nand a line")
@@ -68,12 +105,16 @@ def test_a_full_memory_store_refuses_new_windows_and_keeps_the_old_ones() -> Non
     with pytest.raises(SSRAError):
         state.add_until_quiet("budget", "b", 1, 60)
     assert state.add_until_quiet("budget", "a", 1, 60) == 2
+    with pytest.raises(SSRAError):
+        state.count_within("budget", [("a",), ("b",)], limit=9, quiet_seconds=60, once=None)
+    assert state.add_until_quiet("budget", "a", 0, 60) == 2, "nothing was counted"
 
 
 def test_an_unreachable_server_is_an_error_and_not_a_zero() -> None:
     state = ValkeySecurityReplayStore(url="redis://127.0.0.1:1", timeout_seconds=0.2)
     for call in (
         lambda: state.add_until_quiet("budget", "a", 1, 60),
+        lambda: state.count_within("totals", [("a",)], limit=1, quiet_seconds=60, once=None),
         lambda: state.read_fields("stop", "switches"),
         lambda: state.write_field("stop", "switches", "tool:a", "x"),
     ):
