@@ -226,6 +226,8 @@ def build_snapshot_manifest() -> dict[str, object]:
             "sources": sources_raw.get("sources", []),
             "chunks": chunks,
             "tax_facts": facts,
+            # The list above holds the facts of today. The file also has the ones that begin later.
+            "tax_facts_file_sha256": hashlib.sha256(TAX_FACTS_YAML.read_bytes()).hexdigest(),
             "terms": terms,
             "ontology": ontology,
             "pdf_manifest_sha256s": [f["sha256"] for f in pdf_files],

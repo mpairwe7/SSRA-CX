@@ -27,6 +27,7 @@ CORPUS_JSON = ROOT / "knowledge" / "corpus" / "seed-documents.json"
 MANIFEST_JSON = ROOT / "knowledge" / "snapshot-manifest-2026.10.1.json"
 sys.path.insert(0, str(ROOT / "tools"))
 
+import ingest_public_corpus  # noqa: E402  # pyright: ignore[reportMissingImports]
 from eval_retrieval import load_off_topic, load_split, score  # noqa: E402  # pyright: ignore[reportMissingImports]
 
 
@@ -184,6 +185,16 @@ def test_only_the_published_files_get_the_checksum_of_the_manifest(
         KnowledgeCorpusAdapter, "verify_manifest_integrity", MagicMock(return_value=False)
     )
     assert KnowledgeCorpusAdapter().snapshot_checksum == ""
+
+
+def test_a_fact_that_begins_later_changes_the_checksum_too(monkeypatch: pytest.MonkeyPatch) -> None:
+    now = ingest_public_corpus.build_snapshot_manifest()["checksum_sha256"]
+    facts = ingest_public_corpus.TAX_FACTS_YAML
+    edited = MagicMock()
+    edited.read_bytes.return_value = facts.read_bytes() + b"# a fact that begins in 2099"
+    edited.relative_to.return_value = facts.relative_to(ROOT)
+    monkeypatch.setattr(ingest_public_corpus, "TAX_FACTS_YAML", edited)
+    assert ingest_public_corpus.build_snapshot_manifest()["checksum_sha256"] != now
 
 
 def test_the_knowledge_server_does_not_start_on_unsigned_files_in_production(

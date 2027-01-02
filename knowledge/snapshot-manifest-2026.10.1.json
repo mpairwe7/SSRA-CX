@@ -1,8 +1,8 @@
 {
   "approval_state": "PUBLISHED",
   "approved_by": "SSRA Legal & Policy Directorate (Seed Baseline \u2014 Subject to OQ-009 Sign-off)",
-  "attestation_hmac_sha256": "2cd1659af9ebac9702345b671c378cce37a49f2bb5b134ed0f60f0a2cf400b39",
-  "checksum_sha256": "121357f5d82aca413310737bb0770e090020969cc00a96470172c5e2a50c3122",
+  "attestation_hmac_sha256": "a194b160f9102422dab844d5dbc56c32c8090727cf5e2219c0881694ce202dc6",
+  "checksum_sha256": "bf4a6a810fcb2dfb4998b1347f05b1b4d425086258f39bef91a93f51f3d96c80",
   "counts": {
     "chunks": 35,
     "official_pdfs": 40,
