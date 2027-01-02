@@ -1,161 +1,38 @@
 import { readFile } from "node:fs/promises";
-import { createServer, type ServerResponse } from "node:http";
-import { expect, type APIRequestContext, type Locator, type Page, test } from "@playwright/test";
-import { browserTestPorts } from "./ports";
+import { expect, type Page, test } from "@playwright/test";
+import {
+  ACCOUNT,
+  ACCOUNT_ROW,
+  AMOUNT,
+  AMOUNT_ROW,
+  ANSWER,
+  answersOf,
+  api,
+  attach,
+  chatTurns,
+  chipsOf,
+  composerOf,
+  json,
+  messagesOf,
+  NAME,
+  noteOf,
+  PAYER_ROW,
+  PDF,
+  pendingOf,
+  PERSON,
+  READING,
+  refusal,
+  SECOND_PDF,
+  SECRETS,
+  send,
+  serveDocuments,
+  SPREADSHEET,
+  SSRA_REPLY,
+  STORE_KEY,
+} from "./document-api";
 
-// Questions about attached files (ADR-061), through the real web server to a core API of this test. Every name,
-// number and paper is made up.
-const runtimeUrl = `http://127.0.0.1:${browserTestPorts.runtime}`;
-const STORE_KEY = "ssra-chat-store-v2";
-const SSRA_REPLY = "Synthetic browser verification response.";
-const NAME = "Synthetic-Person receipt.pdf";
-const ACCOUNT = "TSA 77 66 55";
-const PERSON = "Synthetic Payer Ltd";
-const SECRETS = ["Synthetic-Person", PERSON, ACCOUNT, "1,5OO", "1,500"];
-const PDF = { buffer: Buffer.from("%PDF-1.7 synthetic receipt"), mimeType: "application/pdf", name: NAME };
-const SECOND_PDF = { ...PDF, buffer: Buffer.from("%PDF-1.7 synthetic notice"), name: "notice.pdf" };
-const WORD_FILE = { buffer: Buffer.from("plain words"), mimeType: "text/plain", name: "notes.txt" };
-
-const CAPABILITY = {
-  available: true,
-  closed_because: null,
-  languages: ["ar", "en", "pga"],
-  malware_scan: "not_performed",
-  max_bytes: 10 * 1024 * 1024,
-  max_pages: 5,
-  media_types: ["application/pdf", "image/jpeg", "image/png", "image/tiff", "image/webp"],
-};
-const READING = {
-  advice: [] as string[],
-  document_sha256: "ab".repeat(32),
-  fields: [],
-  kept: false,
-  legibility: "legible",
-  malware_scan: "not_performed",
-  page_count: 2,
-  pages_read: 2,
-  reader_version: "1.0.0",
-  reading_id: `rdg_${"0".repeat(32)}`,
-};
-const AMOUNT = {
-  doubts: ["lookalike_letters", "second_reading_differs"],
-  name: "amount",
-  status: "review_required",
-  suggestion: "SSP 1,500",
-  value: "SSP 1,5OO",
-};
-const PAYER_ROW = { file: 0, is_doubted: false, page: 1, text: `Received from ${PERSON}`, values: [] };
-const AMOUNT_ROW = { file: 0, is_doubted: true, page: 2, text: "Total SSP 1,5OO", values: [AMOUNT] };
-const ACCOUNT_ROW = {
-  file: 0,
-  is_doubted: true,
-  page: 2,
-  text: `Pay to account ${ACCOUNT}`,
-  values: [{ doubts: ["identity_value"], name: "account_number", status: "review_required", suggestion: null, value: ACCOUNT }],
-};
-const ANSWER = {
-  about: "paper",
-  kind: "found",
-  looks_like: [] as object[],
-  more: false,
-  quotes: [PAYER_ROW, AMOUNT_ROW] as object[],
-  warnings: [] as string[],
-};
-
-interface Question {
-  files: (string | null)[];
-  just_attached: boolean;
-  language: string;
-  question: string;
-}
-type Reply = (res: ServerResponse) => unknown;
-const json =
-  (body: object, status = 200, headers: Record<string, string> = {}): Reply =>
-  (res) =>
-    res.writeHead(status, { "Content-Type": "application/json", ...headers }).end(JSON.stringify(body));
-const refusal = (status: number, reason: string, headers = {}): Reply => json({ reason }, status, headers);
-
-/** The core API of this test. Each list of replies is used up first, then the standing reply counts. */
-const api = {
-  capability: CAPABILITY as object,
-  checked: [] as { body: string; isLeft: boolean }[],
-  checks: [] as Reply[],
-  questions: [] as Question[],
-  answers: [] as Reply[],
-  standingAnswer: json(ANSWER),
-};
-const server = createServer(async (req, res) => {
-  const chunks: Buffer[] = [];
-  for await (const chunk of req) chunks.push(chunk as Buffer);
-  const body = Buffer.concat(chunks).toString();
-  if (req.url === "/v1/documents/capability") return json(api.capability)(res);
-  if (req.url?.startsWith("/v1/documents/check")) {
-    const call = { body, isLeft: false };
-    res.on("close", () => {
-      call.isLeft = !res.writableFinished;
-    });
-    api.checked.push(call);
-    const sealed_text = `sealed-${api.checked.length}`;
-    return (api.checks.shift() ?? json({ ...READING, sealed_text }))(res);
-  }
-  if (req.url === "/v1/documents/ask") {
-    api.questions.push(JSON.parse(body) as Question);
-    return (api.answers.shift() ?? api.standingAnswer)(res);
-  }
-  return json({}, 404)(res);
-});
-
-// A forwarded address is not known to the web server, so the limit of three documents a minute for
-// one visitor does not count here. It has tests of its own.
-test.use({ extraHTTPHeaders: { "X-Forwarded-For": "192.0.2.1" } });
-test.beforeAll(async () => {
-  await new Promise<void>((resolve) => server.listen(browserTestPorts.api, "127.0.0.1", resolve));
-});
-test.afterAll(() => {
-  server.closeAllConnections();
-  server.close();
-});
-test.beforeEach(async ({ request }) => {
-  Object.assign(api, {
-    answers: [],
-    capability: CAPABILITY,
-    checked: [],
-    checks: [],
-    questions: [],
-    standingAnswer: json(ANSWER),
-  });
-  await request.delete(`${runtimeUrl}/test/requests`);
-});
-
-const composerOf = (page: Page): Locator => page.locator("#ssra-chat-input");
-const answersOf = (page: Page): Locator => page.locator("article.message-row-assistant:not([aria-busy])");
-const pendingOf = (page: Page): Locator => page.locator('article.message-row-assistant[aria-busy="true"]');
-const messagesOf = (page: Page): Locator => page.locator("article.message-row-user");
-const chipsOf = (page: Page): Locator => page.getByTestId("attachment-chip");
-const noteOf = (page: Page): Locator => page.locator("#composer-attachment-privacy");
-
-async function attach(page: Page, ...files: (typeof PDF)[]): Promise<void> {
-  const answered = page.waitForResponse("**/api/documents/capability");
-  await page.locator("#composer-file-input").setInputFiles(files);
-  await answered;
-  await expect(chipsOf(page).first()).toBeVisible();
-}
-
-async function send(page: Page, question: string): Promise<Locator> {
-  const before = await answersOf(page).count();
-  await composerOf(page).fill(question);
-  await composerOf(page).press("Enter");
-  await expect(answersOf(page)).toHaveCount(before + 1, { timeout: 15_000 });
-  return answersOf(page).last();
-}
-
-/** What the runtime was asked: the words of each chat turn. */
-async function chatTurns(request: APIRequestContext): Promise<string[]> {
-  const calls = (await (await request.get(`${runtimeUrl}/test/requests`)).json()) as {
-    body?: { message: string };
-  }[];
-  return calls.flatMap(({ body }) => (body ? [body.message] : []));
-}
+// Questions about attached files (ADR-061), through the real web server to a core API of this test.
+serveDocuments();
 
 const storedText = (page: Page): Promise<string> =>
   page.evaluate(() => JSON.stringify([{ ...localStorage }, { ...sessionStorage }]));
@@ -337,7 +214,7 @@ test("when no file can be read at all, SSRA answers and the page says why", asyn
   await expect(empty).toContainText("Your question was not answered.");
   await expect(empty).toContainText("This PDF has a password or is damaged.");
   expect(await chatTurns(request)).toHaveLength(1);
-  expect(api.questions).toHaveLength(0);
+  expect(api.questions.map(({ files }) => files)).toEqual([[null]]);
 });
 
 test("SSRA answers beside the file or alone, and gets only the typed words", async ({ page, request }) => {
@@ -422,7 +299,7 @@ test("a long answer begins at its first words on a phone", async ({ page }) => {
 });
 
 test("who asks for an explanation is told that the answer only shows the print", async ({ page }) => {
-  const words = "It cannot explain or translate it.";
+  const words = "SSRA Assist cannot explain a file, translate it, or sum it up in its own words.";
   api.standingAnswer = json({ ...ANSWER, kind: "overview" });
   await page.goto("/en");
   await attach(page, PDF);
@@ -562,11 +439,11 @@ test("a question that is sent while a file is still being added waits for the fi
   expect(await chatTurns(request)).toEqual([]);
 });
 
-test("a file of another kind is named, and the answer says that it is without the file", async ({ page }) => {
+test("a file of another kind is named, and the answer about tax says that it is without the file", async ({ page }) => {
   await page.goto("/en");
-  await attach(page, WORD_FILE);
+  await attach(page, SPREADSHEET);
   const answer = await send(page, "What is a TIN?");
-  await expect(answer).toContainText("notes.txt");
+  await expect(answer).toContainText("table.xlsx");
   await expect(answer).toContainText("SSRA Assist answered your question without this file.");
   await expect(answer).toContainText(SSRA_REPLY);
 });
@@ -712,7 +589,7 @@ test("a text that the service no longer knows is read again once, without a ques
   api.checks.push(json({ ...READING, sealed_text: "sealed-7" }), json({ ...READING, sealed_text: "sealed-8" }));
   api.checks.push(damaged, damaged);
   api.answers.push(unknown);
-  const unread = await send(page, "And where?");
+  const unread = await send(page, "And when is PAYE due?");
   await expect(unread).toContainText("SSRA Assist answered your question without this file.");
   await expect(unread).toContainText("notice.pdf: This PDF has a password or is damaged.");
   await expect(unread).not.toContainText("Send your question once more");
@@ -720,15 +597,17 @@ test("a text that the service no longer knows is read again once, without a ques
 
 test("files that cannot be read are not sent, and a closed reader takes none at all", async ({ page, request }) => {
   await page.goto("/en");
-  await attach(page, WORD_FILE);
-  await expect(noteOf(page)).toContainText("Only PDF, JPEG, PNG, WebP and TIFF files can be read.");
+  await attach(page, SPREADSHEET);
+  await expect(noteOf(page)).toHaveText("This kind of file cannot be read. Save it as a PDF, or take a photo of it.");
   await expect(noteOf(page)).not.toContainText("is sent");
   await expect(chipsOf(page)).toContainText("Cannot be read");
   await expect(page.getByRole("button", { name: "Send message" })).toBeHidden();
-  const answer = await send(page, "What do my notes say?");
-  await expect(answer).toContainText("notes.txt: Only PDF, JPEG, PNG, WebP and TIFF files can be read.");
-  await expect(answer).toContainText(SSRA_REPLY);
-  await expect(messagesOf(page)).not.toContainText("notes.txt");
+  const answer = await send(page, "What does my file say?");
+  await expect(answer).toContainText("table.xlsx: This kind of file cannot be read.");
+  await expect(answer).toContainText("Your question was not answered.");
+  await expect(answer).not.toContainText(SSRA_REPLY);
+  await expect(answer.getByRole("button", { name: "Try again" })).toHaveCount(0);
+  await expect(messagesOf(page)).not.toContainText("table.xlsx");
 
   api.capability = { available: false, closed_because: "not_approved", malware_scan: null };
   await attach(page, PDF);
@@ -739,8 +618,8 @@ test("files that cannot be read are not sent, and a closed reader takes none at 
   await expect(messagesOf(page).last()).not.toContainText("receipt.pdf");
   await expect(page.locator("#composer-hint")).toHaveText("Attached files are not sent with your question.");
   expect(api.checked).toHaveLength(0);
-  expect(api.questions).toHaveLength(0);
-  expect(await chatTurns(request)).toEqual(["What do my notes say?", "What is the total?"]);
+  expect(api.questions.map(({ files }) => files)).toEqual([[null]]);
+  expect(await chatTurns(request)).toEqual(["What is the total?"]);
 });
 
 test("a suggested question of the page never sends a file", async ({ page }) => {
@@ -805,7 +684,7 @@ test("nothing of a file stays in the page when staff switch files off", async ({
   await page.route("**/api/documents/capability", (route) =>
     route.fulfill({ json: { attachments: false, available: false, closed_because: "switched_off" } }),
   );
-  await page.locator("#composer-file-input").setInputFiles(WORD_FILE);
+  await page.locator("#composer-file-input").setInputFiles(SPREADSHEET);
   await expect(page.getByText("Files and photos cannot be added at the moment.")).toBeVisible();
   await expect(chipsOf(page)).toHaveCount(0);
   await page.locator(".rail-item").first().click();
@@ -994,7 +873,7 @@ test(`an answer that loads while staff switch files off${isOnAgain ? " and on" :
   await page.route("**/api/documents/capability", (route) =>
     route.fulfill({ json: { attachments: false, available: false, closed_because: "switched_off" } }),
   );
-  await page.locator("#composer-file-input").setInputFiles(WORD_FILE);
+  await page.locator("#composer-file-input").setInputFiles(SPREADSHEET);
   await expect(pendingOf(page)).not.toContainText("Total SSP 1,5OO");
   if (isOnAgain) {
     await page.unroute("**/api/documents/capability");
@@ -1033,8 +912,8 @@ test("a question of the call uses the files, and only the chat shows the quotes"
 });
 
 for (const [locale, words] of [
-  ["ar", { attached: "عندما ترسل سؤالك", chip: "تمت القراءة", heading: "من ملفك", page: "الصفحة 2", next: ["ما المبالغ المكتوبة في هذا الملف؟", "ما التواريخ المكتوبة في هذا الملف؟"], question: "ماذا يوجد في هذا الملف؟", verdict: "يجب أن يراجعها شخص" }],
-  ["pga", { attached: "Lamma inta rasil su'al taki", chip: "Gara, 2 safhat", heading: "Min malaf taki", page: "Safha 2", next: ["Kam gurush maktub fi waraga de?", "Tarikh shunu maktub fi waraga de?"], question: "Shunu maktub fi waraga de?", verdict: "Lazim zol yashuf de" }],
+  ["ar", { attached: "عندما ترسل سؤالك", hint: "اسأل عن ملفك", chip: "تمت القراءة", heading: "من ملفك", page: "الصفحة 2", next: ["ما المبالغ المكتوبة في هذا الملف؟", "ما التواريخ المكتوبة في هذا الملف؟"], question: "ماذا يوجد في هذا الملف؟", verdict: "يجب أن يراجعها شخص" }],
+  ["pga", { attached: "Lamma inta rasil su'al taki", hint: "As'al an malaf taki", chip: "Gara, 2 safhat", heading: "Min malaf taki", page: "Safha 2", next: ["Kam gurush maktub fi waraga de?", "Tarikh shunu maktub fi waraga de?"], question: "Shunu maktub fi waraga de?", verdict: "Lazim zol yashuf de" }],
 ] as const) {
   test(`the whole way speaks ${locale} on a phone`, async ({ browser }) => {
     const context = await browser.newContext({
@@ -1050,6 +929,11 @@ for (const [locale, words] of [
       await page.goto(`/${locale}`);
       await attach(page, PDF);
       await expect(noteOf(page)).toContainText(words.attached);
+      await expect(composerOf(page)).toHaveAttribute("placeholder", words.hint);
+      const offered = page.locator("#composer-file-questions").getByRole("button");
+      await expect(offered).toHaveText([words.question, ...words.next]);
+      const heights = await offered.evaluateAll((els) => els.map((el) => el.getBoundingClientRect().height));
+      expect(Math.min(...heights)).toBeGreaterThanOrEqual(44);
       await page.locator("#ssra-chat-submit").click();
       const answer = answersOf(page);
       const heading = answer.getByRole("heading", { name: words.heading });
@@ -1105,6 +989,8 @@ for (const locale of ["en", "ar"]) {
         });
       };
       await attach(page, PDF, SECOND_PDF, { ...PDF, name: "empty.pdf" });
+      await expect(page.locator("#composer-file-questions")).toBeVisible();
+      expect(await violations()).toEqual([]);
       api.checks.push(
         json({ ...READING, sealed_text: "sealed-1" }),
         json({ ...READING, sealed_text: "sealed-2" }),

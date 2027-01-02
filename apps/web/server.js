@@ -95,6 +95,12 @@ function getServiceWorkerContent() {
   return cachedSwContent;
 }
 getServiceWorkerContent();
+// A tab can stay open for days. The page compares this with what the server says now (ADR-064).
+const PAGE_VERSION = crypto
+  .createHash("sha256")
+  .update(fs.readFileSync(path.join(__dirname, "server.js")))
+  .digest("hex")
+  .slice(0, 12);
 const PORT = Number.parseInt(process.env.PORT ?? "3000", 10);
 const HOSTNAME = process.env.HOSTNAME ?? "0.0.0.0";
 const INTERNAL_API_URL = (process.env.INTERNAL_API_URL ?? "http://ssra-api:8000").replace(
@@ -191,6 +197,7 @@ function buildSecurityHeaders(nonce, allowHfSpaceEmbed = IS_HF_SPACE_EMBED) {
     "Strict-Transport-Security": "max-age=63072000; includeSubDomains; preload",
     "Permissions-Policy": "geolocation=(), microphone=(self), camera=(), payment=(), usb=()",
     "Cache-Control": "private, no-cache, no-store, must-revalidate",
+    "X-SSRA-Page-Version": PAGE_VERSION,
   };
   if (!allowHfSpaceEmbed) {
     headers["X-Frame-Options"] = "DENY";
@@ -823,6 +830,9 @@ function renderPwaShellHtml(locale, nonce, { attachmentsOn = true } = {}) {
     /* Gemini-sized landing composer: a 660px pill (692px dock less the 16px gutters); the chat view keeps the dock aligned with the conversation column. */
     .app-content[data-view="landing"] > .composer-dock { margin-bottom: auto; max-width: 692px; }
     .app-content[data-view="chat"] .landing-prompts { display: none; }
+    .scroll-to-latest svg, .send-circle-btn svg { width: 20px; height: 20px; }
+    /* With a file in the box its own questions count. The place stays, so that nothing jumps. */
+    .app-content[data-has-files] .landing-prompts { visibility: hidden; }
     .landing { flex: none; display: flex; flex-direction: column; align-items: center; padding: 1rem 1.25rem 2.375rem; max-width: 820px; width: 100%; margin-inline: auto; }
     .ldv2-headline { font-size: clamp(1.6rem, 3.4vw, 2.4rem); font-weight: 500; color: var(--text-0); margin: 0; letter-spacing: -0.015em; line-height: 1.2; text-align: center; text-wrap: balance; }
     /* Suggestion text starts at the same x as the composer placeholder (56px in from the pill edge). */
@@ -835,9 +845,10 @@ function renderPwaShellHtml(locale, nonce, { attachmentsOn = true } = {}) {
 
     /* Chat Stream Area (chatv2/messages.css & loading.css pattern) */
     .chat-area { flex: 1; display: flex; flex-direction: column; overflow: hidden; position: relative; }
-    .message-list { flex: 1; overflow-y: auto; overscroll-behavior: contain; padding: 1.25rem clamp(1rem, 4vw, 3rem); display: flex; flex-direction: column; gap: 1.15rem; max-width: 880px; width: 100%; margin: 0 auto; container-type: inline-size; mask-image: linear-gradient(to bottom, transparent 0, #000 16px, #000 calc(100% - 16px), transparent 100%); -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 16px, #000 calc(100% - 16px), transparent 100%); }
-    .scroll-to-latest { position: absolute; bottom: 0.55rem; inset-inline: 0; margin-inline: auto; width: fit-content; min-height: 36px; padding: 0.3rem 0.85rem; border-radius: 999px; background: var(--bg-1); border: 1px solid var(--border-2); color: var(--text-0); font: inherit; font-size: 0.78rem; font-weight: 600; box-shadow: var(--shadow-lg); cursor: pointer; display: inline-flex; align-items: center; gap: 0.35rem; z-index: 8; }
-    @media (pointer: coarse) { .scroll-to-latest { min-height: 44px; padding: 0.45rem 0.95rem; } }
+    .message-list { flex: 1; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: var(--border-2) transparent; padding: 1.25rem clamp(1rem, 4vw, 3rem); display: flex; flex-direction: column; gap: 1.15rem; max-width: 880px; width: 100%; margin: 0 auto; container-type: inline-size; mask-image: linear-gradient(to bottom, transparent 0, #000 16px, #000 calc(100% - 16px), transparent 100%); -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 16px, #000 calc(100% - 16px), transparent 100%); }
+    /* It stands beside the answers, so that it covers no words. */
+    .scroll-to-latest { position: absolute; bottom: 0.75rem; inset-inline-end: max(0.5rem, calc(50% - 440px + 0.5rem)); width: 44px; height: 44px; padding: 0; border-radius: 50%; background: var(--bg-1); border: 1px solid var(--border-2); color: var(--text-0); box-shadow: var(--shadow-lg); cursor: pointer; display: inline-flex; align-items: center; justify-content: center; z-index: 8; }
+    @media (min-width: 641px) { .message-list { padding-inline: 3.5rem; } }
     .scroll-to-latest:hover { background: var(--surface-2); }
     /* Without "flex-shrink: 0" a message outside the view gets the height 0, and the answer in view moves up. */
     .message-row { display: flex; flex-direction: column; gap: 0.35rem; animation: fadeIn 0.22s var(--cv2-spring) both; flex-shrink: 0; content-visibility: auto; contain-intrinsic-size: auto 160px; }
@@ -894,7 +905,7 @@ function renderPwaShellHtml(locale, nonce, { attachmentsOn = true } = {}) {
     .message-row:hover .turn-actions,
     .message-row:focus-within .turn-actions { opacity: 1; }
     @media (hover: none) { .turn-actions { opacity: 1; } }
-    .turn-act-btn { min-height: 44px; padding: 0.25rem 0.75rem; border-radius: 8px; background: var(--surface-1); border: 1px solid var(--border-0); color: var(--text-2); font-size: 0.75rem; cursor: pointer; display: inline-flex; align-items: center; gap: 0.35rem; }
+    .turn-act-btn { min-height: 44px; padding: 0.25rem 0.75rem; border-radius: 8px; background: var(--surface-1); border: 1px solid var(--border-0); color: var(--text-2); font-family: inherit; font-size: 0.75rem; cursor: pointer; display: inline-flex; align-items: center; gap: 0.35rem; }
     .turn-act-btn:hover { background: var(--surface-3); color: var(--text-0); border-color: var(--border-1); }
 
     /* Two-Row Composer Dock (chatv2/composer.css, NarrationBar.tsx & interactions.css pattern) */
@@ -910,7 +921,7 @@ function renderPwaShellHtml(locale, nonce, { attachmentsOn = true } = {}) {
     /* Gemini-style pill composer: [+] [input] [mic · primary slot] on one row; attachments, recording and hints span the pill. */
     .composer-box {
       position: relative; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: end; column-gap: 0; row-gap: 0;
-      grid-template-areas: "attach attach attach" "privacy privacy privacy" "add input tools" "rec rec rec" "hint hint hint";
+      grid-template-areas: "attach attach attach" "privacy privacy privacy" "ask ask ask" "add input tools" "rec rec rec" "hint hint hint";
       min-height: 64px; padding: 0.6875rem 0.65rem; background: var(--card-bg); backdrop-filter: blur(20px); border: 1px solid var(--composer-border); border-radius: 32px;
       box-shadow: var(--composer-shadow); transition: border-color 0.15s ease, box-shadow 0.15s ease;
     }
@@ -920,6 +931,15 @@ function renderPwaShellHtml(locale, nonce, { attachmentsOn = true } = {}) {
     .cmpv2 .composer-tools-right { grid-area: tools; gap: 0.25rem; flex-wrap: nowrap; }
     .cmpv2 .composer-attachments { grid-area: attach; padding: 0 0.5rem 0.5rem; }
     .cmpv2 .composer-attachment-privacy { grid-area: privacy; padding: 0 0.5rem 0.5rem; }
+    .cmpv2 .composer-file-questions { grid-area: ask; display: flex; flex-wrap: wrap; gap: 0.4rem; padding: 0 0.5rem 0.55rem; }
+    .composer-file-questions .turn-act-btn { min-height: 36px; border-radius: 999px; color: var(--text-0); font: inherit; font-size: 0.8rem; text-align: start; }
+    @media (pointer: coarse) { .composer-file-questions .turn-act-btn { min-height: 44px; } }
+    /* On a phone they stand in one row that moves sideways, so that the chat keeps its room. */
+    @media (max-width: 640px) {
+      .cmpv2 .composer-file-questions { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin: -4px -0.5rem 0; padding: 4px 2.25rem 0.55rem 1rem; mask-image: linear-gradient(to right, #000 calc(100% - 2rem), transparent); }
+      [dir="rtl"] .cmpv2 .composer-file-questions { padding-inline: 1rem 2.25rem; mask-image: linear-gradient(to left, #000 calc(100% - 2rem), transparent); }
+      .composer-file-questions .turn-act-btn { flex: none; }
+    }
     .cmpv2 .composer-active-recording { grid-area: rec; margin-top: 0.5rem; }
     .cmpv2 .composer-hint { grid-area: hint; padding: 0.4rem 0.75rem 0; }
     .cmpv2 .composer-keys { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
@@ -954,20 +974,30 @@ function renderPwaShellHtml(locale, nonce, { attachmentsOn = true } = {}) {
     .mic-circle-btn.btn-recording { background: rgba(251, 113, 133, 0.18); border-color: var(--danger); color: var(--danger); box-shadow: 0 0 0 3px rgba(251, 113, 133, 0.25); }
     .mic-circle-btn.is-processing { color: var(--ssra-gold); border-color: var(--ssra-gold); animation: callDotPulse 1.4s ease-in-out infinite; }
     .composer-attachments { display: flex; flex-wrap: wrap; gap: 0.45rem; padding-bottom: 0.25rem; }
-    .attachment-chip { display: inline-flex; align-items: center; gap: 0.4rem; max-width: 100%; padding: 0.3rem 0.55rem; border-radius: 10px; background: var(--surface-1); border: 1px solid var(--border-1); font-size: 0.78rem; color: var(--text-0); }
+    .attachment-chip { display: inline-flex; align-items: center; max-width: min(100%, 21rem); border-radius: 14px; background: var(--surface-1); border: 1px solid var(--border-1); color: var(--text-0); }
     .attachment-chip-error { border-color: var(--danger); background: rgba(251, 113, 133, 0.1); }
-    .attachment-thumb { width: 28px; height: 28px; border-radius: 6px; object-fit: cover; flex-shrink: 0; }
-    .attachment-name { font-weight: 600; max-width: 150px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    .attachment-meta { color: var(--text-2); font-size: 0.75rem; white-space: nowrap; }
-    .attachment-act-btn { min-width: 28px; min-height: 28px; padding: 0 0.3rem; border-radius: 6px; border: 1px solid var(--border-1); background: var(--surface-2); color: var(--text-0); cursor: pointer; display: inline-flex; align-items: center; justify-content: center; }
-    @media (pointer: coarse) { .attachment-act-btn { min-width: 44px; min-height: 44px; } }
+    .attachment-open { display: flex; align-items: center; gap: 0.6rem; min-width: 0; min-height: 48px; padding: 0.3rem 0.2rem 0.3rem 0.35rem; border: 0; border-radius: 13px; background: transparent; color: inherit; font: inherit; text-align: start; cursor: pointer; }
+    @media (hover: hover) { .attachment-open:hover .attachment-name { text-decoration: underline; text-underline-offset: 3px; } }
+    .attachment-icon { position: relative; flex: none; display: inline-flex; align-items: center; justify-content: center; width: 38px; height: 38px; border-radius: 9px; overflow: hidden; background: var(--surface-3); color: var(--text-1); }
+    .attachment-thumb { width: 100%; height: 100%; object-fit: cover; }
+    .attachment-chip[data-state="problem"] .attachment-icon { color: var(--warning); }
+    .attachment-chip[data-state="reading"] .attachment-icon::after { content: ""; position: absolute; inset: 0; margin: auto; width: 22px; height: 22px; border-radius: 50%; border: 2px solid var(--border-2); border-top-color: var(--ssra-blue-bright); animation: fileTurns 0.9s linear infinite; }
+    .attachment-chip[data-state="reading"] .attachment-icon > * { opacity: 0; }
+    @keyframes fileTurns { to { transform: rotate(1turn); } }
+    .attachment-text { display: flex; flex-direction: column; min-width: 0; line-height: 1.35; }
+    .attachment-name { display: flex; min-width: 0; font-size: 0.84rem; font-weight: 600; }
+    /* The end of a long name is cut, and its type stays. */
+    .attachment-stem { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .attachment-meta { color: var(--text-2); font-size: 0.75rem; overflow-wrap: anywhere; }
+    .attachment-act-btn { flex: none; min-width: 32px; min-height: 32px; margin-inline: 0.25rem 0.4rem; padding: 0; border-radius: 50%; border: 0; background: transparent; color: var(--text-1); cursor: pointer; display: inline-flex; align-items: center; justify-content: center; }
+    .attachment-act-btn:hover { background: var(--surface-3); color: var(--text-0); }
+    @media (pointer: coarse) { .attachment-act-btn { min-width: 44px; min-height: 44px; margin-inline-end: 0.15rem; } }
     @media (pointer: coarse), (max-width: 480px) {
       .composer-attachments { max-height: 25dvh; overflow-y: auto; }
-      .attachment-chip { display: flex; flex-wrap: wrap; width: 100%; }
-      .attachment-name { flex: 1 1 calc(100% - 2rem); max-width: none; white-space: normal; overflow-wrap: anywhere; }
-      .attachment-meta { flex: 1 1 5rem; min-width: 0; white-space: normal; }
+      .attachment-chip { width: 100%; max-width: 100%; }
+      .attachment-open { flex: 1; }
     }
-    .composer-attachment-privacy { margin: 0; font-size: 0.75rem; color: var(--text-2); line-height: 1.35; }
+    .composer-attachment-privacy { margin: 0; overflow-wrap: anywhere; font-size: 0.75rem; color: var(--text-2); line-height: 1.35; }
     .addmenu-modal, .doc-modal, .camera-modal { max-width: 520px; width: 100%; max-height: min(86vh, 700px); background: var(--bg-1); border: 1px solid var(--border-2); border-radius: var(--radius-xl); padding: 1.15rem 1.25rem; box-shadow: var(--shadow-lg); display: flex; flex-direction: column; gap: 0.75rem; overflow-y: auto; text-align: start; }
     .addmenu-list { display: flex; flex-direction: column; gap: 0.45rem; }
     .addmenu-opt { display: flex; align-items: center; gap: 0.7rem; width: 100%; min-height: 48px; padding: 0.55rem 0.75rem; border-radius: 12px; border: 1px solid var(--border-1); background: var(--surface-1); color: var(--text-0); font: inherit; cursor: pointer; text-align: start; }
@@ -999,6 +1029,18 @@ function renderPwaShellHtml(locale, nonce, { attachmentsOn = true } = {}) {
     .file-answer > * { margin: 0; }
     .file-answer h2, .from-ssra { font-size: 1rem; font-weight: 600; line-height: 1.4; }
     .file-answer h3 { font-size: 0.92rem; }
+    /* The rows of one file are one sheet, as they are on the paper. */
+    .file-quotes { padding: 0.35rem 0; list-style: none; border-radius: 10px; border: 1px solid var(--border-1); background: var(--surface-2); }
+    .file-quotes li { display: flex; flex-direction: column; gap: 0.1rem; padding: 0.3rem 0.85rem; }
+    .file-quotes li + li.starts-page { margin-top: 0.35rem; padding-top: 0.55rem; border-top: 1px solid var(--border-1); }
+    .file-quote-page { font-size: 0.75rem; color: var(--text-2); }
+    .file-quotes .doc-read-value { font-size: 0.95rem; font-weight: 400; }
+    .file-quotes .is-heading .doc-read-value { font-weight: 600; }
+    .file-quotes .doc-read-verdict, .file-quotes .doc-read-verdict ~ span { font-size: 0.8rem; }
+    .file-quotes .doc-read-verdict { color: var(--warning); }
+    .file-note { font-size: 0.82rem; color: var(--text-1); }
+    .update-notice { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding-block: 0.35rem; }
+    .update-notice .turn-act-btn { flex: none; color: var(--text-0); }
     .file-alarm { padding: 0.5rem 0.65rem; border: 1px solid var(--warning); border-radius: 8px; font-weight: 600; color: var(--warning); }
     .from-ssra { margin: 0.95rem 0 0.35rem; padding-top: 0.85rem; border-top: 1px solid var(--border-1); }
     .file-answer + .turn-meta-bar, [data-file-answer] + .turn-meta-bar, [data-file-answer] + .lds { margin-top: 0.75rem; }
@@ -1051,7 +1093,7 @@ function renderPwaShellHtml(locale, nonce, { attachmentsOn = true } = {}) {
     .setv2-segmented.is-chips .setv2-seg-btn[aria-checked="true"] { background: var(--accent-soft); border-color: var(--accent); box-shadow: none; }
     :root[data-theme="high-contrast"] .setv2-segmented:not(.is-chips) { box-shadow: inset 0 0 0 1px var(--border-0); }
     @media (pointer: coarse) { .setv2-seg-btn { min-height: 44px; } }
-    .send-btn { min-height: 44px; padding: 0 1rem; border-radius: var(--radius-pill); background: var(--grad-primary); color: var(--on-primary); border: none; font-weight: 600; font-size: 0.85rem; cursor: pointer; display: inline-flex; align-items: center; gap: 0.4rem; }
+    .send-btn:not(.send-circle-btn) { min-height: 44px; padding: 0 1rem; border-radius: var(--radius-pill); background: var(--grad-primary); color: var(--on-primary); border: none; font-weight: 600; font-size: 0.85rem; cursor: pointer; display: inline-flex; align-items: center; gap: 0.4rem; }
     .send-btn:disabled { opacity: 0.48; cursor: not-allowed; }
     .composer-waveform { display: inline-flex; align-items: center; gap: 3px; height: 16px; }
     .composer-waveform span { width: 3px; height: 12px; border-radius: 2px; background: var(--ssra-gold); display: inline-block; }
@@ -1242,6 +1284,8 @@ function renderPwaShellHtml(locale, nonce, { attachmentsOn = true } = {}) {
     /* Pinned to the bottom of the main column: under the centred landing group, and under the docked composer in chat. */
     .composer-disclosure { flex-shrink: 0; width: 100%; max-width: 820px; margin: 0 auto; padding: 0.2rem 1.4rem max(0.7rem, env(safe-area-inset-bottom)); font-size: 0.75rem; line-height: 1.45; color: var(--text-2); text-align: center; }
     .locale-notice { margin: 0.75rem auto 0; max-width: 820px; width: calc(100% - 2rem); padding: 0.6rem 0.85rem; border-radius: var(--radius-sm); border: 1px solid var(--border-2); background: var(--surface-2); color: var(--text-0); font-size: 0.84rem; line-height: 1.45; }
+    /* Beside a conversation the label of the demo is one quiet line, and no box that seems to cover the text. */
+    .app-content[data-view="chat"] #rnd-disclosure { margin-top: 0; padding: 0.35rem 0.5rem; border-color: transparent; background: transparent; color: var(--text-1); font-size: 0.78rem; text-align: center; }
     .noscript-note { position: fixed; inset: auto 1rem 1rem 1rem; z-index: 200; margin: 0; padding: 1rem; border: 2px solid var(--focus-ring); border-radius: var(--radius-md); background: var(--bg-1); color: var(--text-0); }
     .confirm-modal { max-width: 440px; width: 100%; background: var(--bg-1); border: 1px solid var(--border-2); border-radius: var(--radius-lg); box-shadow: var(--shadow-lg); padding: 1.25rem 1.4rem; display: flex; flex-direction: column; gap: 0.75rem; }
     .confirm-modal-field { display: flex; flex-direction: column; gap: 0.35rem; font-size: 0.86rem; color: var(--text-1); }
@@ -1294,6 +1338,11 @@ function renderPwaShellHtml(locale, nonce, { attachmentsOn = true } = {}) {
     /* Keyboard focus keeps the composer's own 3px ring; pointer focus relies on the pill's focus-within ring. */
     .composer-textarea:focus-visible { outline: 3px solid var(--focus-ring); outline-offset: 2px; border-radius: 12px; box-shadow: 0 0 0 3px var(--focus-halo); }
     :root[data-input-modality="pointer"] .composer-textarea:focus-visible { outline: none; box-shadow: none; }
+    /* One ring around the whole box is enough to show where the typing goes. */
+    @supports selector(:has(*)) {
+      .composer-box .composer-textarea:focus-visible { outline: none; box-shadow: none; }
+      :root:not([data-input-modality="pointer"]) .composer-box:has(.composer-textarea:focus-visible) { outline: 3px solid var(--focus-ring); outline-offset: 0; border-color: transparent; box-shadow: none; }
+    }
     /* Responsive overrides come after the base rules so they take effect. */
     @media (max-width: 640px) {
       .chat-header {
@@ -1427,6 +1476,10 @@ function renderPwaShellHtml(locale, nonce, { attachmentsOn = true } = {}) {
       <main id="main-content" class="app-content" tabindex="-1" data-view="landing">
         ${IS_RND_DEPLOYMENT ? `<p id="rnd-disclosure" class="locale-notice" role="note">${RND_DISCLOSURES[uiLocale] ?? RND_DISCLOSURES.en}</p>` : ""}
         <p id="locale-notice" class="locale-notice is-hidden" role="status"></p>
+        <div id="update-notice" class="locale-notice update-notice is-hidden">
+          <span id="update-notice-text" role="status"></span>
+          <button type="button" id="update-notice-btn" class="turn-act-btn"></button>
+        </div>
         <!-- Landing Hero State: headline above the centred composer; suggestions sit under the composer -->
         <div id="landing-view" class="landing">
           <h1 id="landing-headline" class="ldv2-headline">How can I help with your South Sudan taxes today?</h1>
@@ -1436,7 +1489,7 @@ function renderPwaShellHtml(locale, nonce, { attachmentsOn = true } = {}) {
         <div id="chat-view" class="chat-area is-hidden" aria-label="Chat conversation">
           <h1 id="chat-view-heading" class="sr-only">SSRA Assist Conversation</h1>
           <div id="ssra-chat-messages" class="message-list" aria-label="Conversation messages"></div>
-          <button type="button" id="scroll-to-latest-btn" class="scroll-to-latest is-hidden" aria-label="Scroll to latest response">${ICONS.chevronDown} <span id="scroll-latest-label">Latest</span></button>
+          <button type="button" id="scroll-to-latest-btn" class="scroll-to-latest is-hidden" aria-label="Go to the latest answer" title="Go to the latest answer">${ICONS.chevronDown}</button>
         </div>
         <div id="chat-announcer" class="sr-only" lang="en" role="status" aria-live="polite" aria-atomic="true"></div>
 
@@ -1477,10 +1530,11 @@ function renderPwaShellHtml(locale, nonce, { attachmentsOn = true } = {}) {
             </div>
           </section>
           <form id="ssra-chat-form" class="composer-box cmpv2" data-attachments="${attachmentsOn ? "on" : "off"}">
-            <div id="composer-drop-overlay" class="composer-drop-overlay is-hidden" aria-hidden="true"><span id="composer-drop-text">Drop files or screenshots to inspect (PDF, DOCX, XLSX, CSV, TXT, or image)</span></div>
+            <div id="composer-drop-overlay" class="composer-drop-overlay is-hidden" aria-hidden="true"><span id="composer-drop-text">Drop your files here</span></div>
             <!-- Composer Attachment Chips & Privacy Note (ChatInput.tsx pattern) -->
             <div id="composer-attachments" class="composer-attachments is-hidden" aria-label="Attached documents"></div>
             <p id="composer-attachment-privacy" class="composer-attachment-privacy is-hidden" role="note">Files are checked on this device for their format only. Server-side OCR and malware scanning remain disabled under OQ-017; do not attach confidential taxpayer records in public chat.</p>
+            <div id="composer-file-questions" class="composer-file-questions is-hidden" role="group"></div>
             <input id="composer-file-input" type="file" multiple accept=".pdf,.docx,.xlsx,.csv,.txt,image/*" class="sr-only" aria-hidden="true" tabindex="-1" />
             <input id="composer-camera-input" type="file" accept="image/*" capture="environment" class="sr-only" aria-hidden="true" tabindex="-1" />
             <label for="ssra-chat-input" class="sr-only">Ask SSRA Assist</label>
@@ -1664,7 +1718,7 @@ function renderPwaShellHtml(locale, nonce, { attachmentsOn = true } = {}) {
           <span aria-hidden="true">${ICONS.file}</span>
           <span class="addmenu-opt-copy">
             <span class="addmenu-opt-title">Upload a file or screenshot</span>
-            <span class="addmenu-opt-desc">PDF, DOCX, XLSX, CSV, TXT, or image (max 3 files, 40 MB)</span>
+            <span id="addmenu-upload-desc" class="addmenu-opt-desc">PDF, DOCX, XLSX, CSV, TXT, or image (max 3 files, 40 MB)</span>
           </span>
         </button>
         <button type="button" id="addmenu-camera-btn" class="addmenu-opt">
@@ -1874,9 +1928,9 @@ function renderPwaShellHtml(locale, nonce, { attachmentsOn = true } = {}) {
             "Ask me to guide you through any tax task",
           ],
           callLabel: "Call receptionist",
-          dropFiles: "Drop files or screenshots to inspect (PDF, DOCX, XLSX, CSV, TXT, or image)",
+          dropFiles: "Drop your files here",
           spokenTag: "Spoken",
-          latestLabel: "Latest",
+          latestLabel: "Go to the latest answer",
           newChatLabel: "New Conversation",
           exportReportLabel: "Download conversation report",
           openSettingsLabel: "Settings & Privacy",
@@ -1897,6 +1951,10 @@ function renderPwaShellHtml(locale, nonce, { attachmentsOn = true } = {}) {
           netStatusOffline: "Offline · reconnect to get current guidance",
           netStatusLowData: "Low-data mode · online",
           netStatusOnline: "Online",
+          newVersion: "There is a newer version of this page.",
+          reload: "Reload",
+          newVersionFiles: "Add your files again after that.",
+          newVersionLost: "What you have written here is not kept.",
           tooManyQuestions: "Too many questions were sent in a short time, so this one wasn’t answered.",
           waitSeconds: "Wait {seconds} seconds, then try again.",
           waitMoment: "Wait a moment, then try again.",
@@ -1933,6 +1991,7 @@ function renderPwaShellHtml(locale, nonce, { attachmentsOn = true } = {}) {
             noFigures: "SSRA Assist does not compare tax figures in a document and does not calculate tax from them (OQ-017).",
             chat: {
               // The core API has to know the words of these questions: libs/ssra_documents, asking.py and words.py.
+              placeholder: "Ask about your file",
               overviewQuestion: "What is in this file?",
               amountsQuestion: "Which amounts are in this file?",
               datesQuestion: "Which dates are in this file?",
@@ -1946,10 +2005,16 @@ function renderPwaShellHtml(locale, nonce, { attachmentsOn = true } = {}) {
               waitingOne: "Only a few files can be read at a time. This page tries again in 1 second.",
               looking: "Looking in your file…",
               isReading: "Reading…",
+              read: "Read",
               readOnePage: "Read, 1 page",
               readPages: "Read, {pages} pages",
               notRead: "Not read",
               cannotBeRead: "Cannot be read",
+              added: "{name} attached.",
+              removed: "File removed.",
+              tooMany: "A conversation takes up to 3 files. Remove one to add another.",
+              typeQuestion: "Type a question about your file.",
+              notSent: "Attached files are not sent with your question.",
               stillAsked: "Your next questions are asked of each attached file too. Remove a file to ask without it.",
               files: "Attached files",
               oneFile: "1 file, not kept",
@@ -1960,7 +2025,7 @@ function renderPwaShellHtml(locale, nonce, { attachmentsOn = true } = {}) {
               canAsk: "You can ask what is in the file, or which amounts or dates it names. Try other words too.",
               canCheck: "Before you pay or sign anything, check with SSRA what the paper says.",
               more: "The file has more that fits your question. Ask about one part of it.",
-              onlyShows: "SSRA Assist shows what is printed in a file. It cannot explain or translate it.",
+              onlyShows: "These are lines of the file, word for word. SSRA Assist cannot explain a file, translate it, or sum it up in its own words.",
               notChecked: "SSRA has not checked this file. These are the words of the file, not of SSRA.",
               noText: "Questions about this file cannot be answered, because its text is not clear or too long. Try a clear photo of one page.",
               notAnswered: "Your question was not answered.",
@@ -2007,6 +2072,7 @@ function renderPwaShellHtml(locale, nonce, { attachmentsOn = true } = {}) {
               faint_or_dark: "The text is too faint or too dark. Take the photo again in daylight, without a shadow on the page.",
               small_print: "The print is too small in the photo. Take the photo closer, one part of the page at a time.",
               language_not_supported: "The reader was tested only with English, Arabic and Juba Arabic. Compare every value with the paper.",
+              pictures_not_read: "The file has pictures. What they show was not read.",
               hidden_text: "The file holds text that the page does not show. Compare every value with the page itself.",
               more_pages_than_read: "Not all pages were read. Send the other pages as a separate file.",
               more_values_than_shown: "The document has more values than this list. Look for the others in the document.",
@@ -2037,9 +2103,11 @@ function renderPwaShellHtml(locale, nonce, { attachmentsOn = true } = {}) {
             },
             problems: {
               too_large: "This file is larger than {size}. Send fewer pages or a smaller picture.",
-              unsupported_kind: "Only PDF, JPEG, PNG, WebP and TIFF files can be read. Save the document as one of these, or take a photo of it.",
+              unsupported_kind: "This kind of file cannot be read. Save it as a PDF, or take a photo of it.",
               malware_found: "The malware scan refused this file, so it was not read. Do not open it and do not send it to anyone.",
               encrypted_or_damaged_pdf: "This PDF has a password or is damaged. Save a copy without a password, or take a photo of the page.",
+              active_content: "This PDF has a program or other files inside, so it is not opened. Take a photo of the page.",
+              unreadable_word_file: "This Word file has a password or a program inside, or it is damaged. Save it as a PDF and add that.",
               no_pages: "This file has no pages. Choose another file.",
               empty_page: "A page of this file is empty. Choose another file, or take the photo again.",
               image_too_large: "This picture is too large, or too long and narrow. Choose a smaller picture, or take the photo again.",
@@ -2076,9 +2144,9 @@ function renderPwaShellHtml(locale, nonce, { attachmentsOn = true } = {}) {
             "Agul leya awarik tariga ta ayi shughul ta dariba",
           ],
           callLabel: "Ittasil bil istiqbal",
-          dropFiles: "Khalli malafat aw sura ta shasha hina (PDF, DOCX, XLSX, CSV, TXT, aw sura)",
+          dropFiles: "Khalli malafat taki hina",
           spokenTag: "Bil sot",
-          latestLabel: "Al-akhir",
+          latestLabel: "Amshi le ijaba al-akhir",
           newChatLabel: "Wanasa Jadida",
           exportReportLabel: "Nazzil taqrir ta al-wanasa",
           openSettingsLabel: "I'dadat wa Khususiya",
@@ -2099,6 +2167,10 @@ function renderPwaShellHtml(locale, nonce, { attachmentsOn = true } = {}) {
           netStatusOffline: "Offline · arja' ittasal aashan talga irshad al-hali",
           netStatusLowData: "Wad' tawfir al-bayanat (Low-data mode) · online",
           netStatusOnline: "Online",
+          newVersion: "Fi nuskha jadid ta safha de.",
+          reload: "Fata tani",
+          newVersionFiles: "Ba'ad kida, khutu malafat taki tani.",
+          newVersionLost: "Kalam al katabta hini ma bi agud.",
           tooManyQuestions: "Nas rasal as'ila ketir fi wakit gisayir, ashan kida su'al de ma ligo ijaba.",
           waitSeconds: "Intazir {seconds} sawani, ba'den jarrib tani.",
           waitMoment: "Intazir shwaya, ba'den jarrib tani.",
@@ -2134,6 +2206,7 @@ function renderPwaShellHtml(locale, nonce, { attachmentsOn = true } = {}) {
             noSecrets: "Ma khutu sijillat sirri ta dariba fi wanasa al-amm.",
             noFigures: "SSRA Assist ma bi garin nimar ta dariba fi waraga, wa ma bi ahsib dariba minnu (OQ-017).",
             chat: {
+              placeholder: "As'al an malaf taki",
               overviewQuestion: "Shunu maktub fi waraga de?",
               amountsQuestion: "Kam gurush maktub fi waraga de?",
               datesQuestion: "Tarikh shunu maktub fi waraga de?",
@@ -2147,10 +2220,16 @@ function renderPwaShellHtml(locale, nonce, { attachmentsOn = true } = {}) {
               waitingOne: "Mumkin agra warag shwaya bas fi wakit wahid. Safha de bi jarib tani ba'd shwaya.",
               looking: "Bi fatish fi malaf taki…",
               isReading: "Bi agra…",
+              read: "Gara",
               readOnePage: "Gara, safha 1",
               readPages: "Gara, {pages} safhat",
               notRead: "Ma gara",
               cannotBeRead: "Ma mumkin agra",
+              added: "{name} indafa.",
+              removed: "Malaf shalo.",
+              tooMany: "Wanasa wahid bi shilu 3 malafat bes. Shil wahid ashan tidif tani.",
+              typeQuestion: "Aktib su'al an malaf taki.",
+              notSent: "Malafat al murfaga ma bi mshi ma su'al taki.",
               stillAsked: "As'ila taki al-jaya bi as'al kulu malaf al-inta khutu kaman. Shil malaf kan inta dayir as'al bidun malaf.",
               files: "Malafat",
               oneFile: "Malaf 1, ma hafiz",
@@ -2161,7 +2240,7 @@ function renderPwaShellHtml(locale, nonce, { attachmentsOn = true } = {}) {
               canAsk: "Inta bi agdar as'al shunu fi malaf, aw kam gurush wa tarikh maktub fi. Jarrib kalimat tani kaman.",
               canCheck: "Gabli inta dafa aw waggi ayi haja, as'al SSRA an kalam ta waraga de.",
               more: "Fi malaf de fi haja ziyada le su'al taki. As'al an hita wahid minnu.",
-              onlyShows: "SSRA Assist bi warri bes al-maktub fi malaf. Huwo ma bi agdar sharah wala tarjim.",
+              onlyShows: "De kalamat ta malaf zey maktub. SSRA Assist ma bi agdar sharah malaf, tarjim huwo, wala lakhis huwo be kalam to.",
               notChecked: "SSRA lissa ma fatish malaf de. De kalam ta malaf, ma kalam ta SSRA.",
               noText: "Ma mumkin jawib as'ila an malaf de, ashan kitaba ma wadih aw tawil shadid. Jarrib sura wadih ta safha wahid.",
               notAnswered: "Su'al taki ma ligo ijaba.",
@@ -2208,6 +2287,7 @@ function renderPwaShellHtml(locale, nonce, { attachmentsOn = true } = {}) {
               faint_or_dark: "Kitaba khafif shadid aw dalam. Sawir tani fi nur ta nahar, bidun dull fog waraga.",
               small_print: "Kitaba sagir shadid fi sura. Garib telefon wa sawir hita hita ta safha.",
               language_not_supported: "Gira'a de jarrabu bil Inglizi, Arabi wa Arabi Juba bes. Garin kulu nimra ma waraga.",
+              pictures_not_read: "Fi suwar fi malaf. Al-fi suwar ma gara.",
               hidden_text: "Fi malaf de fi kitaba al-ma bi zahir fi safha. Garin kulu nimra ma safha zatu.",
               more_pages_than_read: "Ma gara safhat kulu. Rasil safhat al-baagi fi malaf tani.",
               more_values_than_shown: "Waraga indu nimrat ziyada min lista de. Shuf al-baagi fi waraga zatu.",
@@ -2238,9 +2318,11 @@ function renderPwaShellHtml(locale, nonce, { attachmentsOn = true } = {}) {
             },
             problems: {
               too_large: "Malaf de akbar min {size}. Rasil safhat agal aw sura asgar.",
-              unsupported_kind: "Bi agra malafat ta PDF, JPEG, PNG, WebP wa TIFF bes. Hafiz waraga zey wahid minnum, aw sawir waraga.",
+              unsupported_kind: "Ma mumkin agra naw ta malaf de. Hafiz huwo zey PDF, aw sawir waraga.",
               malware_found: "Taftish ta virus rafad malaf de, ashan kida ma gara. Ma aftah wa ma rasil le ayi zol.",
               encrypted_or_damaged_pdf: "PDF de indu password aw kharban. Hafiz nuskha bidun password, aw sawir safha.",
+              active_content: "PDF de indu barnamij aw malafat tani juwa, ashan kida ma bi aftah. Sawir safha.",
+              unreadable_word_file: "Malaf Word de indu password aw barnamij juwa, aw huwo kharban. Hafiz huwo zey PDF wa khutu huwo.",
               no_pages: "Malaf de ma indu safhat. Ikhtar malaf tani.",
               empty_page: "Fi safha fadi fi malaf de. Ikhtar malaf tani, aw sawir tani.",
               image_too_large: "Sura de kabir shadid, aw tawil wa dayyig shadid. Ikhtar sura asgar, aw sawir tani.",
@@ -2277,9 +2359,9 @@ function renderPwaShellHtml(locale, nonce, { attachmentsOn = true } = {}) {
             "اطلب مني إرشادك خلال أي معاملة ضريبية",
           ],
           callLabel: "موظف الاستقبال الصوتي",
-          dropFiles: "أفلت الملفات أو لقطات الشاشة هنا للفحص (PDF أو DOCX أو XLSX أو صورة)",
+          dropFiles: "أفلت ملفاتك هنا",
           spokenTag: "منطوق صوتياً",
-          latestLabel: "الأحدث",
+          latestLabel: "انتقل إلى أحدث إجابة",
           newChatLabel: "محادثة جديدة",
           exportReportLabel: "تنزيل تقرير المحادثة",
           openSettingsLabel: "الإعدادات والخصوصية",
@@ -2300,6 +2382,10 @@ function renderPwaShellHtml(locale, nonce, { attachmentsOn = true } = {}) {
           netStatusOffline: "غير متصل · أعد الاتصال للحصول على الإرشادات المحدثة",
           netStatusLowData: "وضع توفير البيانات (Low-data mode) · متصل",
           netStatusOnline: "متصل الآن",
+          newVersion: "توجد نسخة أحدث من هذه الصفحة.",
+          reload: "إعادة التحميل",
+          newVersionFiles: "بعد ذلك أضف ملفاتك مرة أخرى.",
+          newVersionLost: "لن يُحفظ ما كتبته هنا.",
           tooManyQuestions: "أُرسلت أسئلة كثيرة خلال وقت قصير، لذلك لم تتم الإجابة عن هذا السؤال.",
           waitSeconds: "انتظر (المدة بالثواني: {seconds})، ثم حاول مرة أخرى.",
           waitMoment: "انتظر قليلاً، ثم حاول مرة أخرى.",
@@ -2335,6 +2421,7 @@ function renderPwaShellHtml(locale, nonce, { attachmentsOn = true } = {}) {
             noSecrets: "لا ترفق سجلات ضريبية سرية في المحادثة العامة.",
             noFigures: "لا يقارن SSRA Assist الأرقام الضريبية في المستند ولا يحسب الضريبة منها (OQ-017).",
             chat: {
+              placeholder: "اسأل عن ملفك",
               overviewQuestion: "ماذا يوجد في هذا الملف؟",
               amountsQuestion: "ما المبالغ المكتوبة في هذا الملف؟",
               datesQuestion: "ما التواريخ المكتوبة في هذا الملف؟",
@@ -2348,10 +2435,16 @@ function renderPwaShellHtml(locale, nonce, { attachmentsOn = true } = {}) {
               waitingOne: "لا يمكن قراءة سوى ملفات قليلة في وقت واحد. ستحاول هذه الصفحة مرة أخرى بعد ثانية.",
               looking: "يجري البحث في ملفك…",
               isReading: "تجري القراءة…",
+              read: "تمت القراءة",
               readOnePage: "تمت القراءة، صفحة واحدة",
               readPages: "تمت القراءة، عدد الصفحات: {pages}",
               notRead: "لم يُقرأ",
               cannotBeRead: "لا يمكن قراءته",
+              added: "أُرفق الملف {name}.",
+              removed: "أُزيل الملف.",
+              tooMany: "تتسع المحادثة لثلاثة ملفات كحد أقصى. أزل ملفاً لتضيف غيره.",
+              typeQuestion: "اكتب سؤالاً عن ملفك.",
+              notSent: "لا تُرسل الملفات المرفقة مع سؤالك.",
               stillAsked: "تُطرح أسئلتك التالية على كل ملف مرفق أيضاً. أزل الملف لتسأل من دونه.",
               files: "الملفات المرفقة",
               oneFile: "ملف واحد، لم يُحفظ",
@@ -2362,7 +2455,7 @@ function renderPwaShellHtml(locale, nonce, { attachmentsOn = true } = {}) {
               canAsk: "يمكنك أن تسأل عما في الملف، أو عن المبالغ أو التواريخ المذكورة فيه. وجرّب كلمات أخرى أيضاً.",
               canCheck: "قبل أن تدفع أو توقّع أي شيء، تحقق لدى SSRA مما تقوله الورقة.",
               more: "في الملف المزيد مما يناسب سؤالك. اسأل عن جزء واحد منه.",
-              onlyShows: "يعرض SSRA Assist ما هو مكتوب في الملف فقط، ولا يستطيع شرحه أو ترجمته.",
+              onlyShows: "هذه أسطر من الملف كما كُتبت. لا يستطيع SSRA Assist شرح الملف أو ترجمته أو تلخيصه بكلماته.",
               notChecked: "لم تتحقق SSRA من هذا الملف. هذا كلام الملف وليس كلام SSRA.",
               noText: "لا يمكن الإجابة عن أسئلة حول هذا الملف، لأن نصه غير واضح أو طويل جداً. جرّب صورة واضحة لصفحة واحدة.",
               notAnswered: "لم تتم الإجابة عن سؤالك.",
@@ -2409,6 +2502,7 @@ function renderPwaShellHtml(locale, nonce, { attachmentsOn = true } = {}) {
               faint_or_dark: "النص باهت أو داكن أكثر من اللازم. التقط الصورة مرة أخرى في ضوء النهار ومن دون ظل على الصفحة.",
               small_print: "الكتابة صغيرة جداً في الصورة. التقط الصورة من مسافة أقرب، جزءاً من الصفحة في كل مرة.",
               language_not_supported: "اختُبر القارئ بالإنجليزية والعربية وعربي جوبا فقط. قارن كل قيمة بالورقة.",
+              pictures_not_read: "في الملف صور، ولم يُقرأ ما تُظهره.",
               hidden_text: "يحتوي الملف على نص لا يظهر في الصفحة. قارن كل قيمة بالصفحة نفسها.",
               more_pages_than_read: "لم تُقرأ كل الصفحات. أرسل الصفحات الباقية في ملف منفصل.",
               more_values_than_shown: "في المستند قيم أكثر مما في هذه القائمة. ابحث عن الباقي في المستند نفسه.",
@@ -2439,9 +2533,11 @@ function renderPwaShellHtml(locale, nonce, { attachmentsOn = true } = {}) {
             },
             problems: {
               too_large: "هذا الملف أكبر من {size}. أرسل صفحات أقل أو صورة أصغر.",
-              unsupported_kind: "يمكن قراءة ملفات PDF وJPEG وPNG وWebP وTIFF فقط. احفظ المستند بإحدى هذه الصيغ أو التقط صورة له.",
+              unsupported_kind: "لا يمكن قراءة هذا النوع من الملفات. احفظه بصيغة PDF أو التقط صورة له.",
               malware_found: "رفض فحص البرامج الضارة هذا الملف، لذلك لم يُقرأ. لا تفتحه ولا ترسله إلى أحد.",
               encrypted_or_damaged_pdf: "ملف PDF هذا محمي بكلمة مرور أو تالف. احفظ نسخة بلا كلمة مرور، أو التقط صورة للصفحة.",
+              active_content: "يحتوي ملف PDF هذا على برنامج أو ملفات أخرى بداخله، لذلك لا يُفتح. التقط صورة للصفحة.",
+              unreadable_word_file: "ملف Word هذا محمي بكلمة مرور أو بداخله برنامج أو هو تالف. احفظه بصيغة PDF ثم أضفه.",
               no_pages: "لا توجد صفحات في هذا الملف. اختر ملفاً آخر.",
               empty_page: "توجد صفحة فارغة في هذا الملف. اختر ملفاً آخر، أو التقط الصورة مرة أخرى.",
               image_too_large: "هذه الصورة كبيرة جداً، أو طويلة وضيقة جداً. اختر صورة أصغر، أو التقط الصورة مرة أخرى.",
@@ -3174,6 +3270,27 @@ function renderPwaShellHtml(locale, nonce, { attachmentsOn = true } = {}) {
         placeholderTimer = rotate ? window.setInterval(rotateComposerPlaceholder, PLACEHOLDER_ROTATE_MS) : 0;
       }
 
+      /** With a file in the box the hint is about the file. Setting the same hint again would restart its turn. */
+      function syncComposerPlaceholder() {
+        const phrases = openFiles().some(canBeRead)
+          ? [docReadTexts().chat.placeholder]
+          : (LOCALE_UI_STRINGS[state.locale] || LOCALE_UI_STRINGS.en).placeholders;
+        if (phrases.join() !== placeholderPhrases.join()) setComposerPlaceholders(phrases);
+      }
+
+      let isPageOld = false;
+      /** Says that there is a newer page, and what would be lost with this one. */
+      function showPageNotice() {
+        if (!isPageOld) return;
+        const dict = LOCALE_UI_STRINGS[state.locale] || LOCALE_UI_STRINGS.en;
+        const isLost = Boolean(input?.value.trim()) || (!state.saveHistory && state.conversations.some((conv) => conv.turns.length));
+        const words = [dict.newVersion, isLost ? dict.newVersionLost : "", openFiles().length ? dict.newVersionFiles : ""];
+        const place = document.getElementById("update-notice-text");
+        const text = words.filter(Boolean).join(" ");
+        if (place.textContent !== text) place.textContent = text;
+        document.getElementById("update-notice").classList.remove("is-hidden");
+      }
+
       function applyLocaleStrings(loc) {
         state.locale = SELECTABLE_LOCALES.has(loc) ? loc : "en";
         state.detectedLocale = state.locale;
@@ -3196,7 +3313,7 @@ function renderPwaShellHtml(locale, nonce, { attachmentsOn = true } = {}) {
         const hEl = document.getElementById("landing-headline");
         const openCallBtn = document.getElementById("open-call-btn");
         const dropEl = document.getElementById("composer-drop-text");
-        const latestLblEl = document.getElementById("scroll-latest-label");
+        const latestBtnEl = document.getElementById("scroll-to-latest-btn");
         const newChatLblEl = document.getElementById("new-chat-label");
         const signInBtnEl = document.getElementById("rail-signin-btn");
         const registerBtnEl = document.getElementById("rail-register-btn");
@@ -3214,13 +3331,16 @@ function renderPwaShellHtml(locale, nonce, { attachmentsOn = true } = {}) {
         const langGrpUnrevEl = document.getElementById("lang-group-unreviewed");
         const langFootEl = document.getElementById("lang-menu-foot");
         if (hEl) hEl.textContent = dict.headline;
-        setComposerPlaceholders(dict.placeholders);
+        syncComposerPlaceholder();
         if (openCallBtn && dict.callLabel) {
           openCallBtn.setAttribute("aria-label", "Open voice input options");
           openCallBtn.setAttribute("title", dict.callLabel);
         }
         if (dropEl && dict.dropFiles) dropEl.textContent = dict.dropFiles;
-        if (latestLblEl && dict.latestLabel) latestLblEl.textContent = dict.latestLabel;
+        for (const name of ["aria-label", "title"]) latestBtnEl?.setAttribute(name, dict.latestLabel);
+        const updateBtnEl = document.getElementById("update-notice-btn");
+        if (updateBtnEl) updateBtnEl.textContent = dict.reload;
+        showPageNotice();
         if (newChatLblEl && dict.newChatLabel) newChatLblEl.textContent = dict.newChatLabel;
         if (signInBtnEl && dict.signInLabel) signInBtnEl.textContent = dict.signInLabel;
         if (registerBtnEl && dict.registerLabel) registerBtnEl.textContent = dict.registerLabel;
@@ -3414,7 +3534,10 @@ function renderPwaShellHtml(locale, nonce, { attachmentsOn = true } = {}) {
         );
       }
 
-      function renderPublicCard(ui, citationCount) {
+      const SAYS_HOW_TO_CONTACT = ["Please contact SSRA yourself through ", "تواصل مع الهيئة بنفسك عبر "].map(
+        (words) => words + OFFICIAL_PORTAL,
+      );
+      function renderPublicCard(ui, citationCount, content) {
         if (!ui || typeof ui.name !== "string") return "";
         if (SIGN_IN_UI_COMPONENTS.has(ui.name)) return cardHtml("Secure sign-in needed", "<p>" + escapeHtml(SIGN_IN_NOTICE) + "</p>");
         const p = ui.props && typeof ui.props === "object" ? ui.props : null;
@@ -3426,6 +3549,8 @@ function renderPwaShellHtml(locale, nonce, { attachmentsOn = true } = {}) {
         if (ui.name === "CalculatorForm") return renderCalculatorCard(p, citationCount);
         if (ui.name === "PaymentInstructionsCard") return renderPaymentCheckCard(p);
         if (!isFilledText(p.reason)) return "";
+        // Most such answers end with these words already.
+        if (SAYS_HOW_TO_CONTACT.some((words) => content.includes(words))) return "";
         return cardHtml(
           "How to contact SSRA",
           "<p>An SSRA officer has to handle this. This assistant cannot pass your request to an officer yet. Please contact SSRA yourself through " + OFFICIAL_PORTAL + ".</p>",
@@ -4013,7 +4138,7 @@ function renderPwaShellHtml(locale, nonce, { attachmentsOn = true } = {}) {
             renderFilePart(turn) +
             (isFromFile && turn.content ? '<h2 class="from-ssra"' + interfaceAttrs() + ">" + escapeHtml(docReadTexts().chat.fromSsra) + "</h2>" : "") +
             (isOnlyFromFile ? "" : renderTrustPills(meta) + '<div class="turn-content-text">' + renderStructuredAnswerHtml(turn.content) + "</div>") +
-            (meta.kind === "failure" ? "" : renderPublicCard(meta.ui_component, citationCount)) +
+            (meta.kind === "failure" ? "" : renderPublicCard(meta.ui_component, citationCount, turn.content)) +
             (meta.needs_sign_in || meta.pending_confirmation ? cardHtml("Secure sign-in needed", "<p>" + escapeHtml(SIGN_IN_NOTICE) + "</p>") : "") +
             renderCitations(meta.citations) +
             (turn.fromFile ? "<div data-next-questions></div>" : "") +
@@ -4024,7 +4149,7 @@ function renderPwaShellHtml(locale, nonce, { attachmentsOn = true } = {}) {
 
       // The rows of an answer from files that the screen shows one under the other.
       const fileAnswerLines = (fromFile) =>
-        Array.from(fileAnswer(fromFile).querySelectorAll("h2, h3, p, li > span"), (el) => el.textContent);
+        Array.from(fileAnswer(fromFile).querySelectorAll("h2, h3, p, li > span, li > strong"), (el) => el.textContent);
 
       /** What the screen shows of a turn, for Copy, Listen and the report. */
       function screenTextOf(turn, content = turn.content) {
@@ -4685,6 +4810,7 @@ function renderPwaShellHtml(locale, nonce, { attachmentsOn = true } = {}) {
             body: JSON.stringify(payload),
             signal: controller.signal,
           });
+          notePageVersion(res);
           let data = null;
           if ((res.headers.get("content-type") || "").includes("json")) {
             try {
@@ -4772,7 +4898,8 @@ function renderPwaShellHtml(locale, nonce, { attachmentsOn = true } = {}) {
         }
         if (reply.meta.kind === "answer") for (const att of asked.files ?? []) att.wasAsked = true;
         // By voice only the answer of SSRA is said. The words of a file are for the eyes (ADR-061).
-        const spokenText = [reply.fromFile?.answer ? docReadTexts().chat.isInChat : "", reply.content].filter(Boolean).join(" ");
+        const reasons = reply.meta.kind === "failure" ? new Set(reply.fromFile?.problems.map(({ text }) => text)) : [];
+        const spokenText = [reply.fromFile?.answer ? docReadTexts().chat.isInChat : "", reply.content, ...reasons].filter(Boolean).join(" ");
         const isByVoice = fromVoiceLoop || voiceContinuousActive || Boolean(callBackdrop?.classList.contains("open"));
         const said = isByVoice ? spokenText : screenTextOf(reply);
         // The visitor may have opened another conversation, which must not get this one's words.
@@ -4844,14 +4971,9 @@ function renderPwaShellHtml(locale, nonce, { attachmentsOn = true } = {}) {
           tellStillAnswering("Send your question when it arrives, or select Stop first.");
           return;
         }
-        const blockedAtts = openFiles().filter((a) => a.status === "error");
-        if (blockedAtts.length > 0) {
-          if (hintEl) hintEl.textContent = "One or more attached files failed preflight inspection. Remove rejected files before sending.";
-          return;
-        }
         const val = input.value.trim() || (hasNewFile() ? docReadTexts().chat.overviewQuestion : "");
         if (!val && openFiles().length > 0) {
-          if (hintEl) hintEl.textContent = "Type a question about your attached file, or click Inspect to use suggested prompts.";
+          if (hintEl) hintEl.textContent = docReadTexts().chat.typeQuestion;
           input?.focus();
           return;
         }
@@ -4892,6 +5014,7 @@ function renderPwaShellHtml(locale, nonce, { attachmentsOn = true } = {}) {
           syncLangAutoBadge();
         }
         syncComposerRecordingUi();
+        showPageNotice();
       });
 
       input?.addEventListener("keydown", (e) => {
@@ -6181,6 +6304,7 @@ function renderPwaShellHtml(locale, nonce, { attachmentsOn = true } = {}) {
             voiceContinuousActive ? "Send voice recording" : "Stop and insert voice text",
           );
         }
+        offerFileQuestions();
         const isThinking = Boolean(activeTurnAbortController);
         const hasTypedText = Boolean(input && input.value.trim().length > 0);
         const showSubmitInPrimarySlot = isThinking || hasTypedText || hasNewFile();
@@ -7475,6 +7599,12 @@ function renderPwaShellHtml(locale, nonce, { attachmentsOn = true } = {}) {
         input?.focus();
       }
 
+      /** Where the type of a file begins in its name, such as ".pdf". A name without one ends there. */
+      function typeStartOf(name) {
+        const at = name.search(/\\.[a-z0-9]{1,8}$/i);
+        return at > 0 ? at : name.length;
+      }
+
       function sanitizeAttachmentName(rawName) {
         const normalizedRaw =
           !rawName || rawName === "image.png" || rawName === "blob"
@@ -7501,7 +7631,9 @@ function renderPwaShellHtml(locale, nonce, { attachmentsOn = true } = {}) {
         let eIdx = safeChars.length;
         while (sIdx < eIdx && (safeChars[sIdx] === "." || safeChars[sIdx] === " ")) sIdx += 1;
         while (eIdx > sIdx && (safeChars[eIdx - 1] === "." || safeChars[eIdx - 1] === " ")) eIdx -= 1;
-        return safeChars.slice(sIdx, eIdx).slice(0, 120) || "document";
+        const name = safeChars.slice(sIdx, eIdx) || "document";
+        const type = name.slice(typeStartOf(name));
+        return name.slice(0, Math.min(name.length, 120) - type.length) + type;
       }
 
       function formatBytes(bytes) {
@@ -7660,36 +7792,93 @@ function renderPwaShellHtml(locale, nonce, { attachmentsOn = true } = {}) {
         if (names.size) {
           findings.push("PDF contains active or embedded content (" + Array.from(names).join(", ") + ").");
         }
-        return { ok: findings.length === 0, findings };
+        return { ok: findings.length === 0, findings, hasActiveContent: names.size > 0 };
       }
 
+      /** The name opens the file. A long name is cut before its type, which always stays. */
       function attachmentChipHtml(att) {
-        const actionBtn = (attribute, icon, label, title) =>
-          '<button type="button" class="attachment-act-btn" ' + attribute + '="' + escapeHtml(att.id) +
-          '" aria-label="' + label + " " + escapeHtml(att.name) + '" title="' + title + '">' + icon + "</button>";
+        const name = escapeHtml(att.name);
+        const id = escapeHtml(att.id);
+        const typeAt = typeStartOf(att.name);
         return (
           '<div class="attachment-chip' + (att.status === "error" ? " attachment-chip-error" : "") + '" data-testid="attachment-chip">' +
-          '<span aria-hidden="true">' + ICONS.file + "</span>" +
-          '<span class="attachment-name" title="' + escapeHtml(att.name) + '">' + escapeHtml(att.name) + "</span>" +
-          '<span class="attachment-meta"></span>' +
-          actionBtn("data-inspect-att", ICONS.eye, "Inspect", "Inspect document") +
-          (att.status === "ready"
-            ? actionBtn("data-report-att", ICONS.download, "Download inspection receipt for", "Download inspection receipt")
-            : "") +
-          actionBtn("data-remove-att", ICONS.close, "Remove", "Remove attachment") +
-          "</div>"
+          '<button type="button" class="attachment-open" data-inspect-att="' + id + '" aria-label="Inspect ' + name +
+          '" aria-describedby="state-' + id + '" title="' + name + '">' +
+          '<span class="attachment-icon" aria-hidden="true">' + ICONS.file + "</span>" +
+          '<span class="attachment-text"><bdi class="attachment-name" dir="auto"><span class="attachment-stem">' +
+          escapeHtml(att.name.slice(0, typeAt)) + "</span><span>" + escapeHtml(att.name.slice(typeAt)) + "</span></bdi>" +
+          '<span id="state-' + id + '" class="attachment-meta"></span></span></button>' +
+          '<button type="button" class="attachment-act-btn" data-remove-att="' + id + '" aria-label="Remove ' + name +
+          '" title="Remove attachment">' + ICONS.close + "</button></div>"
         );
+      }
+
+      /** The names in the list at the end of a ZIP file, or null when there is no such list. */
+      function zipEntryNames(uint8) {
+        const view = new DataView(uint8.buffer, uint8.byteOffset, uint8.byteLength);
+        const LIST_END = 0x06054b50;
+        const ENTRY = 0x02014b50;
+        let end = uint8.byteLength - 22;
+        const firstEnd = Math.max(0, end - 65_535);
+        while (end >= firstEnd && view.getUint32(end, true) !== LIST_END) end -= 1;
+        if (end < firstEnd) return null;
+        const names = [];
+        let at = view.getUint32(end + 16, true);
+        for (let left = view.getUint16(end + 10, true); left > 0; left -= 1) {
+          if (at + 46 > end || view.getUint32(at, true) !== ENTRY) return null;
+          const length = view.getUint16(at + 28, true);
+          names.push(new TextDecoder().decode(uint8.subarray(at + 46, at + 46 + length)).toLowerCase());
+          at += 46 + length + view.getUint16(at + 30, true) + view.getUint16(at + 32, true);
+        }
+        return names;
+      }
+
+      const THUMBNAIL_PX = 76;
+      /** A small picture of a photo, made on this device. A file that is no picture keeps its icon. */
+      async function takeThumbnail(att) {
+        if (!att.mediaType?.startsWith("image/")) return;
+        try {
+          const picture = await createImageBitmap(att.file);
+          const side = Math.min(picture.width, picture.height);
+          const canvas = document.createElement("canvas");
+          canvas.width = canvas.height = THUMBNAIL_PX;
+          canvas
+            .getContext("2d")
+            .drawImage(picture, (picture.width - side) / 2, (picture.height - side) / 2, side, side, 0, 0, THUMBNAIL_PX, THUMBNAIL_PX);
+          picture.close();
+          att.thumbnail = canvas.toDataURL("image/jpeg", 0.7);
+          showThumbnails();
+        } catch {}
+      }
+      function showThumbnails() {
+        for (const att of openFiles()) {
+          const place = composerAttachmentsEl?.querySelector('[data-inspect-att="' + att.id + '"] .attachment-icon');
+          if (!att.thumbnail || !place || place.querySelector("img")) continue;
+          const picture = new Image();
+          picture.alt = "";
+          picture.className = "attachment-thumb";
+          picture.src = att.thumbnail;
+          place.replaceChildren(picture);
+        }
+      }
+
+      /** One word for the look of a file: reading, problem or ready. */
+      function attachmentState(att) {
+        if (att.read?.stop) return "reading";
+        return att.status === "error" || att.read?.problem || (documentReader && !canBeRead(att)) ? "problem" : "ready";
       }
 
       function attachmentStateText(att) {
         const t = docReadTexts().chat;
         const { stop, reading, problem } = att.read || {};
-        if (att.status === "error") return att.error || "Rejected";
+        if (att.status === "error") return documentReader ? t.cannotBeRead : att.error;
         if (stop) return t.isReading;
+        if (reading && !hasPages(att)) return t.read;
         if (reading) return reading.pages_read === 1 ? t.readOnePage : t.readPages.replace("{pages}", reading.pages_read);
         if (problem) return t.notRead;
         if (documentReader && !canBeRead(att)) return t.cannotBeRead;
-        return formatDocCategory(att.docType) + " · " + formatBytes(att.sizeBytes);
+        // In a line of Arabic the unit would stand before the number.
+        return document.documentElement.dir === "rtl" ? "\\u2066" + formatBytes(att.sizeBytes) + "\\u2069" : formatBytes(att.sizeBytes);
       }
 
       /** What happens to the attached files, in plain words, before the visitor sends anything. */
@@ -7700,7 +7889,10 @@ function renderPwaShellHtml(locale, nonce, { attachmentsOn = true } = {}) {
         const isWaiting = ready.some((att) => canBeRead(att) && !att.read?.reading && !isOfNoUse(att));
         return [
           ...(isWaiting ? [t.attachNote, document.getElementById("rnd-disclosure") ? t.demo : t.noSecrets] : []),
-          ...(ready.some((att) => !canBeRead(att)) ? [t.problems.unsupported_kind] : []),
+          ...files
+            .filter((att) => !canBeRead(att))
+            // With several files the reason names its file, and the name keeps its own direction.
+            .map((att) => (files.length > 1 ? "\u2068" + att.name + "\u2069: " : "") + whyNotUsed(att, t)),
           ...(!isWaiting && ready.some((att) => att.read?.reading?.sealed_text) ? [t.chat.stillAsked] : []),
         ].join(" ");
       }
@@ -7708,6 +7900,27 @@ function renderPwaShellHtml(locale, nonce, { attachmentsOn = true } = {}) {
       /** Shows the buttons with questions about files only while there is a file to ask. */
       function offerFileQuestions() {
         const areThere = openFiles().some(canBeRead);
+        const t = docReadTexts().chat;
+        const group = document.getElementById("composer-file-questions");
+        if (group && group.lang !== interfaceLang()) {
+          markLanguage(group, interfaceLang());
+          group.setAttribute("aria-label", t.next);
+          group.replaceChildren(...[t.overviewQuestion, t.amountsQuestion, t.datesQuestion].map((question) => {
+            const button = document.createElement("button");
+            button.type = "button";
+            button.className = "turn-act-btn";
+            button.textContent = question;
+            button.addEventListener("click", () => {
+              // The buttons leave with the question, and the focus must not get lost. In the message box it
+              // would open the keyboard of a phone, which hides the answer.
+              const isTyped = button.matches(":focus-visible") || window.matchMedia("(pointer: fine)").matches;
+              (isTyped ? input : composerAttachmentsEl?.querySelector("[data-inspect-att]"))?.focus();
+              sendTurn(question);
+            });
+            return button;
+          }));
+        }
+        group?.classList.toggle("is-hidden", !hasNewFile() || Boolean(activeTurnAbortController));
         msgList?.querySelectorAll("[data-about-files]").forEach((button) => button.classList.toggle("is-hidden", !areThere));
       }
 
@@ -7718,17 +7931,21 @@ function renderPwaShellHtml(locale, nonce, { attachmentsOn = true } = {}) {
         const ids = files.map((att) => att.id).join();
         if (ids !== shownAttachmentIds) setSafeHtml(composerAttachmentsEl, files.map(attachmentChipHtml).join(""));
         shownAttachmentIds = ids;
+        showThumbnails();
         // While a file is read only these words change, so the focus stays on the button that has it.
         composerAttachmentsEl.querySelectorAll(".attachment-meta").forEach((el, i) => {
           el.textContent = attachmentStateText(files[i]);
+          el.closest(".attachment-chip").dataset.state = attachmentState(files[i]);
         });
+        mainContentEl?.toggleAttribute("data-has-files", files.length > 0);
+        showPageNotice();
+        syncComposerPlaceholder();
         composerAttachmentsEl.classList.toggle("is-hidden", !files.length);
         const note = attachNote(files);
         if (composerAttachPrivacyEl) composerAttachPrivacyEl.textContent = note;
         composerAttachPrivacyEl?.classList.toggle("is-hidden", !note);
         // With a new file the message may stay empty: then the question is what the file holds.
         if (input) input.required = !hasNewFile();
-        offerFileQuestions();
         syncComposerRecordingUi();
       }
 
@@ -7759,7 +7976,7 @@ function renderPwaShellHtml(locale, nonce, { attachmentsOn = true } = {}) {
         let limitNote = "";
         for (const f of files) {
           if (attached.length >= MAX_ATTACHMENTS) {
-            limitNote = "A conversation takes up to 3 files. Remove one to add another.";
+            limitNote = docReadTexts().chat.tooMany;
             break;
           }
           const safeName = sanitizeAttachmentName(f.name);
@@ -7773,6 +7990,7 @@ function renderPwaShellHtml(locale, nonce, { attachmentsOn = true } = {}) {
               docType: "generic",
               status: "error",
               error: "Exceeds 40 MB limit",
+              problem: "too_large",
               findings: ["File exceeds the 40 MB attachment limit."],
               prompts: [],
             });
@@ -7786,7 +8004,7 @@ function renderPwaShellHtml(locale, nonce, { attachmentsOn = true } = {}) {
               docType: "generic",
               status: "error",
               error: "Macros / legacy .xls blocked",
-              findings: ["Macro-enabled or legacy binary Office files are blocked. Re-save as .xlsx or .docx."],
+              findings: ["Macro-enabled or legacy binary Office files are blocked. Save the file as a PDF."],
               prompts: [],
             });
             continue;
@@ -7795,12 +8013,13 @@ function renderPwaShellHtml(locale, nonce, { attachmentsOn = true } = {}) {
           let findings = [];
           let status = "ready";
           let errText = "";
+          let problem = "";
           let reconNote = "";
           let mediaType = "";
           try {
             const buf = await f.arrayBuffer();
             const uint8 = new Uint8Array(buf);
-            mediaType = readableMediaType(uint8);
+            mediaType = readableMediaType(uint8, lower);
             if (window.crypto?.subtle?.digest) {
               const digestBuf = await window.crypto.subtle.digest("SHA-256", buf);
               shaHex = Array.from(new Uint8Array(digestBuf), (b) => b.toString(16).padStart(2, "0")).join("");
@@ -7810,6 +8029,7 @@ function renderPwaShellHtml(locale, nonce, { attachmentsOn = true } = {}) {
               if (!pdfCheck.ok) {
                 status = "error";
                 errText = "Blocked by PDF security guard";
+                problem = pdfCheck.hasActiveContent ? "active_content" : "encrypted_or_damaged_pdf";
                 findings = pdfCheck.findings;
               }
             } else if (lower.endsWith(".docx") || lower.endsWith(".xlsx")) {
@@ -7830,6 +8050,10 @@ function renderPwaShellHtml(locale, nonce, { attachmentsOn = true } = {}) {
               const zipSample = new TextDecoder("latin1")
                 .decode(uint8.subarray(0, Math.min(uint8.byteLength, 256 * 1024)))
                 .toLowerCase();
+              // The packed bytes can hold any three letters by chance, so the names are looked at, and all of them.
+              const names = isZip ? zipEntryNames(uint8) : [];
+              const hasMacros = zipSample.includes("vbaproject.bin") || names?.some((name) => name.endsWith("vbaproject.bin"));
+              const isUnsafe = !names || names.some((name) => name.split(/[\\/\\\\]/).includes(".."));
               const hasExtRels =
                 zipSample.includes('targetmode="external"') ||
                 zipSample.includes("targetmode='external'");
@@ -7838,16 +8062,17 @@ function renderPwaShellHtml(locale, nonce, { attachmentsOn = true } = {}) {
                 !isZip ||
                 zipEncrypted ||
                 zipSample.includes("encryptedpackage") ||
-                zipSample.includes("vbaproject.bin") ||
+                hasMacros ||
                 hasExtRels ||
-                zipSample.includes("../")
+                isUnsafe
               ) {
                 status = "error";
                 errText = "Blocked by Office container guard";
+                problem = lower.endsWith(".docx") ? "unreadable_word_file" : "unsupported_kind";
                 findings = [
                   isOle2 || zipEncrypted || zipSample.includes("encryptedpackage")
                     ? "Encrypted or password-protected Office documents are not accepted."
-                    : zipSample.includes("vbaproject.bin")
+                    : hasMacros
                       ? "Office container embeds vbaProject.bin macros (blocked)."
                       : hasExtRels
                         ? "Office container contains external relationship targets (blocked)."
@@ -7886,20 +8111,48 @@ function renderPwaShellHtml(locale, nonce, { attachmentsOn = true } = {}) {
             sha256Hex: shaHex,
             status,
             error: errText,
+            problem,
             findings,
             reconNote,
             prompts: cls.prompts,
             file: f,
             mediaType,
           });
+          void takeThumbnail(attached.at(-1));
         }
         renderComposerAttachments();
         askDocumentReader({ again: true });
-        const results = attached
-          .filter((att) => !alreadyListed.has(att.id))
-          .map((att) => (att.status === "error" ? att.name + " was rejected: " + (att.error || "blocked") : att.name + " attached") + ".");
-        if (hintEl) hintEl.textContent = [...results, limitNote].filter(Boolean).join(" ");
+        const added = attached.filter((att) => !alreadyListed.has(att.id));
+        const t = docReadTexts();
+        // The box shows each file and why one was refused, so only a screen reader needs the words.
+        announce(
+          added
+            .map((att) => (att.status === "error" ? att.name + ": " + whyNotUsed(att, t) : t.chat.added.replace("{name}", () => att.name)))
+            .join(" "),
+          interfaceLang(),
+        );
+        if (hintEl) hintEl.textContent = limitNote;
       }
+
+      // A tab that stays open never learns of a new release by itself (ADR-064). It is not reloaded for the
+      // visitor: files and a half-written question are only in this page.
+      const PAGE_VERSION = ${JSON.stringify(PAGE_VERSION)};
+      const PAGE_VERSION_CHECK_MS = 10 * 60_000;
+      let pageVersionSeenAt = Date.now();
+      function notePageVersion(resp) {
+        const version = resp.headers.get("x-ssra-page-version");
+        if (!version) return;
+        pageVersionSeenAt = Date.now();
+        isPageOld ||= version !== PAGE_VERSION;
+        showPageNotice();
+      }
+      function askForPageVersion() {
+        if (document.hidden || Date.now() - pageVersionSeenAt < PAGE_VERSION_CHECK_MS) return;
+        pageVersionSeenAt = Date.now();
+        fetch("/sw.js", { method: "HEAD", cache: "no-store" }).then(notePageVersion, () => {});
+      }
+      document.addEventListener("visibilitychange", askForPageVersion);
+      document.getElementById("update-notice-btn")?.addEventListener("click", () => window.location.reload());
 
       // Document reading (ADR-058). A file leaves this device only when its button is pressed or a question
       // is sent with it (ADR-061). What was read comes from a stranger's paper: it is shown as plain text,
@@ -7929,6 +8182,7 @@ function renderPwaShellHtml(locale, nonce, { attachmentsOn = true } = {}) {
         "unsupported_kind",
         "malware_found",
         "encrypted_or_damaged_pdf",
+        "unreadable_word_file",
         "no_pages",
         "empty_page",
         "image_too_large",
@@ -7938,7 +8192,9 @@ function renderPwaShellHtml(locale, nonce, { attachmentsOn = true } = {}) {
       ]);
       const MAX_TRIES_WHEN_BUSY = 4;
       const LONGEST_BUSY_WAIT_SECONDS = 60;
+      const LONGEST_WAIT_FOR_ABOUT_MS = 4000;
       const MAX_FILE_QUESTION_LENGTH = 4096; // As many as a message to SSRA Assist may have.
+      const WORD_FILE = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
       const FIRST_BYTES = [
         ["%PDF-", "application/pdf"],
         ["\\xff\\xd8\\xff", "image/jpeg"],
@@ -7959,8 +8215,11 @@ function renderPwaShellHtml(locale, nonce, { attachmentsOn = true } = {}) {
       }
 
       // The service looks at the first bytes too, and not at the name of the file.
-      function readableMediaType(uint8) {
+      function readableMediaType(uint8, name) {
         const first = String.fromCharCode(...uint8.subarray(0, 12));
+        // Text has no first bytes of its own, and a Word file begins as each ZIP file does.
+        if (name.endsWith(".docx") && first.startsWith("PK\\x03\\x04")) return WORD_FILE;
+        if (/\\.(txt|csv)$/.test(name)) return "text/plain";
         if (first.startsWith("RIFF") && first.endsWith("WEBP")) return "image/webp";
         return FIRST_BYTES.find(([bytes]) => first.startsWith(bytes))?.[1] || "";
       }
@@ -7985,6 +8244,7 @@ function renderPwaShellHtml(locale, nonce, { attachmentsOn = true } = {}) {
             headers: { Accept: "application/json" },
             signal: stop.signal,
           });
+          notePageVersion(resp);
           answer = await resp.json();
         } catch {}
         clearTimeout(deadline);
@@ -7998,9 +8258,30 @@ function renderPwaShellHtml(locale, nonce, { attachmentsOn = true } = {}) {
           if (hintEl) hintEl.textContent = "";
         }
         documentReader = answer?.available === true ? answer : null;
+        offerReadableKinds();
         renderComposerAttachments();
         const shown = openFiles().find((a) => a.id === inspectingAttachmentId);
         if (shown) updateDocRead(shown);
+      }
+
+      /** While the service reads files, the picker offers the kinds that it can read, and no others. */
+      function offerReadableKinds() {
+        if (!documentReader) return;
+        const kinds = documentReader.media_types;
+        const names = [
+          ["application/pdf", ".pdf", "PDF"],
+          [WORD_FILE, ".docx", "Word (DOCX)"],
+          ["text/plain", ".txt,.csv", "TXT, CSV"],
+        ].filter(([kind]) => kinds.includes(kind));
+        // With the exact kinds of picture a phone turns its own kind of photo into one of them.
+        const pictures = kinds.filter((kind) => kind.startsWith("image/"));
+        composerFileInput?.setAttribute("accept", [...names.map(([, ending]) => ending), ...pictures].join());
+        const desc = document.getElementById("addmenu-upload-desc");
+        const limit = formatBytes(documentReader.max_bytes);
+        if (desc) {
+          desc.textContent =
+            [...names.map(([, , name]) => name), ...(pictures.length ? ["photo"] : [])].join(", ") + " (max 3 files, " + limit + " each)";
+        }
       }
 
       // The button for files is hidden while they are off, so nobody can press it to ask again.
@@ -8065,7 +8346,7 @@ function renderPwaShellHtml(locale, nonce, { attachmentsOn = true } = {}) {
         return [
           textFor({ ...t.legibility, other: t.legibility.not_legible }, reading.legibility),
           ...reading.advice.map((word) => textFor(t.advice, word)),
-          t.pages.replace("{read}", reading.pages_read).replace("{count}", reading.page_count),
+          ...(hasPages({ read: { reading } }) ? [t.pages.replace("{read}", reading.pages_read).replace("{count}", reading.page_count)] : []),
           reading.malware_scan === "clamd" ? t.scanFoundNothing : t.notScanned,
           ...(wasMadeSmaller ? [t.madeSmaller] : []),
         ];
@@ -8088,7 +8369,8 @@ function renderPwaShellHtml(locale, nonce, { attachmentsOn = true } = {}) {
         values.setAttribute("aria-labelledby", title.id);
         read.reading.fields.forEach((field) => {
           const item = addText(values, "li", "");
-          addText(item, "span", textFor(t.names, field.name) + " · " + t.page.replace("{page}", field.page));
+          const page = hasPages({ read }) ? " · " + t.page.replace("{page}", field.page) : "";
+          addText(item, "span", textFor(t.names, field.name) + page);
           addReadValue(addText(item, "span", "", "doc-read-value"), field.value);
           addText(item, "span", verdictOf(field, t), "doc-read-verdict");
           if (field.suggestion) {
@@ -8101,7 +8383,7 @@ function renderPwaShellHtml(locale, nonce, { attachmentsOn = true } = {}) {
 
       function problemText({ problem, retryAfter }, t) {
         const dict = LOCALE_UI_STRINGS[state.locale] || LOCALE_UI_STRINGS.en;
-        const text = textFor(t.problems, problem).replace("{size}", formatBytes(documentReader?.max_bytes));
+        const text = textFor(t.problems, problem).replace("{size}", formatBytes(documentReader?.max_bytes ?? MAX_ATTACHMENT_BYTES));
         if (problem !== "busy") return text;
         const seconds = Number.parseInt(retryAfter, 10);
         return text + " " + (seconds > 1 ? dict.waitSeconds.replace("{seconds}", seconds) : dict.waitMoment);
@@ -8179,7 +8461,7 @@ function renderPwaShellHtml(locale, nonce, { attachmentsOn = true } = {}) {
       }
 
       async function fileToSend(att) {
-        if (!["application/pdf", "image/tiff"].includes(att.mediaType)) {
+        if (att.mediaType.startsWith("image/") && att.mediaType !== "image/tiff") {
           try {
             const photo = await smallerPhoto(att.file);
             if (photo && photo.size < att.file.size) return photo;
@@ -8279,11 +8561,12 @@ function renderPwaShellHtml(locale, nonce, { attachmentsOn = true } = {}) {
               // Who writes a long story asks at its end.
               question: Array.from(question).slice(-MAX_FILE_QUESTION_LENGTH).join(""),
               language,
-              just_attached: usable.some((att) => !att.wasAsked),
+              just_attached: (usable.length ? usable : files).some((att) => !att.wasAsked),
               files: files.map((att) => (usable.includes(att) ? att.read.reading.sealed_text : null)),
             }),
             signal,
           });
+          notePageVersion(resp);
           const answer = await resp.json().catch(() => null);
           return resp.ok && answer ? { answer } : problemOf(resp, answer);
         } catch (err) {
@@ -8292,8 +8575,11 @@ function renderPwaShellHtml(locale, nonce, { attachmentsOn = true } = {}) {
         }
       }
 
+      /** A Word file and a text have no pages until somebody prints them. */
+      const hasPages = (att) => !["docx", "text"].includes(att.read?.reading?.kind);
+
       function whyNotUsed(att, t) {
-        if (!canBeRead(att)) return t.problems.unsupported_kind;
+        if (!canBeRead(att)) return problemText({ problem: att.problem || "unsupported_kind" }, t);
         if (!att.read?.reading) return problemText(att.read, t);
         return att.read.reading.advice.includes("no_text_found") ? t.advice.no_text_found : t.chat.noText;
       }
@@ -8316,17 +8602,17 @@ function renderPwaShellHtml(locale, nonce, { attachmentsOn = true } = {}) {
         const attached = filesByChat.get(conv.id) ?? [];
         if (!attached.length) return {};
         if (readerQuestion) await readerQuestion;
-        if (!documentReader) {
-          if (hintEl && attachmentsOn) hintEl.textContent = "Attached files are not sent with your question.";
-          return {};
-        }
         const lang = interfaceLang();
         const t = docReadTexts();
+        if (!documentReader) {
+          if (hintEl && attachmentsOn) hintEl.textContent = t.chat.notSent;
+          return {};
+        }
         const fail = (text, fromFile, canRetry = true) => ({
           reply: failureTurn(text, canRetry ? question.content : "", lang),
           fromFile,
         });
-        const files = attached.filter((att) => att.status === "ready");
+        const files = attached.slice();
         question.files = files.filter((att) => canBeRead(att) && !att.wasAsked).map((att) => att.name);
         const toAsk = files.filter((att) => canBeRead(att) && !isOfNoUse(att));
         const isWanted = (att) => !signal.aborted && attached.includes(att);
@@ -8355,21 +8641,36 @@ function renderPwaShellHtml(locale, nonce, { attachmentsOn = true } = {}) {
 
         const isNew = files.some((att) => !att.wasAsked);
         // "Not found" can be about a file that was not read, so then each of them is named again.
-        const isToBeNamed = (att) => toAsk.includes(att) || !att.wasAsked || outcome.answer?.kind === "not_found";
-        const problems = files
-          .filter((att) => attached.includes(att) && !usable.includes(att) && isToBeNamed(att))
-          .map((att) => ({ name: att.name, text: whyNotUsed(att, t) }));
-        if (outcome.problem) return fail(problemText(outcome, t), { lang, problems });
+        const problemsOf = (isToBeNamed) =>
+          files
+            .filter((att) => attached.includes(att) && !usable.includes(att) && isToBeNamed(att))
+            .map((att) => ({ name: att.name, text: whyNotUsed(att, t) }));
+        const problemsNow = () =>
+          problemsOf((att) => toAsk.includes(att) || !att.wasAsked || outcome.answer?.kind === "not_found");
+        if (outcome.problem) return fail(problemText(outcome, t), { lang, problems: problemsNow() });
         if (!usable.length) {
           const left = toAsk.filter((att) => attached.includes(att));
           // No further try can read them, so SSRA answers without them. About "What is in this file?",
           // the question of the page for an empty message, SSRA has nothing to say.
           const isForSsra =
             !toAsk.length || (left.length > 0 && left.every(isOfNoUse) && question.content !== t.chat.overviewQuestion);
-          const fromFile = problems.length ? { lang, problems, isLeftOut: isForSsra } : undefined;
-          if (isForSsra) return { fromFile, files };
-          return fail(t.chat.notAnswered, fromFile, left.some((att) => !isOfNoUse(att)));
+          if (isForSsra) {
+            // "Summarise it" is not for SSRA either. The service says whom the question was for, and a
+            // question about tax does not wait long for that.
+            const { answer } = await Promise.race([
+              postFileQuestion(question.content, language, files, [], signal),
+              pause(LONGEST_WAIT_FOR_ABOUT_MS, signal).then(() => ({})),
+            ]);
+            if (signal.aborted) return fail(t.problems.stopped);
+            // A file that was removed in between is not named again.
+            const problems = problemsNow();
+            if (answer?.about !== "paper") return { fromFile: problems.length ? { lang, problems, isLeftOut: true } : undefined, files };
+          }
+          // Without the file that was removed, SSRA can answer the same question.
+          const canRetry = left.some((att) => !isOfNoUse(att)) || files.some((att) => !attached.includes(att));
+          return fail(t.chat.notAnswered, { lang, problems: problemsOf(() => true) }, canRetry);
         }
+        const problems = problemsNow();
         const { answer } = outcome;
         if (answer.about === "ssra") return { fromFile: problems.length ? { lang, problems } : undefined, files };
         const notes = usable.flatMap((att) =>
@@ -8381,6 +8682,7 @@ function renderPwaShellHtml(locale, nonce, { attachmentsOn = true } = {}) {
           isNew,
           asked: question.content,
           names: files.map((att) => att.name),
+          havePages: files.map(hasPages),
           notes,
           problems,
           answer,
@@ -8397,10 +8699,11 @@ function renderPwaShellHtml(locale, nonce, { attachmentsOn = true } = {}) {
       }
 
       /** One printed row of a file, with what is to be said about it. */
-      function addQuote(list, quote, t) {
-        const item = addText(list, "li", "");
-        addText(item, "span", t.page.replace("{page}", quote.page));
-        addReadValue(addText(item, "span", "", "doc-read-value"), quote.text);
+      function addQuote(list, quote, t, startsPage) {
+        const item = addText(list, "li", "", startsPage ? "starts-page" : "");
+        item.classList.toggle("is-heading", quote.is_heading);
+        if (startsPage) addText(item, "span", t.page.replace("{page}", quote.page), "file-quote-page");
+        addReadValue(addText(item, quote.is_heading ? "strong" : "span", "", "doc-read-value"), quote.text);
         addVerdict(item, quote, t);
         const said = new Set();
         for (const value of quote.values) {
@@ -8426,7 +8729,7 @@ function renderPwaShellHtml(locale, nonce, { attachmentsOn = true } = {}) {
       }
 
       /** What files say, as elements. Each word of a file goes in as text, isolated and never as a link. */
-      function fileAnswer({ lang, isNew, asked, names, notes, problems, isLeftOut, answer }) {
+      function fileAnswer({ lang, isNew, asked, names, havePages, notes, problems, isLeftOut, answer }) {
         const t = LOCALE_UI_STRINGS[lang].docRead;
         const box = document.createElement("div");
         box.className = "file-answer";
@@ -8463,16 +8766,16 @@ function renderPwaShellHtml(locale, nonce, { attachmentsOn = true } = {}) {
               addGuess(file);
             }
             if (!quotes.length) return;
-            const list = addText(box, "ul", "", "doc-read-values");
+            const list = addText(box, "ul", "", "file-quotes");
             list.setAttribute("role", "list");
-            quotes.forEach((quote) => addQuote(list, quote, t));
+            quotes.forEach((quote, i) => addQuote(list, quote, t, havePages[file] && quote.page !== quotes[i - 1]?.page));
           });
-          if (answer.more) addText(box, "p", t.chat.more);
-          if (answer.kind === "overview" && asked !== t.chat.overviewQuestion) addText(box, "p", t.chat.onlyShows);
+          if (answer.more) addText(box, "p", t.chat.more, "file-note");
+          if (answer.kind === "overview" && asked !== t.chat.overviewQuestion) addText(box, "p", t.chat.onlyShows, "file-note");
           // A letter with a wrong account is how impostors collect money.
           for (const word of warnings) addText(box, "p", textFor(t.warnings, word));
-          for (const note of notes) areSeveral ? addAbout(note) : addText(box, "p", note.text);
-          addText(box, "p", t.chat.notChecked, "doc-read-verdict");
+          for (const note of notes) areSeveral ? addAbout(note) : addText(box, "p", note.text, "file-note");
+          addText(box, "p", t.chat.notChecked, "file-note");
         }
         problems.forEach(addAbout);
         if (isLeftOut) addText(box, "p", t.chat.withoutFile);
@@ -8530,7 +8833,7 @@ function renderPwaShellHtml(locale, nonce, { attachmentsOn = true } = {}) {
           "",
           ...(read.reading.fields.length ? [t.resultTitle + ":"] : [t.noValues]),
           ...read.reading.fields.flatMap((field, i) => [
-            i + 1 + ". " + textFor(t.names, field.name) + " (" + t.page.replace("{page}", field.page) + "): " + showControls(field.value),
+            i + 1 + ". " + textFor(t.names, field.name) + (hasPages(att) ? " (" + t.page.replace("{page}", field.page) + ")" : "") + ": " + showControls(field.value),
             "   " + [verdictOf(field, t) + ".", ...notesOn(field, t)].join(" "),
             ...(field.suggestion ? ["   " + t.probably + " " + showControls(field.suggestion)] : []),
           ]),
@@ -8707,47 +9010,39 @@ function renderPwaShellHtml(locale, nonce, { attachmentsOn = true } = {}) {
         e.target.value = "";
       });
       const composerDropOverlayEl = document.getElementById("composer-drop-overlay");
-      let composerDragCounter = 0;
+      // The element that the files entered last. Leaving any other one means that they are still here, also
+      // if the element under the pointer was replaced in between.
+      let lastEntered = null;
       const dragHasFiles = (e) => Array.from(e.dataTransfer?.types || []).includes("Files");
-      form?.addEventListener("dragenter", (e) => {
+      const showDropPlace = (isShown) => {
+        form?.classList.toggle("composer-drag-active", isShown);
+        composerDropOverlayEl?.classList.toggle("is-hidden", !isShown);
+      };
+      // A file can be dropped anywhere. Without this the browser would open it in place of the page.
+      document.addEventListener("dragenter", (e) => {
         if (!dragHasFiles(e)) return;
         e.preventDefault();
-        e.stopPropagation();
-        composerDragCounter += 1;
-        if (!attachmentsOn) return;
-        form.classList.add("composer-drag-active");
-        composerDropOverlayEl?.classList.remove("is-hidden");
+        lastEntered = e.target;
+        if (attachmentsOn && !modalStack.length) showDropPlace(true);
       });
-      form?.addEventListener("dragover", (e) => {
+      document.addEventListener("dragover", (e) => {
+        if (dragHasFiles(e)) e.preventDefault();
+      });
+      document.addEventListener("dragleave", (e) => {
+        if (dragHasFiles(e) && e.target === lastEntered) showDropPlace(false);
+      });
+      document.addEventListener("drop", (e) => {
         if (!dragHasFiles(e)) return;
         e.preventDefault();
-        e.stopPropagation();
+        showDropPlace(false);
+        if (e.dataTransfer.files.length && !modalStack.length) handleAttachFiles(e.dataTransfer.files);
       });
-      form?.addEventListener("dragleave", (e) => {
-        if (!dragHasFiles(e)) return;
-        e.preventDefault();
-        e.stopPropagation();
-        composerDragCounter = Math.max(0, composerDragCounter - 1);
-        if (composerDragCounter === 0) {
-          form.classList.remove("composer-drag-active");
-          composerDropOverlayEl?.classList.add("is-hidden");
-        }
-      });
-      form?.addEventListener("drop", (e) => {
-        if (!dragHasFiles(e)) return;
-        e.preventDefault();
-        e.stopPropagation();
-        composerDragCounter = 0;
-        form.classList.remove("composer-drag-active");
-        composerDropOverlayEl?.classList.add("is-hidden");
-        if (e.dataTransfer?.files?.length) {
-          handleAttachFiles(e.dataTransfer.files);
-        }
-      });
-      input?.addEventListener("paste", (e) => {
-        const files = e.clipboardData?.files;
-        if (!files || !files.length) return;
-        if (e.clipboardData?.getData?.("text/plain")) return;
+      document.addEventListener("paste", (e) => {
+        const files = Array.from(e.clipboardData?.files ?? []);
+        if (!files.length || modalStack.length) return;
+        // Some computers add the name of a copied file as text. Other text is what the visitor copied.
+        const text = e.clipboardData.getData("text/plain");
+        if (text && !files.every((file) => text.includes(file.name))) return;
         e.preventDefault();
         handleAttachFiles(files);
       });
@@ -8769,11 +9064,6 @@ function renderPwaShellHtml(locale, nonce, { attachmentsOn = true } = {}) {
           openDocInspectionModal(inspectBtn.getAttribute("data-inspect-att"), inspectBtn);
           return;
         }
-        const reportBtn = e.target.closest("[data-report-att]");
-        if (reportBtn) {
-          downloadAttachmentReceipt(reportBtn.getAttribute("data-report-att"));
-          return;
-        }
         const removeBtn = e.target.closest("[data-remove-att]");
         if (removeBtn) {
           const rid = removeBtn.getAttribute("data-remove-att");
@@ -8781,6 +9071,8 @@ function renderPwaShellHtml(locale, nonce, { attachmentsOn = true } = {}) {
           const [removed] = files.splice(files.findIndex((a) => a.id === rid), 1);
           removed.read?.stop?.abort();
           renderComposerAttachments();
+          if (hintEl) hintEl.textContent = "";
+          announce(docReadTexts().chat.removed, interfaceLang());
           composerAddBtn?.focus();
         }
       });
@@ -8912,6 +9204,8 @@ const DOCUMENT_MEDIA_TYPES = new Set([
   "image/png",
   "image/webp",
   "image/tiff",
+  "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  "text/plain",
 ]);
 const DOCUMENT_STATUSES = new Set([409, 413, 415, 422, 429, 503, 504]); // Any other becomes 502.
 // Why a document was not read. The page has a sentence for each of these words.
@@ -8920,6 +9214,7 @@ const DOCUMENT_REASONS = new Set([
   "unsupported_kind",
   "malware_found",
   "encrypted_or_damaged_pdf",
+  "unreadable_word_file",
   "no_pages",
   "empty_page",
   "image_too_large",
@@ -9155,6 +9450,7 @@ function publicDocumentReading(answer) {
   return {
     reading_id: knownMatch(/^[A-Za-z0-9_-]{1,64}$/, answer.reading_id),
     document_sha256: knownMatch(/^[0-9a-f]{64}$/, answer.document_sha256),
+    kind: wordOrOther(answer.kind),
     malware_scan: knownWord(answer.malware_scan),
     legibility: knownWord(answer.legibility),
     advice: wordsOrOther(answer.advice),
@@ -9191,8 +9487,8 @@ function publicFileQuestion(text) {
     Array.isArray(files) &&
     files.length >= 1 &&
     files.length <= MAX_ASKED_FILES &&
-    files.some(isSealedText) &&
-    // The page sends null in the place of a file that could not be read.
+    // The page sends null in the place of a file that could not be read. If none could, the answer only
+    // says whom the question was for.
     files.every((file) => file === null || isSealedText(file));
   if (!isQuestion || !areFiles) return null;
   return {
@@ -9211,6 +9507,7 @@ function publicFileAnswer(answer, fileCount) {
     page: knownCount(quote.page),
     text: knownText(quote.text, 400),
     is_doubted: quote.is_doubted !== false,
+    is_heading: quote.is_heading === true,
     values: knownList(quote.values, 200).map(publicValue),
   });
   return {
@@ -11151,7 +11448,10 @@ const server = http.createServer(async (req, res) => {
   }
 
   if (method === "POST" && pathname === "/api/documents/check") {
+    const ownOrigin = `${isHttpsRequest(req) ? "https" : "http"}://${hostHeader}`;
     if (refuseForeignPost(req, res, secHeaders, "BFF_DOCUMENT", DOCUMENT_MEDIA_TYPES)) return;
+    // A browser sends plain text to another site without asking that site first.
+    if (refuseOtherOrigin(req, res, secHeaders, ownOrigin, "BFF_DOCUMENT")) return;
     if (!documentSwitches.allowed("reading")) {
       refuseDocument(503, "reading_unavailable");
       return;

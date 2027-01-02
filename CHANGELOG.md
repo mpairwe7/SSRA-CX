@@ -2,6 +2,13 @@
 
 ## 2027-01-02
 
+- Word files (`.docx`) and text files, CSV among them, are read (ADR-063). "Summarise the document" gets the title, the headings, and the most important amounts and dates, word for word. No language model sees the file.
+- New values in the document API: the kinds `docx` and `text`, the problem `unreadable_word_file`, the advice `pictures_not_read`, and `is_heading` in a quote. `POST /v1/documents/ask` also takes only `null`s and says whom the question was for.
+- A later question about a tax that no attached file names goes to SSRA alone. Before, unrelated rows of the file came first.
+- Files in the chat are easier to work with (ADR-064). A file can be dropped or pasted anywhere on the page, shows its whole type and a small picture, and offers three questions for one press. Rows of one page stand together in the answer.
+- A question about a file that cannot be read is no longer sent to SSRA. The answer says why the file cannot be read and what to do. Questions about tax are answered as before.
+- An open page says when there is a newer one, and waits until the visitor reloads it. Each answer of the web server has `X-SSRA-Page-Version`.
+- `POST /api/documents/check` refuses requests of another origin, as `/api/documents/ask` does.
 - A message can ask for several things, and each one gets its part of the answer (ADR-060). What was not done is named with the reason. Before, the answer was silent about it.
 - "Connect me to an officer", "call me back" and similar sentences are understood in English, Arabic and Juba Arabic. The assistant still cannot pass a request on, and says how to contact SSRA.
 - `outcome_verified` in the answer of `POST /v1/turns` can be `null`: when there was nothing to verify, when a card waits for the person, or when an officer has to decide. It is `true` only if everything that was asked is done. `verdict` is new and lists what stayed open.

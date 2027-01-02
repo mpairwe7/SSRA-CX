@@ -212,18 +212,15 @@ test("the mobile rail reflows, keeps usable targets, and restores keyboard focus
     await page.keyboard.press("Tab");
   }
   await expect(composer).toBeFocused();
-  await expect
-    .poll(
-      () => composer.evaluate((element) => getComputedStyle(element).boxShadow),
-      { timeout: 5_000 },
-    )
-    .toContain("3px");
-  const focusStyle = await composer.evaluate((element) => {
+  // The ring is around the whole message box, and only there.
+  const box = page.locator("#ssra-chat-form");
+  await expect.poll(() => box.evaluate((element) => getComputedStyle(element).outlineWidth), { timeout: 5_000 }).toBe("3px");
+  const focusStyle = await box.evaluate((element) => {
     const style = getComputedStyle(element);
     const box = element.getBoundingClientRect();
     return {
       bottom: box.bottom,
-      focusVisible: element.matches(":focus-visible"),
+      focusVisible: element.querySelector("textarea")?.matches(":focus-visible"),
       outlineStyle: style.outlineStyle,
     };
   });

@@ -18,7 +18,14 @@ const VALUE = {
   doubts: ["lookalike_letters"],
   suggestion: "SSP 1,500",
 };
-const QUOTE = { file: 1, page: 2, text: ROW, is_doubted: true, values: [VALUE] };
+const QUOTE = {
+  file: 1,
+  page: 2,
+  text: ROW,
+  is_doubted: true,
+  is_heading: true,
+  values: [VALUE],
+};
 const ANSWER = {
   kind: "found",
   about: "both",
@@ -58,6 +65,11 @@ test("a question reaches the service, and only known parts of the answer come ba
   assert.deepEqual(await resp.json(), ANSWER);
   assert.deepEqual(seen, [["POST", "/v1/documents/ask", "application/json", QUESTION]]);
 
+  // Nobody could read these files. The service still says whom the question was for.
+  const nothingRead = { ...QUESTION, files: [null, null] };
+  assert.equal((await ask(base, nothingRead)).status, 200);
+  assert.deepEqual(seen.pop()[3], nothingRead);
+
   await ask(base, { question: "x", language: "xx", just_attached: "yes", files: [SEALED] });
   assert.deepEqual(seen[1][3], {
     question: "x",
@@ -94,7 +106,7 @@ test("three of the longest files fit, and more is refused here", async (t) => {
     { ...QUESTION, files: [] },
     { ...QUESTION, files: SEALED },
     { ...QUESTION, files: [SEALED, SEALED, SEALED, SEALED] },
-    { ...QUESTION, files: [null, null] },
+    { ...QUESTION, files: [null, null, null, null] },
     { ...QUESTION, files: [SEALED, ""] },
     { ...QUESTION, files: ["../../etc"] },
     { ...QUESTION, files: [`${LONGEST_SEALED}a`] },
