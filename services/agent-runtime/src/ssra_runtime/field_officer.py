@@ -21,6 +21,7 @@ from ssra_core import AuthLevel, LocaleCode, McpErrorCode, RequestModel, SSRAErr
 from ssra_security import (
     HashChainedAuditLedger,
     IssuerTrustRegistry,
+    PlannedCall,
     verify_vc_qr_payload,
 )
 
@@ -113,6 +114,7 @@ def execute_field_officer_assist(
             arguments={"hs_code": hs},
             auth_level=auth_level,
             subject_ref=req.officer_id,
+            call=PlannedCall.alone(),
         )
         art = gateway.invoke_tool(
             server_name="customs",
@@ -120,6 +122,7 @@ def execute_field_officer_assist(
             arguments={"hs_code": hs, "cif_value_usd": cif},
             auth_level=auth_level,
             subject_ref=req.officer_id,
+            call=PlannedCall.alone(),
         )
         sc = art.structured_content
         excise_pct = tariff_art.structured_content.get("excise_rate_percent", "0")
@@ -139,6 +142,7 @@ def execute_field_officer_assist(
             arguments={"account_or_portal": cand},
             auth_level=auth_level,
             subject_ref=req.officer_id,
+            call=PlannedCall.alone(),
         )
         sc = art.structured_content
         guidance = f"{sc['status']}: {sc['guidance']}"

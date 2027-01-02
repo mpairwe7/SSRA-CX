@@ -599,6 +599,7 @@ def _exported_metric_catalogue() -> set[str]:
         "ssra_security_events_total",
         "ssra_guardrail_triggers_total",
         "ssra_callers_limited_total",
+        "ssra_step_decisions_total",
         "ssra_stop_switches_active",
         "ssra_stop_switches_unknown",
         "ssra_voice_asr_total",

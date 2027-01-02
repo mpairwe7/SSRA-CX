@@ -20,7 +20,7 @@ from ssra_runtime.caller_identity import CallerIdentityPolicy
 from ssra_runtime.main import create_runtime_app
 from ssra_runtime.nodes.confirm import PendingConfirmation, confirm_or_execute_write_node
 from ssra_runtime.plan import Goal, Plan, PlanRun, ToolStep
-from ssra_security import IdentityRefusedError
+from ssra_security import ApprovedStep, IdentityRefusedError
 from ssra_testing import AsgiTestClient
 
 THREAD = "thr_owner_1"
@@ -251,6 +251,7 @@ def _request_payment_slip(step_up_verified_at: datetime | None) -> SSRAError:
         tool_name="generate_payment_reference",
         arguments=arguments,
         subject_ref=OWNER,
+        approved_step=ApprovedStep(plan_digest="b" * 64, step_id="s1", policy_version="a" * 64),
     )
     pending = PendingConfirmation(
         token=token.token,

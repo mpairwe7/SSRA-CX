@@ -36,7 +36,12 @@ from ssra_core import (
     new_id,
 )
 from ssra_core.deployment import is_reference_mode
-from ssra_mcp import MCP_PROTOCOL_VERSION, StatelessMcpServer, validate_mcp_transport_headers
+from ssra_mcp import (
+    MCP_PROTOCOL_VERSION,
+    RegisteredTool,
+    StatelessMcpServer,
+    validate_mcp_transport_headers,
+)
 from ssra_mcp_appointments import create_appointments_mcp_server
 from ssra_mcp_cases import create_cases_mcp_server
 from ssra_mcp_customs import create_customs_mcp_server
@@ -49,7 +54,9 @@ from ssra_mcp_tax_facts import create_tax_facts_mcp_server
 from ssra_mcp_taxpayer import create_taxpayer_mcp_server
 from ssra_mcp_tcc import create_tcc_mcp_server
 from ssra_security import (
+    STEP_GRANT_META_KEY,
     ConfirmationTokenManager,
+    PlannedCall,
     SharedState,
     StopSwitches,
     TokenExchangeService,
@@ -66,6 +73,7 @@ from ssra_runtime.tools.gateway_link import (
     TIME_LEFT_HEADER,
     client_tls,
     service_authorization,
+    step_grants,
 )
 
 _RISK_TIERS_FILE = Path(__file__).resolve().parents[5] / "ai" / "policies" / "risk-tiers.yaml"
@@ -138,14 +146,12 @@ def load_mcp_tool_hash_lock(lock_path: Path = _TOOL_LOCK_FILE) -> dict[str, dict
 _LOOKUP_REFUSALS = (McpErrorCode.NOT_FOUND, McpErrorCode.NOT_AUTHORIZED)
 
 
-def _refuse_after_the_deadline(budget: TurnBudget | None, tool: str) -> None:
-    deadline = budget.deadline_monotonic if budget is not None else None
-    if deadline is not None and time.monotonic() > deadline:
-        raise SSRAError(
-            McpErrorCode.UPSTREAM_UNAVAILABLE,
-            f"The time of this turn is over, so '{tool}' was not called",
-            status_code=503,
-        )
+def changes_something(tool: RegisteredTool) -> bool:
+    return (
+        not tool.annotations.readOnlyHint
+        or tool.annotations.destructiveHint
+        or tool.tier in (RiskTier.T2, RiskTier.T3)
+    )
 
 
 class GovernedMcpGatewayClient:
@@ -219,12 +225,12 @@ class GovernedMcpGatewayClient:
             validate_mcp_transport_headers(parsed.netloc, None)
         self._gateway_base_url = resolved_gw_url or None
         self._tls = client_tls() if resolved_gw_url.startswith("https://") else None
+        self._http_timeout_seconds = max(0.5, float(http_timeout_seconds))
         self._http_client: httpx.Client | None = (
             httpx.Client(
                 verify=self._tls.context if self._tls else True,
                 base_url=self._gateway_base_url or "http://127.0.0.1:8090",
                 transport=http_transport,
-                timeout=max(0.5, float(http_timeout_seconds)),
                 trust_env=False,
             )
             if (self._gateway_base_url is not None or http_transport is not None)
@@ -409,7 +415,9 @@ class GovernedMcpGatewayClient:
         arguments: dict[str, Any],
         credentials: dict[str, str],
         traceparent: str,
-        deadline: float | None,
+        ends: float | None,
+        is_read: bool,
+        grant: str | None,
     ) -> dict[str, Any]:
         headers: dict[str, str] = {
             "Mcp-Method": "tools/call",
@@ -418,22 +426,29 @@ class GovernedMcpGatewayClient:
             "traceparent": traceparent,
             **credentials,
         }
-        if deadline is not None:
-            headers[TIME_LEFT_HEADER] = str(max(0, int((deadline - time.monotonic()) * 1000)))
+        timeout = self._http_timeout_seconds
+        if ends is not None:
+            left = max(0.0, ends - time.monotonic())
+            headers[TIME_LEFT_HEADER] = str(int(left * 1000))
+            if is_read:  # Nobody would know whether a write that is given up was carried out.
+                timeout = min(timeout, max(0.001, left))
+        meta = {
+            "io.modelcontextprotocol/protocolVersion": MCP_PROTOCOL_VERSION,
+            "traceparent": traceparent,
+        }
+        if grant is not None:
+            meta[STEP_GRANT_META_KEY] = grant
         payload: dict[str, Any] = {
             "jsonrpc": "2.0",
             "id": new_id("rpc"),
             "method": "tools/call",
             "params": {"name": tool_name, "arguments": arguments},
-            "_meta": {
-                "io.modelcontextprotocol/protocolVersion": MCP_PROTOCOL_VERSION,
-                "traceparent": traceparent,
-            },
+            "_meta": meta,
         }
         if self._tls is not None:
             self._tls.renew()
         try:
-            resp = http_client.post("/mcp", json=payload, headers=headers)
+            resp = http_client.post("/mcp", json=payload, headers=headers, timeout=timeout)
         except httpx.HTTPError as exc:
             raise SSRAError(
                 McpErrorCode.UPSTREAM_UNAVAILABLE,
@@ -494,6 +509,20 @@ class GovernedMcpGatewayClient:
             "data_classification": parsed_json.get("data_classification", "PUBLIC"),
         }
 
+    def is_confirmed(
+        self, tool_name: str, arguments: dict[str, Any], conversation_id: str | None
+    ) -> bool:
+        """Tell whether the call names a confirmation of this tool from this conversation.
+
+        The server of the tool checks the rest: the arguments, the time, and that it is used once.
+        """
+        token = arguments.get("confirmation_token")
+        record = self.confirmation_manager.get_record(token) if isinstance(token, str) else None
+        return record is not None and (record.tool_name, record.conversation_id) == (
+            tool_name,
+            conversation_id,
+        )
+
     def invoke_tool(
         self,
         *,
@@ -506,10 +535,12 @@ class GovernedMcpGatewayClient:
         conversation_id: str | None = None,
         traceparent: str | None = None,
         budget: TurnBudget | None = None,
+        call: PlannedCall | None = None,
     ) -> ToolArtifact:
         """Invoke an MCP tool through agentgateway policy, token exchange, and circuit-breaker guards.
 
-        `conversation_id` limits a confirmation to its own conversation.
+        `conversation_id` limits a confirmation to its own conversation. `call` names the step of the
+        plan, and a gateway in another process gets it as a signed grant (ADR-062).
         """
         if budget is not None:
             if budget.tool_calls_used >= budget.max_tool_calls:
@@ -518,7 +549,7 @@ class GovernedMcpGatewayClient:
                     f"Turn tool-call budget ({budget.max_tool_calls}) exceeded (ASI08/ASI10 guard)",
                     status_code=429,
                 )
-            _refuse_after_the_deadline(budget, f"{server_name}.{tool_name}")
+            budget.refuse_if_late(f"{server_name}.{tool_name}")
             budget.tool_calls_used += 1
         srv = self._servers.get(server_name)
         if srv is None:
@@ -566,11 +597,7 @@ class GovernedMcpGatewayClient:
                 f"Gateway blocked openWorldHint=True tool '{tool_key}' under sovereign egress policy",
                 status_code=403,
             )
-        is_state_changing = (
-            not tool.annotations.readOnlyHint
-            or tool.annotations.destructiveHint
-            or tool.tier in (RiskTier.T2, RiskTier.T3)
-        )
+        is_state_changing = changes_something(tool)
         if is_state_changing:
             if not arguments.get("confirmation_token") or not arguments.get("idempotency_key"):
                 raise SSRAError(
@@ -603,6 +630,20 @@ class GovernedMcpGatewayClient:
             }
             if subject_ref is not None:
                 credentials["X-SSRA-Subject-Ref"] = subject_ref
+
+        grants = step_grants() if call is not None and self._http_client is not None else None
+        # One grant for both attempts at a read, so that they count as one call.
+        grant = (
+            grants.sign(
+                call,
+                tool=tool_key,
+                tier=tool.tier,
+                arguments=arguments,
+                subject_ref=subject_ref,
+            )
+            if grants is not None and call is not None
+            else None
+        )
 
         resolved_tp = ensure_w3c_traceparent(traceparent or get_active_traceparent())
         cb = self._circuit_breakers[server_name]
@@ -637,7 +678,8 @@ class GovernedMcpGatewayClient:
 
         def _call_once() -> dict[str, Any]:
             """Execute a single governed MCP tool call under circuit-breaker protection."""
-            _refuse_after_the_deadline(budget, tool_key)
+            if budget is not None:
+                budget.refuse_if_late(tool_key)
             is_probe = cb.acquire_call_permission()
             try:
                 http_client = self._http_client
@@ -649,7 +691,9 @@ class GovernedMcpGatewayClient:
                         arguments=arguments,
                         credentials=credentials,
                         traceparent=resolved_tp,
-                        deadline=budget.deadline_monotonic if budget is not None else None,
+                        ends=budget.ends_monotonic if budget is not None else None,
+                        is_read=not is_state_changing,
+                        grant=grant,
                     )
                 else:
                     res = srv.handle_call_tool(
@@ -661,9 +705,12 @@ class GovernedMcpGatewayClient:
                 cb.record_success()
                 return res
             except SSRAError as exc:
+                # A read that we gave up early says nothing about the health of the server.
+                is_our_limit = not is_state_changing and budget is not None and budget.is_late
                 if (
                     exc.code == McpErrorCode.UPSTREAM_UNAVAILABLE
                     and "disabled until SSRA confirms" not in exc.message
+                    and not is_our_limit
                 ):
                     cb.record_failure()
                 elif is_probe:
@@ -687,7 +734,12 @@ class GovernedMcpGatewayClient:
                 is_idempotent=is_retryable_read,
                 max_attempts=2,
                 should_retry=lambda exc: (
-                    not isinstance(exc, SSRAError) or exc.code == McpErrorCode.UPSTREAM_UNAVAILABLE
+                    # Without time left, the first error says what happened: the source was asked.
+                    not (budget is not None and budget.is_late)
+                    and (
+                        not isinstance(exc, SSRAError)
+                        or exc.code == McpErrorCode.UPSTREAM_UNAVAILABLE
+                    )
                 ),
             )
         except SSRAError as exc:

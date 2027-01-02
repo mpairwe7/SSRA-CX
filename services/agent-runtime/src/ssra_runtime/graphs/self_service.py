@@ -5,11 +5,12 @@ from __future__ import annotations
 from typing import Any
 
 from ssra_core import SSRAError
+from ssra_security import ApprovedStep
 
 from ssra_runtime.nodes.action_summary import NO_CONTACT_NAMED, describe_action
 from ssra_runtime.nodes.planner import call_planned_tools, planned_steps
 from ssra_runtime.nodes.understand import default_appointment_slot_id, words_for_the_card
-from ssra_runtime.plan import StepOutcome, outcome_of
+from ssra_runtime.plan import StepOutcome, ToolStep, outcome_of
 from ssra_runtime.schemas import PendingConfirmation
 from ssra_runtime.state import ConversationGraphState
 from ssra_runtime.tools import GovernedMcpGatewayClient
@@ -39,16 +40,24 @@ def _write_arguments(tool: str, state: ConversationGraphState) -> dict[str, Any]
 
 
 def _ask_to_confirm(
-    gateway: GovernedMcpGatewayClient, state: ConversationGraphState, planned_tool: str
+    gateway: GovernedMcpGatewayClient, state: ConversationGraphState, step: ToolStep
 ) -> PendingConfirmation:
     """Prepare an action that runs only when this taxpayer confirms it in this conversation."""
-    server, tool = planned_tool.split(".", 1)
-    arguments = _write_arguments(planned_tool, state)
+    server, tool = step.tool.split(".", 1)
+    arguments = _write_arguments(step.tool, state)
+    run = state.get("plan_run")
     confirmation = gateway.confirmation_manager.issue_token(
         conversation_id=state.get("thread_id", "thr_default"),
         tool_name=tool,
         arguments=arguments,
         subject_ref=state.get("subject_ref"),
+        approved_step=ApprovedStep(
+            plan_digest=run.plan.digest,
+            step_id=step.step_id,
+            policy_version=run.plan.policy_version,
+        )
+        if run is not None
+        else None,
     )
     return PendingConfirmation(
         token=confirmation.token,
@@ -69,7 +78,7 @@ def execute_self_service_subgraph(
     if state.get("pending_confirmation") is not None and state.get("confirmation_token_in"):
         return {}  # The person has confirmed it, and the confirm node runs it.
     steps = planned_steps(state)
-    action = next((step.tool for step in steps if step.effect == "write"), None)
+    action = next((step for step in steps if step.effect == "write"), None)
     reads: dict[str, dict[str, Any]] = {step.tool: {} for step in steps if step.effect == "read"}
     try:
         artifacts = call_planned_tools(state, gateway, reads)

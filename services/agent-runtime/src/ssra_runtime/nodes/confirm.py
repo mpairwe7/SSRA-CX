@@ -20,7 +20,7 @@ from ssra_core import (
     compute_sms_segments,
 )
 from ssra_core.channel_text import OMISSION_MARKER
-from ssra_security import AuditEvent, HashChainedAuditLedger
+from ssra_security import ApprovedStep, AuditEvent, HashChainedAuditLedger
 
 from ssra_runtime.nodes.action_summary import FROM_THE_PERSON, WORDS, describe_action
 from ssra_runtime.nodes.guards import output_guard_node
@@ -58,6 +58,7 @@ class _WriteAudit:
         thread_id: str,
         subject_ref: str | None,
         confirmation_token: str,
+        approved_step: ApprovedStep | None,
     ) -> None:
         self._ledger = ledger
         self._thread_id = thread_id
@@ -68,6 +69,8 @@ class _WriteAudit:
             "tier": tier.value,
             "thread_id": thread_id,
             "confirmation_ref": hashlib.sha256(confirmation_token.encode()).hexdigest()[:16],
+            # The egress event of the turn that showed the card has the whole plan with this digest.
+            "approved_step": approved_step.model_dump() if approved_step else None,
         }
 
     def _append(
@@ -283,6 +286,18 @@ def confirm_or_execute_write_node(
             "confirmation_token conversation_id mismatch (cross-thread replay blocked)",
             status_code=403,
         )
+    approved = stored_rec.approved_step if stored_rec is not None else None
+    run = state.get("plan_run")
+    if (
+        stored_rec is not None
+        and run is not None
+        and (approved is None or approved.policy_version != run.plan.policy_version)
+    ):
+        raise SSRAError(
+            McpErrorCode.NOT_AUTHORIZED,
+            "The rules for tools changed after this action was shown, so it needs a new confirmation",
+            status_code=403,
+        )
 
     audit = _WriteAudit(
         audit_ledger,
@@ -291,6 +306,7 @@ def confirm_or_execute_write_node(
         thread_id=thread_id,
         subject_ref=state.get("subject_ref"),
         confirmation_token=token_in,
+        approved_step=approved,
     )
     step_up_time = state.get("step_up_verified_at")
     intent_event_id = audit.record_intent()

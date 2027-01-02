@@ -24,6 +24,7 @@ from ssra_security.audit import (
 )
 from ssra_security.auth import (
     ActorClaim,
+    ApprovedStep,
     ConfirmationRecord,
     ConfirmationTokenManager,
     SubjectTokenClaims,
@@ -102,6 +103,14 @@ from ssra_security.siem import (
     format_audit_event_as_ocsf,
     validate_inter_model_handoff,
 )
+from ssra_security.step_grants import (
+    STEP_GRANT_META_KEY,
+    GrantFault,
+    GrantRefusedError,
+    PlannedCall,
+    StepGrant,
+    StepGrants,
+)
 from ssra_security.stop_switches import (
     LOWEST_LEVEL,
     RETRIEVAL_ONLY_LEVEL,
@@ -151,6 +160,7 @@ __all__ = [
     "RUNTIME_AUDIENCE",
     "SOVEREIGN_ENDPOINT_ENV_VARS",
     "SSRA_VC_QR_PREFIX",
+    "STEP_GRANT_META_KEY",
     "STOP_KEY_PREFIX",
     "W3C_VC_V2_CONTEXT",
     "A2AAgentCardVerificationResult",
@@ -159,6 +169,7 @@ __all__ = [
     "A2ATaskTransitionRecord",
     "ActorClaim",
     "AiGovernanceComplianceReport",
+    "ApprovedStep",
     "AuditChainIntegrityError",
     "AuditEvent",
     "BackchannelLogoutClaims",
@@ -166,6 +177,8 @@ __all__ = [
     "ConfirmationTokenManager",
     "DpopProofClaims",
     "Ed25519IssuerKeyPair",
+    "GrantFault",
+    "GrantRefusedError",
     "HashChainedAuditLedger",
     "HttpOpenBaoTransitAdapter",
     "IdentityRefusedError",
@@ -179,11 +192,14 @@ __all__ = [
     "OpenBaoTransitEncryptor",
     "OpenBaoTransitPort",
     "ParRequestRecord",
+    "PlannedCall",
     "RedactionResult",
     "SealBrokenError",
     "SecurityReplayStore",
     "SharedState",
     "SiemSeverity",
+    "StepGrant",
+    "StepGrants",
     "StopKind",
     "StopRecord",
     "StopSwitches",

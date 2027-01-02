@@ -99,6 +99,16 @@ def verify_mcp_scope_sufficiency(
     return bool(tokens & accepted)
 
 
+class ApprovedStep(BaseModel):
+    """The step that a person agrees to, and the rules that were in force (ADR-062)."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    plan_digest: str
+    step_id: str
+    policy_version: str
+
+
 class ConfirmationRecord(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -110,6 +120,7 @@ class ConfirmationRecord(BaseModel):
     issued_at: datetime
     expires_at: datetime
     used_at: datetime | None = None
+    approved_step: ApprovedStep | None = None
 
 
 def compute_action_digest(
@@ -183,8 +194,9 @@ class ConfirmationTokenManager:
         idempotency_key: str,
         issued_at: datetime,
         expires_at: datetime,
+        approved_step: ApprovedStep | None,
     ) -> str:
-        payload = {
+        payload: dict[str, Any] = {
             "tid": token_id,
             "cid": conversation_id,
             "tool": tool_name,
@@ -193,6 +205,8 @@ class ConfirmationTokenManager:
             "iat": issued_at.isoformat(),
             "exp": expires_at.isoformat(),
         }
+        if approved_step is not None:
+            payload["step"] = approved_step.model_dump()
         payload_bytes = json.dumps(payload, separators=(",", ":"), sort_keys=True).encode("utf-8")
         tag = hmac.new(self._secret, payload_bytes, hashlib.sha256).digest()
         return f"{token_id}.{b64url_encode(payload_bytes)}.{b64url_encode(tag)}"
@@ -236,6 +250,7 @@ class ConfirmationTokenManager:
                 issued_at=issued_at,
                 expires_at=expires_at,
                 used_at=issued_at if is_consumed else None,
+                approved_step=data.get("step"),
             )
         except (KeyError, TypeError, ValueError, json.JSONDecodeError, UnicodeDecodeError):
             return None
@@ -248,6 +263,7 @@ class ConfirmationTokenManager:
         arguments: dict[str, Any],
         subject_ref: str | None,
         idempotency_key: str | None = None,
+        approved_step: ApprovedStep | None = None,
         now: datetime | None = None,
     ) -> ConfirmationRecord:
         """Issue a single-use, HMAC-SHA256 argument-digest-bound confirmation token, purging expired records first."""
@@ -266,6 +282,7 @@ class ConfirmationTokenManager:
             idempotency_key=idem_key,
             issued_at=issued,
             expires_at=expires,
+            approved_step=approved_step,
         )
         rec = ConfirmationRecord(
             token=token,
@@ -275,6 +292,7 @@ class ConfirmationTokenManager:
             idempotency_key=idem_key,
             issued_at=issued,
             expires_at=expires,
+            approved_step=approved_step,
         )
         with self._lock:
             self._records = {k: v for k, v in self._records.items() if issued <= v.expires_at}

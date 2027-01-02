@@ -500,6 +500,7 @@ def compose_with_llm(
     tier: RiskTier,
     llm_enabled_by_ladder: bool,
     is_regeneration: bool,
+    shares_the_turn: bool = False,
     deadline_monotonic: float | None = None,
     thread_id: str | None = None,
     client: GovernedLlmClient | None = None,
@@ -516,6 +517,8 @@ def compose_with_llm(
         skip_reason = "DEGRADATION_LADDER"
     elif is_regeneration:
         skip_reason = "GUARD_REGENERATION"
+    elif shares_the_turn:
+        skip_reason = "SEVERAL_PARTS"
     elif tier == RiskTier.T4:
         skip_reason = "TIER_T4_HUMAN_ONLY"
     elif locale.value not in _model_locales():

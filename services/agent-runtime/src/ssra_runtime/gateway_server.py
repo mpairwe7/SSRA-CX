@@ -61,6 +61,7 @@ from ssra_mcp import (
 from ssra_security import (
     RETRIEVAL_ONLY_LEVEL,
     RUNTIME_AUDIENCE,
+    STEP_GRANT_META_KEY,
     HashChainedAuditLedger,
     IdentityRefusedError,
     IdentityTokenVerifier,
@@ -84,8 +85,10 @@ from ssra_runtime.decision_route import register_evidence_decision_route
 from ssra_runtime.document_route import register_document_route
 from ssra_runtime.schemas import TurnBudget
 from ssra_runtime.spending import DailySpending, TokenPrices
+from ssra_runtime.step_gate import StepGate
 from ssra_runtime.tools import GovernedMcpGatewayClient
 from ssra_runtime.tools.gateway_link import IDENTITY_TOKEN_HEADER, TIME_LEFT_HEADER
+from ssra_runtime.tools.mcp_client import changes_something
 
 # No single call can use more. A larger number in a reply is an error of the model server.
 _MOST_TOKENS = 1_000_000
@@ -276,6 +279,7 @@ def create_agentgateway_app(
     tools_list_cache: dict[str, tuple[float, str, dict[str, Any]]] = {}
     counters: SharedState = effective_replay_store or InMemorySecurityReplayStore()
     spending = DailySpending(counters, daily_usd_cap=daily_usd_cap)
+    step_gate = StepGate(counters)
 
     async def _is_model_stopped(model: str) -> bool:
         stops = await asyncio.to_thread(gateway.stop_switches.current)
@@ -689,6 +693,21 @@ def create_agentgateway_app(
                     required_tier=tool_def.tier,
                     expected_resource=f"https://mcp.ssra.gov.ss/servers/{srv.audience}",
                     expected_dpop_jkt=verified_claims.cnf_jkt,
+                )
+            if tool_def is not None:
+                is_approved = await asyncio.to_thread(
+                    gateway.is_confirmed, tool_name, arguments, conversation_id
+                )
+                await asyncio.to_thread(
+                    step_gate.admit,
+                    meta.get(STEP_GRANT_META_KEY),
+                    tool=f"{mcp_name}.{tool_name}",
+                    tier=tool_def.tier,
+                    is_read=not changes_something(tool_def),
+                    arguments=arguments,
+                    auth_level=resolved_auth_level,
+                    subject_ref=resolved_subject_ref,
+                    is_approved=is_approved,
                 )
 
             artifact = await asyncio.to_thread(

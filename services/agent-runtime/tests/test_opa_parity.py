@@ -3,11 +3,15 @@
 from __future__ import annotations
 
 import importlib.util
+import itertools
 import sys
 import types
 from pathlib import Path
 
 import pytest
+from ssra_core import AuthLevel, RiskTier
+from ssra_runtime.nodes.policy_gate import evaluate_opa_policy
+from ssra_runtime.step_policy import StepFacts, decide_step
 
 ROOT = Path(__file__).resolve().parents[3]
 
@@ -98,3 +102,58 @@ decision := "ALLOW" if {
                 "rate_limited": False,
             },
         )
+
+
+def test_the_step_policy_and_its_python_twin_agree_on_every_input() -> None:
+    summary = _load_verifier().verify_step_policy_parity()
+    assert summary["cases_verified"] == 2 * 5 * len(AuthLevel) * 2 * 2**5
+
+
+def test_a_step_policy_that_differs_is_found(tmp_path: Path) -> None:
+    verifier = _load_verifier()
+    rules = verifier.STEP_REGO_PATH.read_text(encoding="utf-8")
+    weaker = rules.replace('    input.approval == "GIVEN"\n', "")
+    assert weaker != rules
+    changed = tmp_path / "plan_step.rego"
+    changed.write_text(weaker, encoding="utf-8")
+    with pytest.raises((AssertionError, RuntimeError)):
+        verifier.verify_step_policy_parity(changed)
+
+
+@pytest.mark.parametrize(
+    "condition",
+    ['input.plan == "EMERGENCY"', 'input.channel == "branch"', 'input.approval == "WAIVED"'],
+)
+def test_a_step_rule_about_something_that_nobody_compares_is_found(
+    condition: str, tmp_path: Path
+) -> None:
+    verifier = _load_verifier()
+    rules = verifier.STEP_REGO_PATH.read_text(encoding="utf-8")
+    rule = f'\ndecision := "ALLOW" if {{\n    input.tier == "T4"\n    {condition}\n}}\n'
+    changed = tmp_path / "plan_step.rego"
+    changed.write_text(rules + rule, encoding="utf-8")
+    with pytest.raises(AssertionError, match=r"does not cover"):
+        verifier.verify_step_policy_parity(changed)
+
+
+def test_the_step_policy_is_never_looser_than_the_policy_of_the_request() -> None:
+    allowed = 0
+    for tier, auth, subject in itertools.product(RiskTier, AuthLevel, (None, "sub_owner")):
+        facts = StepFacts(
+            tier=tier,
+            auth_level=auth,
+            subject_ref=subject,
+            is_registered=True,
+            is_planned=True,
+            has_budget=True,
+            is_approved=True,
+        )
+        if decide_step(facts) == "ALLOW":
+            allowed += 1
+            assert (
+                evaluate_opa_policy(
+                    tier=tier, auth_level=auth, subject_ref=subject, intent_name=None
+                )
+                == "ALLOW"
+            )
+    assert allowed

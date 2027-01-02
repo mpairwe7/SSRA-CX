@@ -15,6 +15,20 @@
 - **Not done:** No speaker has checked the two Arabic search words (`OQ-008`). They are never shown.
 - **Threat-model delta:** None. No text of a source changed.
 
+## 0.84 Each Tool Call Belongs to a Plan (2027-01-02)
+
+- **Grant (ADR-062; `libs/ssra_security/src/ssra_security/step_grants.py`):** The runtime signs a note for each tool call: plan, step, tool, tier, and a digest of the arguments and the taxpayer. The gateway refuses a call without a good one. It adds to the proof of identity and to the confirmation, and replaces neither.
+- **Count (`services/agent-runtime/src/ssra_runtime/step_gate.py`):** The limit of 16 calls now holds for a plan across all gateway processes. Before, the gateway began to count anew with each request.
+- **Policy (`ai/policies/plan_step.rego`, `step_policy.py`):** One more decision before each call, in the runtime and in the gateway. The Rego file and its twin agree for all 1,600 combinations.
+- **Time (`schemas.py`, `graphs/parts.py`):** Each part of a message gets an equal share until its first source has answered, so one silent source leaves time for the other questions. A write gets as much time as before.
+- **Approval (`nodes/confirm.py`):** The signed confirmation and the audit events name the plan, the step and the version of the policy. After a change of the policy, the person has to ask again and gets a new card.
+- **Setting:** `SSRA_STEP_GRANTS` (`observe` or `enforce`) counts for reference mode only. Outside it, the gateway always refuses. New alert: `SsraToolCallWithoutPlan`.
+- **Not built:** Shares for planner, research and validator. A question needs at most 2 calls, and the text model is off, so they would limit nothing.
+- **Found by an independent review before the merge, and fixed (12 points):** With an evenly slow gateway, equal shares turned two late answers into none. A store that accepts connections and stays silent made public questions wait one after the other. A read that we had given up ourselves counted as a fault of the server and closed it for everybody for 30 seconds. The alert missed the first refusal after a start. A refused 17th call passed when it was sent again. A turn without time left said "too many requests".
+- **Found by CodeRabbit, and fixed (4 points):** After a short fault of the store, a 17th call could pass. A call that was never sent for lack of time could be recorded as a failure of its source. Two lines of the runbook were not exact.
+- **Not done:** Conversations still live in the memory of one process (ADR-003, `OQ-015`). In production `/mcp` answers 503 until the connectors exist, and the demo runs its tools inside the runtime, so no grant has crossed between two deployed services yet.
+- **Threat-model delta:** New row for the grant. No dependency was added, and no risk tier changed.
+
 ## 0.83 Every Request Gets an Answer or a Reason (2027-01-02)
 
 - **Requests (ADR-060; `services/agent-runtime/src/ssra_runtime/nodes/{goals,person_requests}.py`):** A message is cut into its requests by rules, without a model. A request for a person is understood in English, Arabic and Juba Arabic. [Results](./ai-governance/orchestration-evaluation.md): 30 of 30 requests for a person and 41 of 42 requests in messages with several, on messages that were not used for the rules.

@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
-"""Differential OPA Rego vs Python `policy_gate` Parity Verifier (`FLOW-G01`, Invariant 6).
+"""Differential OPA Rego vs Python Parity Verifier (`FLOW-G01`, Invariant 6).
 
 Parses `ai/policies/policy_gate.rego` directly (never mirrors it), detects any conflicting
 complete-rule outputs (`eval_conflict_error`), optionally cross-checks against the native `opa`
 binary when available on PATH, and asserts 100% decision equivalence against
-`ssra_runtime.nodes.policy_gate.evaluate_opa_policy` across the full Cartesian input matrix.
+`ssra_runtime.nodes.policy_gate.evaluate_opa_policy` across the full Cartesian input matrix. Does the
+same for `ai/policies/plan_step.rego` and `ssra_runtime.step_policy.decide_step` (ADR-062).
 """
 
 from __future__ import annotations
@@ -20,9 +21,11 @@ from typing import Any
 
 from ssra_core import AuthLevel, IntentName, RiskTier
 from ssra_runtime.nodes.policy_gate import evaluate_opa_policy
+from ssra_runtime.step_policy import StepFacts, decide_step
 
 ROOT = Path(__file__).resolve().parents[1]
 REGO_PATH = ROOT / "ai" / "policies" / "policy_gate.rego"
+STEP_REGO_PATH = ROOT / "ai" / "policies" / "plan_step.rego"
 
 _DEFAULT_RE = re.compile(r'^default\s+decision\s*:=\s*"([A-Z_]+)"\s*$')
 _RULE_START_RE = re.compile(r'^decision\s*:=\s*"([A-Z_]+)"\s+if\s*\{\s*$')
@@ -134,7 +137,9 @@ def evaluate_parsed_rego(
     return next(iter(matched)) if matched else default_decision
 
 
-def _eval_with_native_opa(rego_path: Path, cases: list[dict[str, Any]]) -> list[str] | None:
+def _eval_with_native_opa(
+    rego_path: Path, cases: list[dict[str, Any]], *, package: str = "policy_gate"
+) -> list[str] | None:
     opa_bin = shutil.which("opa")
     if not opa_bin:
         return None
@@ -149,7 +154,7 @@ def _eval_with_native_opa(rego_path: Path, cases: list[dict[str, Any]]) -> list[
                 "--data",
                 str(rego_path.resolve()),
                 "--stdin-input",
-                "data.ssra.policy_gate.decision",
+                f"data.ssra.{package}.decision",
             ],
             input=json.dumps(inp),
             text=True,
@@ -235,9 +240,73 @@ def verify_opa_parity(rego_path: Path = REGO_PATH) -> dict[str, Any]:
     }
 
 
+_INPUT_FIELD_RE = re.compile(r'input\.(\w+)|object\.get\(input, "(\w+)"')
+
+
+def _check_that_the_matrix_covers(rego: str, inputs: list[dict[str, Any]]) -> None:
+    """Fail if a rule reads a field or names a value that no compared input has."""
+    compared: dict[str, set[Any]] = {}
+    for given in inputs:
+        for name, value in given.items():
+            compared.setdefault(name, set()).add(value)
+    for line in (line.split("#", 1)[0] for line in rego.splitlines()):
+        for found in _INPUT_FIELD_RE.finditer(line):
+            name = found[1] or found[2]
+            values = set(re.findall(r'"([^"]*)"', line)) - ({name} if found[2] else set())
+            if name not in compared or not values <= compared[name]:
+                raise AssertionError(
+                    f"The comparison does not cover this condition: {line.strip()}"
+                )
+
+
+def verify_step_policy_parity(rego_path: Path = STEP_REGO_PATH) -> dict[str, Any]:
+    """Compare `plan_step.rego` with `decide_step` for every input, also with the input left out."""
+    rego = rego_path.read_text(encoding="utf-8")
+    default_decision, rules = parse_policy_gate_rego(rego)
+    inputs: list[dict[str, Any]] = []
+    expected: list[str] = []
+    callers = itertools.product(RiskTier, AuthLevel, (None, "sub_taxpayer_amina_01"))
+    yes_or_no = itertools.product((False, True), repeat=5)
+    for (tier, auth, sub), (registered, planned, budget, approved, limited) in itertools.product(
+        callers, yes_or_no
+    ):
+        facts = StepFacts(
+            tier=tier,
+            auth_level=auth,
+            subject_ref=sub,
+            is_registered=registered,
+            is_planned=planned,
+            has_budget=budget,
+            is_approved=approved,
+            rate_limited=limited,
+        )
+        given = {
+            "registry": "MATCH" if registered else None,
+            "plan": "NAMED" if planned else None,
+            "budget": "LEFT" if budget else None,
+            "approval": "GIVEN" if approved else None,
+            "subject_ref": sub,
+        }
+        full = {"tier": tier.value, "auth_level": auth.value, "rate_limited": limited, **given}
+        for inp in (full, {name: value for name, value in full.items() if value is not None}):
+            decision = evaluate_parsed_rego(default_decision, rules, inp)
+            if decision != decide_step(facts):
+                raise AssertionError(
+                    f"Step policy mismatch for {inp}: python={decide_step(facts)!r} vs rego={decision!r}"
+                )
+            inputs.append(inp)
+            expected.append(decision)
+    _check_that_the_matrix_covers(rego, inputs)
+    native = _eval_with_native_opa(rego_path, inputs, package="plan_step")
+    if native is not None and native != expected:
+        raise AssertionError("Native `opa eval` and the parsed step policy differ")
+    return {"cases_verified": len(inputs), "rego_rules_parsed": len(rules)}
+
+
 def main() -> None:
     summary = verify_opa_parity()
     print(f"OPA policy_gate parity verified: {summary}")
+    print(f"OPA plan_step parity verified: {verify_step_policy_parity()}")
 
 
 if __name__ == "__main__":

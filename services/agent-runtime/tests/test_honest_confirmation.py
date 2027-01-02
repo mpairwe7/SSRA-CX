@@ -332,6 +332,11 @@ def test_the_runtime_tells_the_tool_the_conversation(monkeypatch: pytest.MonkeyP
         return None
 
     monkeypatch.setattr(runtime.gateway.confirmation_manager, "get_record", no_record)
+
+    def confirmed(*_: object) -> bool:
+        return True  # Otherwise the step policy refuses the call before the tool sees it.
+
+    monkeypatch.setattr(runtime.gateway, "is_confirmed", confirmed)
     other = runtime.gateway.confirmation_manager.issue_token(
         conversation_id="thr_other",
         tool_name=pending.tool,

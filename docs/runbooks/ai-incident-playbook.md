@@ -36,6 +36,7 @@ Each line is one event, in JSON. `resource` names the conversation (`thread://..
 |---|---|---|
 | What did a turn do? | `conversation.turn.egress` | `channel`, `locale`, `intent`, `tier`, `policy_decision`, `tools`, `artifact_ids`, `citation_ids`, `abstained` |
 | What did the person ask for, and what stayed open? | each event of a turn | `plan_trace`: `plan` (goals, steps, refusals), `digest`, `steps` (how each ended, its calls and `artifact_ids`), `verdict` (`status`, `open_goals`, `faults`, `is_cut`), `limits` ([ADR-060](../adr/0060-an-answer-says-what-was-not-done.md)). It is `null` after a fixed reply and after a stop by the input guard, and `conversation.turn.safe_mode_egress` does not have it: in these cases there was no plan |
+| Which plan did a confirmed write belong to? | the events of the write, before and after it | `approved_step`: `plan_digest` (the same as `plan_trace.digest` of the turn that showed the card), `step_id`, `policy_version` ([ADR-062](../adr/0062-each-tool-call-belongs-to-a-step-of-the-plan.md)) |
 | Did a guard stop it, and why? | `conversation.turn.egress` | `stopped_by`, `safety_flags` |
 | Which versions answered? | `conversation.turn.egress` | `knowledge_snapshot`, `prompt_version`, `generation`, `retrieval`, `trace_id` |
 | Was a turn answered in safe mode or from the cache? | `conversation.turn.safe_mode_egress`, `conversation.turn.cache_hit_egress` | `reason` (safe mode), `citation_ids` (cache) |
