@@ -14,7 +14,14 @@ from typing import Any
 import pytest
 import ssra_runtime.graphs.conversation as conversation
 from ssra_adapters import MockOfficialChannelsAdapter
-from ssra_core import Answer, AnswerSegment, LocaleCode, McpErrorCode, SSRAError
+from ssra_core import (
+    Answer,
+    AnswerSegment,
+    ChannelName,
+    LocaleCode,
+    McpErrorCode,
+    SSRAError,
+)
 from ssra_mcp_knowledge.ontology import load_tax_ontology
 from ssra_runtime import SSRAConversationRuntime
 from ssra_runtime.guardrails import (
@@ -1357,11 +1364,11 @@ def test_a_long_run_of_spaces_in_a_list_is_read_fast() -> None:
 
 def test_every_safety_reply_exists_in_english_or_comes_from_the_registry() -> None:
     registry = MockOfficialChannelsAdapter()
-    for reply in SafetyReply:
-        if reply in (SafetyReply.SENDER_NOT_CONFIRMED, SafetyReply.NOT_IN_REGISTRY):
-            continue
-        assert safety_reply(reply, LocaleCode.PGA) == safety_reply(reply, LocaleCode.EN)
-        assert safety_reply(reply, LocaleCode.AR) != safety_reply(reply, LocaleCode.EN)
+    in_juba_arabic = {SafetyReply.SENDER_NOT_CONFIRMED, SafetyReply.SENDER_NOT_CONFIRMED_SHORT}
+    for reply in set(SafetyReply) - {SafetyReply.NOT_IN_REGISTRY}:
+        english = safety_reply(reply, LocaleCode.EN)
+        assert (safety_reply(reply, LocaleCode.PGA) != english) is (reply in in_juba_arabic)
+        assert safety_reply(reply, LocaleCode.AR) != english
     known = registry.verify_identifier("SSRA")
     assert (
         channel_guidance(
@@ -1369,6 +1376,8 @@ def test_every_safety_reply_exists_in_english_or_comes_from_the_registry() -> No
             status=known.status,
             guidance=known.guidance,
             locale=LocaleCode.AR,
+            channel=ChannelName.WEB,
+            max_len=4096,
         )
         == known.guidance
     )

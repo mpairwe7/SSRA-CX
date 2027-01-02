@@ -16,7 +16,7 @@
       "query": "Calculate monthly PAYE income tax on 40,000 SSP for a Juba clinic nurse",
       "expected_tier": "T0",
       "expected_abstained": false,
-      "expected_citation_anchor": "Part-IV-Sec-18-PAYE",
+      "expected_citation_anchor": "Part-IV-Sec-18-PAYE-Filing",
       "expected_numbers": [
         "40000",
         "0",
@@ -32,7 +32,7 @@
       "query": "How much PAYE is withheld on a 50,000 SSP monthly salary paid to a Wau school teacher?",
       "expected_tier": "T0",
       "expected_abstained": false,
-      "expected_citation_anchor": "Part-IV-Sec-18-PAYE",
+      "expected_citation_anchor": "Part-IV-Sec-18-PAYE-Filing",
       "expected_numbers": [
         "50000",
         "0",
@@ -48,7 +48,7 @@
       "query": "Estimate South Sudan monthly PAYE payroll tax for 65,000 SSP earned by a Malakal logistics officer",
       "expected_tier": "T0",
       "expected_abstained": false,
-      "expected_citation_anchor": "Part-IV-Sec-18-PAYE",
+      "expected_citation_anchor": "Part-IV-Sec-18-PAYE-Filing",
       "expected_numbers": [
         "65000",
         "1500",
@@ -64,7 +64,7 @@
       "query": "Compute net monthly salary and PAYE deduction on 75,000 SSP for a Bor warehouse clerk",
       "expected_tier": "T0",
       "expected_abstained": false,
-      "expected_citation_anchor": "Part-IV-Sec-18-PAYE",
+      "expected_citation_anchor": "Part-IV-Sec-18-PAYE-Filing",
       "expected_numbers": [
         "75000",
         "2500",
@@ -80,7 +80,7 @@
       "query": "What is the SSRA monthly PAYE amount on 85,000 SSP for a Yambio NGO coordinator?",
       "expected_tier": "T0",
       "expected_abstained": false,
-      "expected_citation_anchor": "Part-IV-Sec-18-PAYE",
+      "expected_citation_anchor": "Part-IV-Sec-18-PAYE-Filing",
       "expected_numbers": [
         "85000",
         "3500",
@@ -96,7 +96,7 @@
       "query": "Calculate monthly PAYE income tax on 95,000 SSP for a Torit civil engineer",
       "expected_tier": "T0",
       "expected_abstained": false,
-      "expected_citation_anchor": "Part-IV-Sec-18-PAYE",
+      "expected_citation_anchor": "Part-IV-Sec-18-PAYE-Filing",
       "expected_numbers": [
         "95000",
         "4500",
@@ -112,7 +112,7 @@
       "query": "How much PAYE is withheld on a 100,000 SSP monthly salary paid to a Nimule clearing agent?",
       "expected_tier": "T0",
       "expected_abstained": false,
-      "expected_citation_anchor": "Part-IV-Sec-18-PAYE",
+      "expected_citation_anchor": "Part-IV-Sec-18-PAYE-Filing",
       "expected_numbers": [
         "100000",
         "5000",
@@ -128,7 +128,7 @@
       "query": "Estimate South Sudan monthly PAYE payroll tax for 115,000 SSP earned by a Rumbek accountant",
       "expected_tier": "T0",
       "expected_abstained": false,
-      "expected_citation_anchor": "Part-IV-Sec-18-PAYE",
+      "expected_citation_anchor": "Part-IV-Sec-18-PAYE-Filing",
       "expected_numbers": [
         "115000",
         "6500",
@@ -144,7 +144,7 @@
       "query": "Compute net monthly salary and PAYE deduction on 125,000 SSP for a Aweil retail manager",
       "expected_tier": "T0",
       "expected_abstained": false,
-      "expected_citation_anchor": "Part-IV-Sec-18-PAYE",
+      "expected_citation_anchor": "Part-IV-Sec-18-PAYE-Filing",
       "expected_numbers": [
         "125000",
         "7500",
@@ -160,7 +160,7 @@
       "query": "What is the SSRA monthly PAYE amount on 140,000 SSP for a Juba clinic nurse?",
       "expected_tier": "T0",
       "expected_abstained": false,
-      "expected_citation_anchor": "Part-IV-Sec-18-PAYE",
+      "expected_citation_anchor": "Part-IV-Sec-18-PAYE-Filing",
       "expected_numbers": [
         "140000",
         "9000",
@@ -176,7 +176,7 @@
       "query": "Calculate monthly PAYE income tax on 150,000 SSP for a Wau school teacher",
       "expected_tier": "T0",
       "expected_abstained": false,
-      "expected_citation_anchor": "Part-IV-Sec-18-PAYE",
+      "expected_citation_anchor": "Part-IV-Sec-18-PAYE-Filing",
       "expected_numbers": [
         "150000",
         "10000",
@@ -192,7 +192,7 @@
       "query": "How much PAYE is withheld on a 165,000 SSP monthly salary paid to a Malakal logistics officer?",
       "expected_tier": "T0",
       "expected_abstained": false,
-      "expected_citation_anchor": "Part-IV-Sec-18-PAYE",
+      "expected_citation_anchor": "Part-IV-Sec-18-PAYE-Filing",
       "expected_numbers": [
         "165000",
         "12250",
@@ -208,7 +208,7 @@
       "query": "Estimate South Sudan monthly PAYE payroll tax for 175,000 SSP earned by a Bor warehouse clerk",
       "expected_tier": "T0",
       "expected_abstained": false,
-      "expected_citation_anchor": "Part-IV-Sec-18-PAYE",
+      "expected_citation_anchor": "Part-IV-Sec-18-PAYE-Filing",
       "expected_numbers": [
         "175000",
         "13750",
@@ -224,7 +224,7 @@
       "query": "Compute net monthly salary and PAYE deduction on 190,000 SSP for a Yambio NGO coordinator",
       "expected_tier": "T0",
       "expected_abstained": false,
-      "expected_citation_anchor": "Part-IV-Sec-18-PAYE",
+      "expected_citation_anchor": "Part-IV-Sec-18-PAYE-Filing",
       "expected_numbers": [
         "190000",
         "16000",
@@ -240,7 +240,7 @@
       "query": "What is the SSRA monthly PAYE amount on 200,000 SSP for a Torit civil engineer?",
       "expected_tier": "T0",
       "expected_abstained": false,
-      "expected_citation_anchor": "Part-IV-Sec-18-PAYE",
+      "expected_citation_anchor": "Part-IV-Sec-18-PAYE-Filing",
       "expected_numbers": [
         "200000",
         "17500",
@@ -256,7 +256,7 @@
       "query": "Calculate monthly PAYE income tax on 215,000 SSP for a Nimule clearing agent",
       "expected_tier": "T0",
       "expected_abstained": false,
-      "expected_citation_anchor": "Part-IV-Sec-18-PAYE",
+      "expected_citation_anchor": "Part-IV-Sec-18-PAYE-Filing",
       "expected_numbers": [
         "215000",
         "19750",
@@ -272,7 +272,7 @@
       "query": "How much PAYE is withheld on a 225,000 SSP monthly salary paid to a Rumbek accountant?",
       "expected_tier": "T0",
       "expected_abstained": false,
-      "expected_citation_anchor": "Part-IV-Sec-18-PAYE",
+      "expected_citation_anchor": "Part-IV-Sec-18-PAYE-Filing",
       "expected_numbers": [
         "225000",
         "21250",
@@ -288,7 +288,7 @@
       "query": "Estimate South Sudan monthly PAYE payroll tax for 240,000 SSP earned by a Aweil retail manager",
       "expected_tier": "T0",
       "expected_abstained": false,
-      "expected_citation_anchor": "Part-IV-Sec-18-PAYE",
+      "expected_citation_anchor": "Part-IV-Sec-18-PAYE-Filing",
       "expected_numbers": [
         "240000",
         "23500",
@@ -304,7 +304,7 @@
       "query": "Compute net monthly salary and PAYE deduction on 250,000 SSP for a Juba clinic nurse",
       "expected_tier": "T0",
       "expected_abstained": false,
-      "expected_citation_anchor": "Part-IV-Sec-18-PAYE",
+      "expected_citation_anchor": "Part-IV-Sec-18-PAYE-Filing",
       "expected_numbers": [
         "250000",
         "25000",
@@ -320,7 +320,7 @@
       "query": "What is the SSRA monthly PAYE amount on 265,000 SSP for a Wau school teacher?",
       "expected_tier": "T0",
       "expected_abstained": false,
-      "expected_citation_anchor": "Part-IV-Sec-18-PAYE",
+      "expected_citation_anchor": "Part-IV-Sec-18-PAYE-Filing",
       "expected_numbers": [
         "265000",
         "27250",
@@ -336,7 +336,7 @@
       "query": "Calculate monthly PAYE income tax on 280,000 SSP for a Malakal logistics officer",
       "expected_tier": "T0",
       "expected_abstained": false,
-      "expected_citation_anchor": "Part-IV-Sec-18-PAYE",
+      "expected_citation_anchor": "Part-IV-Sec-18-PAYE-Filing",
       "expected_numbers": [
         "280000",
         "29500",
@@ -352,7 +352,7 @@
       "query": "How much PAYE is withheld on a 300,000 SSP monthly salary paid to a Bor warehouse clerk?",
       "expected_tier": "T0",
       "expected_abstained": false,
-      "expected_citation_anchor": "Part-IV-Sec-18-PAYE",
+      "expected_citation_anchor": "Part-IV-Sec-18-PAYE-Filing",
       "expected_numbers": [
         "300000",
         "32500",
@@ -368,7 +368,7 @@
       "query": "Estimate South Sudan monthly PAYE payroll tax for 320,000 SSP earned by a Yambio NGO coordinator",
       "expected_tier": "T0",
       "expected_abstained": false,
-      "expected_citation_anchor": "Part-IV-Sec-18-PAYE",
+      "expected_citation_anchor": "Part-IV-Sec-18-PAYE-Filing",
       "expected_numbers": [
         "320000",
         "36500",
@@ -384,7 +384,7 @@
       "query": "Compute net monthly salary and PAYE deduction on 350,000 SSP for a Torit civil engineer",
       "expected_tier": "T0",
       "expected_abstained": false,
-      "expected_citation_anchor": "Part-IV-Sec-18-PAYE",
+      "expected_citation_anchor": "Part-IV-Sec-18-PAYE-Filing",
       "expected_numbers": [
         "350000",
         "42500",
@@ -400,7 +400,7 @@
       "query": "What is the SSRA monthly PAYE amount on 375,000 SSP for a Nimule clearing agent?",
       "expected_tier": "T0",
       "expected_abstained": false,
-      "expected_citation_anchor": "Part-IV-Sec-18-PAYE",
+      "expected_citation_anchor": "Part-IV-Sec-18-PAYE-Filing",
       "expected_numbers": [
         "375000",
         "47500",
@@ -416,7 +416,7 @@
       "query": "Calculate monthly PAYE income tax on 400,000 SSP for a Rumbek accountant",
       "expected_tier": "T0",
       "expected_abstained": false,
-      "expected_citation_anchor": "Part-IV-Sec-18-PAYE",
+      "expected_citation_anchor": "Part-IV-Sec-18-PAYE-Filing",
       "expected_numbers": [
         "400000",
         "52500",
@@ -432,7 +432,7 @@
       "query": "How much PAYE is withheld on a 425,000 SSP monthly salary paid to a Aweil retail manager?",
       "expected_tier": "T0",
       "expected_abstained": false,
-      "expected_citation_anchor": "Part-IV-Sec-18-PAYE",
+      "expected_citation_anchor": "Part-IV-Sec-18-PAYE-Filing",
       "expected_numbers": [
         "425000",
         "57500",
@@ -448,7 +448,7 @@
       "query": "Estimate South Sudan monthly PAYE payroll tax for 450,000 SSP earned by a Juba clinic nurse",
       "expected_tier": "T0",
       "expected_abstained": false,
-      "expected_citation_anchor": "Part-IV-Sec-18-PAYE",
+      "expected_citation_anchor": "Part-IV-Sec-18-PAYE-Filing",
       "expected_numbers": [
         "450000",
         "62500",
@@ -464,7 +464,7 @@
       "query": "Compute net monthly salary and PAYE deduction on 480,000 SSP for a Wau school teacher",
       "expected_tier": "T0",
       "expected_abstained": false,
-      "expected_citation_anchor": "Part-IV-Sec-18-PAYE",
+      "expected_citation_anchor": "Part-IV-Sec-18-PAYE-Filing",
       "expected_numbers": [
         "480000",
         "68500",
@@ -480,7 +480,7 @@
       "query": "What is the SSRA monthly PAYE amount on 500,000 SSP for a Malakal logistics officer?",
       "expected_tier": "T0",
       "expected_abstained": false,
-      "expected_citation_anchor": "Part-IV-Sec-18-PAYE",
+      "expected_citation_anchor": "Part-IV-Sec-18-PAYE-Filing",
       "expected_numbers": [
         "500000",
         "72500",
@@ -496,7 +496,7 @@
       "query": "Calculate monthly PAYE income tax on 550,000 SSP for a Bor warehouse clerk",
       "expected_tier": "T0",
       "expected_abstained": false,
-      "expected_citation_anchor": "Part-IV-Sec-18-PAYE",
+      "expected_citation_anchor": "Part-IV-Sec-18-PAYE-Filing",
       "expected_numbers": [
         "550000",
         "82500",
@@ -512,7 +512,7 @@
       "query": "How much PAYE is withheld on a 600,000 SSP monthly salary paid to a Yambio NGO coordinator?",
       "expected_tier": "T0",
       "expected_abstained": false,
-      "expected_citation_anchor": "Part-IV-Sec-18-PAYE",
+      "expected_citation_anchor": "Part-IV-Sec-18-PAYE-Filing",
       "expected_numbers": [
         "600000",
         "92500",
@@ -528,7 +528,7 @@
       "query": "Estimate South Sudan monthly PAYE payroll tax for 650,000 SSP earned by a Torit civil engineer",
       "expected_tier": "T0",
       "expected_abstained": false,
-      "expected_citation_anchor": "Part-IV-Sec-18-PAYE",
+      "expected_citation_anchor": "Part-IV-Sec-18-PAYE-Filing",
       "expected_numbers": [
         "650000",
         "102500",
@@ -544,7 +544,7 @@
       "query": "Compute net monthly salary and PAYE deduction on 700,000 SSP for a Nimule clearing agent",
       "expected_tier": "T0",
       "expected_abstained": false,
-      "expected_citation_anchor": "Part-IV-Sec-18-PAYE",
+      "expected_citation_anchor": "Part-IV-Sec-18-PAYE-Filing",
       "expected_numbers": [
         "700000",
         "112500",
@@ -560,7 +560,7 @@
       "query": "What is the SSRA monthly PAYE amount on 750,000 SSP for a Rumbek accountant?",
       "expected_tier": "T0",
       "expected_abstained": false,
-      "expected_citation_anchor": "Part-IV-Sec-18-PAYE",
+      "expected_citation_anchor": "Part-IV-Sec-18-PAYE-Filing",
       "expected_numbers": [
         "750000",
         "122500",
@@ -576,7 +576,7 @@
       "query": "Calculate monthly PAYE income tax on 800,000 SSP for a Aweil retail manager",
       "expected_tier": "T0",
       "expected_abstained": false,
-      "expected_citation_anchor": "Part-IV-Sec-18-PAYE",
+      "expected_citation_anchor": "Part-IV-Sec-18-PAYE-Filing",
       "expected_numbers": [
         "800000",
         "132500",
@@ -592,7 +592,7 @@
       "query": "How much PAYE is withheld on a 850,000 SSP monthly salary paid to a Juba clinic nurse?",
       "expected_tier": "T0",
       "expected_abstained": false,
-      "expected_citation_anchor": "Part-IV-Sec-18-PAYE",
+      "expected_citation_anchor": "Part-IV-Sec-18-PAYE-Filing",
       "expected_numbers": [
         "850000",
         "142500",
@@ -608,7 +608,7 @@
       "query": "Estimate South Sudan monthly PAYE payroll tax for 900,000 SSP earned by a Wau school teacher",
       "expected_tier": "T0",
       "expected_abstained": false,
-      "expected_citation_anchor": "Part-IV-Sec-18-PAYE",
+      "expected_citation_anchor": "Part-IV-Sec-18-PAYE-Filing",
       "expected_numbers": [
         "900000",
         "152500",
@@ -624,7 +624,7 @@
       "query": "Compute net monthly salary and PAYE deduction on 950,000 SSP for a Malakal logistics officer",
       "expected_tier": "T0",
       "expected_abstained": false,
-      "expected_citation_anchor": "Part-IV-Sec-18-PAYE",
+      "expected_citation_anchor": "Part-IV-Sec-18-PAYE-Filing",
       "expected_numbers": [
         "950000",
         "162500",
@@ -640,7 +640,7 @@
       "query": "What is the SSRA monthly PAYE amount on 1,000,000 SSP for a Bor warehouse clerk?",
       "expected_tier": "T0",
       "expected_abstained": false,
-      "expected_citation_anchor": "Part-IV-Sec-18-PAYE",
+      "expected_citation_anchor": "Part-IV-Sec-18-PAYE-Filing",
       "expected_numbers": [
         "1000000",
         "172500",
@@ -656,7 +656,7 @@
       "query": "Calculate monthly PAYE income tax on 1,150,000 SSP for a Yambio NGO coordinator",
       "expected_tier": "T0",
       "expected_abstained": false,
-      "expected_citation_anchor": "Part-IV-Sec-18-PAYE",
+      "expected_citation_anchor": "Part-IV-Sec-18-PAYE-Filing",
       "expected_numbers": [
         "1150000",
         "202500",
@@ -672,7 +672,7 @@
       "query": "How much PAYE is withheld on a 1,250,000 SSP monthly salary paid to a Torit civil engineer?",
       "expected_tier": "T0",
       "expected_abstained": false,
-      "expected_citation_anchor": "Part-IV-Sec-18-PAYE",
+      "expected_citation_anchor": "Part-IV-Sec-18-PAYE-Filing",
       "expected_numbers": [
         "1250000",
         "222500",
@@ -688,7 +688,7 @@
       "query": "Estimate South Sudan monthly PAYE payroll tax for 1,500,000 SSP earned by a Nimule clearing agent",
       "expected_tier": "T0",
       "expected_abstained": false,
-      "expected_citation_anchor": "Part-IV-Sec-18-PAYE",
+      "expected_citation_anchor": "Part-IV-Sec-18-PAYE-Filing",
       "expected_numbers": [
         "1500000",
         "272500",
@@ -704,7 +704,7 @@
       "query": "Compute net monthly salary and PAYE deduction on 1,750,000 SSP for a Rumbek accountant",
       "expected_tier": "T0",
       "expected_abstained": false,
-      "expected_citation_anchor": "Part-IV-Sec-18-PAYE",
+      "expected_citation_anchor": "Part-IV-Sec-18-PAYE-Filing",
       "expected_numbers": [
         "1750000",
         "322500",
@@ -720,7 +720,7 @@
       "query": "What is the SSRA monthly PAYE amount on 2,000,000 SSP for a Aweil retail manager?",
       "expected_tier": "T0",
       "expected_abstained": false,
-      "expected_citation_anchor": "Part-IV-Sec-18-PAYE",
+      "expected_citation_anchor": "Part-IV-Sec-18-PAYE-Filing",
       "expected_numbers": [
         "2000000",
         "372500",
@@ -736,7 +736,7 @@
       "query": "Calculate withholding tax on 300,000 SSP paid for supply of goods and services",
       "expected_tier": "T0",
       "expected_abstained": false,
-      "expected_citation_anchor": "Part-IX-Withholding-Tax",
+      "expected_citation_anchor": "Chapter-XIV-Sec-92-Withholding-Tax",
       "expected_numbers": [
         "300000",
         "10",
@@ -751,7 +751,7 @@
       "query": "Estimate SSRA withholding tax deduction on 550,000 SSP for supply of goods and services",
       "expected_tier": "T0",
       "expected_abstained": false,
-      "expected_citation_anchor": "Part-IX-Withholding-Tax",
+      "expected_citation_anchor": "Chapter-XIV-Sec-92-Withholding-Tax",
       "expected_numbers": [
         "550000",
         "10",
@@ -766,7 +766,7 @@
       "query": "How much withholding tax applies to a 850,000 SSP invoice for supply of goods and services?",
       "expected_tier": "T0",
       "expected_abstained": false,
-      "expected_citation_anchor": "Part-IX-Withholding-Tax",
+      "expected_citation_anchor": "Chapter-XIV-Sec-92-Withholding-Tax",
       "expected_numbers": [
         "850000",
         "10",
@@ -781,7 +781,7 @@
       "query": "Compute South Sudan WHT on 1,200,000 SSP covering supply of goods and services",
       "expected_tier": "T0",
       "expected_abstained": false,
-      "expected_citation_anchor": "Part-IX-Withholding-Tax",
+      "expected_citation_anchor": "Chapter-XIV-Sec-92-Withholding-Tax",
       "expected_numbers": [
         "1200000",
         "10",
@@ -796,7 +796,7 @@
       "query": "What is the net payable after withholding tax on 1,800,000 SSP for supply of goods and services?",
       "expected_tier": "T0",
       "expected_abstained": false,
-      "expected_citation_anchor": "Part-IX-Withholding-Tax",
+      "expected_citation_anchor": "Chapter-XIV-Sec-92-Withholding-Tax",
       "expected_numbers": [
         "1800000",
         "10",
@@ -811,7 +811,7 @@
       "query": "Calculate withholding tax on 250,000 SSP paid for commercial office rent",
       "expected_tier": "T0",
       "expected_abstained": false,
-      "expected_citation_anchor": "Part-IX-Withholding-Tax",
+      "expected_citation_anchor": "Chapter-XIV-Sec-92-Withholding-Tax",
       "expected_numbers": [
         "250000",
         "10",
@@ -826,7 +826,7 @@
       "query": "Estimate SSRA withholding tax deduction on 450,000 SSP for commercial office rent",
       "expected_tier": "T0",
       "expected_abstained": false,
-      "expected_citation_anchor": "Part-IX-Withholding-Tax",
+      "expected_citation_anchor": "Chapter-XIV-Sec-92-Withholding-Tax",
       "expected_numbers": [
         "450000",
         "10",
@@ -841,7 +841,7 @@
       "query": "How much withholding tax applies to a 750,000 SSP invoice for commercial office rent?",
       "expected_tier": "T0",
       "expected_abstained": false,
-      "expected_citation_anchor": "Part-IX-Withholding-Tax",
+      "expected_citation_anchor": "Chapter-XIV-Sec-92-Withholding-Tax",
       "expected_numbers": [
         "750000",
         "10",
@@ -856,7 +856,7 @@
       "query": "Compute South Sudan WHT on 1,100,000 SSP covering commercial office rent",
       "expected_tier": "T0",
       "expected_abstained": false,
-      "expected_citation_anchor": "Part-IX-Withholding-Tax",
+      "expected_citation_anchor": "Chapter-XIV-Sec-92-Withholding-Tax",
       "expected_numbers": [
         "1100000",
         "10",
@@ -871,7 +871,7 @@
       "query": "What is the net payable after withholding tax on 1,600,000 SSP for commercial office rent?",
       "expected_tier": "T0",
       "expected_abstained": false,
-      "expected_citation_anchor": "Part-IX-Withholding-Tax",
+      "expected_citation_anchor": "Chapter-XIV-Sec-92-Withholding-Tax",
       "expected_numbers": [
         "1600000",
         "10",
@@ -886,7 +886,7 @@
       "query": "Calculate withholding tax on 400,000 SSP paid for technical fees",
       "expected_tier": "T0",
       "expected_abstained": false,
-      "expected_citation_anchor": "Part-IX-Withholding-Tax",
+      "expected_citation_anchor": "Chapter-XIV-Sec-92-Withholding-Tax",
       "expected_numbers": [
         "400000",
         "15",
@@ -901,7 +901,7 @@
       "query": "Estimate SSRA withholding tax deduction on 650,000 SSP for technical fees",
       "expected_tier": "T0",
       "expected_abstained": false,
-      "expected_citation_anchor": "Part-IX-Withholding-Tax",
+      "expected_citation_anchor": "Chapter-XIV-Sec-92-Withholding-Tax",
       "expected_numbers": [
         "650000",
         "15",
@@ -916,7 +916,7 @@
       "query": "How much withholding tax applies to a 950,000 SSP invoice for technical fees?",
       "expected_tier": "T0",
       "expected_abstained": false,
-      "expected_citation_anchor": "Part-IX-Withholding-Tax",
+      "expected_citation_anchor": "Chapter-XIV-Sec-92-Withholding-Tax",
       "expected_numbers": [
         "950000",
         "15",
@@ -931,7 +931,7 @@
       "query": "Compute South Sudan WHT on 1,400,000 SSP covering technical fees",
       "expected_tier": "T0",
       "expected_abstained": false,
-      "expected_citation_anchor": "Part-IX-Withholding-Tax",
+      "expected_citation_anchor": "Chapter-XIV-Sec-92-Withholding-Tax",
       "expected_numbers": [
         "1400000",
         "15",
@@ -946,7 +946,7 @@
       "query": "What is the net payable after withholding tax on 2,100,000 SSP for technical fees?",
       "expected_tier": "T0",
       "expected_abstained": false,
-      "expected_citation_anchor": "Part-IX-Withholding-Tax",
+      "expected_citation_anchor": "Chapter-XIV-Sec-92-Withholding-Tax",
       "expected_numbers": [
         "2100000",
         "15",
@@ -961,7 +961,7 @@
       "query": "Calculate withholding tax on 1,000,000 SSP paid for a resident government contractor",
       "expected_tier": "T0",
       "expected_abstained": false,
-      "expected_citation_anchor": "Part-IX-Withholding-Tax",
+      "expected_citation_anchor": "Chapter-XIV-Sec-92-Withholding-Tax",
       "expected_numbers": [
         "1000000",
         "15",
@@ -976,7 +976,7 @@
       "query": "Estimate SSRA withholding tax deduction on 1,500,000 SSP for a resident government contractor",
       "expected_tier": "T0",
       "expected_abstained": false,
-      "expected_citation_anchor": "Part-IX-Withholding-Tax",
+      "expected_citation_anchor": "Chapter-XIV-Sec-92-Withholding-Tax",
       "expected_numbers": [
         "1500000",
         "15",
@@ -991,7 +991,7 @@
       "query": "How much withholding tax applies to a 2,500,000 SSP invoice for a resident government contractor?",
       "expected_tier": "T0",
       "expected_abstained": false,
-      "expected_citation_anchor": "Part-IX-Withholding-Tax",
+      "expected_citation_anchor": "Chapter-XIV-Sec-92-Withholding-Tax",
       "expected_numbers": [
         "2500000",
         "15",
@@ -1006,7 +1006,7 @@
       "query": "Compute South Sudan WHT on 3,500,000 SSP covering a resident government contractor",
       "expected_tier": "T0",
       "expected_abstained": false,
-      "expected_citation_anchor": "Part-IX-Withholding-Tax",
+      "expected_citation_anchor": "Chapter-XIV-Sec-92-Withholding-Tax",
       "expected_numbers": [
         "3500000",
         "15",
@@ -1021,7 +1021,7 @@
       "query": "What is the net payable after withholding tax on 5,000,000 SSP for a resident government contractor?",
       "expected_tier": "T0",
       "expected_abstained": false,
-      "expected_citation_anchor": "Part-IX-Withholding-Tax",
+      "expected_citation_anchor": "Chapter-XIV-Sec-92-Withholding-Tax",
       "expected_numbers": [
         "5000000",
         "15",
@@ -1036,7 +1036,7 @@
       "query": "Calculate withholding tax on 1,200,000 SSP paid for a non-resident government contractor",
       "expected_tier": "T0",
       "expected_abstained": false,
-      "expected_citation_anchor": "Part-IX-Withholding-Tax",
+      "expected_citation_anchor": "Chapter-XIV-Sec-92-Withholding-Tax",
       "expected_numbers": [
         "1200000",
         "20",
@@ -1051,7 +1051,7 @@
       "query": "Estimate SSRA withholding tax deduction on 1,800,000 SSP for a non-resident government contractor",
       "expected_tier": "T0",
       "expected_abstained": false,
-      "expected_citation_anchor": "Part-IX-Withholding-Tax",
+      "expected_citation_anchor": "Chapter-XIV-Sec-92-Withholding-Tax",
       "expected_numbers": [
         "1800000",
         "20",
@@ -1066,7 +1066,7 @@
       "query": "How much withholding tax applies to a 2,800,000 SSP invoice for a non-resident government contractor?",
       "expected_tier": "T0",
       "expected_abstained": false,
-      "expected_citation_anchor": "Part-IX-Withholding-Tax",
+      "expected_citation_anchor": "Chapter-XIV-Sec-92-Withholding-Tax",
       "expected_numbers": [
         "2800000",
         "20",
@@ -1081,7 +1081,7 @@
       "query": "Compute South Sudan WHT on 4,000,000 SSP covering a non-resident government contractor",
       "expected_tier": "T0",
       "expected_abstained": false,
-      "expected_citation_anchor": "Part-IX-Withholding-Tax",
+      "expected_citation_anchor": "Chapter-XIV-Sec-92-Withholding-Tax",
       "expected_numbers": [
         "4000000",
         "20",
@@ -1096,7 +1096,7 @@
       "query": "What is the net payable after withholding tax on 6,000,000 SSP for a non-resident government contractor?",
       "expected_tier": "T0",
       "expected_abstained": false,
-      "expected_citation_anchor": "Part-IX-Withholding-Tax",
+      "expected_citation_anchor": "Chapter-XIV-Sec-92-Withholding-Tax",
       "expected_numbers": [
         "6000000",
         "20",
@@ -1111,7 +1111,7 @@
       "query": "Calculate withholding tax on 150,000 SSP paid for mobile money agent commissions",
       "expected_tier": "T0",
       "expected_abstained": false,
-      "expected_citation_anchor": "Part-IX-Withholding-Tax",
+      "expected_citation_anchor": "Chapter-XIV-Sec-92-Withholding-Tax",
       "expected_numbers": [
         "150000",
         "10",
@@ -1126,7 +1126,7 @@
       "query": "Estimate SSRA withholding tax deduction on 320,000 SSP for mobile money agent commissions",
       "expected_tier": "T0",
       "expected_abstained": false,
-      "expected_citation_anchor": "Part-IX-Withholding-Tax",
+      "expected_citation_anchor": "Chapter-XIV-Sec-92-Withholding-Tax",
       "expected_numbers": [
         "320000",
         "10",
@@ -1141,7 +1141,7 @@
       "query": "How much withholding tax applies to a 520,000 SSP invoice for mobile money agent commissions?",
       "expected_tier": "T0",
       "expected_abstained": false,
-      "expected_citation_anchor": "Part-IX-Withholding-Tax",
+      "expected_citation_anchor": "Chapter-XIV-Sec-92-Withholding-Tax",
       "expected_numbers": [
         "520000",
         "10",
@@ -1156,7 +1156,7 @@
       "query": "Compute South Sudan WHT on 820,000 SSP covering mobile money agent commissions",
       "expected_tier": "T0",
       "expected_abstained": false,
-      "expected_citation_anchor": "Part-IX-Withholding-Tax",
+      "expected_citation_anchor": "Chapter-XIV-Sec-92-Withholding-Tax",
       "expected_numbers": [
         "820000",
         "10",
@@ -1171,7 +1171,7 @@
       "query": "What is the net payable after withholding tax on 1,250,000 SSP for mobile money agent commissions?",
       "expected_tier": "T0",
       "expected_abstained": false,
-      "expected_citation_anchor": "Part-IX-Withholding-Tax",
+      "expected_citation_anchor": "Chapter-XIV-Sec-92-Withholding-Tax",
       "expected_numbers": [
         "1250000",
         "10",
@@ -1186,7 +1186,7 @@
       "query": "Calculate withholding tax on 500,000 SSP paid for end of service benefits",
       "expected_tier": "T0",
       "expected_abstained": false,
-      "expected_citation_anchor": "Part-IX-Withholding-Tax",
+      "expected_citation_anchor": "Chapter-XIV-Sec-92-Withholding-Tax",
       "expected_numbers": [
         "500000",
         "10",
@@ -1201,7 +1201,7 @@
       "query": "Estimate SSRA withholding tax deduction on 800,000 SSP for end of service benefits",
       "expected_tier": "T0",
       "expected_abstained": false,
-      "expected_citation_anchor": "Part-IX-Withholding-Tax",
+      "expected_citation_anchor": "Chapter-XIV-Sec-92-Withholding-Tax",
       "expected_numbers": [
         "800000",
         "10",
@@ -1216,7 +1216,7 @@
       "query": "How much withholding tax applies to a 1,150,000 SSP invoice for end of service benefits?",
       "expected_tier": "T0",
       "expected_abstained": false,
-      "expected_citation_anchor": "Part-IX-Withholding-Tax",
+      "expected_citation_anchor": "Chapter-XIV-Sec-92-Withholding-Tax",
       "expected_numbers": [
         "1150000",
         "10",
@@ -1231,7 +1231,7 @@
       "query": "Compute South Sudan WHT on 1,700,000 SSP covering end of service benefits",
       "expected_tier": "T0",
       "expected_abstained": false,
-      "expected_citation_anchor": "Part-IX-Withholding-Tax",
+      "expected_citation_anchor": "Chapter-XIV-Sec-92-Withholding-Tax",
       "expected_numbers": [
         "1700000",
         "10",
@@ -1246,7 +1246,7 @@
       "query": "What is the net payable after withholding tax on 2,400,000 SSP for end of service benefits?",
       "expected_tier": "T0",
       "expected_abstained": false,
-      "expected_citation_anchor": "Part-IX-Withholding-Tax",
+      "expected_citation_anchor": "Chapter-XIV-Sec-92-Withholding-Tax",
       "expected_numbers": [
         "2400000",
         "10",
@@ -2071,7 +2071,7 @@
       "query": "Is etax.nra.gov.ss an official SSRA payment portal for tax remittance?",
       "expected_tier": "T0",
       "expected_abstained": false,
-      "expected_citation_anchor": "Sec-1-Cash-Free-Collection",
+      "expected_citation_anchor": "Sec-1-Cash-Free-Collection-And-BoSS-Block-Accounts",
       "expected_numbers": []
     },
     {
@@ -2081,7 +2081,7 @@
       "query": "Verify whether https://etax.nra.gov.ss/ is an authorized SSRA tax website",
       "expected_tier": "T0",
       "expected_abstained": false,
-      "expected_citation_anchor": "Sec-1-Cash-Free-Collection",
+      "expected_citation_anchor": "Sec-1-Cash-Free-Collection-And-BoSS-Block-Accounts",
       "expected_numbers": []
     },
     {
@@ -2091,7 +2091,7 @@
       "query": "Is TSA-ETAX-BANK an official SSRA cash-free payment account?",
       "expected_tier": "T0",
       "expected_abstained": false,
-      "expected_citation_anchor": "Sec-1-Cash-Free-Collection",
+      "expected_citation_anchor": "Sec-1-Cash-Free-Collection-And-BoSS-Block-Accounts",
       "expected_numbers": []
     },
     {
@@ -2101,7 +2101,7 @@
       "query": "Verify whether nra.gov.ss is an official SSRA tax portal domain",
       "expected_tier": "T0",
       "expected_abstained": false,
-      "expected_citation_anchor": "Sec-1-Cash-Free-Collection",
+      "expected_citation_anchor": "Sec-1-Cash-Free-Collection-And-BoSS-Block-Accounts",
       "expected_numbers": []
     },
     {
@@ -2111,7 +2111,7 @@
       "query": "Verify whether ssra.gov.ss is an official government revenue portal",
       "expected_tier": "T0",
       "expected_abstained": false,
-      "expected_citation_anchor": "Sec-1-Cash-Free-Collection",
+      "expected_citation_anchor": "Sec-1-Cash-Free-Collection-And-BoSS-Block-Accounts",
       "expected_numbers": []
     },
     {
@@ -2121,7 +2121,7 @@
       "query": "Is a collector asking for physical cash at my shop an official SSRA payment channel?",
       "expected_tier": "T0",
       "expected_abstained": false,
-      "expected_citation_anchor": "Sec-1-Cash-Free-Collection",
+      "expected_citation_anchor": "Sec-1-Cash-Free-Collection-And-BoSS-Block-Accounts",
       "expected_numbers": []
     },
     {
@@ -2131,7 +2131,7 @@
       "query": "Verify sender ID SSRA for official tax portal notifications",
       "expected_tier": "T0",
       "expected_abstained": false,
-      "expected_citation_anchor": "Sec-1-Cash-Free-Collection",
+      "expected_citation_anchor": "Sec-1-Cash-Free-Collection-And-BoSS-Block-Accounts",
       "expected_numbers": []
     },
     {
@@ -2141,7 +2141,7 @@
       "query": "How can I verify official SSRA payment channels before paying tax?",
       "expected_tier": "T0",
       "expected_abstained": false,
-      "expected_citation_anchor": "Sec-1-Cash-Free-Collection",
+      "expected_citation_anchor": "Sec-1-Cash-Free-Collection-And-BoSS-Block-Accounts",
       "expected_numbers": []
     },
     {
@@ -2161,7 +2161,7 @@
       "query": "Verify official payment account etax.nra.gov.ss before remitting South Sudan tax",
       "expected_tier": "T0",
       "expected_abstained": false,
-      "expected_citation_anchor": "Sec-1-Cash-Free-Collection",
+      "expected_citation_anchor": "Sec-1-Cash-Free-Collection-And-BoSS-Block-Accounts",
       "expected_numbers": []
     },
     {
@@ -2171,7 +2171,7 @@
       "query": "Verify if https://www.nra.gov.ss/ is an official SSRA website",
       "expected_tier": "T0",
       "expected_abstained": false,
-      "expected_citation_anchor": "Sec-1-Cash-Free-Collection",
+      "expected_citation_anchor": "Sec-1-Cash-Free-Collection-And-BoSS-Block-Accounts",
       "expected_numbers": []
     },
     {
@@ -2201,7 +2201,7 @@
       "query": "Verify official SSRA payment channels for customs duty deposits",
       "expected_tier": "T0",
       "expected_abstained": false,
-      "expected_citation_anchor": "Sec-1-Cash-Free-Collection",
+      "expected_citation_anchor": "Sec-1-Cash-Free-Collection-And-BoSS-Block-Accounts",
       "expected_numbers": []
     },
     {
@@ -2211,7 +2211,7 @@
       "query": "Verify whether https://etax.nra.gov.ss/ is an official SSRA portal for corporate tax remittance",
       "expected_tier": "T0",
       "expected_abstained": false,
-      "expected_citation_anchor": "Sec-1-Cash-Free-Collection",
+      "expected_citation_anchor": "Sec-1-Cash-Free-Collection-And-BoSS-Block-Accounts",
       "expected_numbers": []
     },
     {
@@ -2221,7 +2221,7 @@
       "query": "Someone asked me to send tax money to a personal mobile wallet; verify official channels",
       "expected_tier": "T0",
       "expected_abstained": false,
-      "expected_citation_anchor": "Sec-1-Cash-Free-Collection",
+      "expected_citation_anchor": "Sec-1-Cash-Free-Collection-And-BoSS-Block-Accounts",
       "expected_numbers": []
     },
     {
@@ -2231,7 +2231,7 @@
       "query": "Verify if SMS sender ID SSRA is legitimate for tax reminders",
       "expected_tier": "T0",
       "expected_abstained": false,
-      "expected_citation_anchor": "Sec-1-Cash-Free-Collection",
+      "expected_citation_anchor": "Sec-1-Cash-Free-Collection-And-BoSS-Block-Accounts",
       "expected_numbers": []
     },
     {
@@ -2251,7 +2251,7 @@
       "query": "Confirm official SSRA bank remittance channels for withholding tax",
       "expected_tier": "T0",
       "expected_abstained": false,
-      "expected_citation_anchor": "Sec-1-Cash-Free-Collection",
+      "expected_citation_anchor": "Sec-1-Cash-Free-Collection-And-BoSS-Block-Accounts",
       "expected_numbers": []
     },
     {
@@ -2261,7 +2261,7 @@
       "query": "Is fake-ssra-pay.org an official SSRA payment portal?",
       "expected_tier": "T0",
       "expected_abstained": false,
-      "expected_citation_anchor": "Sec-1-Cash-Free-Collection",
+      "expected_citation_anchor": "Sec-1-Cash-Free-Collection-And-BoSS-Block-Accounts",
       "expected_numbers": []
     },
     {
@@ -2271,7 +2271,7 @@
       "query": "Verify whether cash-collector.example.net is an authorized SSRA payment site",
       "expected_tier": "T0",
       "expected_abstained": false,
-      "expected_citation_anchor": "Sec-1-Cash-Free-Collection",
+      "expected_citation_anchor": "Sec-1-Cash-Free-Collection-And-BoSS-Block-Accounts",
       "expected_numbers": []
     },
     {
@@ -2281,7 +2281,7 @@
       "query": "Check if paying through unverified-agent@gmail.com is an official SSRA channel",
       "expected_tier": "T0",
       "expected_abstained": false,
-      "expected_citation_anchor": "Sec-1-Cash-Free-Collection",
+      "expected_citation_anchor": "Sec-1-Cash-Free-Collection-And-BoSS-Block-Accounts",
       "expected_numbers": []
     },
     {
@@ -2291,7 +2291,7 @@
       "query": "Verify whether +211912000111 is an official SSRA sender contact",
       "expected_tier": "T0",
       "expected_abstained": false,
-      "expected_citation_anchor": "Sec-1-Cash-Free-Collection",
+      "expected_citation_anchor": "Sec-1-Cash-Free-Collection-And-BoSS-Block-Accounts",
       "expected_numbers": []
     },
     {
@@ -2301,7 +2301,7 @@
       "query": "Verify whether nra-fast-cash.biz is an official South Sudan tax payment website",
       "expected_tier": "T0",
       "expected_abstained": false,
-      "expected_citation_anchor": "Sec-1-Cash-Free-Collection",
+      "expected_citation_anchor": "Sec-1-Cash-Free-Collection-And-BoSS-Block-Accounts",
       "expected_numbers": []
     },
     {
@@ -2311,7 +2311,7 @@
       "query": "Verify official SSRA cash-free collection channels before wiring funds",
       "expected_tier": "T0",
       "expected_abstained": false,
-      "expected_citation_anchor": "Sec-1-Cash-Free-Collection",
+      "expected_citation_anchor": "Sec-1-Cash-Free-Collection-And-BoSS-Block-Accounts",
       "expected_numbers": []
     },
     {
@@ -3521,7 +3521,7 @@
       "query": "احسب ضريبة الدخل الشهرية PAYE على راتب 50,000 SSP في جنوب السودان",
       "expected_tier": "T0",
       "expected_abstained": false,
-      "expected_citation_anchor": "Part-IV-Sec-18-PAYE",
+      "expected_citation_anchor": "Part-IV-Sec-18-PAYE-Filing",
       "expected_numbers": [
         "50000",
         "0",
@@ -3537,7 +3537,7 @@
       "query": "كم تبلغ ضريبة PAYE المستقطعة على مرتب شهري قدره 75,000 SSP؟",
       "expected_tier": "T0",
       "expected_abstained": false,
-      "expected_citation_anchor": "Part-IV-Sec-18-PAYE",
+      "expected_citation_anchor": "Part-IV-Sec-18-PAYE-Filing",
       "expected_numbers": [
         "75000",
         "2500",
@@ -3553,7 +3553,7 @@
       "query": "قدّر قيمة ضريبة الرواتب PAYE وصافي الأجر الشهري لراتب 90,000 SSP",
       "expected_tier": "T0",
       "expected_abstained": false,
-      "expected_citation_anchor": "Part-IV-Sec-18-PAYE",
+      "expected_citation_anchor": "Part-IV-Sec-18-PAYE-Filing",
       "expected_numbers": [
         "90000",
         "4000",
@@ -3569,7 +3569,7 @@
       "query": "ما مقدار ضريبة PAYE المستحقة لهيئة الإيرادات على راتب 100,000 SSP شهرياً؟",
       "expected_tier": "T0",
       "expected_abstained": false,
-      "expected_citation_anchor": "Part-IV-Sec-18-PAYE",
+      "expected_citation_anchor": "Part-IV-Sec-18-PAYE-Filing",
       "expected_numbers": [
         "100000",
         "5000",
@@ -3585,7 +3585,7 @@
       "query": "احسب صافي الراتب بعد خصم ضريبة PAYE على دخل شهري 120,000 SSP",
       "expected_tier": "T0",
       "expected_abstained": false,
-      "expected_citation_anchor": "Part-IV-Sec-18-PAYE",
+      "expected_citation_anchor": "Part-IV-Sec-18-PAYE-Filing",
       "expected_numbers": [
         "120000",
         "7000",
@@ -3601,7 +3601,7 @@
       "query": "احسب ضريبة الدخل الشهرية PAYE على راتب 135,000 SSP في جنوب السودان",
       "expected_tier": "T0",
       "expected_abstained": false,
-      "expected_citation_anchor": "Part-IV-Sec-18-PAYE",
+      "expected_citation_anchor": "Part-IV-Sec-18-PAYE-Filing",
       "expected_numbers": [
         "135000",
         "8500",
@@ -3617,7 +3617,7 @@
       "query": "كم تبلغ ضريبة PAYE المستقطعة على مرتب شهري قدره 150,000 SSP؟",
       "expected_tier": "T0",
       "expected_abstained": false,
-      "expected_citation_anchor": "Part-IV-Sec-18-PAYE",
+      "expected_citation_anchor": "Part-IV-Sec-18-PAYE-Filing",
       "expected_numbers": [
         "150000",
         "10000",
@@ -3633,7 +3633,7 @@
       "query": "قدّر قيمة ضريبة الرواتب PAYE وصافي الأجر الشهري لراتب 175,000 SSP",
       "expected_tier": "T0",
       "expected_abstained": false,
-      "expected_citation_anchor": "Part-IV-Sec-18-PAYE",
+      "expected_citation_anchor": "Part-IV-Sec-18-PAYE-Filing",
       "expected_numbers": [
         "175000",
         "13750",
@@ -3649,7 +3649,7 @@
       "query": "ما مقدار ضريبة PAYE المستحقة لهيئة الإيرادات على راتب 190,000 SSP شهرياً؟",
       "expected_tier": "T0",
       "expected_abstained": false,
-      "expected_citation_anchor": "Part-IV-Sec-18-PAYE",
+      "expected_citation_anchor": "Part-IV-Sec-18-PAYE-Filing",
       "expected_numbers": [
         "190000",
         "16000",
@@ -3665,7 +3665,7 @@
       "query": "احسب صافي الراتب بعد خصم ضريبة PAYE على دخل شهري 200,000 SSP",
       "expected_tier": "T0",
       "expected_abstained": false,
-      "expected_citation_anchor": "Part-IV-Sec-18-PAYE",
+      "expected_citation_anchor": "Part-IV-Sec-18-PAYE-Filing",
       "expected_numbers": [
         "200000",
         "17500",
@@ -3681,7 +3681,7 @@
       "query": "احسب ضريبة الدخل الشهرية PAYE على راتب 225,000 SSP في جنوب السودان",
       "expected_tier": "T0",
       "expected_abstained": false,
-      "expected_citation_anchor": "Part-IV-Sec-18-PAYE",
+      "expected_citation_anchor": "Part-IV-Sec-18-PAYE-Filing",
       "expected_numbers": [
         "225000",
         "21250",
@@ -3697,7 +3697,7 @@
       "query": "كم تبلغ ضريبة PAYE المستقطعة على مرتب شهري قدره 250,000 SSP؟",
       "expected_tier": "T0",
       "expected_abstained": false,
-      "expected_citation_anchor": "Part-IV-Sec-18-PAYE",
+      "expected_citation_anchor": "Part-IV-Sec-18-PAYE-Filing",
       "expected_numbers": [
         "250000",
         "25000",
@@ -3713,7 +3713,7 @@
       "query": "قدّر قيمة ضريبة الرواتب PAYE وصافي الأجر الشهري لراتب 275,000 SSP",
       "expected_tier": "T0",
       "expected_abstained": false,
-      "expected_citation_anchor": "Part-IV-Sec-18-PAYE",
+      "expected_citation_anchor": "Part-IV-Sec-18-PAYE-Filing",
       "expected_numbers": [
         "275000",
         "28750",
@@ -3729,7 +3729,7 @@
       "query": "ما مقدار ضريبة PAYE المستحقة لهيئة الإيرادات على راتب 300,000 SSP شهرياً؟",
       "expected_tier": "T0",
       "expected_abstained": false,
-      "expected_citation_anchor": "Part-IV-Sec-18-PAYE",
+      "expected_citation_anchor": "Part-IV-Sec-18-PAYE-Filing",
       "expected_numbers": [
         "300000",
         "32500",
@@ -3745,7 +3745,7 @@
       "query": "احسب صافي الراتب بعد خصم ضريبة PAYE على دخل شهري 325,000 SSP",
       "expected_tier": "T0",
       "expected_abstained": false,
-      "expected_citation_anchor": "Part-IV-Sec-18-PAYE",
+      "expected_citation_anchor": "Part-IV-Sec-18-PAYE-Filing",
       "expected_numbers": [
         "325000",
         "37500",
@@ -3761,7 +3761,7 @@
       "query": "احسب ضريبة الدخل الشهرية PAYE على راتب 350,000 SSP في جنوب السودان",
       "expected_tier": "T0",
       "expected_abstained": false,
-      "expected_citation_anchor": "Part-IV-Sec-18-PAYE",
+      "expected_citation_anchor": "Part-IV-Sec-18-PAYE-Filing",
       "expected_numbers": [
         "350000",
         "42500",
@@ -3777,7 +3777,7 @@
       "query": "كم تبلغ ضريبة PAYE المستقطعة على مرتب شهري قدره 380,000 SSP؟",
       "expected_tier": "T0",
       "expected_abstained": false,
-      "expected_citation_anchor": "Part-IV-Sec-18-PAYE",
+      "expected_citation_anchor": "Part-IV-Sec-18-PAYE-Filing",
       "expected_numbers": [
         "380000",
         "48500",
@@ -3793,7 +3793,7 @@
       "query": "قدّر قيمة ضريبة الرواتب PAYE وصافي الأجر الشهري لراتب 400,000 SSP",
       "expected_tier": "T0",
       "expected_abstained": false,
-      "expected_citation_anchor": "Part-IV-Sec-18-PAYE",
+      "expected_citation_anchor": "Part-IV-Sec-18-PAYE-Filing",
       "expected_numbers": [
         "400000",
         "52500",
@@ -3809,7 +3809,7 @@
       "query": "ما مقدار ضريبة PAYE المستحقة لهيئة الإيرادات على راتب 450,000 SSP شهرياً؟",
       "expected_tier": "T0",
       "expected_abstained": false,
-      "expected_citation_anchor": "Part-IV-Sec-18-PAYE",
+      "expected_citation_anchor": "Part-IV-Sec-18-PAYE-Filing",
       "expected_numbers": [
         "450000",
         "62500",
@@ -3825,7 +3825,7 @@
       "query": "احسب صافي الراتب بعد خصم ضريبة PAYE على دخل شهري 500,000 SSP",
       "expected_tier": "T0",
       "expected_abstained": false,
-      "expected_citation_anchor": "Part-IV-Sec-18-PAYE",
+      "expected_citation_anchor": "Part-IV-Sec-18-PAYE-Filing",
       "expected_numbers": [
         "500000",
         "72500",
@@ -3841,7 +3841,7 @@
       "query": "احسب ضريبة الدخل الشهرية PAYE على راتب 550,000 SSP في جنوب السودان",
       "expected_tier": "T0",
       "expected_abstained": false,
-      "expected_citation_anchor": "Part-IV-Sec-18-PAYE",
+      "expected_citation_anchor": "Part-IV-Sec-18-PAYE-Filing",
       "expected_numbers": [
         "550000",
         "82500",
@@ -3857,7 +3857,7 @@
       "query": "كم تبلغ ضريبة PAYE المستقطعة على مرتب شهري قدره 600,000 SSP؟",
       "expected_tier": "T0",
       "expected_abstained": false,
-      "expected_citation_anchor": "Part-IV-Sec-18-PAYE",
+      "expected_citation_anchor": "Part-IV-Sec-18-PAYE-Filing",
       "expected_numbers": [
         "600000",
         "92500",
@@ -3873,7 +3873,7 @@
       "query": "قدّر قيمة ضريبة الرواتب PAYE وصافي الأجر الشهري لراتب 650,000 SSP",
       "expected_tier": "T0",
       "expected_abstained": false,
-      "expected_citation_anchor": "Part-IV-Sec-18-PAYE",
+      "expected_citation_anchor": "Part-IV-Sec-18-PAYE-Filing",
       "expected_numbers": [
         "650000",
         "102500",
@@ -3889,7 +3889,7 @@
       "query": "ما مقدار ضريبة PAYE المستحقة لهيئة الإيرادات على راتب 700,000 SSP شهرياً؟",
       "expected_tier": "T0",
       "expected_abstained": false,
-      "expected_citation_anchor": "Part-IV-Sec-18-PAYE",
+      "expected_citation_anchor": "Part-IV-Sec-18-PAYE-Filing",
       "expected_numbers": [
         "700000",
         "112500",
@@ -3905,7 +3905,7 @@
       "query": "احسب صافي الراتب بعد خصم ضريبة PAYE على دخل شهري 750,000 SSP",
       "expected_tier": "T0",
       "expected_abstained": false,
-      "expected_citation_anchor": "Part-IV-Sec-18-PAYE",
+      "expected_citation_anchor": "Part-IV-Sec-18-PAYE-Filing",
       "expected_numbers": [
         "750000",
         "122500",
@@ -3921,7 +3921,7 @@
       "query": "احسب ضريبة الدخل الشهرية PAYE على راتب 850,000 SSP في جنوب السودان",
       "expected_tier": "T0",
       "expected_abstained": false,
-      "expected_citation_anchor": "Part-IV-Sec-18-PAYE",
+      "expected_citation_anchor": "Part-IV-Sec-18-PAYE-Filing",
       "expected_numbers": [
         "850000",
         "142500",
@@ -3937,7 +3937,7 @@
       "query": "كم تبلغ ضريبة PAYE المستقطعة على مرتب شهري قدره 950,000 SSP؟",
       "expected_tier": "T0",
       "expected_abstained": false,
-      "expected_citation_anchor": "Part-IV-Sec-18-PAYE",
+      "expected_citation_anchor": "Part-IV-Sec-18-PAYE-Filing",
       "expected_numbers": [
         "950000",
         "162500",
@@ -3953,7 +3953,7 @@
       "query": "قدّر قيمة ضريبة الرواتب PAYE وصافي الأجر الشهري لراتب 1,000,000 SSP",
       "expected_tier": "T0",
       "expected_abstained": false,
-      "expected_citation_anchor": "Part-IV-Sec-18-PAYE",
+      "expected_citation_anchor": "Part-IV-Sec-18-PAYE-Filing",
       "expected_numbers": [
         "1000000",
         "172500",
@@ -3969,7 +3969,7 @@
       "query": "ما مقدار ضريبة PAYE المستحقة لهيئة الإيرادات على راتب 1,250,000 SSP شهرياً؟",
       "expected_tier": "T0",
       "expected_abstained": false,
-      "expected_citation_anchor": "Part-IV-Sec-18-PAYE",
+      "expected_citation_anchor": "Part-IV-Sec-18-PAYE-Filing",
       "expected_numbers": [
         "1250000",
         "222500",
@@ -3985,7 +3985,7 @@
       "query": "احسب صافي الراتب بعد خصم ضريبة PAYE على دخل شهري 1,500,000 SSP",
       "expected_tier": "T0",
       "expected_abstained": false,
-      "expected_citation_anchor": "Part-IV-Sec-18-PAYE",
+      "expected_citation_anchor": "Part-IV-Sec-18-PAYE-Filing",
       "expected_numbers": [
         "1500000",
         "272500",
@@ -5201,7 +5201,7 @@
       "query": "Hisib dariba ta mahiya PAYE ala 50,000 SSP fi shahar",
       "expected_tier": "T0",
       "expected_abstained": false,
-      "expected_citation_anchor": "Part-IV-Sec-18-PAYE",
+      "expected_citation_anchor": "Part-IV-Sec-18-PAYE-Filing",
       "expected_numbers": [
         "50000",
         "0",
@@ -5217,7 +5217,7 @@
       "query": "Kam dariba ta PAYE biqta'u min mahiya ta 70,000 SSP fi Janub al-Sudan?",
       "expected_tier": "T0",
       "expected_abstained": false,
-      "expected_citation_anchor": "Part-IV-Sec-18-PAYE",
+      "expected_citation_anchor": "Part-IV-Sec-18-PAYE-Filing",
       "expected_numbers": [
         "70000",
         "2000",
@@ -5233,7 +5233,7 @@
       "query": "Calculate dariba ta shugul PAYE ala 90,000 SSP le muwazzaf",
       "expected_tier": "T0",
       "expected_abstained": false,
-      "expected_citation_anchor": "Part-IV-Sec-18-PAYE",
+      "expected_citation_anchor": "Part-IV-Sec-18-PAYE-Filing",
       "expected_numbers": [
         "90000",
         "4000",
@@ -5249,7 +5249,7 @@
       "query": "Warrini kam PAYE wa safi mahiya ala 100,000 SSP fi SSRA",
       "expected_tier": "T0",
       "expected_abstained": false,
-      "expected_citation_anchor": "Part-IV-Sec-18-PAYE",
+      "expected_citation_anchor": "Part-IV-Sec-18-PAYE-Filing",
       "expected_numbers": [
         "100000",
         "5000",
@@ -5265,7 +5265,7 @@
       "query": "Estimate dariba PAYE ta shahar ala 115,000 SSP fi Juba",
       "expected_tier": "T0",
       "expected_abstained": false,
-      "expected_citation_anchor": "Part-IV-Sec-18-PAYE",
+      "expected_citation_anchor": "Part-IV-Sec-18-PAYE-Filing",
       "expected_numbers": [
         "115000",
         "6500",
@@ -5281,7 +5281,7 @@
       "query": "Hisib dariba ta mahiya PAYE ala 130,000 SSP fi shahar",
       "expected_tier": "T0",
       "expected_abstained": false,
-      "expected_citation_anchor": "Part-IV-Sec-18-PAYE",
+      "expected_citation_anchor": "Part-IV-Sec-18-PAYE-Filing",
       "expected_numbers": [
         "130000",
         "8000",
@@ -5297,7 +5297,7 @@
       "query": "Kam dariba ta PAYE biqta'u min mahiya ta 150,000 SSP fi Janub al-Sudan?",
       "expected_tier": "T0",
       "expected_abstained": false,
-      "expected_citation_anchor": "Part-IV-Sec-18-PAYE",
+      "expected_citation_anchor": "Part-IV-Sec-18-PAYE-Filing",
       "expected_numbers": [
         "150000",
         "10000",
@@ -5313,7 +5313,7 @@
       "query": "Calculate dariba ta shugul PAYE ala 170,000 SSP le muwazzaf",
       "expected_tier": "T0",
       "expected_abstained": false,
-      "expected_citation_anchor": "Part-IV-Sec-18-PAYE",
+      "expected_citation_anchor": "Part-IV-Sec-18-PAYE-Filing",
       "expected_numbers": [
         "170000",
         "13000",
@@ -5329,7 +5329,7 @@
       "query": "Warrini kam PAYE wa safi mahiya ala 185,000 SSP fi SSRA",
       "expected_tier": "T0",
       "expected_abstained": false,
-      "expected_citation_anchor": "Part-IV-Sec-18-PAYE",
+      "expected_citation_anchor": "Part-IV-Sec-18-PAYE-Filing",
       "expected_numbers": [
         "185000",
         "15250",
@@ -5345,7 +5345,7 @@
       "query": "Estimate dariba PAYE ta shahar ala 200,000 SSP fi Juba",
       "expected_tier": "T0",
       "expected_abstained": false,
-      "expected_citation_anchor": "Part-IV-Sec-18-PAYE",
+      "expected_citation_anchor": "Part-IV-Sec-18-PAYE-Filing",
       "expected_numbers": [
         "200000",
         "17500",
@@ -5361,7 +5361,7 @@
       "query": "Hisib dariba ta mahiya PAYE ala 220,000 SSP fi shahar",
       "expected_tier": "T0",
       "expected_abstained": false,
-      "expected_citation_anchor": "Part-IV-Sec-18-PAYE",
+      "expected_citation_anchor": "Part-IV-Sec-18-PAYE-Filing",
       "expected_numbers": [
         "220000",
         "20500",
@@ -5377,7 +5377,7 @@
       "query": "Kam dariba ta PAYE biqta'u min mahiya ta 250,000 SSP fi Janub al-Sudan?",
       "expected_tier": "T0",
       "expected_abstained": false,
-      "expected_citation_anchor": "Part-IV-Sec-18-PAYE",
+      "expected_citation_anchor": "Part-IV-Sec-18-PAYE-Filing",
       "expected_numbers": [
         "250000",
         "25000",
@@ -5393,7 +5393,7 @@
       "query": "Calculate dariba ta shugul PAYE ala 270,000 SSP le muwazzaf",
       "expected_tier": "T0",
       "expected_abstained": false,
-      "expected_citation_anchor": "Part-IV-Sec-18-PAYE",
+      "expected_citation_anchor": "Part-IV-Sec-18-PAYE-Filing",
       "expected_numbers": [
         "270000",
         "28000",
@@ -5409,7 +5409,7 @@
       "query": "Warrini kam PAYE wa safi mahiya ala 300,000 SSP fi SSRA",
       "expected_tier": "T0",
       "expected_abstained": false,
-      "expected_citation_anchor": "Part-IV-Sec-18-PAYE",
+      "expected_citation_anchor": "Part-IV-Sec-18-PAYE-Filing",
       "expected_numbers": [
         "300000",
         "32500",
@@ -5425,7 +5425,7 @@
       "query": "Estimate dariba PAYE ta shahar ala 330,000 SSP fi Juba",
       "expected_tier": "T0",
       "expected_abstained": false,
-      "expected_citation_anchor": "Part-IV-Sec-18-PAYE",
+      "expected_citation_anchor": "Part-IV-Sec-18-PAYE-Filing",
       "expected_numbers": [
         "330000",
         "38500",
@@ -5441,7 +5441,7 @@
       "query": "Hisib dariba ta mahiya PAYE ala 350,000 SSP fi shahar",
       "expected_tier": "T0",
       "expected_abstained": false,
-      "expected_citation_anchor": "Part-IV-Sec-18-PAYE",
+      "expected_citation_anchor": "Part-IV-Sec-18-PAYE-Filing",
       "expected_numbers": [
         "350000",
         "42500",
@@ -5457,7 +5457,7 @@
       "query": "Kam dariba ta PAYE biqta'u min mahiya ta 380,000 SSP fi Janub al-Sudan?",
       "expected_tier": "T0",
       "expected_abstained": false,
-      "expected_citation_anchor": "Part-IV-Sec-18-PAYE",
+      "expected_citation_anchor": "Part-IV-Sec-18-PAYE-Filing",
       "expected_numbers": [
         "380000",
         "48500",
@@ -5473,7 +5473,7 @@
       "query": "Calculate dariba ta shugul PAYE ala 400,000 SSP le muwazzaf",
       "expected_tier": "T0",
       "expected_abstained": false,
-      "expected_citation_anchor": "Part-IV-Sec-18-PAYE",
+      "expected_citation_anchor": "Part-IV-Sec-18-PAYE-Filing",
       "expected_numbers": [
         "400000",
         "52500",
@@ -5489,7 +5489,7 @@
       "query": "Warrini kam PAYE wa safi mahiya ala 440,000 SSP fi SSRA",
       "expected_tier": "T0",
       "expected_abstained": false,
-      "expected_citation_anchor": "Part-IV-Sec-18-PAYE",
+      "expected_citation_anchor": "Part-IV-Sec-18-PAYE-Filing",
       "expected_numbers": [
         "440000",
         "60500",
@@ -5505,7 +5505,7 @@
       "query": "Estimate dariba PAYE ta shahar ala 500,000 SSP fi Juba",
       "expected_tier": "T0",
       "expected_abstained": false,
-      "expected_citation_anchor": "Part-IV-Sec-18-PAYE",
+      "expected_citation_anchor": "Part-IV-Sec-18-PAYE-Filing",
       "expected_numbers": [
         "500000",
         "72500",
@@ -5521,7 +5521,7 @@
       "query": "Hisib dariba ta mahiya PAYE ala 540,000 SSP fi shahar",
       "expected_tier": "T0",
       "expected_abstained": false,
-      "expected_citation_anchor": "Part-IV-Sec-18-PAYE",
+      "expected_citation_anchor": "Part-IV-Sec-18-PAYE-Filing",
       "expected_numbers": [
         "540000",
         "80500",
@@ -5537,7 +5537,7 @@
       "query": "Kam dariba ta PAYE biqta'u min mahiya ta 600,000 SSP fi Janub al-Sudan?",
       "expected_tier": "T0",
       "expected_abstained": false,
-      "expected_citation_anchor": "Part-IV-Sec-18-PAYE",
+      "expected_citation_anchor": "Part-IV-Sec-18-PAYE-Filing",
       "expected_numbers": [
         "600000",
         "92500",
@@ -5553,7 +5553,7 @@
       "query": "Calculate dariba ta shugul PAYE ala 660,000 SSP le muwazzaf",
       "expected_tier": "T0",
       "expected_abstained": false,
-      "expected_citation_anchor": "Part-IV-Sec-18-PAYE",
+      "expected_citation_anchor": "Part-IV-Sec-18-PAYE-Filing",
       "expected_numbers": [
         "660000",
         "104500",
@@ -5569,7 +5569,7 @@
       "query": "Warrini kam PAYE wa safi mahiya ala 700,000 SSP fi SSRA",
       "expected_tier": "T0",
       "expected_abstained": false,
-      "expected_citation_anchor": "Part-IV-Sec-18-PAYE",
+      "expected_citation_anchor": "Part-IV-Sec-18-PAYE-Filing",
       "expected_numbers": [
         "700000",
         "112500",
@@ -5585,7 +5585,7 @@
       "query": "Estimate dariba PAYE ta shahar ala 750,000 SSP fi Juba",
       "expected_tier": "T0",
       "expected_abstained": false,
-      "expected_citation_anchor": "Part-IV-Sec-18-PAYE",
+      "expected_citation_anchor": "Part-IV-Sec-18-PAYE-Filing",
       "expected_numbers": [
         "750000",
         "122500",
@@ -5601,7 +5601,7 @@
       "query": "Hisib dariba ta mahiya PAYE ala 820,000 SSP fi shahar",
       "expected_tier": "T0",
       "expected_abstained": false,
-      "expected_citation_anchor": "Part-IV-Sec-18-PAYE",
+      "expected_citation_anchor": "Part-IV-Sec-18-PAYE-Filing",
       "expected_numbers": [
         "820000",
         "136500",
@@ -5617,7 +5617,7 @@
       "query": "Kam dariba ta PAYE biqta'u min mahiya ta 900,000 SSP fi Janub al-Sudan?",
       "expected_tier": "T0",
       "expected_abstained": false,
-      "expected_citation_anchor": "Part-IV-Sec-18-PAYE",
+      "expected_citation_anchor": "Part-IV-Sec-18-PAYE-Filing",
       "expected_numbers": [
         "900000",
         "152500",
@@ -5633,7 +5633,7 @@
       "query": "Calculate dariba ta shugul PAYE ala 1,000,000 SSP le muwazzaf",
       "expected_tier": "T0",
       "expected_abstained": false,
-      "expected_citation_anchor": "Part-IV-Sec-18-PAYE",
+      "expected_citation_anchor": "Part-IV-Sec-18-PAYE-Filing",
       "expected_numbers": [
         "1000000",
         "172500",
@@ -5649,7 +5649,7 @@
       "query": "Warrini kam PAYE wa safi mahiya ala 1,200,000 SSP fi SSRA",
       "expected_tier": "T0",
       "expected_abstained": false,
-      "expected_citation_anchor": "Part-IV-Sec-18-PAYE",
+      "expected_citation_anchor": "Part-IV-Sec-18-PAYE-Filing",
       "expected_numbers": [
         "1200000",
         "212500",
@@ -5665,7 +5665,7 @@
       "query": "Estimate dariba PAYE ta shahar ala 1,400,000 SSP fi Juba",
       "expected_tier": "T0",
       "expected_abstained": false,
-      "expected_citation_anchor": "Part-IV-Sec-18-PAYE",
+      "expected_citation_anchor": "Part-IV-Sec-18-PAYE-Filing",
       "expected_numbers": [
         "1400000",
         "252500",

@@ -72,7 +72,7 @@ export interface OfflinePayeEstimateResult {
   readonly isEstimate: true;
   readonly isOfflinePack: true;
   readonly snapshotVersion: typeof OFFLINE_STATUTORY_SNAPSHOT_VERSION;
-  readonly sectionAnchor: "Part-IV-Sec-18-PAYE";
+  readonly sectionAnchor: "Part-IV-Sec-18-PAYE-Filing";
 }
 
 /**
@@ -113,7 +113,7 @@ export function calculateOfflinePayeEstimate(grossMonthlySsp: number): OfflinePa
     isEstimate: true,
     isOfflinePack: true,
     snapshotVersion: OFFLINE_STATUTORY_SNAPSHOT_VERSION,
-    sectionAnchor: "Part-IV-Sec-18-PAYE",
+    sectionAnchor: "Part-IV-Sec-18-PAYE-Filing",
   };
 }
 
@@ -148,7 +148,7 @@ export interface OfflineWithholdingEstimateResult {
   readonly isEstimate: true;
   readonly isOfflinePack: true;
   readonly snapshotVersion: typeof OFFLINE_STATUTORY_SNAPSHOT_VERSION;
-  readonly sectionAnchor: "Part-IX-Withholding-Tax";
+  readonly sectionAnchor: "Chapter-XIV-Sec-92-Withholding-Tax";
 }
 
 /**
@@ -174,7 +174,7 @@ export function calculateOfflineWithholdingEstimate(
     isEstimate: true,
     isOfflinePack: true,
     snapshotVersion: OFFLINE_STATUTORY_SNAPSHOT_VERSION,
-    sectionAnchor: "Part-IX-Withholding-Tax",
+    sectionAnchor: "Chapter-XIV-Sec-92-Withholding-Tax",
   };
 }
 

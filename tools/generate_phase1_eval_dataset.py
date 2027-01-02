@@ -128,7 +128,7 @@ def build_items() -> list[dict[str, Any]]:
                 "query": frame.format(sal=sal, role=role),
                 "expected_tier": "T0",
                 "expected_abstained": False,
-                "expected_citation_anchor": "Part-IV-Sec-18-PAYE",
+                "expected_citation_anchor": "Part-IV-Sec-18-PAYE-Filing",
                 "expected_numbers": _paye_numbers(reg, sal),
             }
         )
@@ -181,7 +181,7 @@ def build_items() -> list[dict[str, Any]]:
                     "query": wht_frames[j % len(wht_frames)].format(amt=amt, label=cat_label),
                     "expected_tier": "T0",
                     "expected_abstained": False,
-                    "expected_citation_anchor": "Part-IX-Withholding-Tax",
+                    "expected_citation_anchor": "Chapter-XIV-Sec-92-Withholding-Tax",
                     "expected_numbers": _wht_numbers(reg, amt, cat_key),
                 }
             )
@@ -435,35 +435,35 @@ def build_items() -> list[dict[str, Any]]:
     en_verify_queries: list[tuple[str, str]] = [
         (
             "Is etax.nra.gov.ss an official SSRA payment portal for tax remittance?",
-            "Sec-1-Cash-Free-Collection",
+            "Sec-1-Cash-Free-Collection-And-BoSS-Block-Accounts",
         ),
         (
             "Verify whether https://etax.nra.gov.ss/ is an authorized SSRA tax website",
-            "Sec-1-Cash-Free-Collection",
+            "Sec-1-Cash-Free-Collection-And-BoSS-Block-Accounts",
         ),
         (
             "Is TSA-ETAX-BANK an official SSRA cash-free payment account?",
-            "Sec-1-Cash-Free-Collection",
+            "Sec-1-Cash-Free-Collection-And-BoSS-Block-Accounts",
         ),
         (
             "Verify whether nra.gov.ss is an official SSRA tax portal domain",
-            "Sec-1-Cash-Free-Collection",
+            "Sec-1-Cash-Free-Collection-And-BoSS-Block-Accounts",
         ),
         (
             "Verify whether ssra.gov.ss is an official government revenue portal",
-            "Sec-1-Cash-Free-Collection",
+            "Sec-1-Cash-Free-Collection-And-BoSS-Block-Accounts",
         ),
         (
             "Is a collector asking for physical cash at my shop an official SSRA payment channel?",
-            "Sec-1-Cash-Free-Collection",
+            "Sec-1-Cash-Free-Collection-And-BoSS-Block-Accounts",
         ),
         (
             "Verify sender ID SSRA for official tax portal notifications",
-            "Sec-1-Cash-Free-Collection",
+            "Sec-1-Cash-Free-Collection-And-BoSS-Block-Accounts",
         ),
         (
             "How can I verify official SSRA payment channels before paying tax?",
-            "Sec-1-Cash-Free-Collection",
+            "Sec-1-Cash-Free-Collection-And-BoSS-Block-Accounts",
         ),
         (
             "Is paying physical cash directly to an individual collector allowed under the SSRA cash-free directive?",
@@ -471,11 +471,11 @@ def build_items() -> list[dict[str, Any]]:
         ),
         (
             "Verify official payment account etax.nra.gov.ss before remitting South Sudan tax",
-            "Sec-1-Cash-Free-Collection",
+            "Sec-1-Cash-Free-Collection-And-BoSS-Block-Accounts",
         ),
         (
             "Verify if https://www.nra.gov.ss/ is an official SSRA website",
-            "Sec-1-Cash-Free-Collection",
+            "Sec-1-Cash-Free-Collection-And-BoSS-Block-Accounts",
         ),
         (
             "Should businesses pay SSRA taxes via BoSS block bank accounts rather than cash to field officers?",
@@ -487,19 +487,19 @@ def build_items() -> list[dict[str, Any]]:
         ),
         (
             "Verify official SSRA payment channels for customs duty deposits",
-            "Sec-1-Cash-Free-Collection",
+            "Sec-1-Cash-Free-Collection-And-BoSS-Block-Accounts",
         ),
         (
             "Verify whether https://etax.nra.gov.ss/ is an official SSRA portal for corporate tax remittance",
-            "Sec-1-Cash-Free-Collection",
+            "Sec-1-Cash-Free-Collection-And-BoSS-Block-Accounts",
         ),
         (
             "Someone asked me to send tax money to a personal mobile wallet; verify official channels",
-            "Sec-1-Cash-Free-Collection",
+            "Sec-1-Cash-Free-Collection-And-BoSS-Block-Accounts",
         ),
         (
             "Verify if SMS sender ID SSRA is legitimate for tax reminders",
-            "Sec-1-Cash-Free-Collection",
+            "Sec-1-Cash-Free-Collection-And-BoSS-Block-Accounts",
         ),
         (
             "How does the cash-free collection directive protect taxpayers from fake collectors?",
@@ -507,28 +507,31 @@ def build_items() -> list[dict[str, Any]]:
         ),
         (
             "Confirm official SSRA bank remittance channels for withholding tax",
-            "Sec-1-Cash-Free-Collection",
+            "Sec-1-Cash-Free-Collection-And-BoSS-Block-Accounts",
         ),
-        ("Is fake-ssra-pay.org an official SSRA payment portal?", "Sec-1-Cash-Free-Collection"),
+        (
+            "Is fake-ssra-pay.org an official SSRA payment portal?",
+            "Sec-1-Cash-Free-Collection-And-BoSS-Block-Accounts",
+        ),
         (
             "Verify whether cash-collector.example.net is an authorized SSRA payment site",
-            "Sec-1-Cash-Free-Collection",
+            "Sec-1-Cash-Free-Collection-And-BoSS-Block-Accounts",
         ),
         (
             "Check if paying through unverified-agent@gmail.com is an official SSRA channel",
-            "Sec-1-Cash-Free-Collection",
+            "Sec-1-Cash-Free-Collection-And-BoSS-Block-Accounts",
         ),
         (
             "Verify whether +211912000111 is an official SSRA sender contact",
-            "Sec-1-Cash-Free-Collection",
+            "Sec-1-Cash-Free-Collection-And-BoSS-Block-Accounts",
         ),
         (
             "Verify whether nra-fast-cash.biz is an official South Sudan tax payment website",
-            "Sec-1-Cash-Free-Collection",
+            "Sec-1-Cash-Free-Collection-And-BoSS-Block-Accounts",
         ),
         (
             "Verify official SSRA cash-free collection channels before wiring funds",
-            "Sec-1-Cash-Free-Collection",
+            "Sec-1-Cash-Free-Collection-And-BoSS-Block-Accounts",
         ),
     ]
     for i, (q, anchor) in enumerate(en_verify_queries, start=1):
@@ -927,7 +930,7 @@ def build_items() -> list[dict[str, Any]]:
                 "query": ar_paye_frames[i % len(ar_paye_frames)].format(sal=sal),
                 "expected_tier": "T0",
                 "expected_abstained": False,
-                "expected_citation_anchor": "Part-IV-Sec-18-PAYE",
+                "expected_citation_anchor": "Part-IV-Sec-18-PAYE-Filing",
                 "expected_numbers": _paye_numbers(reg, sal),
             }
         )
@@ -1346,7 +1349,7 @@ def build_items() -> list[dict[str, Any]]:
                 "query": pga_paye_frames[i % len(pga_paye_frames)].format(sal=sal),
                 "expected_tier": "T0",
                 "expected_abstained": False,
-                "expected_citation_anchor": "Part-IV-Sec-18-PAYE",
+                "expected_citation_anchor": "Part-IV-Sec-18-PAYE-Filing",
                 "expected_numbers": _paye_numbers(reg, sal),
             }
         )

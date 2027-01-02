@@ -1,7 +1,7 @@
 """The fixed replies that keep a person safe, in every language they exist in.
 
-English is the reference text. A language without a reviewed text gets English, so nobody is left
-without the warning. The Arabic texts wait for a review by a native speaker (OQ-008).
+English is the reference text. A language without a text gets English, so nobody is left without the
+warning. The Arabic and Juba Arabic texts wait for a review by a native speaker (OQ-008).
 
 No queue for officers exists yet (OQ-010). A reply that needs an officer therefore says so, says that
 this assistant cannot pass the request on, and names the official portal. It offers no transfer.
@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from enum import StrEnum
 
-from ssra_core import LocaleCode
+from ssra_core import ChannelName, LocaleCode, fit_text
 
 # What the registry is asked when a person describes a contact: never an address from the message.
 UNVERIFIED_CONTACT = "unverified-sender-contact"
@@ -29,6 +29,7 @@ class SafetyReply(StrEnum):
     OUT_OF_SCOPE_SHORT = "out_of_scope_short"
     SUBJECT_UNCLEAR_SHORT = "subject_unclear_short"
     SENDER_NOT_CONFIRMED = "sender_not_confirmed"
+    SENDER_NOT_CONFIRMED_SHORT = "sender_not_confirmed_short"
     NOT_IN_REGISTRY = "not_in_registry"
     PERSONAL_DATA_CLOSED = "personal_data_closed"
 
@@ -155,15 +156,45 @@ _REPLIES: dict[SafetyReply, dict[LocaleCode, str]] = {
             "الأسئلة العامة ما زالت متاحة. بياناتك: https://etax.nra.gov.ss/."
         ),
     },
-    # English for these two comes from the official-channels registry.
+    # The registry of official channels has the same English text. It is here too, because a refused
+    # message about a fraud gets the warning and reaches no tool.
     SafetyReply.SENDER_NOT_CONFIRMED: {
+        LocaleCode.EN: (
+            "WARNING — SENDER NOT CONFIRMED: SSRA cannot confirm who sent this message or made "
+            "this call. A name, number or address can be forged. Do not pay money or share your "
+            "TIN/OTP. Under the March 2026 directive, SSRA prohibits manual cash collection and "
+            "personal account transfers. Always use https://etax.nra.gov.ss/ and report "
+            "suspected scams."
+        ),
         LocaleCode.AR: (
             "تحذير — المرسل غير مؤكد: لا تستطيع هيئة الإيرادات (SSRA) تأكيد من أرسل هذه الرسالة أو أجرى "
             "هذا الاتصال. يمكن تزوير الاسم أو الرقم أو العنوان. لا تدفع أي مال ولا تشارك رقمك الضريبي "
             "أو رمز التحقق (OTP). يمنع توجيه مارس 2026 التحصيل النقدي والتحويل إلى حسابات شخصية. "
             "استخدم دائماً https://etax.nra.gov.ss/ وأبلغ عن أي احتيال تشك فيه."
         ),
+        LocaleCode.PGA: (
+            "Tahzir: SSRA ma bi-agdar at'akkad munu rasil risala de aw dugu telefon de. "
+            "SSRA ma bi as'al OTP aw kaash. Abadan ma tadfa guruush kaash li ayyi zol aw fi "
+            "hisab shakhsi. Hasab qarar March 2026, adfa bas fi bunuk TSA bita "
+            "https://etax.nra.gov.ss/. Balagh ayyi ihtiyal."
+        ),
     },
+    # At most 160 characters, like the notice about officers. They keep the sentences that matter most.
+    SafetyReply.SENDER_NOT_CONFIRMED_SHORT: {
+        LocaleCode.EN: (
+            "WARNING: Do not pay money or share your TIN/OTP. "
+            "Always use https://etax.nra.gov.ss/ and report suspected scams."
+        ),
+        LocaleCode.AR: (
+            "تحذير: لا تدفع أي مال ولا تشارك رقمك الضريبي أو رمز التحقق (OTP). "
+            "استخدم دائماً https://etax.nra.gov.ss/ وأبلغ عن أي احتيال تشك فيه."
+        ),
+        LocaleCode.PGA: (
+            "Tahzir: Abadan ma tadfa guruush kaash li ayyi zol aw fi hisab shakhsi. "
+            "Adfa bas fi https://etax.nra.gov.ss/. Balagh ayyi ihtiyal."
+        ),
+    },
+    # Its English comes from the registry of official channels.
     SafetyReply.NOT_IN_REGISTRY: {
         LocaleCode.AR: (
             "تحذير — غير موجود في سجل SSRA الرسمي: لا تدفع أي مال ولا تشارك رقمك الضريبي أو رمز "
@@ -195,13 +226,37 @@ def fit_officer_reply(text: str, *, locale: LocaleCode, max_len: int, short: str
     return safety_reply(SafetyReply.OFFICER_NOTICE, locale)[:max_len]
 
 
-def channel_guidance(*, identifier: str, status: str, guidance: str, locale: LocaleCode) -> str:
+def _fit_warning(full: str, locale: LocaleCode, *, channel: ChannelName, max_len: int) -> str:
+    """Return *full* where the whole of it reaches the person, else the short warning.
+
+    A call speaks three sentences of an answer, and an SMS has 160 characters. The last sentences of a
+    full warning name the portal and ask to report the scam, so they must not be the ones that are cut.
+    """
+    if channel != ChannelName.VOICE and len(full) <= max_len:
+        return full
+    short = safety_reply(SafetyReply.SENDER_NOT_CONFIRMED_SHORT, locale)
+    return fit_text(short, fits=lambda text: len(text) <= max_len).text
+
+
+def fraud_warning(locale: LocaleCode, *, channel: ChannelName, max_len: int) -> str:
+    """Return the warning about a sender nobody can confirm, as much of it as *max_len* allows."""
+    full = safety_reply(SafetyReply.SENDER_NOT_CONFIRMED, locale)
+    return _fit_warning(full, locale, channel=channel, max_len=max_len)
+
+
+def channel_guidance(
+    *,
+    identifier: str,
+    status: str,
+    guidance: str,
+    locale: LocaleCode,
+    channel: ChannelName,
+    max_len: int,
+) -> str:
     """Return a registry warning in *locale* where that text exists, else as the registry wrote it."""
     if status != "UNVERIFIED_OR_SCAM":
         return guidance
-    warning = (
-        SafetyReply.SENDER_NOT_CONFIRMED
-        if identifier == UNVERIFIED_CONTACT
-        else SafetyReply.NOT_IN_REGISTRY
-    )
-    return _REPLIES[warning].get(locale) or guidance
+    if identifier == UNVERIFIED_CONTACT:
+        return fraud_warning(locale, channel=channel, max_len=max_len)
+    full = _REPLIES[SafetyReply.NOT_IN_REGISTRY].get(locale) or guidance
+    return _fit_warning(full, locale, channel=channel, max_len=max_len)

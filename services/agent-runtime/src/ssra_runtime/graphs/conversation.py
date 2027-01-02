@@ -61,6 +61,7 @@ from ssra_security import (
 from ssra_runtime.caller_watch import Signal
 from ssra_runtime.graphs.parts import run_parts, was_model_called
 from ssra_runtime.guardrails.injection import check_prompt_injection
+from ssra_runtime.legal_sections import LegalSection, cite_if_published
 from ssra_runtime.memory import SubjectPreferenceMemoryStore
 from ssra_runtime.nodes import (
     ActiveWorkflowCursor,
@@ -74,6 +75,7 @@ from ssra_runtime.nodes import (
 from ssra_runtime.nodes.goals import GUIDES
 from ssra_runtime.nodes.llm_compose import compose_mode
 from ssra_runtime.nodes.planner import MAX_WORKFLOW_STACK_DEPTH
+from ssra_runtime.nodes.receipts import is_receipt
 from ssra_runtime.nodes.understand import CALCULATION_SLOT_KEYS
 from ssra_runtime.plan import PlanRun, StepOutcome
 from ssra_runtime.plan_trace import plan_trace, rebuild_plan
@@ -250,6 +252,8 @@ def compute_turn_faithfulness(resp: RuntimeTurnResponse) -> TurnFaithfulness:
     cited_segs = sum(1 for seg in segs if seg.citation_ids)
     seg_ratio = cited_segs / len(segs) if segs else 0.0
     has_citations = bool(resp.citations or resp.answer.citations)
+    if is_receipt(resp.answer, resp.artifacts):
+        return TurnFaithfulness(None, 1.0, "receipt")
     if not has_citations or seg_ratio == 0.0:
         return TurnFaithfulness(0.0, 0.0, "ungrounded")
     # An answer that serves only some of the requests is still grounded. A faulty tool result is not.
@@ -816,14 +820,8 @@ class SSRAConversationRuntime:
             reason_code = (
                 "CHANNEL_PAUSED_KILL_SWITCH" if is_channel_paused else "DEGRADATION_L5_STATIC_FAQ"
             )
-            faq_cit = Citation(
-                id="cit_l5_static_faq",
-                snapshot_version="2026.10.1",
-                doc_title="SSRA Official e-Tax & Cash-Free Bank Collection Guide",
-                section_anchor="Part-I-Sec-1-TIN-Registration",
-                effective_from="2026-03-01",
-                url="https://etax.nra.gov.ss/",
-            )
+            faq_citations = cite_if_published(LegalSection.TIN_REGISTRATION, "cit_l5_static_faq")
+            faq_ids = [citation.id for citation in faq_citations]
             fallback_text = fit_officer_reply(
                 f"SSRA Assist Safe Mode ({reason_code}): Visit the official portal at "
                 "https://etax.nra.gov.ss/ for TIN registration, return filing, and designated bank "
@@ -839,12 +837,12 @@ class SSRAConversationRuntime:
                 summary=(
                     f"Safe-mode fallback ({reason_code}): an SSRA officer has to handle this request."
                 ),
-                citations=[faq_cit.id],
+                citations=faq_ids,
                 priority="HIGH",
             )
             ans = Answer(
-                segments=[AnswerSegment(text=fallback_text, citation_ids=[faq_cit.id])],
-                citations=[faq_cit],
+                segments=[AnswerSegment(text=fallback_text, citation_ids=faq_ids)],
+                citations=faq_citations,
                 numbers=[],
                 ui_component=GenerativeUIComponent(
                     name=GenerativeUIComponentName.HANDOFF_CARD,
@@ -877,7 +875,7 @@ class SSRAConversationRuntime:
                 intent=None,
                 answer=ans,
                 artifacts=[],
-                citations=[faq_cit],
+                citations=faq_citations,
                 pending_confirmation=None,
                 handoff_ticket=ticket,
                 safety_flags=[reason_code],
@@ -897,7 +895,7 @@ class SSRAConversationRuntime:
                 model_route=route_decision.selected_model,
                 knowledge_snapshot_version="2026.10.1",
                 tool_calls=[],
-                citations=[faq_cit.section_anchor],
+                citations=[citation.section_anchor for citation in faq_citations],
                 numbers=[],
                 output_text=fallback_text,
                 abstained=True,
@@ -1394,6 +1392,7 @@ class SSRAConversationRuntime:
             ],
             output_text=" ".join(s.text for s in resp.answer.segments),
             abstained=resp.answer.abstained,
+            is_receipt=is_receipt(resp.answer, resp.artifacts),
             safety_flags=resp.safety_flags,
             audit_event_hash=resp.audit_event_hash,
             plan_trace=final_state.get("plan_trace"),

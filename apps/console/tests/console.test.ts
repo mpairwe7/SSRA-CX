@@ -450,6 +450,7 @@ describe("@ssra/console ASVS L3 Passkey & Knowledge Release Workflow", () => {
           numbers: [{ value: "1450000", unit: "SSP", source_ref: "art_1.total_outstanding_ssp" }],
           output_text: "Your balance is 1,450,000 SSP.",
           abstained: false,
+          is_receipt: false,
           safety_flags: [],
           audit_event_hash: "a".repeat(64),
         },
@@ -458,6 +459,39 @@ describe("@ssra/console ASVS L3 Passkey & Knowledge Release Workflow", () => {
     expect(replayTimeline.allTurnsReconstructable).toBe(true);
     expect(replayTimeline.flaggedTurnsCount).toBe(0);
     expect(replayTimeline.turns[0]?.redactedInput).toBe("Check my balance for TIN ••••1234");
+
+    // A receipt has no source to cite. Any other answer without one needs the auditor.
+    const withoutSource = {
+      turn_index: 1,
+      thread_id: "thr_forensic_2",
+      channel: "web",
+      locale: "en",
+      auth_level: "T1_TIN_BOUND",
+      subject_ref: "sub_taxpayer_amina_01",
+      redacted_input: "Book an appointment at Juba HQ",
+      intent_name: "book_appointment",
+      risk_tier: "T2",
+      policy_decision: "ALLOW",
+      prompt_version: "2026.10.1",
+      model_route: "ssra-sovereign/sunflower-qwen3.5-9b",
+      knowledge_snapshot_version: "2026.10.1",
+      tool_calls: [{ id: "art_1", server: "appointments", tool: "book_appointment" }],
+      citations: [],
+      numbers: [],
+      output_text: "Appointment apt_1 is saved in this assistant only.",
+      abstained: false,
+      safety_flags: [],
+      audit_event_hash: "a".repeat(64),
+    } as const;
+    for (const isReceipt of [true, false]) {
+      const view = buildForensicReplayTimelineView({
+        threadId: "thr_forensic_2",
+        turns: [{ ...withoutSource, is_receipt: isReceipt }],
+      });
+      expect(view.turns[0]?.isUncitedNonAbstained).toBe(!isReceipt);
+      expect(view.turns[0]?.requiresAuditorAttention).toBe(!isReceipt);
+      expect(view.flaggedTurnsCount).toBe(isReceipt ? 0 : 1);
+    }
 
     const qaBelowGate = evaluateAuditorQaRubricSubmission({
       conversationId: "conv_1",
@@ -761,7 +795,7 @@ describe("@ssra/console ASVS L3 Passkey & Knowledge Release Workflow", () => {
         role: "ssra_admin",
         questionPattern: "How do I pay tax?",
         overrideAnswerText: "Pay via https://etax.nra.gov.ss/ into designated banks.",
-        sectionAnchor: "Sec-1-Cash-Free-Collection",
+        sectionAnchor: "Sec-1-Cash-Free-Collection-And-BoSS-Block-Accounts",
       }).valid,
     ).toBe(true);
 

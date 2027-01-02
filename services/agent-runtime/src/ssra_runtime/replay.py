@@ -37,6 +37,8 @@ class ReconstructedTurnRecord(BaseModel):
     numbers: list[dict[str, str]] = Field(default_factory=list)
     output_text: str
     abstained: bool
+    is_receipt: bool = False
+    """The answer is the receipt of a confirmed action, so it has no source to cite."""
     safety_flags: list[str] = Field(default_factory=list)
     audit_event_hash: str
     plan_trace: dict[str, Any] | None = None
@@ -77,6 +79,7 @@ class ConversationReplayStore:
         safety_flags: list[str],
         audit_event_hash: str,
         plan_trace: dict[str, Any] | None = None,
+        is_receipt: bool = False,
     ) -> ReconstructedTurnRecord:
         with self._lock:
             if thread_id not in self._by_thread and len(self._by_thread) >= MAX_REPLAY_THREADS:
@@ -106,6 +109,7 @@ class ConversationReplayStore:
                 numbers=numbers,
                 output_text=redact_for_logs_and_models(output_text),
                 abstained=abstained,
+                is_receipt=is_receipt,
                 safety_flags=safety_flags,
                 audit_event_hash=audit_event_hash,
                 plan_trace=plan_trace,

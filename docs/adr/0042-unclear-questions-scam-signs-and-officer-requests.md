@@ -1,6 +1,6 @@
 # ADR-042: Unclear Questions, Scam Signs, and Requests for an Officer
 
-- **Status:** Accepted
+- **Status:** Accepted. [ADR-065](./0065-fraud-questions-and-sections-that-open.md) extends sections 3.2 and 3.4: a message that the input guard stops because of a diverted payment gets the warning too, and the warning exists in Juba Arabic.
 - **Date:** 2026-12-31
 - **Deciders:** Project owner (asked on 2026-12-31 to close the gaps left by ADR-041), SSRA Assist engineering
 - **Reversal Cost:** Low. Two numbers in the retriever and two rule modules in the runtime.

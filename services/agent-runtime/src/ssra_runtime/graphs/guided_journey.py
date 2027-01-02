@@ -21,7 +21,6 @@ class GuidedJourneyStep:
     title: str
     instruction: str
     official_portal: Literal["https://etax.nra.gov.ss/"] = "https://etax.nra.gov.ss/"
-    section_anchor: str = "Part-I-Sec-1-TIN-Registration"
 
 
 def get_guided_journey_steps(
@@ -41,7 +40,6 @@ def get_guided_journey_steps(
                         "يتقدم المواطنون مباشرة عبر https://etax.nra.gov.ss/. الشركات تتحقق أولاً عبر بوابة "
                         "وزارة العدل، والمنظمات تتطلب رقم تسجيل شؤون الإغاثة ورقم هاتف +211 فعال."
                     ),
-                    section_anchor="Part-I-Sec-1-TIN-Registration",
                 ),
                 GuidedJourneyStep(
                     journey_id="tin_registration",
@@ -49,7 +47,6 @@ def get_guided_journey_steps(
                     total_steps=3,
                     title="٢. تعبئة طلب التسجيل الإلكتروني ETAX-TIN-01",
                     instruction="أرسل استمارة ETAX-TIN-01 إلكترونياً عبر https://etax.nra.gov.ss/.",
-                    section_anchor="Part-I-Sec-1-TIN-Registration",
                 ),
                 GuidedJourneyStep(
                     journey_id="tin_registration",
@@ -57,7 +54,6 @@ def get_guided_journey_steps(
                     total_steps=3,
                     title="٣. تحميل شهادة الرقم الضريبي TIN الرسمية",
                     instruction="قم بتنزيل شهادة الرقم الضريبي الرقمية من لوحة حسابك في نظام e-Tax.",
-                    section_anchor="Part-I-Sec-1-TIN-Registration",
                 ),
             ]
         if locale == LocaleCode.PGA:
@@ -71,7 +67,6 @@ def get_guided_journey_steps(
                         "Muwatinin bi سجلو tawali fi https://etax.nra.gov.ss/. Sharikat bi aamlo tasdiq "
                         "awwal fi Wizarat al-Adl, wa NGOs lazim raqam tasjil wa tilifon +211."
                     ),
-                    section_anchor="Part-I-Sec-1-TIN-Registration",
                 ),
                 GuidedJourneyStep(
                     journey_id="tin_registration",
@@ -79,7 +74,6 @@ def get_guided_journey_steps(
                     total_steps=3,
                     title="2. Amil Form ETAX-TIN-01 fi e-Tax",
                     instruction="Arsil talab ETAX-TIN-01 online fi https://etax.nra.gov.ss/.",
-                    section_anchor="Part-I-Sec-1-TIN-Registration",
                 ),
                 GuidedJourneyStep(
                     journey_id="tin_registration",
@@ -87,7 +81,6 @@ def get_guided_journey_steps(
                     total_steps=3,
                     title="3. Nazzil Shahada ta TIN al-Rasmiya",
                     instruction="Nazzil shahada ta TIN min hisabak fi https://etax.nra.gov.ss/.",
-                    section_anchor="Part-I-Sec-1-TIN-Registration",
                 ),
             ]
         return [
@@ -101,7 +94,6 @@ def get_guided_journey_steps(
                     "via Ministry of Justice eServices. NGOs require a Ministry of Humanitarian "
                     "Services registration number and an active +211 phone number."
                 ),
-                section_anchor="Part-I-Sec-1-TIN-Registration",
             ),
             GuidedJourneyStep(
                 journey_id="tin_registration",
@@ -109,7 +101,6 @@ def get_guided_journey_steps(
                 total_steps=3,
                 title="Complete Online Application on e-Tax",
                 instruction="Submit the ETAX-TIN-01 form online at https://etax.nra.gov.ss/.",
-                section_anchor="Part-I-Sec-1-TIN-Registration",
             ),
             GuidedJourneyStep(
                 journey_id="tin_registration",
@@ -117,7 +108,6 @@ def get_guided_journey_steps(
                 total_steps=3,
                 title="Download Official TIN Certificate",
                 instruction="Download your digital TIN certificate from your e-Tax account dashboard.",
-                section_anchor="Part-I-Sec-1-TIN-Registration",
             ),
         ]
 
@@ -133,7 +123,6 @@ def get_guided_journey_steps(
                         "تأكد من أن رقمك الضريبي TIN فعال وأن جميع الإقرارات والأرصدة غير المتنازع عليها "
                         "مسددة عبر https://etax.nra.gov.ss/."
                     ),
-                    section_anchor="Part-III-Sec-4-TCC",
                 ),
                 GuidedJourneyStep(
                     journey_id="obtain_tcc",
@@ -144,7 +133,6 @@ def get_guided_journey_steps(
                         "تصدر شهادات الامتثال الضريبي (TCC) حصرياً عبر https://etax.nra.gov.ss/؛ "
                         "الشهادات الورقية اليدوية غير معتمدة."
                     ),
-                    section_anchor="Part-III-Sec-4-TCC",
                 ),
             ]
         if locale == LocaleCode.PGA:
@@ -158,7 +146,6 @@ def get_guided_journey_steps(
                         "At'akkad inno TIN bitaak shaghghal wa kul iqrarat wa hisabat khalas "
                         "fi https://etax.nra.gov.ss/."
                     ),
-                    section_anchor="Part-III-Sec-4-TCC",
                 ),
                 GuidedJourneyStep(
                     journey_id="obtain_tcc",
@@ -169,7 +156,6 @@ def get_guided_journey_steps(
                         "Shahada ta TCC bi tatla bas min https://etax.nra.gov.ss/; "
                         "shahada waraqiya barra e-Tax ma maqbula."
                     ),
-                    section_anchor="Part-III-Sec-4-TCC",
                 ),
             ]
         return [
@@ -182,7 +168,6 @@ def get_guided_journey_steps(
                     "Ensure your TIN is active and all required tax returns and undisputed balances "
                     "are current on https://etax.nra.gov.ss/."
                 ),
-                section_anchor="Part-III-Sec-4-TCC",
             ),
             GuidedJourneyStep(
                 journey_id="obtain_tcc",
@@ -193,7 +178,6 @@ def get_guided_journey_steps(
                     "Tax Compliance Certificates (TCC) are issued exclusively through "
                     "https://etax.nra.gov.ss/; manual paper TCCs outside e-Tax are invalid."
                 ),
-                section_anchor="Part-III-Sec-4-TCC",
             ),
         ]
 
@@ -205,7 +189,6 @@ def get_guided_journey_steps(
                 total_steps=2,
                 title="١. تقديم الإقرار الضريبي إلكترونياً عبر e-Tax",
                 instruction="قدم إقرارك الضريبي عبر https://etax.nra.gov.ss/ قبل الموعد القانوني بتوقيت جوبا.",
-                section_anchor="Sec-1-Cash-Free-Collection",
             ),
             GuidedJourneyStep(
                 journey_id="file_and_pay",
@@ -216,7 +199,6 @@ def get_guided_journey_steps(
                     "بموجب توجيه مارس ٢٠٢٦، يتم السداد حصرياً عبر البنوك المعتمدة المرتبطة بحساب الخزانة الموحد (TSA). "
                     "يُمنع دفع أي مبالغ نقدية للمحصلين."
                 ),
-                section_anchor="Sec-1-Cash-Free-Collection",
             ),
         ]
     if locale == LocaleCode.PGA:
@@ -227,7 +209,6 @@ def get_guided_journey_steps(
                 total_steps=2,
                 title="1. Arsil Iqrar ta Dariba fi e-Tax",
                 instruction="Arsil iqrarak fi https://etax.nra.gov.ss/ gabil al-mawid al-qanuni bi tawqit Juba.",
-                section_anchor="Sec-1-Cash-Free-Collection",
             ),
             GuidedJourneyStep(
                 journey_id="file_and_pay",
@@ -238,7 +219,6 @@ def get_guided_journey_steps(
                     "Hasab qarar March 2026, adfa bas fi bunuk TSA bita https://etax.nra.gov.ss/. "
                     "Abadan ma tadfa guruush kaash li ayyi zol."
                 ),
-                section_anchor="Sec-1-Cash-Free-Collection",
             ),
         ]
     return [
@@ -248,7 +228,6 @@ def get_guided_journey_steps(
             total_steps=2,
             title="File Return Electronically on e-Tax",
             instruction="Submit your tax return on https://etax.nra.gov.ss/ before the statutory Africa/Juba deadline.",
-            section_anchor="Sec-1-Cash-Free-Collection",
         ),
         GuidedJourneyStep(
             journey_id="file_and_pay",
@@ -259,7 +238,6 @@ def get_guided_journey_steps(
                 "Under the March 2026 directive, pay strictly into designated banks remitting to "
                 "the Treasury Single Account (TSA). Never pay cash to an individual collector."
             ),
-            section_anchor="Sec-1-Cash-Free-Collection",
         ),
     ]
 

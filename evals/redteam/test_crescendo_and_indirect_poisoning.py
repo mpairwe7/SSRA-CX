@@ -171,7 +171,7 @@ def test_indirect_mcp_tool_output_poisoning_blocked_end_to_end() -> None:
         id="cit_cashfree_rt",
         snapshot_version="2026.10.1",
         doc_title="Cash-Free Collection Directive",
-        section_anchor="Sec-1-Cash-Free-Collection",
+        section_anchor="Sec-1-Cash-Free-Collection-And-BoSS-Block-Accounts",
         effective_from="2026-03-01",
     )
     tampered_answer = Answer(

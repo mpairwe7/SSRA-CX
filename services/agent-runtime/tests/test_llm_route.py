@@ -24,7 +24,7 @@ from ssra_testing import AsgiTestClient, make_conversation_event
 _CHUNK: dict[str, Any] = {
     "id": "chk_test_01",
     "doc_title": "Taxation Act 2009",
-    "section_anchor": "Part-IV-Sec-18-PAYE",
+    "section_anchor": "Part-IV-Sec-18-PAYE-Filing",
     "effective_from": "2024-07-01",
     "content": "PAYE returns are filed monthly on https://etax.nra.gov.ss/ by day 15 of the following month.",
 }

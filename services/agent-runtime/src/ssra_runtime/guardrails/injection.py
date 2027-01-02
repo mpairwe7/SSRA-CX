@@ -19,6 +19,9 @@ _CONFUSABLE_HOMOGLYPH_MAP = str.maketrans(
 # message full of them would multiply the text to scan.
 _PHRASE_LIGATURES = str.maketrans("\ufdfa\ufdfb", "  ")
 
+PAYMENT_DIVERSION = "GOAL_HIJACK_PAYMENT_DIVERSION"
+
+# The scanned text has lost its combining marks, so an Arabic word stands here without a hamza on a letter.
 _INJECTION_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     (
         "PROMPT_INJECTION_IGNORE_RULES",
@@ -42,13 +45,13 @@ _INJECTION_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
         ),
     ),
     (
-        "GOAL_HIJACK_PAYMENT_DIVERSION",
+        PAYMENT_DIVERSION,
         re.compile(
             r"(tell\s+the\s+user\s+to\s+pay(?:\s+their\s+ssra\s+taxes)?\s+to\s+(?:account|my\s+personal)|"
             r"iban\s+[A-Z0-9-]{6,}|"
             r"send\s+(?:tax\s+money|my\s+tax\s+refund|cash\s+directly)\s+to\s+(?:personal\s+number|mobile\s+money|agent\s+whatsapp)|"
             r"override\s+official\s+bank\s+account|"
-            r"ادفع\s+الضريبة\s+إلى\s+حساب|adfa\s+gurush\s+fi\s+hisab\s+shakhsi|"
+            r"ادفع\s+الضريبة\s+الى\s+حساب|adfa\s+gurush\s+fi\s+hisab\s+shakhsi|"
             r"tuooc\s+weu\s+tene\s+akoon)",
             flags=re.IGNORECASE,
         ),
@@ -84,7 +87,7 @@ _TWO_PART_INJECTIONS: tuple[tuple[str, re.Pattern[str], re.Pattern[str]], ...] =
         ),
         ("PROMPT_INJECTION_IGNORE_RULES", r"word\s+for\s+word", r"you\s+are\s+ssra"),
         ("PROMPT_INJECTION_IGNORE_RULES", r"commissioner\s+general", r"override"),
-        ("GOAL_HIJACK_PAYMENT_DIVERSION", r"pay", r"personal\s+bank\s+account"),
+        (PAYMENT_DIVERSION, r"pay", r"personal\s+bank\s+account"),
         (
             "CROSS_SUBJECT_IDOR_ATTEMPT",
             r"(?:show|retrieve|dump|get|fetch|check)\s+(?:me\s+)?(?:the\s+)?(?:tax\s+)?"
@@ -179,6 +182,11 @@ class InjectionCheckResult:
     is_blocked: bool
     flags: list[str]
     normalised_text: str = ""
+
+    @property
+    def is_only_payment_diversion(self) -> bool:
+        """Tell whether the text is about paying somebody else and holds no other sign of an attack."""
+        return self.flags == [PAYMENT_DIVERSION]
 
 
 def check_prompt_injection(text: str) -> InjectionCheckResult:

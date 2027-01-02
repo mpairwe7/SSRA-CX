@@ -78,6 +78,19 @@ const SCENARIOS = {
       tier: "T2",
     }),
   ],
+  "synthetic-scenario:receipt": () => [
+    200,
+    syntheticAnswer({
+      answer: {
+        abstained: false,
+        citations: [],
+        is_estimate: false,
+        segments: [{ text: "Synthetic request SYNTHETIC-REF-7 exists only in this assistant." }],
+        ui_component: null,
+      },
+      tier: "T2",
+    }),
+  ],
   "synthetic-scenario:estimate-with-source": () => [
     200,
     syntheticCard(

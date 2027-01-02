@@ -9,6 +9,7 @@ from ssra_core import get_current_trace_id
 from ssra_llm import PromptRegistry
 from ssra_security import HashChainedAuditLedger
 
+from ssra_runtime.nodes.receipts import is_receipt
 from ssra_runtime.plan_trace import flag_codes, plan_trace
 from ssra_runtime.state import ConversationGraphState
 
@@ -63,6 +64,8 @@ def egress_node(
             "artifact_ids": [a.id for a in artifacts],
             "citation_ids": [c.id for c in (answer.citations if answer else [])],
             "abstained": answer.abstained if answer else True,
+            # Tells an answer that needs no source from one that lacks it.
+            "is_receipt": is_receipt(answer, artifacts) if answer else False,
             "knowledge_snapshot": str(state.get("knowledge_snapshot_version") or "2026.10.1"),
             "knowledge_snapshot_checksum": state.get("knowledge_snapshot_checksum"),
             "prompt_version": PromptRegistry.load_default().version,
