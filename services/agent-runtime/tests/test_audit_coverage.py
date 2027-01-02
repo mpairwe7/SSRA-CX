@@ -73,6 +73,7 @@ def test_a_subject_mismatch_is_recorded_without_the_foreign_subject() -> None:
         "stage": "thread_access",
         "reason_code": "SUBJECT_MISMATCH",
         "channel": "web",
+        "is_spoken": False,
         "auth_level": "T1_TIN_BOUND",
     }
     assert "sub_foreign" not in event.model_dump_json()
@@ -169,6 +170,7 @@ def test_an_access_check_that_breaks_is_not_recorded_as_a_wrong_caller(
         "status_code": 500,
         "stage": "thread_access",
         "channel": "web",
+        "is_spoken": False,
         "auth_level": "ANONYMOUS" if subject_ref is None else "T1_TIN_BOUND",
         "exception_class": "OSError",
     }

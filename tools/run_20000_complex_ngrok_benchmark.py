@@ -24,7 +24,7 @@ import re
 import statistics
 import time
 from dataclasses import dataclass
-from datetime import date, datetime
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
@@ -33,8 +33,8 @@ from zoneinfo import ZoneInfo
 import httpx
 from ssra_core import LocaleCode
 from ssra_voice import (
+    VoiceAccess,
     VoiceStreamSession,
-    VoiceWerEvidence,
     build_voice_prosody_eq_metadata,
     get_localized_tool_wait_filler,
     resolve_hf_voice_model_cache,
@@ -51,21 +51,12 @@ REPORT_JSON_PATH = ROOT / "evals" / "reports" / "complex-20000-ngrok-benchmark-r
 REPORT_MD_PATH = ROOT / "evals" / "reports" / "complex-20000-ngrok-benchmark-report.md"
 
 
-# Speech scenarios are simulated: they send text and exercise only the voice routing gate, so this
-# word-error-rate evidence is a synthetic fixture, not a measurement (OQ-008).
-_SIMULATED_WER_EVIDENCE: dict[LocaleCode, VoiceWerEvidence] = {
-    locale: VoiceWerEvidence(
-        locale=locale,
-        word_error_rate=0.05,
-        test_set="synthetic benchmark fixture (no audio)",
-        measured_on=date(2026, 10, 24),
-        utterance_count=1,
-    )
-    for locale in (LocaleCode.EN, LocaleCode.AR, LocaleCode.PGA, LocaleCode.DIN)
-}
+# Speech scenarios are simulated: they send text and exercise only the routing of a voice turn, so
+# the language counts as allowed here. No real word-error rate is stated (OQ-008).
+_SIMULATED_ACCESS = VoiceAccess(True, "ssra", "ok")
 SPEECH_SIMULATION_NOTE = (
     "Speech scenarios are simulated. `STT` scenarios send text with a synthetic ASR confidence "
-    "through the voice routing gate, using synthetic word-error-rate evidence; no audio is captured "
+    "through the voice routing gate, with the language counted as allowed; no audio is captured "
     "or transcribed and no ASR model runs. `TTS` scenarios build synthesis envelopes and check "
     "spoken figures; no audio is synthesized. These results say nothing about ASR or TTS accuracy."
 )
@@ -481,7 +472,7 @@ def evaluate_turn_response_and_modalities(
         decision = route_voice_turn(
             session_id=f"vs_{scen.scenario_id}",
             locale=loc_enum,
-            wer_evidence=_SIMULATED_WER_EVIDENCE,
+            access=_SIMULATED_ACCESS,
             recording_consent_granted=True,
             utterance_confidence=scen.asr_confidence,
             consecutive_low_confidence_turns=0,
@@ -825,7 +816,7 @@ async def run_benchmark_20k_async(
         decision = route_voice_turn(
             session_id=f"vs_{scen.scenario_id}",
             locale=loc_enum,
-            wer_evidence=_SIMULATED_WER_EVIDENCE,
+            access=_SIMULATED_ACCESS,
             recording_consent_granted=True,
             utterance_confidence=scen.asr_confidence,
             consecutive_low_confidence_turns=0,

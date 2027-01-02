@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import base64
 from typing import Any
 
+import httpx
 import pytest
 import ssra_runtime.main as runtime_main
 from ssra_runtime.main import create_runtime_app
@@ -11,6 +13,7 @@ from ssra_testing import AsgiTestClient
 from ssra_voice import (
     CF_NEURONS_PER_SPEECH_REQUEST,
     CLOUD_SPEECH_DISCLOSURE,
+    LocalWhisperAsrClient,
     TtsCachedAudio,
     describe_speech_engine,
     speech_engine_availability,
@@ -133,7 +136,7 @@ def test_local_voice_needs_no_disclosure() -> None:
     assert body["tts"]["engine"]["tier"] == "local"
     assert body["speech_disclosures"] == []
 
-    tts = client.post("/v1/voice/tts", json={"text": "Hello taxpayer", "locale": "en"}).json()
+    tts = client.post("/v1/voice/tts", json={"text": "Hello.", "locale": "en"}).json()
     assert tts["engine"] == describe_speech_engine("orpheus_3b", "tts")
 
 
@@ -155,11 +158,11 @@ def test_cloud_voice_is_disclosed_to_the_caller(monkeypatch: pytest.MonkeyPatch)
 
 
 def test_asr_response_names_the_engine() -> None:
-    client = AsgiTestClient(
-        create_runtime_app(local_asr_transcriber=lambda audio, locale: "What is PAYE?")
-    )
-    import base64
+    def server(_: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json={"languages": ["en"], "text": "What is PAYE?"})
 
+    own = LocalWhisperAsrClient("http://127.0.0.1:8003", transport=httpx.MockTransport(server))
+    client = AsgiTestClient(create_runtime_app(local_asr_transcriber=own))
     resp = client.post(
         "/v1/voice/asr",
         json={"audio_base64": base64.b64encode(_WAV).decode("ascii"), "locale": "en"},

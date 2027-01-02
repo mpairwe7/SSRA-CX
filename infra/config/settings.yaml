@@ -29,7 +29,7 @@ groups:
     settings:
       POSTGRES_PASSWORD: {kind: secret, local: "", production: required, file: SSRA_POSTGRES_PASSWORD_FILE, generate: true, what: "Password of the database."}
       KEYCLOAK_ADMIN_PASSWORD: {kind: secret, local: "", production: required, file: SSRA_KEYCLOAK_ADMIN_PASSWORD_FILE, generate: true, what: "First administrator of the sign-in service. Replace that account by personal ones after the first start."}
-      SSRA_CONFIRM_HMAC_SECRET: {kind: secret, production: required, file: SSRA_CONFIRM_HMAC_SECRET_FILE, generate: true, what: "Signs the confirmation of an action."}
+      SSRA_CONFIRM_HMAC_SECRET: {kind: secret, production: required, file: SSRA_CONFIRM_HMAC_SECRET_FILE, generate: true, what: "Signs the confirmation of an action. The key that proves which words may be read aloud is made from it (ADR-0068)."}
       SSRA_FLAG_HMAC_SECRET: {kind: secret, production: required, file: SSRA_FLAG_HMAC_SECRET_FILE, generate: true, what: "Signs changes of feature flags."}
       SSRA_TOKEN_EXCHANGE_SECRET: {kind: secret, production: required, file: SSRA_TOKEN_EXCHANGE_SECRET_FILE, generate: true, what: "Signs the short tokens for tools."}
       SSRA_CHANNEL_WEBHOOK_SECRET: {kind: secret, production: required, file: SSRA_CHANNEL_WEBHOOK_SECRET_FILE, generate: true, what: "Checks that a message really comes from the channel provider."}
@@ -126,7 +126,7 @@ groups:
   - title: Speech in the cloud, only when the local speech fails
     note: "Recordings and texts leave the country. The production stack does not pass these names on, so this stays off there (OQ-004)."
     settings:
-      FLAG_CLOUDFLARE_FALLBACK: {kind: switch, local: "false", space: optional, decision: OQ-004, what: "Switches the cloud speech on."}
+      FLAG_CLOUDFLARE_FALLBACK: {kind: switch, local: "false", space: optional, decision: OQ-004, what: "Switches the cloud speech on. A recording goes there only with the yes of the speaker (ADR-0068)."}
       SSRA_OQ004_CLOUD_SPEECH_APPROVED: {kind: switch, decision: OQ-004, what: "Says that SSRA has approved the cloud speech."}
       CLOUDFLARE_ACCOUNT_ID: {space: optional, what: "Cloudflare account."}
       CLOUDFLARE_API_TOKEN: {kind: secret, space: optional, what: "Token for that account."}

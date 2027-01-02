@@ -54,6 +54,7 @@ def egress_node(
         resource=f"thread://{thread_id}",
         payload={
             "channel": str(state.get("channel")),
+            "is_spoken": state.get("is_spoken", False),
             "locale": str(state.get("locale")),
             "intent": intent.intent.value if intent else "deterministic",
             "tier": tier.value if tier else "T0",

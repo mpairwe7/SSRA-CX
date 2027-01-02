@@ -170,10 +170,10 @@ def test_runtime_voice_endpoints_use_local_orpheus_primary() -> None:
         assert status_body["local_health"]["tts"]["ready"] is True
         assert status_body["local_health"]["tts"]["circuit_state"] == "closed"
 
-        # Non-fixed prompt is synthesized directly and never cached across callers.
+        # The text of a check is synthesized directly and never cached across callers.
         tts_resp = tc.post(
             "/v1/voice/tts",
-            json={"text": "Welcome to SSRA.", "locale": "en", "voice": "ssra_eng_0001"},
+            json={"text": "Hello.", "locale": "en", "voice": "ssra_eng_0001"},
         )
         assert tts_resp.status_code == 200
         tts_body = tts_resp.json()

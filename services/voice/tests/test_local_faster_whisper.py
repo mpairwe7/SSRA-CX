@@ -197,7 +197,9 @@ def test_server_http_contract_with_a_stub_model() -> None:
             assert http.post(f"{base}/v1/transcribe?language=en", content=_WAV).status_code == 503
             server._state["model"] = StubModel()
             server._state["language_map"] = {"eng": "en"}
-            assert http.get(f"{base}/healthz").json()["status"] == "ok"
+            health = http.get(f"{base}/healthz").json()
+            assert health["status"] == "ok"
+            assert health["languages"] == ["en", "eng"]  # what `resolve_language` accepts
             assert http.get(f"{base}/nope").status_code == 404
             assert http.post(f"{base}/nope", content=b"x").status_code == 404
             assert http.post(f"{base}/v1/transcribe?language=din", content=_WAV).status_code == 422
@@ -217,7 +219,14 @@ def test_server_http_contract_with_a_stub_model() -> None:
                 server._busy.release()
             # End to end through the runtime's tier-1 client.
             client = LocalWhisperAsrClient(base)
+            assert client.languages() == {"en", "eng"}
             assert client(_WAV, "en") == "PAYE is due monthly."
+            # Another model that knows other languages is asked again after its refusal.
+            server._state["language_map"] = {"ach": "ach"}
+            with pytest.raises(RuntimeError, match="HTTP 422"):
+                client(_WAV, "en")
+            client.health_status(cache_ttl_seconds=0.0)
+            assert client.languages() == {"ach"}
     finally:
         httpd.shutdown()
 
@@ -489,6 +498,7 @@ def test_local_whisper_circuit_breaker_health_and_deadline(
         _WAV,
         locale=LocaleCode.EN,
         local_transcriber=slow_client,
+        outside_allowed=True,
         env={
             "FLAG_CLOUDFLARE_FALLBACK": "true",
             "CLOUDFLARE_ACCOUNT_ID": "acct-test",
@@ -525,7 +535,7 @@ def test_local_whisper_circuit_breaker_health_and_deadline(
     )
     seen_before = len(seen_timeouts)
     expired_res = transcribe_with_cloudflare_fallback(
-        _WAV, locale=LocaleCode.EN, local_transcriber=expired_cli, env=cf_env
+        _WAV, locale=LocaleCode.EN, local_transcriber=expired_cli, outside_allowed=True, env=cf_env
     )
     assert expired_res["status"] == "degraded"
     assert len(seen_timeouts) == seen_before

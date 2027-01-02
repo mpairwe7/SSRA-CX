@@ -25,7 +25,7 @@ Outside reference mode, `agentgateway` and `agent-runtime` do not start without 
 
 | Setting (add `_FILE` for the file form) | Used for |
 |---|---|
-| `SSRA_CONFIRM_HMAC_SECRET` | Signing confirmation tokens for actions |
+| `SSRA_CONFIRM_HMAC_SECRET` | Signing confirmation tokens for actions, and the proof of the words that may be read aloud |
 | `SSRA_FLAG_HMAC_SECRET` | Signing feature-flag overrides; an unsigned or altered override is ignored |
 | `SSRA_TOKEN_EXCHANGE_SECRET` | Signing the tokens for tools; only `agentgateway` needs it |
 | `SSRA_CHANNEL_WEBHOOK_SECRET` | Checking channel webhooks; `channel-gateway` needs it as well |

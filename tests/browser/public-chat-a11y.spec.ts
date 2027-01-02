@@ -1,5 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { expect, test, type Locator, type Page, type Request, type Route } from "@playwright/test";
+import { FakeVoice } from "./fake-voice";
 
 // Replies come from the synthetic runtime; these tests check interaction semantics only.
 async function ask(page: Page, message: string): Promise<void> {
@@ -468,59 +469,7 @@ test("the theme is applied before the page body renders", async ({ page }) => {
 });
 
 test("continuous voice conversation auto-advances across turns and filters speaker echo", async ({ page }) => {
-  await page.addInitScript(() => {
-    const startCalls: string[] = [];
-    let currentRec: {
-      lang: string;
-      onresult: ((ev: unknown) => void) | null;
-      onend: (() => void) | null;
-      stop: () => void;
-    } | null = null;
-
-    class MockSpeechRecognition {
-      lang = "en-US";
-      continuous = false;
-      interimResults = false;
-      onresult: ((ev: unknown) => void) | null = null;
-      onerror: (() => void) | null = null;
-      onend: (() => void) | null = null;
-      start() {
-        startCalls.push(this.lang);
-        currentRec = this;
-      }
-      stop() {
-        if (currentRec === this) currentRec = null;
-      }
-    }
-
-    Object.defineProperty(window, "SpeechRecognition", {
-      value: MockSpeechRecognition,
-      configurable: true,
-    });
-    Object.defineProperty(window, "__voiceTest", {
-      value: {
-        getStartCalls: () => startCalls.slice(),
-        emitTranscript: (text: string) => {
-          const rec = currentRec;
-          rec?.onresult?.({ results: [[{ transcript: text }]] });
-          rec?.onend?.();
-          if (currentRec === rec) currentRec = null;
-        },
-        emitInterimTranscript: (text: string) => {
-          const rec = currentRec;
-          const item = Object.assign([{ transcript: text }], { isFinal: false });
-          rec?.onresult?.({ results: [item] });
-        },
-      },
-    });
-    window.speechSynthesis.speak = (utterance: SpeechSynthesisUtterance) => {
-      utterance.onstart?.(new Event("start") as SpeechSynthesisEvent);
-      window.setTimeout(() => {
-        utterance.onend?.(new Event("end") as SpeechSynthesisEvent);
-      }, 20);
-    };
-  });
-
+  const voice = await FakeVoice.install(page);
   await page.goto("/en");
   await page.locator("#open-call-btn").click();
   await expect(page.locator("#call-lang-chip-text")).toHaveText("English · auto");
@@ -535,49 +484,21 @@ test("continuous voice conversation auto-advances across turns and filters speak
   await expect(page.locator("#composer-recording-bar")).toBeVisible();
 
   // Turn 1: spoken question is sent automatically, spoken back, and recognition re-arms after cooldown.
-  await page.evaluate(() => {
-    (window as unknown as { __voiceTest: { emitTranscript: (t: string) => void } }).__voiceTest.emitTranscript(
-      "Where can I find general e-Tax filing guidance?",
-    );
-  });
+  await voice.say("Where can I find general e-Tax filing guidance?");
   await expect(page.locator("article.message-row-assistant:not([aria-busy])")).toHaveCount(1);
   await expect(page.locator("#call-thread .call-turn--caller")).toHaveCount(1);
   await expect(page.locator("#call-thread .call-turn--agent")).toHaveCount(1);
-  await expect
-    .poll(
-      () =>
-        page.evaluate(
-          () => (window as unknown as { __voiceTest: { getStartCalls: () => string[] } }).__voiceTest.getStartCalls().length,
-        ),
-      { timeout: 5_000 },
-    )
-    .toBeGreaterThanOrEqual(2);
+  await expect.poll(() => voice.opened()).toBeGreaterThanOrEqual(2);
 
   // Speaker echo matching the assistant's reply is ignored and does not create a second turn.
-  await page.evaluate(() => {
-    (window as unknown as { __voiceTest: { emitTranscript: (t: string) => void } }).__voiceTest.emitTranscript(
-      "Synthetic browser verification response",
-    );
-  });
-  await expect(page.locator("#call-voice-status")).toContainText("Ignored speaker echo");
+  await voice.say("Synthetic browser verification response");
+  await expect(page.locator("#call-voice-status")).toContainText("sounded like the answer");
   await expect(page.locator("article.message-row-assistant:not([aria-busy])")).toHaveCount(1);
 
-  await expect
-    .poll(
-      () =>
-        page.evaluate(
-          () => (window as unknown as { __voiceTest: { getStartCalls: () => string[] } }).__voiceTest.getStartCalls().length,
-        ),
-      { timeout: 5_000 },
-    )
-    .toBeGreaterThanOrEqual(3);
+  await expect.poll(() => voice.opened()).toBeGreaterThanOrEqual(3);
 
   // Turn 2: a genuine follow-up question succeeds without re-clicking the microphone button.
-  await page.evaluate(() => {
-    (window as unknown as { __voiceTest: { emitTranscript: (t: string) => void } }).__voiceTest.emitTranscript(
-      "What is the PAYE filing deadline each month?",
-    );
-  });
+  await voice.say("What is the PAYE filing deadline each month?");
   await expect(page.locator("article.message-row-assistant:not([aria-busy])")).toHaveCount(2);
 
   // In-Call Receptionist Controls Strip (CallScreen.tsx lines 393-498): Repeat last, Slower pace, and Type a question.
@@ -587,20 +508,8 @@ test("continuous voice conversation auto-advances across turns and filters speak
   await expect(paceBtn).toHaveAttribute("aria-pressed", "true");
   await expect(paceBtn).toHaveText("Normal pace");
   // Wait for recognition to re-arm after Turn 2's 450ms post-TTS cooldown, then test spoken pace control
-  await expect
-    .poll(
-      () =>
-        page.evaluate(
-          () => (window as unknown as { __voiceTest: { getStartCalls: () => string[] } }).__voiceTest.getStartCalls().length,
-        ),
-      { timeout: 5_000 },
-    )
-    .toBeGreaterThanOrEqual(4);
-  await page.evaluate(() => {
-    (window as unknown as { __voiceTest: { emitTranscript: (t: string) => void } }).__voiceTest.emitTranscript(
-      "Speak at normal speed",
-    );
-  });
+  await expect.poll(() => voice.opened()).toBeGreaterThanOrEqual(4);
+  await voice.say("Speak at normal speed");
   await expect(paceBtn).toHaveAttribute("aria-pressed", "false");
   await expect(paceBtn).toHaveText("Slower pace");
 
@@ -668,7 +577,7 @@ test("continuous voice conversation auto-advances across turns and filters speak
   await expect(langselBtn).toBeFocused();
   await expect(page.locator("#lang-auto-badge")).toBeVisible();
 
-  // Main chat composer voice mode button couples with auto-narrate, replaces #ssra-chat-form with VoiceModeDock (page.tsx {voiceDock ?? <ChatInput />}), never opens Call Receptionist, and Escape exits.
+  // Main chat composer voice mode button replaces #ssra-chat-form with VoiceModeDock (page.tsx {voiceDock ?? <ChatInput />}), never opens Call Receptionist, and Escape exits.
   const voiceModeBtn = page.locator("#composer-voicemode-btn");
   await voiceModeBtn.click();
   await expect(page.locator("#voice-mode-dock")).toBeVisible();
@@ -695,31 +604,22 @@ test("continuous voice conversation auto-advances across turns and filters speak
   await composerBox.fill("");
   await expect(voiceModeBtn).toBeVisible();
   await expect(page.locator("#ssra-chat-submit")).toBeHidden();
-  await voiceModeBtn.click(); // enters voice mode (autoNarrate=true)
-  await page.locator("#voice-dock-end").click(); // exits voice mode & sets autoNarrate=false
+  await voiceModeBtn.click(); // enters voice mode
+  await page.locator("#voice-dock-end").click(); // exits voice mode
   await composerBox.fill("Calculate PAYE on");
   await dictateBtn.click();
   await expect(dictateBtn).toHaveClass(/btn-recording/);
   await expect(page.locator("#composer-rec-confirm")).toHaveAttribute("aria-label", "Stop and insert voice text");
-  await page.evaluate(() => {
-    (window as unknown as { __voiceTest: { emitTranscript: (t: string) => void } }).__voiceTest.emitTranscript(
-      "250,000 SSP",
-    );
-  });
+  await voice.say("250,000 SSP");
   await expect(composerBox).toHaveValue("Calculate PAYE on 250,000 SSP");
   await expect(page.locator("#composer-hint")).toContainText("Voice text added. Check it before you send.");
   await expect(page.locator("#ssra-chat-submit")).toBeVisible();
   await composerBox.fill("");
 
-  // Interim speech preview & manual Confirm checkmark (#composer-rec-confirm) insertion
+  // The checkmark ends the recording, and the recognised text goes into the box.
+  voice.willHear("What is the WHT rate on technical fees?");
   await dictateBtn.click();
   await expect(page.locator("#composer-recording-bar")).toBeVisible();
-  await page.evaluate(() => {
-    (window as unknown as { __voiceTest: { emitInterimTranscript: (t: string) => void } }).__voiceTest.emitInterimTranscript(
-      "What is the WHT rate on technical fees?",
-    );
-  });
-  await expect(page.locator("#composer-rec-text")).toContainText("What is the WHT rate on technical fees?");
   await page.locator("#composer-rec-confirm").click();
   await expect(composerBox).toHaveValue("What is the WHT rate on technical fees?");
   await expect(page.locator("#composer-recording-bar")).toBeHidden();
@@ -759,113 +659,30 @@ test("continuous voice conversation auto-advances across turns and filters speak
   await expect(chip).toHaveCount(0);
 });
 
-test("sovereign MediaRecorder dictation posts audio to /api/voice/asr without browser SpeechRecognition", async ({
+test("dictation posts the recording to /api/voice/asr and never uses the recogniser of the browser", async ({
   page,
 }) => {
-  let asrPayload: Record<string, unknown> | null = null;
-  await page.route("**/api/voice/status", (route) =>
-    route.fulfill({
-      status: 200,
-      contentType: "application/json",
-      body: JSON.stringify({
-        speech_engines: {
-          stt: { available: true, local: true },
-          tts: { available: true, local: true },
-        },
-      }),
-    }),
-  );
-  await page.route("**/api/voice/asr", async (route) => {
-    asrPayload = route.request().postDataJSON() as Record<string, unknown>;
-    await route.fulfill({
-      status: 200,
-      contentType: "application/json",
-      body: JSON.stringify({
-        status: "ok",
-        text: "When is monthly PAYE due?",
-        silence_detected: false,
-        backend: "local_faster_whisper_cpu_int8",
-        engine: { tier: "local", fallback_used: false },
-      }),
-    });
-  });
-
-  await page.addInitScript(() => {
-    let browserSrUsed = false;
-    class TrapSpeechRecognition {
-      start() {
-        browserSrUsed = true;
-      }
-      stop() {}
-    }
-    class MockMediaRecorder {
-      state = "inactive";
-      mimeType = "audio/webm";
-      ondataavailable: ((ev: { data: Blob }) => void) | null = null;
-      onstop: (() => void) | null = null;
-      onerror: (() => void) | null = null;
-      static isTypeSupported() {
-        return true;
-      }
-      start() {
-        this.state = "recording";
-      }
-      stop() {
-        this.state = "inactive";
-        this.ondataavailable?.({ data: new Blob([new Uint8Array([82, 73, 70, 70, 1, 2, 3, 4])], { type: "audio/webm" }) });
-        this.onstop?.();
-      }
-    }
-    Object.defineProperty(window, "SpeechRecognition", {
-      value: TrapSpeechRecognition,
-      configurable: true,
-    });
-    Object.defineProperty(window, "MediaRecorder", {
-      value: MockMediaRecorder,
-      configurable: true,
-    });
-    Object.defineProperty(navigator, "mediaDevices", {
-      value: {
-        getUserMedia: async () => ({
-          getTracks: () => [{ stop: () => {} }],
-        }),
-      },
-      configurable: true,
-    });
-    Object.defineProperty(window, "__sovereignVoiceCheck", {
-      value: { wasBrowserSrUsed: () => browserSrUsed },
-    });
-  });
-
+  const voice = await FakeVoice.install(page);
+  voice.willHear("When is monthly PAYE due?", { status: 429, headers: { "Retry-After": "7" }, json: {} });
   await page.goto("/en");
   const dictateBtn = page.locator("#voice-dictate-btn");
   await dictateBtn.click();
   await expect(page.locator("#composer-recording-bar")).toBeVisible();
   await page.locator("#composer-rec-confirm").click();
-
   const composerBox = page.getByRole("textbox", { name: "Ask SSRA Assist" });
   await expect(composerBox).toHaveValue("When is monthly PAYE due?");
-  expect(asrPayload).not.toBeNull();
-  expect(asrPayload?.locale).toBe("en");
-  expect(typeof asrPayload?.audio_base64).toBe("string");
+  expect(voice.sent).toHaveLength(1);
+  expect(voice.sent[0]).toMatchObject({ audio_base64: expect.any(String), locale: "en" });
 
-  // Over the limit, the page asks the person to wait and keeps the recording off the browser's service.
-  await page.route("**/api/voice/asr", (route) =>
-    route.fulfill({ status: 429, headers: { "Retry-After": "7" }, json: { error: "BFF_RATE_LIMITED" } }),
-  );
+  // Over the limit, the page asks the person to wait.
   await dictateBtn.click();
   await expect(page.locator("#composer-recording-bar")).toBeVisible();
   await page.locator("#composer-rec-confirm").click();
   await expect(page.locator("#composer-hint")).toHaveText(
     "Too many questions were sent in a short time, so this one wasn’t answered. Wait 7 seconds, then try again.",
   );
-  expect(
-    await page.evaluate(
-      () => (window as unknown as { __sovereignVoiceCheck: { wasBrowserSrUsed: () => boolean } }).__sovereignVoiceCheck.wasBrowserSrUsed(),
-    ),
-  ).toBe(false);
+  expect(await voice.hasUsedBrowserRecogniser()).toBe(false);
 });
-
 
 // Document reading. Both API routes are answered here, so the values are synthetic.
 const PDF_FILE = {

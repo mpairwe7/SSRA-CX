@@ -26,6 +26,7 @@ from ssra_runtime.schemas import PendingConfirmation, ToolArtifact, TurnBudget
 class ConversationGraphState(TypedDict, total=False):
     thread_id: str
     channel: ChannelName
+    is_spoken: bool  # The person said the question, in whatever channel.
     locale: LocaleCode
     language_state: str
     language_candidate: LocaleCode | None

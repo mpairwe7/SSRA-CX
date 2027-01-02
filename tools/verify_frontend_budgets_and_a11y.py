@@ -6,11 +6,17 @@ from __future__ import annotations
 import gzip
 import importlib.util
 import json
+import re
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 MAX_FIRST_LOAD_JS_GZIP_KB = 150.0
 TARGET_FIRST_LOAD_JS_GZIP_KB = 120.0
+
+
+def names_browser_recogniser(source: str) -> bool:
+    """Return whether the code names the speech recogniser of the browser, with or without its prefix."""
+    return re.search(r"webkitSpeechRecognition|\bSpeechRecognition\b", source) is not None
 
 
 def main() -> None:
@@ -215,7 +221,9 @@ def main() -> None:
         and "border-end-end-radius: 5px" in web_srv_src
         and 'errCode === "ECONNREFUSED"' in web_srv_src
         and "window.speechSynthesis.paused" in web_srv_src
-        and "vs.speech_engines" in web_srv_src
+        # The page asks the server what voice may do, and never uses the recogniser of the browser.
+        and "vs?.voice" in web_srv_src
+        and not names_browser_recogniser(web_srv_src)
         and "Preview demo session (not server-verified)" in ops_ui_src
         and "Preview blocked: live taxpayer reply dispatch requires" in ops_ui_src
         and "ILLUSTRATIVE_FALLBACK" in ops_ui_src

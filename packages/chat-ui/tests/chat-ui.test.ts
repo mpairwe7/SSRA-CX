@@ -691,6 +691,34 @@ describe("@ssra/chat-ui Generative UI Registry", () => {
         elapsedSinceTtsEndMs: 100,
       }),
     ).toBe(false);
+    // A reply of up to three words is the person's, also when the answer has the same words.
+    for (const [transcript, isEcho] of [
+      ["portal", false],
+      ["the e-Tax portal", false],
+      ["via the e-Tax portal", true],
+    ] as const) {
+      expect(
+        isLikelyAssistantEcho({
+          transcript,
+          lastAssistantText: "Please file the return via the e-Tax portal by the 15th.",
+          elapsedSinceTtsEndMs: 100,
+        }),
+      ).toBe(isEcho);
+    }
+    // Three seconds after the answer the same words are a question of the person.
+    for (const [elapsedSinceTtsEndMs, isEcho] of [
+      [3000, true],
+      [3001, false],
+      [undefined, false],
+    ] as const) {
+      expect(
+        isLikelyAssistantEcho({
+          transcript: "file the return via the e-Tax portal",
+          lastAssistantText: "Please file the return via the e-Tax portal by the 15th.",
+          elapsedSinceTtsEndMs,
+        }),
+      ).toBe(isEcho);
+    }
     expect(
       evaluateVoiceTurnContinuation({
         transcript: "file the return via the e-Tax portal",

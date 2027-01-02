@@ -78,7 +78,7 @@ from ssra_security import (
 )
 from ssra_testing import AsgiTestClient, make_conversation_event
 from ssra_voice import (
-    VoiceWerEvidence,
+    VoiceAccess,
     resolve_hf_voice_model_cache,
     route_voice_turn,
     synthesize_tts_speech_envelope,
@@ -202,15 +202,7 @@ def test_api_domain_and_endpoints_edge_cases() -> None:
         route_voice_turn(
             session_id="v1",
             locale=LocaleCode.EN,
-            wer_evidence={
-                LocaleCode.EN: VoiceWerEvidence(
-                    locale=LocaleCode.EN,
-                    word_error_rate=0.05,
-                    test_set="synthetic-eval-fixture",
-                    measured_on=date(2026, 10, 24),
-                    utterance_count=200,
-                )
-            },
+            access=VoiceAccess(True, "ssra", "ok"),
             recording_consent_granted=True,
             dtmf_digit="1",
         ).action
@@ -220,6 +212,7 @@ def test_api_domain_and_endpoints_edge_cases() -> None:
         route_voice_turn(
             session_id="v1_unmeasured",
             locale=LocaleCode.EN,
+            access=VoiceAccess(False, "ssra", "language_not_approved", "no evidence"),
             recording_consent_granted=True,
             dtmf_digit="1",
         ).action
@@ -2535,6 +2528,7 @@ def test_cloudflare_voice_fallback_and_receptionist_endpoints(
     asr_local_ok = transcribe_with_cloudflare_fallback(
         valid_wav,
         local_transcriber=lambda b, loc: "What is NRA PAYE deadline?",
+        outside_allowed=True,
         env=cf_env,
     )
     assert asr_local_ok["backend"] == "local_hf_asr"
@@ -2562,6 +2556,7 @@ def test_cloudflare_voice_fallback_and_receptionist_endpoints(
     asr_cf_ok = transcribe_with_cloudflare_fallback(
         valid_wav,
         local_transcriber=_failing_local_asr,
+        outside_allowed=True,
         env=cf_env,
     )
     assert asr_cf_ok["status"] == "ok"
@@ -2574,6 +2569,7 @@ def test_cloudflare_voice_fallback_and_receptionist_endpoints(
     monkeypatch.setattr(httpx, "post", _mock_asr_err)
     asr_cf_fail = transcribe_with_cloudflare_fallback(
         valid_wav,
+        outside_allowed=True,
         env={**cf_env, "STT_FALLBACK_MODEL": ""},
     )
     assert asr_cf_fail["status"] == "degraded"
@@ -2609,17 +2605,23 @@ def test_cloudflare_voice_fallback_and_receptionist_endpoints(
     assert gem_tts_ok.backend == "gemini_tts"
     assert gem_tts_ok.voice == "Kore"
     assert gem_tts_ok.audio.startswith(b"RIFF")
-    gem_asr_ok = transcribe_with_cloudflare_fallback(valid_wav, env=gem_env)
+    gem_asr_ok = transcribe_with_cloudflare_fallback(valid_wav, outside_allowed=True, env=gem_env)
     assert gem_asr_ok["status"] == "ok"
     assert gem_asr_ok["backend"] == "gemini"
     assert gem_asr_ok["model"] == "gemini-2.5-flash"
     assert "PAYE" in gem_asr_ok["text"]
     reset_cloudflare_neuron_usage_for_tests()
-    gem_asr_ogg = transcribe_with_cloudflare_fallback(b"OggS" + (b"\x00" * 160), env=gem_env)
+    gem_asr_ogg = transcribe_with_cloudflare_fallback(
+        b"OggS" + (b"\x00" * 160), outside_allowed=True, env=gem_env
+    )
     assert gem_asr_ogg["backend"] == "gemini"
-    gem_asr_flac = transcribe_with_cloudflare_fallback(b"fLaC" + (b"\x00" * 160), env=gem_env)
+    gem_asr_flac = transcribe_with_cloudflare_fallback(
+        b"fLaC" + (b"\x00" * 160), outside_allowed=True, env=gem_env
+    )
     assert gem_asr_flac["backend"] == "gemini"
-    gem_asr_mp3 = transcribe_with_cloudflare_fallback(b"ID3" + (b"\x00" * 160), env=gem_env)
+    gem_asr_mp3 = transcribe_with_cloudflare_fallback(
+        b"ID3" + (b"\x00" * 160), outside_allowed=True, env=gem_env
+    )
     assert gem_asr_mp3["backend"] == "gemini"
 
     # 4. Runtime endpoints: local-first injection + Cloudflare fallback + session_token security
@@ -2651,7 +2653,7 @@ def test_cloudflare_voice_fallback_and_receptionist_endpoints(
     client_local = TestClient(app_local)
     local_tts_res = client_local.post(
         "/v1/voice/tts",
-        json={"text": "Welcome to SSRA Assist.", "locale": "en"},
+        json={"text": "Hello.", "locale": "en"},
     )
     assert local_tts_res.status_code == 200
     assert local_tts_res.json()["backend"] == "local_orpheus"
@@ -2667,7 +2669,7 @@ def test_cloudflare_voice_fallback_and_receptionist_endpoints(
 
     tts_res = client.post(
         "/v1/voice/tts",
-        json={"text": "Welcome to SSRA Assist.", "locale": "en"},
+        json={"text": "Hello.", "locale": "en"},
     )
     assert tts_res.status_code == 200
     assert tts_res.json()["status"] == "ok"
@@ -2682,7 +2684,11 @@ def test_cloudflare_voice_fallback_and_receptionist_endpoints(
 
     good_asr = client.post(
         "/v1/voice/asr",
-        json={"audio_base64": base64.b64encode(valid_wav).decode("ascii"), "locale": "en"},
+        json={
+            "audio_base64": base64.b64encode(valid_wav).decode("ascii"),
+            "locale": "en",
+            "outside_agreed": True,
+        },
     )
     assert good_asr.status_code == 200
     assert good_asr.json()["status"] == "ok"

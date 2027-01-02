@@ -1,9 +1,10 @@
 """CPU speech-to-text server for the Hugging Face Space: Sunbird faster-whisper, int8 (ADR-0033).
 
 Runs in its own virtualenv (`/opt/asr-venv`, hash-locked `requirements.txt`) and binds to loopback
-only. The agent runtime calls it as the primary (tier-1) ASR; on an error it falls back to the
-existing chain (Cloudflare Workers AI Whisper, then Gemini when configured). It does not do so
-after a 413: a recording that is refused as too long or too large goes no further.
+only. The agent runtime calls it as the primary (tier-1) ASR. On an error it uses the outside chain
+(Cloudflare Workers AI Whisper, then Gemini when configured), but only if the speaker has agreed to
+that for this recording (ADR-0068), and never after a 413: a recording that is refused as too long
+or too large goes no further.
 
 Configuration (environment):
     SSRA_ASR_MODEL         Hub repo id (default Sunbird/faster-whisper-51-african-languages)
@@ -23,11 +24,13 @@ Configuration (environment):
                            slot for longer than this
 
 Endpoints:
-    GET  /healthz                 200 once the model is loaded, 503 while loading or unavailable
+    GET  /healthz                 200 once the model is loaded, 503 while loading or unavailable.
+                                   `languages` lists every code that /v1/transcribe accepts, so the
+                                   runtime sends no recording in another language
     POST /v1/transcribe?language=&timeout_seconds=
                                    raw audio bytes (wav/ogg/mp3/flac/webm); JSON reply with the
                                    text and each segment's Whisper signals. One request runs at a
-                                   time; a second gets 503 busy so the caller falls back at once.
+                                   time; a second gets 503 busy so the caller can try again.
                                    `timeout_seconds` is the time the caller still has; it can only
                                    shorten the server's limit. When a check finds that the limit has
                                    passed, the reply is 504 time_limit_exceeded.
@@ -35,7 +38,7 @@ Endpoints:
 The fine-tune reuses Whisper language-token slots, so the caller's language (ISO 639-1/639-3 or
 an SSRA locale) is translated through the model's own `language_map.json`. Automatic language
 detection is not used (the model card advises against it): an unmapped language is refused with
-422 so the caller falls back.
+422.
 """
 
 from __future__ import annotations
@@ -242,6 +245,12 @@ def resolve_language(requested: str, language_map: dict[str, str]) -> str | None
         if key and key in language_map:
             return language_map[key]
     return None
+
+
+def known_languages(language_map: dict[str, str]) -> list[str]:
+    """Every code that `resolve_language` accepts, so that a caller can ask before it sends sound."""
+    short = (code for code in _ISO3 if resolve_language(code, language_map) is not None)
+    return sorted({*language_map, *short})
 
 
 def _load_model() -> None:
@@ -470,6 +479,7 @@ class Handler(BaseHTTPRequestHandler):
                     "status": "ok",
                     "model": MODEL_ID,
                     "revision": REVISION,
+                    "languages": known_languages(_state["language_map"]),
                     "beam_size": BEAM_SIZE,
                     "max_new_tokens": MAX_NEW_TOKENS,
                     "cpu_threads": CPU_THREADS,

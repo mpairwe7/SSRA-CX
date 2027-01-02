@@ -6,16 +6,19 @@ from __future__ import annotations
 import argparse
 import base64
 import http.client
+import io
 import json
 import math
 import os
 import re
+import secrets
 import ssl
 import struct
 import sys
 import time
 import urllib.parse
 import uuid
+import wave
 from typing import Any
 
 DEFAULT_HF_SPACE_URL = "https://landwind22-ssra-assist.hf.space"
@@ -25,7 +28,13 @@ PRIMARY_TTS_MODEL = "mradermacher/orpheus-3b-tts-multilingual-GGUF"
 PRIMARY_TTS_BACKEND = "local_orpheus_gguf_q4_k_m"
 TIER2_TTS_MODEL = "Xenova/speecht5_tts"
 TIER2_TTS_BACKEND = "local_speecht5_onnx"
+# The speech route reads aloud only answers of the assistant and its own fixed texts (ADR-0068).
+# These two are fixed texts, short enough for every recogniser. The second one holds figures.
 FIXED_CACHE_PROMPT = "One moment while I check the official SSRA records."
+FIXED_FIGURES_PROMPT = (
+    "SSRA would like to record this call. Press 1 to allow recording, "
+    "or press 2 to continue without recording."
+)
 MIN_AUDIBLE_WAV_RMS = 0.015
 
 
@@ -182,6 +191,66 @@ def _assert_engine_disclosed(payload: dict[str, Any], where: str) -> dict[str, A
     return engine
 
 
+def _recording_of_this_run(audio_base64: str) -> str:
+    """Return the same sound with a silence of random length, 0.1 to 1.1 seconds, at its end.
+
+    The fixed texts come from the cache with the same bytes in every run, and the guard against
+    replayed recordings refuses the same bytes for 300 seconds. Only local voices are cached, and
+    they answer with PCM-16 WAV, so any other sound stays as it is.
+    """
+    raw = base64.b64decode(audio_base64)
+    if _wav_pcm16_rms(raw) is None:
+        return audio_base64
+    with wave.open(io.BytesIO(raw), "rb") as sound:
+        params, frames = sound.getparams(), sound.readframes(sound.getnframes())
+    silence = params.framerate // 10 + secrets.randbelow(params.framerate)
+    longer = io.BytesIO()
+    with wave.open(longer, "wb") as sound:
+        sound.setparams(params)
+        sound.writeframes(frames + bytes(silence * params.nchannels * params.sampwidth))
+    return base64.b64encode(longer.getvalue()).decode("ascii")
+
+
+def _recognise(
+    base: str, audio_base64: str, where: str, *, require_primary: bool
+) -> tuple[dict[str, Any], float]:
+    """Let the service listen to a recording. Returns its answer and the time that it took in ms."""
+    recording = _recording_of_this_run(audio_base64)
+    tries = 0
+    while True:
+        tries += 1
+        started = time.perf_counter()
+        code, body = _post_json(
+            f"{base}/api/voice/asr",
+            {
+                "audio_base64": recording,
+                "locale": "en",
+                "duration_seconds": 10.0,
+                # The recording is made by a machine, so the fallback check may send it outside SSRA.
+                "outside_agreed": not require_primary,
+            },
+            timeout=50.0,
+        )
+        wall_ms = round((time.perf_counter() - started) * 1000.0, 1)
+        if body.get("status") != "busy" or tries == 3:
+            break
+        time.sleep(5.0)
+    assert code == 200, f"{where} returned {code}: {body}"
+    assert body.get("status") == "ok", f"{where}: recognition failed: {body}"
+    _assert_engine_disclosed(body, where)
+    if require_primary:
+        assert body.get("backend") == PRIMARY_ASR_BACKEND, (
+            f"{where} was not answered by the primary CPU model ({PRIMARY_ASR_BACKEND}): {body}"
+        )
+        assert body.get("model") == PRIMARY_ASR_MODEL, f"{where}: unexpected ASR model: {body}"
+    return body, wall_ms
+
+
+def _assert_heard(transcript: str, where: str, *patterns: str) -> None:
+    lost = [p for p in patterns if not re.search(rf"\b(?:{p})\b", transcript.lower())]
+    assert not lost, f"{where} lost {lost}: {transcript!r}"
+
+
 def run_regression_suite(
     base_url: str,
     *,
@@ -214,10 +283,17 @@ def run_regression_suite(
             assert engine.get("cloud_fallback") is True, (
                 f"Expected an active cloud fallback for {kind} on target {base}: {engines}"
             )
+    english: dict[str, Any] = next(
+        (row for row in status_body.get("voice") or [] if row.get("locale") == "en"), {}
+    )
+    assert english.get("reason") in (
+        {"ok"} if require_primary_asr else {"ok", "outside_not_agreed"}
+    ), f"Voice may not be used in English on target {base}: {english}"
     results.append(
         {
             "check": "1_voice_status_and_engine_readiness",
             "status": "PASS",
+            "english": english,
             "stt_ready": (local_health.get("stt") or {}).get("ready"),
             "tts_tier1_ready": (local_health.get("tts") or {}).get("ready"),
             "tts_tier2_ready": (local_health.get("tts_tier2") or {}).get("ready"),
@@ -260,17 +336,35 @@ def run_regression_suite(
         }
     )
 
-    # 2b. Full sentence local sovereign TTS (Tier-1 Orpheus or Tier-2 SpeechT5 ONNX on 2-vCPU tier)
-    tts_prompt = "PAYE monthly returns are due on the fifteenth."
+    # 2b. An answer of the assistant, by local sovereign TTS (Tier-1 Orpheus or Tier-2 SpeechT5 ONNX on
+    # the 2-vCPU tier). The same words without the proof of the answer are refused.
+    turn_code, turn_body = _post_json(
+        f"{base}/api/turns",
+        {
+            "message": "Thank you.",
+            "thread_id": f"thr_web_{uuid.uuid4().hex}",
+            "locale": "en",
+            "channel": "web",
+        },
+        timeout=50.0,
+    )
+    assert turn_code == 200, f"/api/turns returned {turn_code}: {turn_body}"
+    answer = {
+        "text": " ".join(s["text"] for s in turn_body["answer"]["segments"]),
+        "locale": turn_body["locale"],
+    }
+    refused_code, refused_body = _post_json(f"{base}/api/voice/tts", answer, timeout=20.0)
+    assert refused_code == 403, (
+        f"Words without a proof were spoken ({refused_code}): {refused_body}"
+    )
     tts_code, tts_body = _post_json(
         f"{base}/api/voice/tts",
-        {"text": tts_prompt, "locale": "en"},
+        {**answer, "proof": turn_body.get("speech_proof")},
         timeout=50.0,
     )
     assert tts_code == 200, f"/api/voice/tts returned {tts_code}: {tts_body}"
     assert tts_body.get("status") == "ok", f"TTS synthesis failed: {tts_body}"
     assert int(tts_body.get("audio_bytes_len") or 0) > 1000, f"TTS audio too short: {tts_body}"
-    audio_b64 = str(tts_body.get("audio_base64") or "")
     sent_rms = _assert_audible_tts(tts_body, "/api/voice/tts (sentence)")
     tts_engine = _assert_engine_disclosed(tts_body, "/api/voice/tts")
     if require_primary_tts:
@@ -289,8 +383,9 @@ def run_regression_suite(
         )
     results.append(
         {
-            "check": "2b_sovereign_sentence_tts_synthesis",
+            "check": "2b_sovereign_answer_tts_synthesis",
             "status": "PASS",
+            "refused_without_proof": True,
             "backend": tts_body.get("backend"),
             "engine_tier": tts_engine.get("tier"),
             "voice": tts_body.get("voice"),
@@ -339,86 +434,60 @@ def run_regression_suite(
         }
     )
 
-    # 3. Direct ASR round trip (/api/voice/asr): primary CPU STT unless fallback is allowed
-    asr_code, asr_body = _post_json(
-        f"{base}/api/voice/asr",
-        {"audio_base64": audio_b64, "locale": "en", "duration_seconds": 8.0},
-        timeout=50.0,
+    # 3. ASR round trip (/api/voice/asr): primary CPU STT unless fallback is allowed
+    asr_body, asr_wall_ms = _recognise(
+        base,
+        str(c_first.get("audio_base64") or ""),
+        "/api/voice/asr (3)",
+        require_primary=require_primary_asr,
     )
-    assert asr_code == 200, f"/api/voice/asr returned {asr_code}: {asr_body}"
-    assert asr_body.get("status") == "ok", f"ASR transcription failed: {asr_body}"
     tx_text = str(asr_body.get("text") or "").strip()
-    assert len(tx_text) >= 15, f"ASR transcript unexpectedly short: {asr_body}"
-    tx_low = tx_text.lower()
-    assert re.search(r"\bmonthly\b", tx_low) and re.search(r"\b(?:15th|fifteenth)\b", tx_low), (
-        f"ASR round-trip lost critical PAYE deadline terms: {tx_text!r}"
-    )
-    if require_primary_asr:
-        assert asr_body.get("backend") == PRIMARY_ASR_BACKEND, (
-            f"ASR was not answered by the primary CPU model ({PRIMARY_ASR_BACKEND}): {asr_body}"
-        )
-        assert asr_body.get("model") == PRIMARY_ASR_MODEL, f"Unexpected ASR model: {asr_body}"
+    _assert_heard(tx_text, "Check 3", "moment", "official", "records?")
     results.append(
         {
             "check": "3_asr_roundtrip",
             "status": "PASS",
             "backend": asr_body.get("backend"),
             "model": asr_body.get("model"),
+            "asr_wall_ms": asr_wall_ms,
             "transcript": tx_text,
         }
     )
 
-    bpt_tts_code, bpt_tts_body = _post_json(
+    # 3b. Figures must survive speaking and listening.
+    fig_tts_code, fig_tts_body = _post_json(
         f"{base}/api/voice/tts",
-        {"text": "Business Profit Tax returns are filed annually.", "locale": "en"},
+        {"text": FIXED_FIGURES_PROMPT, "locale": "en"},
         timeout=50.0,
     )
-    assert bpt_tts_code == 200 and bpt_tts_body.get("status") == "ok", (
-        f"Check 3b TTS failed: {bpt_tts_body}"
+    assert fig_tts_code == 200 and fig_tts_body.get("status") == "ok", (
+        f"Check 3b TTS failed: {fig_tts_body}"
     )
-    bpt_rms = _assert_audible_tts(bpt_tts_body, "/api/voice/tts (3b statutory)")
-    bpt_tts_engine = _assert_engine_disclosed(bpt_tts_body, "/api/voice/tts (3b statutory)")
+    fig_rms = _assert_audible_tts(fig_tts_body, "/api/voice/tts (3b figures)")
+    fig_tts_engine = _assert_engine_disclosed(fig_tts_body, "/api/voice/tts (3b figures)")
     if require_primary_tts:
         assert (
-            bpt_tts_engine.get("tier") == "local" and bpt_tts_engine.get("fallback_used") is False
-        ), f"Expected local sovereign TTS on Check 3b: {bpt_tts_engine}"
-    bpt_asr_code, bpt_asr_body = _post_json(
-        f"{base}/api/voice/asr",
-        {
-            "audio_base64": str(bpt_tts_body.get("audio_base64") or ""),
-            "locale": "en",
-            "duration_seconds": 6.0,
-        },
-        timeout=50.0,
+            fig_tts_engine.get("tier") == "local" and fig_tts_engine.get("fallback_used") is False
+        ), f"Expected local sovereign TTS on Check 3b: {fig_tts_engine}"
+    fig_asr_body, fig_asr_wall_ms = _recognise(
+        base,
+        str(fig_tts_body.get("audio_base64") or ""),
+        "/api/voice/asr (3b figures)",
+        require_primary=require_primary_asr,
     )
-    assert bpt_asr_code == 200 and bpt_asr_body.get("status") == "ok", (
-        f"Check 3b ASR failed: {bpt_asr_body}"
-    )
-    _assert_engine_disclosed(bpt_asr_body, "/api/voice/asr (3b statutory)")
-    if require_primary_asr:
-        assert bpt_asr_body.get("backend") == PRIMARY_ASR_BACKEND, (
-            f"Check 3b ASR was not answered by primary CPU model ({PRIMARY_ASR_BACKEND}): {bpt_asr_body}"
-        )
-        assert bpt_asr_body.get("model") == PRIMARY_ASR_MODEL, (
-            f"Check 3b unexpected ASR model: {bpt_asr_body}"
-        )
-    bpt_tx = str(bpt_asr_body.get("text") or "").strip()
-    bpt_low = bpt_tx.lower()
-    assert (
-        re.search(r"\bbusiness\b", bpt_low)
-        and re.search(r"\bprofit\b", bpt_low)
-        and re.search(r"\bannual(?:ly)?\b", bpt_low)
-    ), f"Check 3b statutory CEER failed (lost critical Business Profit Tax terms): {bpt_tx!r}"
+    fig_tx = str(fig_asr_body.get("text") or "").strip()
+    _assert_heard(fig_tx, "Check 3b", "1|one", "2|two", "recording")
     results.append(
         {
-            "check": "3b_statutory_ceer_tts_asr_roundtrip",
+            "check": "3b_figures_tts_asr_roundtrip",
             "status": "PASS",
-            "tts_backend": bpt_tts_body.get("backend"),
-            "tts_engine_tier": bpt_tts_engine.get("tier"),
-            "tts_latency_ms": bpt_tts_body.get("latency_ms"),
-            "tts_rms": bpt_rms,
-            "asr_backend": bpt_asr_body.get("backend"),
-            "transcript": bpt_tx,
+            "tts_backend": fig_tts_body.get("backend"),
+            "tts_engine_tier": fig_tts_engine.get("tier"),
+            "tts_latency_ms": fig_tts_body.get("latency_ms"),
+            "tts_rms": fig_rms,
+            "asr_backend": fig_asr_body.get("backend"),
+            "asr_wall_ms": fig_asr_wall_ms,
+            "transcript": fig_tx,
         }
     )
 

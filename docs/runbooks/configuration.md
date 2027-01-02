@@ -180,7 +180,7 @@ Never commit these. `python tools/configure.py secrets DIR` makes the random one
 |---|---|---|---|
 | `POSTGRES_PASSWORD` or `SSRA_POSTGRES_PASSWORD_FILE` | Password of the database. | secret | GPU stack, base stack, production stack |
 | `KEYCLOAK_ADMIN_PASSWORD` or `SSRA_KEYCLOAK_ADMIN_PASSWORD_FILE` | First administrator of the sign-in service. Replace that account by personal ones after the first start. | secret | base stack, production stack |
-| `SSRA_CONFIRM_HMAC_SECRET` or `SSRA_CONFIRM_HMAC_SECRET_FILE` | Signs the confirmation of an action. | secret | GPU stack, production stack |
+| `SSRA_CONFIRM_HMAC_SECRET` or `SSRA_CONFIRM_HMAC_SECRET_FILE` | Signs the confirmation of an action. The key that proves which words may be read aloud is made from it (ADR-0068). | secret | GPU stack, production stack |
 | `SSRA_FLAG_HMAC_SECRET` or `SSRA_FLAG_HMAC_SECRET_FILE` | Signs changes of feature flags. | secret | GPU stack, production stack |
 | `SSRA_TOKEN_EXCHANGE_SECRET` or `SSRA_TOKEN_EXCHANGE_SECRET_FILE` | Signs the short tokens for tools. | secret | GPU stack, production stack |
 | `SSRA_CHANNEL_WEBHOOK_SECRET` or `SSRA_CHANNEL_WEBHOOK_SECRET_FILE` | Checks that a message really comes from the channel provider. | secret | production stack |
@@ -292,7 +292,7 @@ Recordings and texts leave the country. The production stack does not pass these
 
 | Setting | What it does | Values | Works in |
 |---|---|---|---|
-| `FLAG_CLOUDFLARE_FALLBACK` | Switches the cloud speech on. Production waits for OQ-004. | switch | GPU stack, Space dashboard |
+| `FLAG_CLOUDFLARE_FALLBACK` | Switches the cloud speech on. A recording goes there only with the yes of the speaker (ADR-0068). Production waits for OQ-004. | switch | GPU stack, Space dashboard |
 | `SSRA_OQ004_CLOUD_SPEECH_APPROVED` | Says that SSRA has approved the cloud speech. Production waits for OQ-004. | switch | GPU stack |
 | `CLOUDFLARE_ACCOUNT_ID` | Cloudflare account. |  | GPU stack, Space dashboard |
 | `CLOUDFLARE_API_TOKEN` | Token for that account. | secret | GPU stack, Space dashboard |
