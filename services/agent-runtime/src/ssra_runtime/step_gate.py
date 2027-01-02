@@ -43,6 +43,8 @@ class StepGate:
         # One public read at a time asks the store, so the others do not each wait for a silent one.
         self._asking = threading.Lock()
         self._store_rests_until = 0.0
+        if step_grants() is None and step_grants_mode() == "observe":
+            _log.warning("step_grants_not_checked: there is no SSRA_GATEWAY_INTERNAL_TOKEN")
         # A series that began at 1 would hide the first refusal from `increase()` in the alert.
         for reason in (*(fault.value for fault in GrantFault), "over_limit"):
             metrics.inc("step_decisions_total", 0.0, labels={"decision": "DENY", "reason": reason})
@@ -122,6 +124,11 @@ class StepGate:
         uses = count(f"grant:{grant.grant_id}", 1)
         if uses > (_MOST_USES_OF_A_READ if is_read else 1):
             return False
-        # A second attempt is no second call, but a call that was refused stays refused.
-        calls = count(f"plan:{grant.plan_digest}", 1 if uses == 1 else 0)
-        return calls <= TurnBudget().max_tool_calls
+        admitted = f"admitted:{grant.grant_id}"
+        if uses > 1 and count(admitted, 0):
+            return True  # A second attempt is no second call.
+        # The first attempt was refused, or the store failed before it was counted. So it counts now.
+        if count(f"plan:{grant.plan_digest}", 1) > TurnBudget().max_tool_calls:
+            return False
+        count(admitted, 1)
+        return True

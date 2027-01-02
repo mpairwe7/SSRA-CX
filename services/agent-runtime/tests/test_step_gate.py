@@ -272,6 +272,33 @@ def test_a_second_attempt_at_a_read_is_no_second_call() -> None:
         assert refused.value.code is McpErrorCode.RATE_LIMITED, "also when it is sent again"
 
 
+def test_a_fault_of_the_store_lets_no_call_pass_uncounted() -> None:
+    class Once(InMemorySecurityReplayStore):
+        fails = False
+
+        def add_until_quiet(self, namespace: str, key: str, amount: int, quiet_seconds: int) -> int:
+            if self.fails and key.startswith("plan:"):
+                self.fails = False
+                raise SSRAError(McpErrorCode.UPSTREAM_UNAVAILABLE, "no answer", status_code=503)
+            return super().add_until_quiet(namespace, key, amount, quiet_seconds)
+
+    store, plan = Once(), PlannedCall.alone()
+    admit = _gate(store)
+    for _ in range(TurnBudget().max_tool_calls - 1):
+        admit(_grant(RiskTier.T1, plan), tier=RiskTier.T1, is_read=True)
+    last, one_too_many = _grant(RiskTier.T1, plan), _grant(RiskTier.T1, plan)
+    for signed, answer_to_the_second in ((last, None), (one_too_many, McpErrorCode.RATE_LIMITED)):
+        store.fails = True
+        with pytest.raises(SSRAError, match="no answer"):
+            admit(signed, tier=RiskTier.T1, is_read=True)
+        if answer_to_the_second is None:
+            admit(signed, tier=RiskTier.T1, is_read=True)
+            continue
+        with pytest.raises(SSRAError) as refused:
+            admit(signed, tier=RiskTier.T1, is_read=True)
+        assert refused.value.code is answer_to_the_second
+
+
 def test_without_the_store_only_public_reads_go_on() -> None:
     admit = _gate(_SilentStore())
     admit(_grant(RiskTier.T0), tier=RiskTier.T0, is_read=True)
@@ -454,6 +481,10 @@ class _SlowGateway(_ToGateway):
         self.now, self.seconds = 1000.0, seconds
         monkeypatch.setattr("time.monotonic", lambda: self.now)
 
+    def pass_time(self, seconds: float) -> str:
+        self.now += seconds
+        return "ALLOW"
+
     def handle_request(self, request: httpx.Request) -> httpx.Response:
         limit = request.extensions["timeout"]["read"]
         self.now += min(limit, self.seconds) + 0.001
@@ -477,6 +508,25 @@ def test_a_source_that_is_slow_but_answers_still_gives_answers(
     (left_open,) = turn.verdict["open_goals"]
     assert left_open["open_because"] == "failed", "it was asked, and the source was too slow"
     assert "asked for more than" not in " ".join(s.text for s in turn.answer.segments)
+
+
+def test_a_call_that_was_never_sent_is_over_the_limit_and_no_fault_of_its_source(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The time ends after the policy was asked and before the call."""
+    link = _SlowGateway(monkeypatch, 0.1)
+    runtime = SSRAConversationRuntime(gateway=client_of(link))
+
+    def take_long(_: StepFacts) -> str:
+        return link.pass_time(20.0)
+
+    monkeypatch.setattr(planner, "decide_step", take_long)
+    turn = runtime.run_turn(
+        make_conversation_event("What is the PAYE filing deadline? How do I register for a TIN?")
+    )
+    assert link.bodies == []
+    assert turn.verdict is not None
+    assert {goal["open_because"] for goal in turn.verdict["open_goals"]} == {"over_budget"}
 
 
 def test_an_early_end_of_our_own_is_no_fault_of_the_gateway(

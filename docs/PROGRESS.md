@@ -25,6 +25,7 @@
 - **Setting:** `SSRA_STEP_GRANTS` (`observe` or `enforce`) counts for reference mode only. Outside it, the gateway always refuses. New alert: `SsraToolCallWithoutPlan`.
 - **Not built:** Shares for planner, research and validator. A question needs at most 2 calls, and the text model is off, so they would limit nothing.
 - **Found by an independent review before the merge, and fixed (12 points):** With an evenly slow gateway, equal shares turned two late answers into none. A store that accepts connections and stays silent made public questions wait one after the other. A read that we had given up ourselves counted as a fault of the server and closed it for everybody for 30 seconds. The alert missed the first refusal after a start. A refused 17th call passed when it was sent again. A turn without time left said "too many requests".
+- **Found by CodeRabbit, and fixed (4 points):** After a short fault of the store, a 17th call could pass. A call that was never sent for lack of time could be recorded as a failure of its source. Two lines of the runbook were not exact.
 - **Not done:** Conversations still live in the memory of one process (ADR-003, `OQ-015`). In production `/mcp` answers 503 until the connectors exist, and the demo runs its tools inside the runtime, so no grant has crossed between two deployed services yet.
 - **Threat-model delta:** New row for the grant. No dependency was added, and no risk tier changed.
 

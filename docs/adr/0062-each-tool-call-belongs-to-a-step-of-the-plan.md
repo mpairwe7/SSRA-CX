@@ -41,7 +41,7 @@ For the proof that a call belongs to a plan, no other option than a signed note 
 - It refuses a call whose grant is missing, not genuine, expired, or made for another call. The answer is 503 and not 403: a wrong key or clock is our fault, and the person lacks no right.
 - It counts in the shared store, for all processes together: 16 calls for a plan, 2 uses of a grant for a read, because a failed read is tried once more, and 1 for a write.
 - If the store does not answer, public reads go on and all other calls are refused, as in ADR-055. Public reads then do not ask the store for 5 seconds, so that they do not wait for it one after the other.
-- `SSRA_STEP_GRANTS=observe` only counts and logs. It works in reference mode only. Outside it, the gateway always refuses. With `enforce` and no `SSRA_GATEWAY_INTERNAL_TOKEN`, it refuses every call.
+- `SSRA_STEP_GRANTS=observe` only counts and logs. It works in reference mode only. Outside it, the gateway always refuses. Without `SSRA_GATEWAY_INTERNAL_TOKEN` nobody can sign: then `enforce` refuses every call, and `observe` checks and counts nothing and says so in the log when it starts.
 
 **One policy for a step, asked in both places (`ai/policies/plan_step.rego`)**
 

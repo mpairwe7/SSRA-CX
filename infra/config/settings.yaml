@@ -101,7 +101,7 @@ groups:
       SSRA_ENABLE_UPSTREAM_T3_TCC: {kind: choice, values: ["0", "1"], decision: OQ-001, what: "`1` opens requests for a tax clearance certificate."}
       SSRA_ENABLE_UPSTREAM_T3_PAYMENT_REF: {kind: choice, values: ["0", "1"], decision: OQ-006, what: "`1` opens the making of payment references."}
       SSRA_MCP_TRANSPORT: {kind: choice, values: [http], what: "`http` sends tool calls through the gateway. The production stack sets it."}
-      SSRA_STEP_GRANTS: {kind: choice, values: [observe, enforce], what: "At the gateway: `enforce` refuses a tool call that belongs to no plan and needs `SSRA_GATEWAY_INTERNAL_TOKEN`, and `observe` only counts it. Outside reference mode it always refuses (ADR-062)."}
+      SSRA_STEP_GRANTS: {kind: choice, values: [observe, enforce], what: "At the gateway: `enforce` refuses a tool call that belongs to no plan, and `observe` only counts it. Both need `SSRA_GATEWAY_INTERNAL_TOKEN`. Outside reference mode it always refuses (ADR-062)."}
       SSRA_AGENTGATEWAY_URL: {kind: url, what: "Address of the gateway for tool calls. The production stack sets it."}
 
   - title: Voice

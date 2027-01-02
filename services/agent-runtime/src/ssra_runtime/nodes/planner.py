@@ -338,6 +338,7 @@ def call_planned_tool(
         is_approved=gateway.is_confirmed(tool_name, arguments, conversation_id),
         rate_limited=state.get("is_limited", False),
     )
+    sent_before = budget.tool_calls_used if budget is not None else 0
     try:
         decision = decide_step(facts)
         if decision != "ALLOW":
@@ -357,7 +358,10 @@ def call_planned_tool(
         )
     except SSRAError as error:
         # A source that took too long has failed. Only a call that was never sent is over the limit.
-        run.finish(step, outcome_of(error) if facts.has_budget else StepOutcome.OVER_BUDGET)
+        is_over = (
+            budget is not None and budget.tool_calls_used == sent_before and not budget.has_room
+        )
+        run.finish(step, StepOutcome.OVER_BUDGET if is_over else outcome_of(error))
         raise
     run.finish(step, StepOutcome.DONE, artifact.id)
     if budget is not None:
