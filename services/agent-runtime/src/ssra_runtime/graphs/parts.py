@@ -312,7 +312,6 @@ def _merged(
         handed_over = [result for result in results if result.get("handoff_state")]
     traces = [trace for result in results if (trace := result.get("generation_trace"))]
     searches = [found for result in results if (found := result.get("retrieval_diagnostics"))]
-    snapshots = [v for result in results if (v := result.get("knowledge_snapshot_version"))]
     artifacts = {
         artifact.id: artifact for result in results for artifact in result.get("artifacts", [])
     }
@@ -343,8 +342,11 @@ def _merged(
         "asking_part": next((r for r in results if _waits_for_an_amount(r)), None),
         "guide_part": next((r for r in results if _shows_a_guide(r)), None),
     }
-    if snapshots:
-        turn["knowledge_snapshot_version"] = snapshots[0]
+    for result in results:
+        if version := result.get("knowledge_snapshot_version"):
+            turn["knowledge_snapshot_version"] = version
+            turn["knowledge_snapshot_checksum"] = result.get("knowledge_snapshot_checksum")
+            break
     return turn
 
 

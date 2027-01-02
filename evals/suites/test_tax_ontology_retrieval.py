@@ -27,6 +27,7 @@ CORPUS_JSON = ROOT / "knowledge" / "corpus" / "seed-documents.json"
 MANIFEST_JSON = ROOT / "knowledge" / "snapshot-manifest-2026.10.1.json"
 sys.path.insert(0, str(ROOT / "tools"))
 
+import ingest_public_corpus  # noqa: E402  # pyright: ignore[reportMissingImports]
 from eval_retrieval import load_off_topic, load_split, score  # noqa: E402  # pyright: ignore[reportMissingImports]
 
 
@@ -158,14 +159,42 @@ def _with_change(tmp_path: Path, **change: Any) -> Path:
     return broken
 
 
-def test_an_edited_knowledge_file_no_longer_matches_the_manifest(tmp_path: Path) -> None:
+@pytest.mark.parametrize(
+    "file", ("knowledge/ontology/tax-topics.jsonld", "knowledge/tax-facts/seed-2026.10.1.yaml")
+)
+def test_an_edited_knowledge_file_no_longer_matches_the_manifest(file: str, tmp_path: Path) -> None:
     adapter = KnowledgeCorpusAdapter()
     assert adapter.verify_manifest_integrity()
     manifest = json.loads(MANIFEST_JSON.read_text(encoding="utf-8"))
-    manifest["files_sha256"]["knowledge/ontology/tax-topics.jsonld"] = "0" * 64
+    assert file in manifest["files_sha256"]
+    manifest["files_sha256"][file] = "0" * 64
     changed = tmp_path / "manifest.json"
     changed.write_text(json.dumps(manifest), encoding="utf-8")
     assert not adapter.verify_manifest_integrity(changed)
+
+
+def test_only_the_published_files_get_the_checksum_of_the_manifest(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    published = json.loads(MANIFEST_JSON.read_text(encoding="utf-8"))["checksum_sha256"]
+    assert KnowledgeCorpusAdapter().snapshot_checksum == published
+    copy = tmp_path / "corpus.json"
+    copy.write_text('{"snapshot_version": "2026.10.1", "chunks": []}', encoding="utf-8")
+    assert KnowledgeCorpusAdapter(corpus_path=copy).snapshot_checksum == ""
+    monkeypatch.setattr(
+        KnowledgeCorpusAdapter, "verify_manifest_integrity", MagicMock(return_value=False)
+    )
+    assert KnowledgeCorpusAdapter().snapshot_checksum == ""
+
+
+def test_a_fact_that_begins_later_changes_the_checksum_too(monkeypatch: pytest.MonkeyPatch) -> None:
+    now = ingest_public_corpus.build_snapshot_manifest()["checksum_sha256"]
+    facts = ingest_public_corpus.TAX_FACTS_YAML
+    edited = MagicMock()
+    edited.read_bytes.return_value = facts.read_bytes() + b"# a fact that begins in 2099"
+    edited.relative_to.return_value = facts.relative_to(ROOT)
+    monkeypatch.setattr(ingest_public_corpus, "TAX_FACTS_YAML", edited)
+    assert ingest_public_corpus.build_snapshot_manifest()["checksum_sha256"] != now
 
 
 def test_the_knowledge_server_does_not_start_on_unsigned_files_in_production(

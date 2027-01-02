@@ -19,13 +19,13 @@
   "subject": [
     {
       "digest": {
-        "sha256": "c0f7c01210060a4b57cfd6b77bf5d7c78916790aa02f5e373909b9486613195b"
+        "sha256": "2224700f7d1cb7a02e301700ad88d4b1f256b498b255c845661e176f81347312"
       },
       "name": "infra/observability/cyclonedx-sbom.json"
     },
     {
       "digest": {
-        "sha256": "a33907ecc1483c9ec79713300bcb22b5b7aabb3c31cdb19745044c3ae422b5b0"
+        "sha256": "835f1817a7ba65c13c2ec0f3fd95b05c3db323aead87d10a57dfa67f7b6fe6a7"
       },
       "name": "knowledge/snapshot-manifest-2026.10.1.json"
     },

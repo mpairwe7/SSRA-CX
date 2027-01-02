@@ -34,6 +34,7 @@ PDF_MANIFEST_JSON = ROOT / "knowledge" / "corpus" / "pdfs" / "pdf-manifest.json"
 CMS_SNAPSHOT_JSON = ROOT / "knowledge" / "corpus" / "cms-official-snapshot.json"
 TERMBASE_YAML = ROOT / "ai" / "termbase" / "glossary.yaml"
 ONTOLOGY_JSONLD = ROOT / "knowledge" / "ontology" / "tax-topics.jsonld"
+TAX_FACTS_YAML = ROOT / "knowledge" / "tax-facts" / "seed-2026.10.1.yaml"
 MANIFEST_OUT = ROOT / "knowledge" / "snapshot-manifest-2026.10.1.json"
 
 _PERCENT_RE = re.compile(r"\b(\d+(?:\.\d+)?)%")
@@ -225,6 +226,8 @@ def build_snapshot_manifest() -> dict[str, object]:
             "sources": sources_raw.get("sources", []),
             "chunks": chunks,
             "tax_facts": facts,
+            # The list above holds the facts of today. The file also has the ones that begin later.
+            "tax_facts_file_sha256": hashlib.sha256(TAX_FACTS_YAML.read_bytes()).hexdigest(),
             "terms": terms,
             "ontology": ontology,
             "pdf_manifest_sha256s": [f["sha256"] for f in pdf_files],
@@ -250,7 +253,7 @@ def build_snapshot_manifest() -> dict[str, object]:
         "attestation_hmac_sha256": attestation_hmac,
         "files_sha256": {
             path.relative_to(ROOT).as_posix(): hashlib.sha256(path.read_bytes()).hexdigest()
-            for path in (SOURCES_YAML, CORPUS_JSON, TERMBASE_YAML, ONTOLOGY_JSONLD)
+            for path in (SOURCES_YAML, CORPUS_JSON, TERMBASE_YAML, ONTOLOGY_JSONLD, TAX_FACTS_YAML)
         },
         "ragshield_verified_rate_mentions": verified_rate_mentions,
         "ragshield_injection_clean_chunks": injection_clean_chunks,

@@ -340,6 +340,18 @@ class KnowledgeCorpusAdapter:
         self._avg_anchor_len: float = 1.0
         self._avg_content_len: float = 1.0
         self._build_hybrid_index()
+        is_published = (
+            ontology is None
+            and target == _SEED_CORPUS.resolve()
+            and src_file == _SOURCES_YAML.resolve()
+        )
+        self.snapshot_checksum: str = self._published_checksum() if is_published else ""
+
+    def _published_checksum(self) -> str:
+        """The checksum of the published snapshot, or "" if the files on disk are not that snapshot."""
+        if not self.verify_manifest_integrity():
+            return ""
+        return str(json.loads(_MANIFEST_JSON.read_text(encoding="utf-8"))["checksum_sha256"])
 
     def _build_hybrid_index(self) -> None:
         """Build BM25F inverted posting lists, precomputed IDF, trigram norms, and CRAwLeR cross-reference graph."""

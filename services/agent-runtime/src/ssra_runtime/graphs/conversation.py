@@ -1054,6 +1054,7 @@ class SSRAConversationRuntime:
                         "tier": RiskTier.T0.value,
                         "citation_ids": [c.id for c in cached_citations],
                         "knowledge_snapshot": cached_snap,
+                        "knowledge_snapshot_checksum": cached_bundle.get("snapshot_checksum"),
                         "as_of": today_juba,
                         "cache_hit": True,
                         "plan_trace": cached_trace,
@@ -1342,6 +1343,7 @@ class SSRAConversationRuntime:
                     # The time and the calls that were left belong to the turn that made the answer.
                     "plan_trace": {**trace, "limits": None},
                     "snapshot_version": active_snapshot,
+                    "snapshot_checksum": final_state.get("knowledge_snapshot_checksum"),
                     "locale": resp.locale.value,
                 }
                 if resp.intent is not None and resp.intent.intent == IntentName.KNOWLEDGE_QA

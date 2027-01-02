@@ -33,6 +33,7 @@ def build_knowledge_tools(adapter: KnowledgeCorpusAdapter) -> list[RegisteredToo
         )
         return {
             "snapshot_version": adapter.snapshot_version,
+            "snapshot_checksum": adapter.snapshot_checksum,
             "results": search_res.results,
             "record_id": f"snapshot:{adapter.snapshot_version}",
             "as_of": as_of_date.isoformat(),
@@ -107,6 +108,7 @@ def build_knowledge_tools(adapter: KnowledgeCorpusAdapter) -> list[RegisteredToo
                 "required": ["snapshot_version", "results", "record_id", "as_of"],
                 "properties": {
                     "snapshot_version": {"type": "string"},
+                    "snapshot_checksum": {"type": "string"},
                     "results": {"type": "array"},
                     "record_id": {"type": "string"},
                     "as_of": {"type": "string"},

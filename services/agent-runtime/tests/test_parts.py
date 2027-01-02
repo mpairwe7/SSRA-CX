@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -696,6 +698,30 @@ def test_an_answer_that_is_kept_for_later_keeps_its_verdict() -> None:
         assert rebuild_plan(trace) == first.plan, "the plan that made the answer"
         assert trace["verdict"]["status"] == "complete"
         assert trace["limits"] is None
+
+
+@pytest.mark.parametrize(
+    "message", ("What is the PAYE deadline?", "What is the PAYE deadline? How do I get a TIN?")
+)
+def test_the_audit_log_names_the_exact_knowledge_of_an_answer(message: str) -> None:
+    """A glossary can change under the same version, so the version alone does not identify it."""
+    manifest = Path(__file__).parents[3] / "knowledge" / "snapshot-manifest-2026.10.1.json"
+    checksum = json.loads(manifest.read_text(encoding="utf-8"))["checksum_sha256"]
+    runtime = SSRAConversationRuntime()
+    for thread_id in ("thr_first", "thr_from_the_cache"):
+        runtime.run_turn(make_conversation_event(message, thread_id=thread_id))
+        payload = runtime.audit_ledger.events[-1].payload
+        assert payload is not None
+        assert payload["knowledge_snapshot"] == "2026.10.1"
+        assert payload["knowledge_snapshot_checksum"] == checksum
+
+
+def test_an_answer_without_a_search_names_no_knowledge() -> None:
+    runtime = SSRAConversationRuntime()
+    ask("What is the PAYE on 500,000 SSP?", runtime=runtime)
+    payload = runtime.audit_ledger.events[-1].payload
+    assert payload is not None
+    assert payload["knowledge_snapshot_checksum"] is None
 
 
 def test_only_a_complete_answer_with_one_part_is_kept(monkeypatch: pytest.MonkeyPatch) -> None:

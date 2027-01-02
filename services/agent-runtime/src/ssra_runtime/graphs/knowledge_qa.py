@@ -313,4 +313,5 @@ def _run_public_tools(
         "safety_flags": sorted(set(safety_flags)),
         "retrieval_diagnostics": retrieval_diagnostics,
         "knowledge_snapshot_version": snapshot_version,
+        "knowledge_snapshot_checksum": kn_art.structured_content.get("snapshot_checksum") or None,
     }
