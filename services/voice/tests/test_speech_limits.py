@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import importlib.util
 import io
 import threading
@@ -15,6 +16,7 @@ from typing import Any
 import httpx
 import pytest
 from ssra_core import LocaleCode, metrics
+from ssra_security import InMemorySecurityReplayStore
 from ssra_voice import (
     CF_NEURONS_PER_SPEECH_REQUEST,
     CLOUD_ASR_SECONDS_PER_CHARGE,
@@ -24,6 +26,7 @@ from ssra_voice import (
     cloud_tts_units,
     estimate_audio_seconds,
     get_cloudflare_neurons_used_today,
+    inspect_audio_for_acoustic_threats,
     reset_cloudflare_neuron_usage_for_tests,
     synthesize_with_cloudflare_fallback,
     transcribe_with_cloudflare_fallback,
@@ -381,3 +384,41 @@ def test_cloud_synthesis_is_charged_by_length_and_refused_at_the_edge(
     assert len(sent) == 1 and get_cloudflare_neurons_used_today() == 5
     assert say("tax " * 60) is None  # exactly what is left
     assert get_cloudflare_neurons_used_today() == 20
+
+
+def test_each_run_of_the_regression_tool_sends_a_recording_of_its_own(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The fixed texts come from the cache with the same bytes, and the guard refuses those again."""
+    path = Path(__file__).resolve().parents[3] / "tools" / "run_call_receptionist_hf_regression.py"
+    spec = importlib.util.spec_from_file_location("ssra_call_regression", path)
+    assert spec is not None and spec.loader is not None
+    tool: Any = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(tool)
+    store = InMemorySecurityReplayStore()
+    sent: list[bytes] = []
+
+    def heard(_audio: bytes, _locale: str) -> str:
+        return "synthetic words"
+
+    def service(_url: str, payload: dict[str, Any], **_: Any) -> tuple[int, dict[str, Any]]:
+        sent.append(base64.b64decode(payload["audio_base64"]))
+        answer = transcribe_with_cloudflare_fallback(
+            sent[-1], local_transcriber=heard, replay_store=store, env={}
+        )
+        return 200, {**answer, "engine": {"tier": "local"}}
+
+    monkeypatch.setattr(tool, "_post_json", service)
+    cached = _wav(2.0, rate=24_000)
+    for _run in range(3):
+        tool._recognise(
+            "http://test", base64.b64encode(cached).decode("ascii"), "test", require_primary=False
+        )
+    for recording in sent:
+        with wave.open(io.BytesIO(recording), "rb") as sound:
+            assert 2.0 < sound.getnframes() / 24_000 <= 3.1
+            assert sound.readframes(48_000) == cached[44:]
+            assert not any(sound.readframes(sound.getnframes()))
+        # The guard is as strict as before: the same recording is refused.
+        again = inspect_audio_for_acoustic_threats(recording, replay_store=store)
+        assert again.reason == "AUDIO_REPLAY_DETECTED"

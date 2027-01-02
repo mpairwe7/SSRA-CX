@@ -6,16 +6,19 @@ from __future__ import annotations
 import argparse
 import base64
 import http.client
+import io
 import json
 import math
 import os
 import re
+import secrets
 import ssl
 import struct
 import sys
 import time
 import urllib.parse
 import uuid
+import wave
 from typing import Any
 
 DEFAULT_HF_SPACE_URL = "https://landwind22-ssra-assist.hf.space"
@@ -188,10 +191,31 @@ def _assert_engine_disclosed(payload: dict[str, Any], where: str) -> dict[str, A
     return engine
 
 
+def _recording_of_this_run(audio_base64: str) -> str:
+    """Return the same sound with a silence of random length, 0.1 to 1.1 seconds, at its end.
+
+    The fixed texts come from the cache with the same bytes in every run, and the guard against
+    replayed recordings refuses the same bytes for 300 seconds. Only local voices are cached, and
+    they answer with PCM-16 WAV, so any other sound stays as it is.
+    """
+    raw = base64.b64decode(audio_base64)
+    if _wav_pcm16_rms(raw) is None:
+        return audio_base64
+    with wave.open(io.BytesIO(raw), "rb") as sound:
+        params, frames = sound.getparams(), sound.readframes(sound.getnframes())
+    silence = params.framerate // 10 + secrets.randbelow(params.framerate)
+    longer = io.BytesIO()
+    with wave.open(longer, "wb") as sound:
+        sound.setparams(params)
+        sound.writeframes(frames + bytes(silence * params.nchannels * params.sampwidth))
+    return base64.b64encode(longer.getvalue()).decode("ascii")
+
+
 def _recognise(
     base: str, audio_base64: str, where: str, *, require_primary: bool
 ) -> tuple[dict[str, Any], float]:
     """Let the service listen to a recording. Returns its answer and the time that it took in ms."""
+    recording = _recording_of_this_run(audio_base64)
     tries = 0
     while True:
         tries += 1
@@ -199,7 +223,7 @@ def _recognise(
         code, body = _post_json(
             f"{base}/api/voice/asr",
             {
-                "audio_base64": audio_base64,
+                "audio_base64": recording,
                 "locale": "en",
                 "duration_seconds": 10.0,
                 # The recording is made by a machine, so the fallback check may send it outside SSRA.

@@ -9,6 +9,7 @@ const BUSY = { json: { status: "busy", text: "", engine: { tier: "none" } } };
 
 const statusLine = (page: Page) => page.locator("#call-voice-status");
 const typedQuestion = (page: Page) => page.locator("#call-text-input");
+const messageBox = (page: Page) => page.getByRole("textbox", { name: "Ask SSRA Assist" });
 const answers = (page: Page) => page.locator("article.message-row-assistant:not([aria-busy])");
 
 async function startCall(page: Page, path = "/en"): Promise<void> {
@@ -37,6 +38,13 @@ const show = (page: Page, state: "hidden" | "visible") =>
     Object.defineProperty(document, "hidden", { configurable: true, value: to === "hidden" });
     document.dispatchEvent(new Event("visibilitychange"));
   }, state);
+
+async function switchPauseOff(page: Page): Promise<void> {
+  await page.locator("#open-settings-btn").click();
+  await page.getByRole("tab", { name: "Voice" }).click();
+  await page.locator('[data-voice-pause="0"]').click();
+  await page.keyboard.press("Escape");
+}
 
 const outsideQuestion = (page: Page) => page.locator("#confirm-modal-backdrop");
 const DEGRADED = { json: { status: "degraded", text: "", backend: "unavailable", engine: {} } };
@@ -300,6 +308,112 @@ test("a spoken question that is tried again is still a spoken one", async ({ pag
   await expect(page.locator("article.message-row-user .msg-spoken-tag")).toHaveCount(1);
 });
 
+test("dictated words make a spoken question, until they are sent or the box is empty", async ({ page }) => {
+  const voice = await FakeVoice.install(page);
+  await page.goto("/en");
+  const box = messageBox(page);
+  const dictate = async (text: string) => {
+    await page.locator("#voice-dictate-btn").click();
+    await voice.say(text);
+    await expect(page.locator("#composer-hint")).toContainText("Voice text added.");
+  };
+  const tags = page.locator("article.message-row-user .msg-spoken-tag");
+
+  // Edited after dictation. It fails, so it can be sent again from the box and with the button.
+  await dictate("synthetic-scenario:unavailab");
+  await box.press("End");
+  await box.pressSequentially("le");
+  await box.press("Enter");
+  await expect(answers(page)).toHaveCount(1);
+  await expect(tags).toHaveCount(1);
+  await page.getByRole("button", { name: "Try again" }).click();
+  await expect.poll(async () => (await askedQuestions(page)).length).toBe(2);
+  await expect(box).toHaveValue("synthetic-scenario:unavailable");
+  await box.press("Enter");
+  await expect(answers(page)).toHaveCount(2);
+  await expect(tags).toHaveCount(2);
+
+  // An emptied box has no spoken words, and neither has the next draft after Send.
+  await box.fill("");
+  await box.fill("Where can I find filing guidance?");
+  await box.press("Enter");
+  await expect(answers(page)).toHaveCount(3);
+
+  // One dictated word is enough, and the words keep their mark when they go to a new conversation.
+  await box.fill("Where can I find");
+  await dictate("customs guidance?");
+  await page.locator("#new-chat-btn").click();
+  await expect(box).toHaveValue("Where can I find customs guidance?");
+  await box.press("Enter");
+  await expect(answers(page)).toHaveCount(1);
+  await page.locator("#new-chat-btn").click();
+  await box.fill("Where can I find filing guidance?");
+  await box.press("Enter");
+  await expect(answers(page)).toHaveCount(1);
+  await expect(tags).toHaveCount(0);
+
+  // The browser brings a draft back with its mark.
+  await dictate("Where can I find customs guidance?");
+  await page.goto("/ar");
+  await page.goBack();
+  await expect(box).toHaveValue("Where can I find customs guidance?");
+  await box.press("Enter");
+  await expect(tags).toHaveCount(1);
+  await expect(answers(page)).toHaveCount(1);
+  expect((await askedQuestions(page)).map(([, isSpoken]) => isSpoken)).toEqual([
+    true, true, true, false, true, false, true,
+  ]);
+});
+
+test('with the pause setting "Off", only the person ends a recording and sends it', async ({ page }) => {
+  await page.clock.install();
+  const voice = await FakeVoice.install(page);
+  await page.goto("/en");
+  await switchPauseOff(page);
+  await page.locator("#composer-voicemode-btn").click();
+  await expect.poll(() => voice.live()).toBe(1);
+  await page.clock.runFor(14_000);
+  expect(await voice.live()).toBe(1);
+  voice.willHear("Where can I find filing guidance?");
+  await page.getByRole("button", { name: "Send now" }).click();
+  await expect(answers(page)).toHaveCount(1);
+  expect(await askedQuestions(page)).toEqual([["web", true]]);
+});
+
+for (const [place, button] of [
+  ["voice mode", "#composer-voicemode-btn"],
+  ["the call window", "#call-listen-btn"],
+] as const) {
+  test(`the longest recording ends in ${place}: its words wait in the message box`, async ({ page }) => {
+    await page.clock.install();
+    const voice = await FakeVoice.install(page);
+    await page.goto("/en");
+    await switchPauseOff(page);
+    if (button === "#call-listen-btn") await page.locator("#open-call-btn").click();
+    await page.locator(button).click();
+    await expect.poll(() => voice.live()).toBe(1);
+    voice.willHear("Where can I find");
+    await page.clock.runFor(15_000);
+    await expect(messageBox(page)).toHaveValue("Where can I find");
+    await expect(messageBox(page)).toBeFocused();
+    await expect(page.locator("#composer-hint")).toContainText("The recording ended by itself");
+    await expect(page.getByRole("button", { name: "Send message" })).toBeVisible();
+    expect(await voice.live()).toBe(0);
+    expect(await askedQuestions(page)).toEqual([]);
+
+    await page.locator("#voice-dictate-btn").click();
+    await expect.poll(() => voice.live()).toBe(1);
+    await page.clock.runFor(1_000);
+    voice.willHear("filing guidance?");
+    await page.getByRole("button", { name: "Stop and insert voice text" }).click();
+    await expect(messageBox(page)).toHaveValue("Where can I find filing guidance?");
+    await page.getByRole("button", { name: "Send message" }).click();
+    await expect(answers(page)).toHaveCount(1);
+    await expect(page.locator("article.message-row-user")).toContainText("Where can I find filing guidance?");
+    expect(await askedQuestions(page)).toEqual([["web", true]]);
+  });
+}
+
 test("after an ignored echo the microphone opens again", async ({ page }) => {
   const voice = await FakeVoice.install(page);
   await startCall(page);
@@ -311,14 +425,31 @@ test("after an ignored echo the microphone opens again", async ({ page }) => {
   await expect.poll(() => voice.opened(), { timeout: 10_000 }).toBe(3);
   expect(await voice.live()).toBe(1);
   await expect(answers(page)).toHaveCount(1);
-
-  // Ten seconds after the answer, the same words are a question.
-  await voice.say("");
-  await voice.later(10_000);
-  await expect.poll(() => voice.opened(), { timeout: 10_000 }).toBe(4);
-  await voice.say(REPLY);
-  await expect(answers(page)).toHaveCount(2);
 });
+
+for (const [ms, isEcho] of [
+  [3_000, true],
+  [3_001, false],
+] as const) {
+  test(`${ms} ms after the answer its words are ${isEcho ? "still an echo" : "a question"}`, async ({ page }) => {
+    // The clock stands still, except when this test moves it.
+    const start = Date.now();
+    await page.clock.setFixedTime(start);
+    const voice = await FakeVoice.install(page);
+    await page.goto("/en");
+    await page.locator("#composer-voicemode-btn").click();
+    await voice.say("Where can I find filing guidance?");
+    await expect(answers(page)).toHaveCount(1);
+    await expect.poll(() => voice.live(), { timeout: 10_000 }).toBe(1);
+    await page.locator("#voice-dock-mic-off").click();
+    await page.clock.setFixedTime(start + ms);
+    await page.getByRole("button", { name: "Start talking" }).click();
+    await voice.say(REPLY);
+    if (isEcho) await expect(page.locator("#composer-hint")).toContainText("sounded like the answer");
+    await expect(answers(page)).toHaveCount(isEcho ? 1 : 2);
+    expect(await askedQuestions(page)).toHaveLength(isEcho ? 1 : 2);
+  });
+}
 
 test("after Interrupt everything that the person says is sent", async ({ page }) => {
   const voice = await FakeVoice.install(page, { answerMs: 20_000 });

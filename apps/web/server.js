@@ -1540,6 +1540,7 @@ function renderPwaShellHtml(locale, nonce, { attachmentsOn = true } = {}) {
             <label for="ssra-chat-input" class="sr-only">Ask SSRA Assist</label>
             <button type="button" id="composer-add-btn" class="composer-circle-btn add-circle-btn${attachmentsOn ? "" : " is-hidden"}" data-testid="composer-add-btn" data-tip="Add to conversation" aria-haspopup="dialog" aria-expanded="false" aria-label="Add file or photo" title="Add file, screenshot, or photo">${ICONS.plus}</button>
             <textarea id="ssra-chat-input" class="composer-textarea" rows="1" required aria-describedby="composer-keys-text" placeholder="Ask anything you need about taxes"></textarea>
+            <input type="checkbox" id="draft-is-spoken" hidden />
             <div id="composer-placeholder" class="composer-placeholder" aria-hidden="true"><span id="composer-placeholder-text" class="composer-placeholder-text">Ask anything you need about taxes</span></div>
             <!-- In-Composer Active Recording Panel (ChatInput.tsx composer-active-recording pattern) -->
             <div id="composer-recording-bar" class="composer-active-recording is-hidden" data-testid="composer-active-recording">
@@ -3104,14 +3105,13 @@ function renderPwaShellHtml(locale, nonce, { attachmentsOn = true } = {}) {
         endVoiceTurn();
         forgetConversations();
         saveState();
-        if (input) input.value = "";
+        setDraft("", false);
         const callDraft = document.getElementById("call-text-input");
         if (callDraft) callDraft.value = "";
         lastHeardVoiceTranscript = "";
         lastSpokenAssistantText = "";
         if (inspectingAttachmentId) closeAllModals();
         callThreadEl?.querySelectorAll(":scope > :not(:first-child)").forEach((row) => row.remove());
-        syncComposerRows();
         setVoiceStatus(callReadyText);
         syncVoiceModalButtons();
         renderApp();
@@ -4690,11 +4690,19 @@ function renderPwaShellHtml(locale, nonce, { attachmentsOn = true } = {}) {
         else announce("Answer received. " + summary, document.documentElement.lang);
       }
 
-      function restoreDraft(text) {
-        if (!input || input.value.trim()) return false;
+      // A draft counts as spoken from its first dictated word until it is sent or the box is empty (ADR-0068).
+      // The mark is a hidden checkbox, because a browser that brings back the text of a form brings it back too.
+      const draftIsSpoken = document.getElementById("draft-is-spoken");
+      function setDraft(text, isSpoken) {
+        if (!input) return;
         input.value = text;
+        draftIsSpoken.checked = isSpoken;
         syncComposerRows();
         syncComposerRecordingUi();
+      }
+      function restoreDraft(text, isSpoken) {
+        if (!input || input.value.trim()) return false;
+        setDraft(text, isSpoken);
         return true;
       }
 
@@ -4720,9 +4728,10 @@ function renderPwaShellHtml(locale, nonce, { attachmentsOn = true } = {}) {
       async function sendTurn(text, opts) {
         const trimmed = String(text || "").trim();
         if (!trimmed) return;
+        const isSpoken = Boolean(opts?.spoken);
         if (activeTurnAbortController) {
           tellStillAnswering(
-            restoreDraft(trimmed)
+            restoreDraft(trimmed, isSpoken)
               ? "Your question is in the message box. Send it when the answer arrives."
               : "Send your question when the answer arrives.",
           );
@@ -4730,7 +4739,6 @@ function renderPwaShellHtml(locale, nonce, { attachmentsOn = true } = {}) {
         }
         const fromVoiceLoop = Boolean(opts && opts.fromVoiceLoop);
         if (hintEl && !fromVoiceLoop) hintEl.textContent = "";
-        const isSpoken = Boolean(opts?.spoken);
         const explicitSwitchTarget = detectExplicitLocaleSwitch(trimmed);
         if (!voiceContinuousActive && activeSpeechRec) {
           stopActiveSpeechRecognition();
@@ -4773,7 +4781,7 @@ function renderPwaShellHtml(locale, nonce, { attachmentsOn = true } = {}) {
           if (callBackdrop?.classList.contains("open")) {
             appendCallCaption("assistant", offline.content, "en");
           }
-          restoreDraft(trimmed);
+          restoreDraft(trimmed, isSpoken);
           saveState();
           renderApp();
           announceReply(offlineReply);
@@ -4958,7 +4966,7 @@ function renderPwaShellHtml(locale, nonce, { attachmentsOn = true } = {}) {
         }
         if (reply.meta?.kind === "failure") {
           showStatus(
-            isOnScreen && restoreDraft(trimmed) && !callBackdrop?.classList.contains("open")
+            isOnScreen && restoreDraft(trimmed, isSpoken) && !callBackdrop?.classList.contains("open")
               ? "Not answered. Your message is back in the box."
               : "Not answered.",
           );
@@ -5000,10 +5008,9 @@ function renderPwaShellHtml(locale, nonce, { attachmentsOn = true } = {}) {
           input?.focus();
           return;
         }
-        input.value = "";
-        input.rows = 1;
-        syncComposerRecordingUi();
-        sendTurn(val);
+        const spoken = draftIsSpoken.checked;
+        setDraft("", false);
+        sendTurn(val, { spoken });
       });
 
       // Grow the composer with its text, wrapped lines included, up to five lines; longer drafts scroll inside.
@@ -5031,6 +5038,7 @@ function renderPwaShellHtml(locale, nonce, { attachmentsOn = true } = {}) {
       }
 
       input?.addEventListener("input", () => {
+        if (!input.value.trim()) draftIsSpoken.checked = false;
         syncComposerRows();
         if (!state.localeExplicit) {
           state.detectedLocale = detectClientLocaleHint(input.value);
@@ -5130,10 +5138,7 @@ function renderPwaShellHtml(locale, nonce, { attachmentsOn = true } = {}) {
             return;
           }
           conv.turns.splice(index - 1, 2);
-          if (input && input.value.trim() === retryText) {
-            input.value = "";
-            syncComposerRows();
-          }
+          if (input?.value.trim() === retryText) setDraft("", false);
           input?.focus();
           sendTurn(retryText, { pair, withoutFiles, spoken: question.spoken });
           return;
@@ -7011,29 +7016,20 @@ function renderPwaShellHtml(locale, nonce, { attachmentsOn = true } = {}) {
         const recTextEl = document.getElementById("composer-rec-text");
         if (recTextEl) recTextEl.textContent = "Listening…";
         const suffix = disclosure ? " (" + disclosure + ")" : "";
-        if (continuousLoop && voiceContinuousActive) {
-          if (handleSpokenCallControl(clean)) return;
-          if (voiceSilenceTimeoutMs === 0 && !isConfirmed) {
-            if (input) {
-              input.value = joinDictatedText(input.value, clean);
-              syncComposerRows();
-            }
-            setVoiceStatus("Voice text ready. Tap Send to submit." + suffix);
-            return;
-          }
+        if (continuousLoop && (!voiceContinuousActive || handleSpokenCallControl(clean))) return;
+        if (continuousLoop && (isConfirmed || voiceSilenceTimeoutMs > 0)) {
           setVoiceStatus('Heard: "' + clean + '" — preparing answer…' + suffix);
           lastHeardVoiceTranscript = clean;
           sendTurn(clean, { fromVoiceLoop: true, spoken: true });
           return;
         }
-        if (continuousLoop) return;
+        // With the pause setting "Off" only the person sends, so the words go where the person can see them.
+        if (continuousLoop) closeCallDialog();
         stopActiveSpeechRecognition();
-        if (input) {
-          input.value = joinDictatedText(input.value, clean);
-          syncComposerRows();
-          input.focus();
-        }
-        setVoiceStatus("Voice text added. Check it before you send." + suffix);
+        setDraft(joinDictatedText(input?.value, clean), true);
+        input?.focus();
+        const why = continuousLoop ? "The recording ended by itself, so voice mode is off. " : "";
+        setVoiceStatus(why + "Voice text added. Check it before you send." + suffix);
       }
 
       function startSovereignVoiceRecording(continuousLoop, goesOutside) {
@@ -7267,8 +7263,9 @@ function renderPwaShellHtml(locale, nonce, { attachmentsOn = true } = {}) {
                 syncComposerRecordingUi();
               }
             };
-            const maxClipMs = continuousLoop
-              ? Math.max(4500, Math.min(10000, (voiceSilenceTimeoutMs || 1200) * 4))
+            // With the pause setting "Off" only the person ends a recording, or its longest time.
+            const maxClipMs = continuousLoop && voiceSilenceTimeoutMs > 0
+              ? Math.max(4500, Math.min(10000, voiceSilenceTimeoutMs * 4))
               : 15000;
             autoStopTimer = window.setTimeout(() => {
               handle.stop({ isByTimer: true });

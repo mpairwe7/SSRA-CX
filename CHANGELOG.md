@@ -3,10 +3,11 @@
 ## 2027-01-02
 
 - The page no longer uses the speech recogniser of the browser (ADR-068). A recording goes to SSRA's own speech recognition. If that cannot take the language and a cloud service is set up, the page asks first and names Cloudflare and Google. A yes holds for one language in one conversation. Without a yes, the person types.
-- When staff stop voice, the page says so, and a spoken question is not answered either. A spoken question has `is_spoken` in its turn and in the audit event. Its channel stays `web`, so a stop of the web channel holds for it too.
+- When staff stop voice, the page says so, and a spoken question is not answered either. A spoken question has `is_spoken` in its turn and in the audit event. Its channel stays `web`, so a stop of the web channel holds for it too. Dictated words count as spoken as well, until the draft is sent or the message box is empty.
 - `POST /v1/voice/asr` takes `outside_agreed` and can answer `busy` or `refused` with a reason. `GET /v1/voice/status` has a row for each language in `voice`. It says within seconds when the speech recognition of SSRA is gone.
 - `POST /v1/voice/tts` reads aloud only an answer of the service, with its `speech_proof`, or a fixed text. Other words get `403`. The answers of `/v1/turns`, `/v1/turns/batch` and `/v1/agui/stream` have the proof.
 - The microphone closes when the page is hidden. After an echo of the answer it opens again, and the words of an answer count as an echo for 3 seconds only. A reply of up to three words, or after an interruption, is never taken for an echo.
+- With the pause setting "Off", voice mode no longer ends a recording after 4.8 seconds and no longer hides its words. The person ends it, or its words go to the message box after 15 seconds.
 - Voice mode no longer changes the setting "Auto-narrate replies". In a call, a chosen voice comes back with its language.
 - Word files (`.docx`) and text files, CSV among them, are read (ADR-063). "Summarise the document" gets the title, the headings, and the most important amounts and dates, word for word. No language model sees the file.
 - New values in the document API: the kinds `docx` and `text`, the problem `unreadable_word_file`, the advice `pictures_not_read`, and `is_heading` in a quote. `POST /v1/documents/ask` also takes only `null`s and says whom the question was for.

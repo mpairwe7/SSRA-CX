@@ -61,6 +61,7 @@ A voice says more about a person than the same words in writing, and a stop that
 
 - A turn has the field `is_spoken`. The runtime refuses a spoken turn if staff have stopped its channel or voice.
 - The web server sets the channel of every question from the page to `web`, whatever the browser sends. So a stop of the web channel holds for spoken questions too.
+- Dictated words make a spoken question too. A draft counts as spoken from the moment dictated words are put into the message box until it is sent or the box is empty, also when the person edits it. It keeps its mark through Send and "Try again", when it goes with the person to another conversation, and when the browser brings it back. An empty box has no mark, so a new conversation starts without one.
 - The field changes nothing else: the answer, its card, its sources, the limits and the memory are the same as in writing. The audit event of the turn has it. A question that is tried again stays spoken.
 
 **Words that may be read aloud**
@@ -78,6 +79,7 @@ A voice says more about a person than the same words in writing, and a stop that
 - When the page is hidden, the microphone closes and a recording that has not been sent is thrown away. Only the person opens it again.
 - If the page is hidden while it waits for the status, the microphone does not open.
 - A new language in the call window is checked before the next recording.
+- With the pause setting "Off", a recording in voice mode or in the call window does not end after a few seconds. The person ends it, and then it is sent. After 15 seconds, the longest recording of the page, it ends by itself. Nothing is sent then: voice mode and the call window close, the words are added to the message box, and the page says so. The person can dictate more, and Send sends everything in order.
 - Voice mode reads its answers aloud, but it does not change the setting "Auto-narrate replies" of the person.
 
 ## 4. Consequences
@@ -93,6 +95,7 @@ A voice says more about a person than the same words in writing, and a stop that
 
 - A page that has been open for a while learns of a staff stop after 30 seconds at most. The server refuses at once, so nothing is recognised in between.
 - If a recording begins within 3 seconds after an answer that nobody interrupted, a question of four or more words that are nearly all in that answer counts as an echo. The page says so and asks for it again.
+- The call window has no button that sends a recording. With the pause setting "Off", the words of a call always go to the message box.
 - The short replies of a call about speed and about the end of the call exist in English only (`OQ-008`).
 - The Arabic and Juba Arabic words of the question wait for a speaker (`OQ-008`).
 
@@ -100,8 +103,8 @@ A voice says more about a person than the same words in writing, and a stop that
 
 - `services/agent-runtime/tests/test_voice_access.py`: each route in each state, the status for each language, a second language in one call, a recogniser that is gone or at work, spoken questions under each stop, and which addresses got a recording.
 - `services/agent-runtime/tests/test_spoken_texts.py`: changed words, another language, an old proof and no proof are refused, and the answers of all three routes can be read aloud.
-- `tests/browser/voice.spec.ts`: a made-up microphone and speech server. Each refusal, the question, both answers and how long a yes holds, a recogniser that is busy or dies, what a spoken question says, an echo, an interruption, the person's own setting, and a hidden page.
+- `tests/browser/voice.spec.ts`: a made-up microphone and speech server. Each refusal, the question, both answers and how long a yes holds, a recogniser that is busy or dies, what a spoken question says, a dictated draft, the pause setting "Off" with a recording of the longest time and a second one, an echo, the last millisecond of the 3 seconds and the first one after them, an interruption, the person's own setting, and a hidden page.
 - `apps/web/tests/bff-limits.test.mjs`: the channel of a question from the page is always `web`, and only `true` makes it a spoken one.
 - `services/voice/tests/test_voice.py` and `packages/chat-ui/tests/chat-ui.test.ts`: the 3 seconds and the four words.
-- `tools/verify_frontend_budgets_and_a11y.py`: the page asks for the status and has no recogniser of the browser.
-- `tools/run_call_receptionist_hf_regression.py`: after each deployment, an answer is spoken with its proof and refused without it, two fixed texts are spoken and recognised, and the time of recognition is printed.
+- `tools/verify_frontend_budgets_and_a11y.py`: the page asks for the status and has no recogniser of the browser. `evals/suites/test_frontend_verifier.py`: it finds that recogniser under both of its names.
+- `tools/run_call_receptionist_hf_regression.py`: after each deployment, an answer is spoken with its proof and refused without it, two fixed texts are spoken and recognised, and the time of recognition is printed. Each run adds a silence of random length to the recordings that it sends, because the guard against replayed recordings refuses the same bytes for 300 seconds (`services/voice/tests/test_speech_limits.py`).

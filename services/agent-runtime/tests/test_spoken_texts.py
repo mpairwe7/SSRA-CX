@@ -154,9 +154,8 @@ def test_a_proof_ends_after_a_short_time() -> None:
     proof = sign_speech(TEXT, LocaleCode.EN, now=now)
     assert is_signed_speech(TEXT, LocaleCode.EN, proof, now=now + timedelta(minutes=9))
     assert not is_signed_speech(TEXT, LocaleCode.EN, proof, now=now + timedelta(minutes=11))
-    head, _, mac = proof.rpartition(".")
-    later = f"{head[:-1]}9.{mac}"
-    assert later != proof
+    version, ends, mac = proof.split(".")
+    later = f"{version}.{int(ends) + 60}.{mac}"
     assert not is_signed_speech(TEXT, LocaleCode.EN, later, now=now)
 
 
