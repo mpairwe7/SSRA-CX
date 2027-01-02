@@ -678,6 +678,36 @@ def test_calls_at_the_same_time_do_not_pass_the_total_together(
     assert sum(not refused.result() for refused in tries) == 5
 
 
+def test_a_call_that_a_later_one_overtakes_is_counted_with_it(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The first call reads the clock, and the next piece of time begins before it is counted."""
+    now = datetime(2027, 1, 2, 9, 4, 59).timestamp()
+    monkeypatch.setattr(time, "time", lambda: now)
+    monkeypatch.setenv(READS_SETTING, "1")
+
+    class Slow(InMemorySecurityReplayStore):
+        overtake: Callable[[], object] | None = None
+
+        def count_within(self, *args: Any, **limits: Any) -> bool:
+            if (overtake := self.overtake) is not None:
+                self.overtake = None
+                overtake()
+            return super().count_within(*args, **limits)
+
+    store = Slow()
+    gateway = Gateway(store)
+
+    def a_second_later() -> None:
+        nonlocal now
+        now += 1
+        gateway.call(IntentName.GET_BALANCE, BALANCE)
+
+    store.overtake = a_second_later
+    assert _is_over(lambda: gateway.call(IntentName.GET_BALANCE, BALANCE))
+    assert store.overtake is None
+
+
 def test_a_card_that_is_pressed_again_counts_once(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv(WRITES_SETTING, "2")
     gateway = Gateway()

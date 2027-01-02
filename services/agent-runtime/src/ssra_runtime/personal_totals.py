@@ -59,14 +59,17 @@ class PersonalTotals:
         time, and the action is still done only once. So it counts once for this person and conversation.
 
         The store looks and counts in one step, so two calls at the same time cannot both be the last
-        one, and a refused call counts nowhere. A silent store raises its error, and the call is refused.
+        one, and a refused call counts nowhere. A call can reach the store when the next piece of time
+        has begun, also because the clocks of two gateways differ, so it looks at that piece too. A
+        silent store raises its error, and the call is refused.
         """
         kind, limit = ("read", self._reads) if is_read else ("write", self._writes)
         now = int(time.time()) // _PIECE_SECONDS
         callers = caller_keys(subject_ref, conversation_id)
+        pieces = (now, now + 1, *(now - back for back in range(1, _PIECES)))
         return self._state.count_within(
             _NAMESPACE,
-            [[f"{kind}:{caller}:{now - back}" for back in range(_PIECES)] for caller in callers],
+            [[f"{kind}:{caller}:{piece}" for piece in pieces] for caller in callers],
             limit=limit,
             quiet_seconds=WAIT_SECONDS,
             once=None if card is None else _card_key(card, callers),

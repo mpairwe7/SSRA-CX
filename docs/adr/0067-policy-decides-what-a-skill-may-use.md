@@ -58,7 +58,7 @@ Who evaluates the policy while the service runs:
 **Totals for a person (`personal_totals.py`)**
 
 - The gateway counts personal reads and writes in the shared store, for the account and for the conversation: at most 40 reads and 5 writes in any ten minutes. Public questions are not counted.
-- Only a call that both policies allow is counted. It also counts if the tool then fails. The store looks and counts in one step (`count_within`), so two calls at the same time cannot both be the last one, and a refused call counts nowhere.
+- Only a call that both policies allow is counted. It also counts if the tool then fails. The store looks and counts in one step (`count_within`), so two calls at the same time cannot both be the last one, and a refused call counts nowhere. It also looks at the next piece of time, for a call that arrives late and for gateways whose clocks differ.
 - A card that is pressed again counts once for the same person and conversation, because the action is done only once.
 - A person over the total reads that there were too many requests in a short time, and that they can try again in about fifteen minutes. They are not sent to an officer, and public questions go on.
 - 40 and 5 are starting values. The security team sets them with `SSRA_GATEWAY_PERSONAL_READS_IN_TEN_MINUTES` and `SSRA_GATEWAY_WRITES_IN_TEN_MINUTES` (`OQ-032`). The gateway does not start with 0: nobody gets further by waiting then, and a stop switch closes a tool (ADR-055).
