@@ -695,6 +695,40 @@ def test_marks_of_two_styles_are_added(
     assert (len(page["lines"]), page["hidden_words"]) == ((1, 0) if is_seen else (0, 1))
 
 
+def kinds_of_styles(based_on: str = "") -> str:
+    """Return styles of each kind that hide their letters, and one of letters that rests on another."""
+    hides = "".join(
+        f'<w:style w:type="{kind}" w:styleId="{kind}"><w:name w:val="{kind}"/>'
+        "<w:rPr><w:vanish/></w:rPr></w:style>"
+        for kind in ("paragraph", "character", "table")
+    )
+    return (
+        f'{hides}<w:style w:type="character" w:styleId="Rests"><w:name w:val="Rests"/>'
+        f'<w:basedOn w:val="{based_on}"/></w:style>'
+    )
+
+
+@pytest.mark.parametrize("named", ["paragraph", "table", "nowhere"])
+def test_letters_take_no_style_of_another_kind(named: str) -> None:
+    look = f'<w:rStyle w:val="{named}"/>'
+    hidden = P(run("Tax", look), style="paragraph")
+    for body in (hidden, P(run("Tax", '<w:rStyle w:val="Rests"/>'), style="paragraph")):
+        page = page_of(word_file(body, styles=kinds_of_styles(based_on=named)))
+        assert (page["lines"], page["hidden_words"]) == ([], 1)
+    assert rows(P(run("Tax", look)), styles=kinds_of_styles()) == ["Tax"]
+
+
+@pytest.mark.parametrize("named", ["character", "table", "nowhere"])
+def test_a_paragraph_with_a_style_of_another_kind_has_the_usual_one(named: str) -> None:
+    assert rows(P("Tax", style=named), styles=kinds_of_styles()) == ["Tax"]
+    usual = (
+        '<w:style w:type="paragraph" w:default="1" w:styleId="Usual"><w:name w:val="Normal"/>'
+        "<w:rPr><w:vanish/></w:rPr></w:style>"
+    )
+    page = page_of(word_file(P("Tax", style=named), styles=usual + kinds_of_styles()))
+    assert page["hidden_words"] == 1
+
+
 def test_a_mark_that_the_whole_file_has_is_not_cancelled_by_a_style() -> None:
     styles = (
         "<w:docDefaults><w:rPrDefault><w:rPr><w:vanish/></w:rPr></w:rPrDefault></w:docDefaults>"
@@ -751,6 +785,21 @@ def test_a_shape_that_comes_later_or_is_turned_is_no_background() -> None:
     assert grouped(box, (dark, (0, 0, 100, 100), ""))["hidden_words"] == 1
     assert grouped((dark, (0, 0, 100, 100), ""), box)["hidden_words"] == 0
     assert grouped((dark, (0, 0, 100, 100), ""), box, turn=2_700_000)["hidden_words"] == 1
+
+
+@pytest.mark.parametrize(("state", "hidden"), [("0", 0), ("1", 1)])
+def test_a_picture_that_is_switched_off_is_no_background(state: str, hidden: int) -> None:
+    def frame(size: int) -> str:
+        return f'<a:xfrm><a:off x="0" y="0"/><a:ext cx="{size}" cy="{size}"/></a:xfrm>'
+
+    picture = (
+        f'<pic:pic><pic:nvPicPr><pic:cNvPr id="1" name="a" hidden="{state}"/></pic:nvPicPr>'
+        f'<pic:blipFill><a:blip r:embed="rId5"/></pic:blipFill><pic:spPr>{frame(9)}</pic:spPr></pic:pic>'
+    )
+    box = f"<w:txbxContent>{P(run('Tax', WHITE))}</w:txbxContent>"
+    shape = f"<wps:wsp><wps:spPr>{frame(5)}</wps:spPr><wps:txbx>{box}</wps:txbx></wps:wsp>"
+    group = f"<w:r><w:drawing><wpg:wgp>{picture}{shape}</wpg:wgp></w:drawing></w:r>"
+    assert page_of(word_file(P(group)))["hidden_words"] == hidden
 
 
 def test_words_in_a_slide_that_was_pasted_count_as_a_picture() -> None:

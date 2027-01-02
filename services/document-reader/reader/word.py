@@ -583,10 +583,13 @@ def _parts_at(
 
 class _Styles:
     def __init__(self, part: Element | None, colours: _Colours) -> None:
-        self._known: dict[str, tuple[str, dict[str, _Look]]] = {}
-        """For each style the one that it rests on, and the look of each part of a table."""
-        self._looks: dict[tuple[str, str], _Look] = {}
-        self._usual = ""
+        self._known: dict[tuple[str, str], tuple[str, dict[str, _Look]]] = {}
+        """For each kind and name of a style the one that it rests on, and the look of each part of a table.
+
+        Word takes no notice of a style of another kind, so letters cannot take one of a paragraph.
+        """
+        self._looks: dict[tuple[str, str, str], _Look] = {}
+        self._usual: dict[str, str] = {}
         self.defaults: _Look = {}
         if part is None:
             return
@@ -599,9 +602,9 @@ class _Styles:
             return look
 
         for style in part.findall("w:style"):
-            name = style.find("w:name")
+            label = style.find("w:name")
             # Word writes this name in English in every language, and only the id is translated.
-            called = "" if name is None else _value(name).lower()
+            called = "" if label is None else _value(label).lower()
             heading = _HEADING_NAME_RE.fullmatch(called)
             look: _Look = {}
             if heading or called == "title":
@@ -612,12 +615,13 @@ class _Styles:
                 part_of_table = one.get("w:type", "")
                 looks[part_of_table] = looks.get(part_of_table, {}) | stated(one)
             based_on = style.find("w:basedOn")
-            self._known[style.get("w:styleId", "")] = (
+            kind, name = style.get("w:type", "paragraph"), style.get("w:styleId", "")
+            self._known[kind, name] = (
                 "" if based_on is None else _value(based_on),
                 looks,
             )
-            if style.get("w:type") == "paragraph" and style.get("w:default") in {"1", "true"}:
-                self._usual = style.get("w:styleId", "")
+            if style.get("w:default") in {"1", "true", "on"}:
+                self._usual[kind] = name
 
     def added(self, ground: _Look, of_style: _Look) -> _Look:
         """Return the look of a style as it is on letters that have the look of another style already."""
@@ -628,32 +632,39 @@ class _Styles:
         }
         return of_style | toggled
 
-    def look(self, named: Element | None, *, of_paragraph: bool = False) -> _Look:
-        """Return the look of a style with that of the styles it rests on."""
-        name = self._usual if named is None and of_paragraph else ""
-        return self._look(name if named is None else _value(named), _WHOLE)
+    def _name(self, kind: str, named: Element | None) -> str:
+        """Return the name of a style, or of the usual one if there is none of this kind and name."""
+        name = "" if named is None else _value(named)
+        return name if (kind, name) in self._known else self._usual.get(kind, "")
 
-    def _look(self, name: str, part: str) -> _Look:
-        wanted = name, part
+    def of_paragraph(self, named: Element | None) -> _Look:
+        """Return the look of a style with that of the styles it rests on."""
+        return self._look("paragraph", self._name("paragraph", named), _WHOLE)
+
+    def of_letters(self, named: Element | None) -> _Look:
+        return self._look("character", "" if named is None else _value(named), _WHOLE)
+
+    def _look(self, kind: str, name: str, part: str) -> _Look:
+        wanted = kind, name, part
         if wanted in self._looks:
             return self._looks[wanted]
         look: _Look = {}
         for _ in range(_LONGEST_CHAIN_OF_STYLES):
-            if name not in self._known:
+            if (kind, name) not in self._known:
                 break
-            name, looks = self._known[name]
+            name, looks = self._known[kind, name]
             look = looks.get(part, {}) | look
         self._looks[wanted] = look
         return look
 
     def look_of_cell(self, named: Element | None, parts: list[list[str]], below: str) -> _Look:
         """Return the look that the style of a table gives a cell. `below` is the colour below it."""
-        name = "" if named is None else _value(named)
-        look = self._look(name, _WHOLE)
+        name = self._name("table", named)
+        look = self._look("table", name, _WHOLE)
         pairs = [(look.get("colour", self.defaults.get("colour", "auto")), look.get("fill", ""))]
         """The colour of the letters and that of the background, for each look that the cell can have."""
         for number, group in enumerate(parts):
-            looks = [self._look(name, part) for part in group]
+            looks = [self._look("table", name, part) for part in group]
             # One band after another gives a look of its own, and the other parts change each look.
             for together in [looks] if number < 2 else [[one] for one in looks]:
                 pairs = [
@@ -864,9 +875,9 @@ def _has_picture(element: Element) -> bool:
 
 def _is_switched_off(drawing: Element) -> bool:
     """Tell whether a drawing, or a part of one, is marked as not shown."""
-    return any(
-        one.get("hidden") in {"1", "true", "on"} for one in drawing if one.tag in _ABOUT_A_DRAWING
-    ) or (
+    about = _find(drawing, "pic:nvPicPr", "pic:cNvPr")
+    stated = [about, *(one for one in drawing if one.tag in _ABOUT_A_DRAWING)]
+    return any(one is not None and one.get("hidden") in {"1", "true", "on"} for one in stated) or (
         drawing.tag.startswith("v:")
         and bool(re.search(r"(?i)visibility:\s*hidden|display:\s*none", drawing.get("style", "")))
     )
@@ -1025,7 +1036,7 @@ class _Document:
     def _paragraph(self, element: Element, around: _Look) -> list[Row | Grid]:
         own = element.find("w:pPr")
         style = _find(own, "w:pStyle")
-        of_style = self._styles.look(style, of_paragraph=True)
+        of_style = self._styles.of_paragraph(style)
         ground = self._styles.defaults | around
         of_style = self._styles.added(ground, of_style)
         look = _laid_on(ground, of_style | _look_of(own, self._colours))
@@ -1144,20 +1155,21 @@ class _Document:
         below: list[tuple[_Place | None, str]] = []
         for one in group:
             place = _place_of(one.find("wps:spPr" if one.tag == "wps:wsp" else "pic:spPr"))
-            if one.tag == "wps:wsp" and not _is_switched_off(one):
+            is_shown = not _is_switched_off(one)
+            if one.tag == "wps:wsp" and is_shown:
                 own = _look_of_shape(one, self._colours)
                 self._shape(one, own or _look_below(place, below), line)
                 if own:
                     below.append((place, own["fill"]))
             else:
                 self._read_one(one, line)
-                if one.tag == "pic:pic":
+                if one.tag == "pic:pic" and is_shown:
                     below.append((place, _SOME_FILL))
 
     def _run(self, element: Element, line: _Line) -> None:
         own = element.find("w:rPr")
         style = _find(own, "w:rStyle")
-        of_style = self._styles.added(line.look, self._styles.look(style))
+        of_style = self._styles.added(line.look, self._styles.of_letters(style))
         look = _laid_on(line.look, of_style | _look_of(own, self._colours))
         if look.get("is_hidden"):
             self._leave_out(element)
