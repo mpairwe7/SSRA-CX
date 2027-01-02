@@ -113,6 +113,33 @@ test("turn routes accept only JSON and refuse a cross-site browser request", asy
   }
 });
 
+test("the browser says whether a question was spoken, and never chooses its channel", async (t) => {
+  const asked = [];
+  const { base } = await startWeb(t, {
+    onCall: (_req, _res, body) => {
+      const { channel, is_spoken } = JSON.parse(body);
+      asked.push([channel, is_spoken]);
+    },
+  });
+  for (const route of ["/api/turns", "/api/chat/stream"]) {
+    for (const sent of [
+      { channel: "voice" },
+      { channel: "whatsapp", is_spoken: true },
+      { is_spoken: "true" },
+      {},
+    ]) {
+      await (await post(base + route, { body: { ...QUESTION, ...sent } })).text();
+    }
+  }
+  const expected = [
+    ["web", false],
+    ["web", true],
+    ["web", false],
+    ["web", false],
+  ];
+  assert.deepEqual(asked, [...expected, ...expected]);
+});
+
 test("the page's scripts parse and carry the message in every reviewed language", async (t) => {
   const { base } = await startWeb(t);
   const html = await (await fetch(`${base}/en`)).text();

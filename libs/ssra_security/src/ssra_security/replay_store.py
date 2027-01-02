@@ -69,6 +69,10 @@ class SecurityReplayStore(Protocol):
         now: datetime | None = None,
     ) -> bool: ...
 
+    def release_single_use(self, namespace: str, key: str) -> None:
+        """Give a single use back. Only the request that took it may do this, when it did nothing."""
+        ...
+
     def store_once(
         self,
         namespace: str,
@@ -170,6 +174,10 @@ class InMemorySecurityReplayStore:
         with self._lock:
             self._purge_expired_locked(current)
             return full_key in self._consumed
+
+    def release_single_use(self, namespace: str, key: str) -> None:
+        with self._lock:
+            self._consumed.pop(self._scoped(namespace, key), None)
 
     def store_once(
         self,
@@ -520,6 +528,10 @@ class ValkeySecurityReplayStore:
     ) -> bool:
         _ = now
         return self._execute("EXISTS", self._full_key(namespace, key), retryable=True) == 1
+
+    def release_single_use(self, namespace: str, key: str) -> None:
+        # GETDEL, because the access list of the store has no DEL.
+        self._execute("GETDEL", self._full_key(namespace, key))
 
     def store_once(
         self,

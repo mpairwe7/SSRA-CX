@@ -5,6 +5,18 @@
 **Current Status:** Phases 0–4 contain reference implementations; Gates R0 and R1 are approved for non-production remediation. Production readiness remains blocked by provider, staff identity, analytics provenance, durable-state questions, artifact/model trust, and later phase gates. Local verification is separate from production approval.
 **Single Source of Truth:** [`docs/00-master-prompt.md`](./00-master-prompt.md)
 
+## 0.90 One Check for Voice, and a Yes Before Sound Leaves SSRA (2027-01-02)
+
+- **One check (ADR-068; `services/voice/src/ssra_voice/access.py`):** The staff stop, the languages of the recogniser, the evidence for a language and the yes of the speaker are checked in one function. Recognition, reading aloud, every turn of a call and the status ask it. `GET /v1/voice/status` names the reason for each language.
+- **Sound (`apps/web/server.js`, `services/voice`):** The page no longer starts the recogniser of the browser. Cloudflare and Google get a recording only after a question that names them. The yes holds for one language in one conversation. A busy recogniser gets the same recording again after a short wait. When the recogniser is gone, the status says so within seconds, and the page asks about the outside service or offers typing.
+- **Spoken questions** have `is_spoken` in the turn and in the audit event. Their channel stays `web`, which the web server sets, so a stop of the web channel or of voice holds for them. The answers are the same as in writing.
+- **Reading aloud (`libs/ssra_security/src/ssra_security/speech_proof.py`):** Only answers with a proof and fixed texts are spoken. All three routes that answer give the proof. The key comes from `SSRA_CONFIRM_HMAC_SECRET`, so there is no new secret.
+- **Microphone:** It opens again after an echo, and it closes when the page is hidden. It does not open if the page is hidden while the status loads. Words of an answer count as an echo for 3 seconds, but never up to three words or after an interruption. Voice mode leaves the setting "Auto-narrate replies" alone.
+- **Regression tool:** It prints the time of recognition, checks that other words are refused, and listens to two fixed texts. Against a local stack with made-up engines all 14 checks pass. It has not run against the public demo with this change.
+- **Tests:** `test_voice_access.py`, `test_spoken_texts.py` and `tests/browser/voice.spec.ts` are new. Four older browser tests use the same made-up microphone now.
+- **Left as it is:** Production has no approved evidence for any language, so voice stays closed there (`OQ-008`). The Arabic and Juba Arabic words of the question wait for a speaker.
+- **Threat-model delta:** One new row for voice.
+
 ## 0.89 Questions About a Fraud Are Answered, and Cited Sections Open (2027-01-02)
 
 - **Why:** A person who asked "A man told me to pay my tax into his personal bank account. Is this allowed?" was told that they tried to bypass security policies. Fixed answers cited sections that nobody could open. A receipt was shown as an approved source.

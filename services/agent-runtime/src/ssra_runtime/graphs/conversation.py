@@ -610,6 +610,7 @@ class SSRAConversationRuntime:
         self,
         event: ConversationEvent,
         *,
+        is_spoken: bool = False,
         auth_level: AuthLevel = AuthLevel.ANONYMOUS,
         subject_ref: str | None = None,
         step_up_verified_at: datetime | None = None,
@@ -620,6 +621,8 @@ class SSRAConversationRuntime:
         """Execute one turn, and leave nothing behind when its conversation was deleted.
 
         A turn that ends with an error leaves a `conversation.turn.refused` audit event.
+        `is_spoken` says that the person said the question, in whatever channel. It counts for the
+        staff stop of voice and for the audit, and the answer is the same as for a typed question.
         `step_up_verified_at` says when the taxpayer signed in for a step-up action. Without it, no
         such action runs. `identity_token` is the proof that the gateway asks for.
         """
@@ -639,6 +642,7 @@ class SSRAConversationRuntime:
                 with acting_with(identity_token):
                     return self._run_turn(
                         event,
+                        is_spoken=is_spoken,
                         safe_thread_id=safe_id,
                         is_anonymous=is_anonymous,
                         auth_level=auth_level,
@@ -655,6 +659,7 @@ class SSRAConversationRuntime:
                 thread_id=safe_id,
                 stage=stage,
                 channel=event.data.channel,
+                is_spoken=is_spoken,
                 auth_level=auth_level,
                 # Only a subject that entered the conversation is the one it is tied to.
                 on_behalf_of=subject_ref if stage == "turn" else None,
@@ -668,6 +673,7 @@ class SSRAConversationRuntime:
         thread_id: str | None,
         stage: str,
         channel: ChannelName,
+        is_spoken: bool,
         auth_level: AuthLevel,
         on_behalf_of: str | None = None,
     ) -> None:
@@ -682,6 +688,7 @@ class SSRAConversationRuntime:
             "status_code": refusal.status_code if refusal else 500,
             "stage": stage,
             "channel": channel.value,
+            "is_spoken": is_spoken,
             "auth_level": auth_level.value,
         }
         if isinstance(exc, (SubjectAccessError, IdentityRefusedError)):
@@ -778,6 +785,7 @@ class SSRAConversationRuntime:
         self,
         event: ConversationEvent,
         *,
+        is_spoken: bool,
         safe_thread_id: str,
         is_anonymous: bool,
         auth_level: AuthLevel,
@@ -815,7 +823,9 @@ class SSRAConversationRuntime:
                 seed_slots["resumable_goal_id"] = hydrated.active_goals[0].goal_id
 
         # A stopped channel and the lowest service level get a fixed text.
-        is_channel_paused = stops.stops_channel(event.data.channel.value)
+        is_channel_paused = stops.stops_channel(event.data.channel.value) or (
+            is_spoken and stops.stops_channel(ChannelName.VOICE.value)
+        )
         if is_channel_paused or stops.service_level == LOWEST_LEVEL:
             reason_code = (
                 "CHANNEL_PAUSED_KILL_SWITCH" if is_channel_paused else "DEGRADATION_L5_STATIC_FAQ"
@@ -862,7 +872,11 @@ class SSRAConversationRuntime:
                 on_behalf_of=subject_ref,
                 action="conversation.turn.safe_mode_egress",
                 resource=f"thread://{safe_thread_id}",
-                payload={"reason": reason_code, "channel": event.data.channel.value},
+                payload={
+                    "reason": reason_code,
+                    "channel": event.data.channel.value,
+                    "is_spoken": is_spoken,
+                },
             )
             route_decision = self.model_router.select_route(node_name="compose", tier=RiskTier.T0)
             resp = RuntimeTurnResponse(
@@ -1047,6 +1061,7 @@ class SSRAConversationRuntime:
                     resource=f"thread://{safe_thread_id}",
                     payload={
                         "channel": event.data.channel.value,
+                        "is_spoken": is_spoken,
                         "locale": cached_locale.value,
                         "intent": cached_intent.intent.value if cached_intent else "knowledge_qa",
                         "tier": RiskTier.T0.value,
@@ -1125,6 +1140,7 @@ class SSRAConversationRuntime:
         initial_state: ConversationGraphState = {
             "thread_id": safe_thread_id,
             "channel": event.data.channel,
+            "is_spoken": is_spoken,
             "locale": event.data.locale,
             "capabilities": capabilities,
             "auth_level": auth_level,

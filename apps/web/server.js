@@ -1610,7 +1610,7 @@ function renderPwaShellHtml(locale, nonce, { attachmentsOn = true } = {}) {
       </header>
       <div class="eyebrow-pill">${ICONS.mic} Voice input</div>
       <h2 id="call-modal-title" class="call-modal-title" lang="en" dir="ltr" tabindex="-1">Speak or choose a sample question</h2>
-      <p id="call-transcript-live" class="call-transcript-live" lang="en" dir="ltr">Voice typing uses SSRA server speech recognition when available and falls back to your browser's speech recognition (English and Arabic; your browser may process audio outside SSRA) when server speech is offline. Do not speak or type a TIN, balance, or other private account details in this public chat.</p>
+      <p id="call-transcript-live" class="call-transcript-live" lang="en" dir="ltr">Your recording goes to SSRA's own speech recognition. If an outside service is needed, this page asks you first. Do not speak or type a TIN, balance, or other private account details in this public chat.</p>
       <p id="call-voice-status" class="call-transcript-live" lang="en" dir="ltr" role="status" aria-live="polite">Ready. Tap Start voice conversation for hands-free back-and-forth, or choose a sample question.</p>
       <div class="call-thread-wrap">
         <div id="call-thread" class="call-thread" role="log" aria-label="Call transcript">
@@ -1955,6 +1955,12 @@ function renderPwaShellHtml(locale, nonce, { attachmentsOn = true } = {}) {
           reload: "Reload",
           newVersionFiles: "Add your files again after that.",
           newVersionLost: "What you have written here is not kept.",
+          outsideSpeech: {
+            title: "Send your voice outside SSRA?",
+            message: "SSRA's own speech recognition does not work for this language now. If you say yes, your recordings in this conversation go to an outside service (Cloudflare or Google), which turns them into text. Do not say your TIN or other private details. You can also type your question.",
+            confirmLabel: "Yes, send my voice",
+            cancelLabel: "No, I will type",
+          },
           tooManyQuestions: "Too many questions were sent in a short time, so this one wasn’t answered.",
           waitSeconds: "Wait {seconds} seconds, then try again.",
           waitMoment: "Wait a moment, then try again.",
@@ -2171,6 +2177,12 @@ function renderPwaShellHtml(locale, nonce, { attachmentsOn = true } = {}) {
           reload: "Fata tani",
           newVersionFiles: "Ba'ad kida, khutu malafat taki tani.",
           newVersionLost: "Kalam al katabta hini ma bi agud.",
+          outsideSpeech: {
+            title: "Rasil sot taki barra SSRA?",
+            message: "Nizam ta SSRA al bi fahim kalam ma bi ishtagil be lugha de hassa. Kan inta gul aywa, tasjil ta sot taki fi wanasa de bi ruwa le khidma barra SSRA (Cloudflare wala Google), ashan yagliba le kitaba. Ma tagul TIN taki wala malumat khas. Inta bi agder aktib su'al taki kaman.",
+            confirmLabel: "Aywa, rasil sot tai",
+            cancelLabel: "La, ana bi aktib",
+          },
           tooManyQuestions: "Nas rasal as'ila ketir fi wakit gisayir, ashan kida su'al de ma ligo ijaba.",
           waitSeconds: "Intazir {seconds} sawani, ba'den jarrib tani.",
           waitMoment: "Intazir shwaya, ba'den jarrib tani.",
@@ -2386,6 +2398,12 @@ function renderPwaShellHtml(locale, nonce, { attachmentsOn = true } = {}) {
           reload: "إعادة التحميل",
           newVersionFiles: "بعد ذلك أضف ملفاتك مرة أخرى.",
           newVersionLost: "لن يُحفظ ما كتبته هنا.",
+          outsideSpeech: {
+            title: "هل تريد إرسال صوتك إلى خارج SSRA؟",
+            message: "نظام SSRA للتعرف على الكلام لا يعمل بهذه اللغة حالياً. إذا وافقت، تُرسل تسجيلاتك في هذه المحادثة إلى خدمة خارجية (Cloudflare أو Google) لتحويلها إلى نص. لا تذكر رقمك الضريبي (TIN) أو أي بيانات خاصة. يمكنك أيضاً كتابة سؤالك.",
+            confirmLabel: "نعم، أرسل صوتي",
+            cancelLabel: "لا، سأكتب سؤالي",
+          },
           tooManyQuestions: "أُرسلت أسئلة كثيرة خلال وقت قصير، لذلك لم تتم الإجابة عن هذا السؤال.",
           waitSeconds: "انتظر (المدة بالثواني: {seconds})، ثم حاول مرة أخرى.",
           waitMoment: "انتظر قليلاً، ثم حاول مرة أخرى.",
@@ -2733,6 +2751,13 @@ function renderPwaShellHtml(locale, nonce, { attachmentsOn = true } = {}) {
         for (const att of files.splice(0)) att.read?.stop?.abort();
         clearLastReply();
       }
+      // The conversation and the languages for which the person has said yes to an outside speech
+      // service (ADR-0068). It is never stored, and every other conversation starts without a yes.
+      let outsideYes = { chatId: null, locales: new Set() };
+      function forgetOutsideYes() {
+        outsideYes = { chatId: state.activeId, locales: new Set() };
+      }
+      const hasOutsideYes = (locale) => outsideYes.chatId === state.activeId && outsideYes.locales.has(locale);
       function dropFilesOfGoneChats() {
         for (const id of filesByChat.keys()) {
           if (id !== null && !state.conversations.some((c) => c.id === id)) dropFiles(id);
@@ -2969,6 +2994,7 @@ function renderPwaShellHtml(locale, nonce, { attachmentsOn = true } = {}) {
         deleteConversations(state.conversations.map((c) => c.id));
         dropFiles(null);
         state.activeId = null;
+        forgetOutsideYes();
       }
       window.addEventListener("storage", (e) => {
         if (e.key !== null && e.key !== STORAGE_KEY) return;
@@ -3075,7 +3101,6 @@ function renderPwaShellHtml(locale, nonce, { attachmentsOn = true } = {}) {
 
       // ADR-011: the next person on a shared device must not see the last one's chat, draft or files.
       function clearSignedInWork() {
-        leaveVoiceMode();
         endVoiceTurn();
         forgetConversations();
         saveState();
@@ -4340,6 +4365,7 @@ function renderPwaShellHtml(locale, nonce, { attachmentsOn = true } = {}) {
         }
       }
       function renderApp() {
+        if (outsideYes.chatId !== state.activeId) forgetOutsideYes();
         const activeConv = state.conversations.find((c) => c.id === state.activeId) || null;
         const chatHeadingEl = document.getElementById("chat-view-heading");
         renderRail();
@@ -4396,13 +4422,19 @@ function renderPwaShellHtml(locale, nonce, { attachmentsOn = true } = {}) {
 
       const SPEECH_LANGS = { en: "en", ar: "ar" };
       const POST_TTS_ECHO_COOLDOWN_MS = 450;
+      // Only this long after an answer can the microphone still hear the answer itself.
+      const ECHO_WINDOW_MS = 3000;
       const MAX_VOICE_EMPTY_RETRIES = 3;
-      const VOICE_BACKCHANNELS = new Set(["mm", "mmm", "mm hm", "mmhm", "uh huh", "okay", "ok", "i see", "right", "got it", "نعم", "تمام", "ايوه", "أيوة"]);
       let activeSpeechRec = null;
-      const SERVER_VOICE_STATUS_TTL_MS = 30_000;
-      let serverVoiceSttAvailable = false;
-      let serverVoiceSttCheckedAtMs = 0;
-      let serverVoiceStatusPromise = null;
+      const VOICE_STATUS_TTL_MS = 30_000;
+      const SPEECH_TRIES = 3;
+      const SPEECH_RETRY_MS = 2500;
+      // What the server says voice may do in each language (ADR-0068). Null means not known.
+      let voiceRows = null;
+      let voiceRowsAtMs = 0;
+      let voiceStatusPromise = null;
+      // Set to the turn epoch while a start of the microphone waits for the status.
+      let startingEpoch = null;
       let activeUtterance = null;
       let voiceContinuousActive = false;
       let voiceTurnEpoch = 0;
@@ -4469,13 +4501,6 @@ function renderPwaShellHtml(locale, nonce, { attachmentsOn = true } = {}) {
         stopActiveSpeechRecognition();
         stopAssistantSpeechPlayback();
         syncNarrationBar(false, "");
-      }
-      // Entering voice mode turned narration on, so every way of cancelling the mode turns it off.
-      function leaveVoiceMode() {
-        if (!voiceContinuousActive) return;
-        voiceContinuousActive = false;
-        state.autoNarrate = false;
-        saveState();
       }
 
       function speechUtterance(text) {
@@ -4547,27 +4572,18 @@ function renderPwaShellHtml(locale, nonce, { attachmentsOn = true } = {}) {
         return matches ? matches.filter(Boolean) : [];
       }
 
-      function isBackchannelUtterance(text) {
-        const tokens = normalizeSpeechTokens(text);
-        return tokens.length > 0 && tokens.length <= 2 && VOICE_BACKCHANNELS.has(tokens.join(" "));
-      }
-
-      function isLikelyAssistantEcho(transcript, lastAssistantText, elapsedMs) {
+      /** Whether these words are the assistant's own answer, heard by the microphone. */
+      function isLikelyAssistantEcho(transcript, lastAssistantText, sinceAnswerMs) {
+        if (sinceAnswerMs > ECHO_WINDOW_MS) return false;
+        // A short reply often uses a word of the answer, so it is always the person's.
+        if (transcript.split(/\\s+/).length < 4) return false;
         const callerTokens = normalizeSpeechTokens(transcript);
         const assistantTokens = normalizeSpeechTokens(lastAssistantText);
         if (!callerTokens.length || !assistantTokens.length) return false;
-        const callerJoined = callerTokens.join(" ");
-        const assistantJoined = assistantTokens.join(" ");
-        const callerPadded = " " + callerJoined + " ";
-        const assistantPadded = " " + assistantJoined + " ";
+        const isPart = (" " + assistantTokens.join(" ") + " ").includes(" " + callerTokens.join(" ") + " ");
         const assistantSet = new Set(assistantTokens);
-        const matched = callerTokens.filter((t) => assistantSet.has(t)).length;
-        const overlap = matched / callerTokens.length;
-        const inTail = typeof elapsedMs === "number" && Number.isFinite(elapsedMs) && elapsedMs <= POST_TTS_ECHO_COOLDOWN_MS;
-        if (inTail && (assistantPadded.includes(callerPadded) || (callerTokens.length >= 2 && overlap >= 0.75))) {
-          return true;
-        }
-        return callerTokens.length >= 4 && (assistantPadded.includes(callerPadded) || overlap >= 0.85);
+        const overlap = callerTokens.filter((t) => assistantSet.has(t)).length / callerTokens.length;
+        return isPart || overlap >= 0.85;
       }
 
       function stopActiveSpeechRecognition() {
@@ -4591,6 +4607,8 @@ function renderPwaShellHtml(locale, nonce, { attachmentsOn = true } = {}) {
           ttsKeepAliveTimer = null;
         }
         activeUtterance = null;
+        // Whoever stops the answer is about to speak, so nothing counts as an echo then.
+        if (assistantCurrentlySpeaking) lastTtsEndedAtMs = 0;
         assistantCurrentlySpeaking = false;
         const resetSpeakBtns = () => {
           document.querySelectorAll("[data-speak]").forEach((btn) => {
@@ -4712,7 +4730,7 @@ function renderPwaShellHtml(locale, nonce, { attachmentsOn = true } = {}) {
         }
         const fromVoiceLoop = Boolean(opts && opts.fromVoiceLoop);
         if (hintEl && !fromVoiceLoop) hintEl.textContent = "";
-        const isSpoken = Boolean(fromVoiceLoop || (opts && opts.spoken));
+        const isSpoken = Boolean(opts?.spoken);
         const explicitSwitchTarget = detectExplicitLocaleSwitch(trimmed);
         if (!voiceContinuousActive && activeSpeechRec) {
           stopActiveSpeechRecognition();
@@ -4733,6 +4751,7 @@ function renderPwaShellHtml(locale, nonce, { attachmentsOn = true } = {}) {
           state.activeId = conv.id;
           if (filesByChat.has(null)) filesByChat.set(conv.id, filesByChat.get(null));
           filesByChat.delete(null);
+          if (outsideYes.chatId === null) outsideYes.chatId = conv.id;
         }
         conv.updatedAtMs = nextVersion(conv);
         const withoutFiles = Boolean(opts && opts.withoutFiles);
@@ -4783,6 +4802,8 @@ function renderPwaShellHtml(locale, nonce, { attachmentsOn = true } = {}) {
           thread_id: conv.id,
           locale: state.localeExplicit ? state.locale : (state.detectedLocale || state.locale),
           channel: "web",
+          // A stop of voice by staff also holds for a question that was spoken.
+          is_spoken: isSpoken,
           low_data_mode: Boolean(state.lowDataMode),
           auth_level: "ANONYMOUS",
           subject_ref: null,
@@ -5102,7 +5123,8 @@ function renderPwaShellHtml(locale, nonce, { attachmentsOn = true } = {}) {
           const conv = state.conversations.find((c) => c.id === state.activeId);
           const index = Number(retryBtn.getAttribute("data-retry-turn"));
           const { retry_text: retryText, pair, without_files: withoutFiles } = conv?.turns[index]?.meta || {};
-          if (!conv || !retryText || conv.turns[index - 1]?.role !== "user") return;
+          const question = conv?.turns[index - 1];
+          if (!retryText || question?.role !== "user") return;
           if (activeTurnAbortController) {
             tellStillAnswering("Try this question again when the answer arrives.");
             return;
@@ -5113,7 +5135,7 @@ function renderPwaShellHtml(locale, nonce, { attachmentsOn = true } = {}) {
             syncComposerRows();
           }
           input?.focus();
-          sendTurn(retryText, { pair, withoutFiles });
+          sendTurn(retryText, { pair, withoutFiles, spoken: question.spoken });
           return;
         }
         const speakBtn = e.target.closest("[data-speak]");
@@ -5182,6 +5204,7 @@ function renderPwaShellHtml(locale, nonce, { attachmentsOn = true } = {}) {
 
       document.getElementById("new-chat-btn")?.addEventListener("click", () => {
         state.activeId = null;
+        forgetOutsideYes();
         saveState();
         renderApp();
         if (window.matchMedia?.("(max-width: 960px)")?.matches) {
@@ -5604,9 +5627,11 @@ function renderPwaShellHtml(locale, nonce, { attachmentsOn = true } = {}) {
       const confirmInput = document.getElementById("confirm-modal-input");
       const confirmOk = document.getElementById("confirm-modal-ok");
       let resolveConfirm = null;
-      function askInPage({ title, message, confirmLabel, value, destructive }) {
+      function askInPage({ title, message, confirmLabel, cancelLabel = "Cancel", value, destructive, lang = "en" }) {
         return new Promise((resolve) => {
           const wantsText = typeof value === "string";
+          markLanguage(document.getElementById("confirm-modal-form"), lang);
+          document.getElementById("confirm-modal-cancel").textContent = cancelLabel;
           document.getElementById("confirm-modal-title").textContent = title;
           document.getElementById("confirm-modal-message").textContent = message;
           if (confirmOk) {
@@ -5810,7 +5835,7 @@ function renderPwaShellHtml(locale, nonce, { attachmentsOn = true } = {}) {
           setSafeHtml(
             settingsBodyEl,
             '<p class="set-intro">' +
-              "Voice typing prefers SSRA server speech recognition when online and falls back to your browser's speech recognition (English and Arabic; your browser may process audio outside SSRA) when server speech is offline. Auto-narration uses browser speech synthesis; available voices vary by device." +
+              "Your recording goes to SSRA's own speech recognition. If an outside service is needed, this page asks you first. Answers are read aloud by your browser, and the voices depend on your device." +
             "</p>" +
             '<div class="set-list">' +
               settingsSwitchRow("toggle-narrate-btn", "Auto-narrate replies", "Read each answer aloud when it arrives.", state.autoNarrate) +
@@ -6118,7 +6143,7 @@ function renderPwaShellHtml(locale, nonce, { attachmentsOn = true } = {}) {
             syncMobileRailA11y(true);
           } else if (activeSpeechRec || voiceContinuousActive) {
             e.preventDefault();
-            leaveVoiceMode();
+            voiceContinuousActive = false;
             stopActiveSpeechRecognition();
             stopAssistantSpeechPlayback();
             syncNarrationBar(false, "");
@@ -6375,9 +6400,7 @@ function renderPwaShellHtml(locale, nonce, { attachmentsOn = true } = {}) {
                 : dockPhase === "thinking"
                   ? "Working on your answer…"
                   : dockPhase === "listening"
-                    ? lastHeardVoiceTranscript
-                      ? "Hearing you…"
-                      : "Listening"
+                    ? "Listening"
                     : "Tap the mic to talk";
           if (voiceDockLabelEl) {
             voiceDockLabelEl.textContent = dockLabelText;
@@ -6401,7 +6424,7 @@ function renderPwaShellHtml(locale, nonce, { attachmentsOn = true } = {}) {
             voiceDockDetailEl.textContent =
               isReadingPhase
                 ? lastSpokenAssistantText || "Tap the mic to interrupt."
-                : (dockPhase === "thinking" || dockPhase === "listening") && lastHeardVoiceTranscript
+                : dockPhase === "thinking" && lastHeardVoiceTranscript
                   ? 'You said: “' + lastHeardVoiceTranscript + "”"
                   : dockPhase === "idle"
                     ? "Voice mode is on. Replies are read aloud."
@@ -6527,7 +6550,7 @@ function renderPwaShellHtml(locale, nonce, { attachmentsOn = true } = {}) {
         if (!("speechSynthesis" in window)) return;
         const ownVoice = withoutFile === undefined ? undefined : voiceOnThisDevice(speechUtterance("").lang);
         const replyText = withoutFile === undefined || ownVoice ? text : withoutFile;
-        // Pause SpeechRecognition before TTS begins so the mic never records the assistant's own voice.
+        // The microphone closes first, so that it never records the assistant's own voice.
         stopActiveSpeechRecognition();
         stopAssistantSpeechPlayback();
         if (window.speechSynthesis.paused) {
@@ -6616,7 +6639,7 @@ function renderPwaShellHtml(locale, nonce, { attachmentsOn = true } = {}) {
       });
 
       composerRecCancelBtn?.addEventListener("click", () => {
-        leaveVoiceMode();
+        voiceContinuousActive = false;
         lastHeardVoiceTranscript = "";
         const recTextEl = document.getElementById("composer-rec-text");
         if (recTextEl) recTextEl.textContent = "Listening…";
@@ -6624,63 +6647,9 @@ function renderPwaShellHtml(locale, nonce, { attachmentsOn = true } = {}) {
         syncVoiceModalButtons();
         setVoiceStatus("Voice recording cancelled.");
       });
-      composerRecConfirmBtn?.addEventListener("click", () => {
-        const recTextEl = document.getElementById("composer-rec-text");
-        if (recTextEl) recTextEl.textContent = "Listening…";
-        if (!voiceContinuousActive) {
-          if (lastHeardVoiceTranscript.trim()) {
-            stopActiveSpeechRecognition();
-            if (input && !input.value.includes(lastHeardVoiceTranscript.trim())) {
-              input.value = joinDictatedText(input.value, lastHeardVoiceTranscript);
-              syncComposerRows();
-            }
-            lastHeardVoiceTranscript = "";
-            syncComposerRecordingUi();
-            input?.focus();
-            setVoiceStatus("Voice text added. Check it before you send.");
-            return;
-          }
-          if (activeSpeechRec) {
-            try {
-              activeSpeechRec.stop();
-            } catch {
-              stopActiveSpeechRecognition();
-              syncComposerRecordingUi();
-            }
-            return;
-          }
-          syncComposerRecordingUi();
-          input?.focus();
-          return;
-        }
-        if (activeSpeechRec) {
-          if (activeSpeechRec.submitsOnStop) {
-            try {
-              activeSpeechRec.stop();
-            } catch {
-              stopActiveSpeechRecognition();
-              syncComposerRecordingUi();
-            }
-            return;
-          }
-          stopActiveSpeechRecognition();
-        }
-        syncComposerRecordingUi();
-        const candidate = (input && input.value.trim()) || lastHeardVoiceTranscript.trim();
-        if (candidate) {
-          if (input) {
-            input.value = "";
-            input.rows = 1;
-          }
-          lastHeardVoiceTranscript = "";
-          sendTurn(candidate, { fromVoiceLoop: true, spoken: true });
-        }
-      });
+      composerRecConfirmBtn?.addEventListener("click", () => activeSpeechRec?.stop());
       composerVoiceModeBtn?.addEventListener("click", () => {
-        const nextMode = !voiceContinuousActive;
-        state.autoNarrate = nextMode;
-        saveState();
-        if (!nextMode) {
+        if (voiceContinuousActive) {
           voiceContinuousActive = false;
           if (activeTurnAbortController) activeTurnAbortController.abort();
           stopActiveSpeechRecognition();
@@ -6691,8 +6660,8 @@ function renderPwaShellHtml(locale, nonce, { attachmentsOn = true } = {}) {
           return;
         }
         voiceConsecutiveEmptyRetries = 0;
-        startVoiceRecognition({ continuousLoop: true });
-        window.requestAnimationFrame(() => {
+        startVoiceRecognition({ continuousLoop: true }).then(() => {
+          if (!voiceContinuousActive) return;
           document.getElementById("voice-dock-primary")?.focus({ preventScroll: true });
         });
       });
@@ -6700,8 +6669,6 @@ function renderPwaShellHtml(locale, nonce, { attachmentsOn = true } = {}) {
       document.getElementById("voice-dock-end")?.addEventListener("click", () => {
         const dockHadFocus = Boolean(document.activeElement?.closest("#voice-mode-dock"));
         voiceContinuousActive = false;
-        state.autoNarrate = false;
-        saveState();
         if (activeTurnAbortController) activeTurnAbortController.abort();
         stopActiveSpeechRecognition();
         stopAssistantSpeechPlayback();
@@ -6777,6 +6744,7 @@ function renderPwaShellHtml(locale, nonce, { attachmentsOn = true } = {}) {
           callLangMenuEl?.classList.add("is-hidden");
           callLangChipBtn?.setAttribute("aria-expanded", "false");
           syncCallLanguageChipUi();
+          if (voiceContinuousActive && activeSpeechRec) startVoiceRecognition({ continuousLoop: true });
         });
       });
 
@@ -6856,14 +6824,19 @@ function renderPwaShellHtml(locale, nonce, { attachmentsOn = true } = {}) {
       const callTextForm = document.getElementById("call-text-form");
       const callTextInput = document.getElementById("call-text-input");
 
-      function openCallTextFallback(statusMessage) {
-        if (callBackdrop?.classList.contains("open") && callTextForm) {
-          callTextForm.classList.remove("is-hidden");
+      /** Ends the conversation by voice, says why, and offers the keyboard. */
+      function offerTyping(reason) {
+        voiceContinuousActive = false;
+        stopActiveSpeechRecognition();
+        syncVoiceModalButtons();
+        const isCallOpen = Boolean(callBackdrop?.classList.contains("open"));
+        if (isCallOpen) {
+          callTextForm?.classList.remove("is-hidden");
           callTypeToggleBtn?.classList.add("is-active");
           callTypeToggleBtn?.setAttribute("aria-expanded", "true");
-          window.requestAnimationFrame(() => callTextInput?.focus());
         }
-        if (statusMessage) setVoiceStatus(statusMessage);
+        window.requestAnimationFrame(() => (isCallOpen ? callTextInput : input)?.focus());
+        setVoiceStatus(reason + " Type your question instead.");
       }
 
       callRepeatBtn?.addEventListener("click", () => {
@@ -6874,7 +6847,7 @@ function renderPwaShellHtml(locale, nonce, { attachmentsOn = true } = {}) {
         speakAssistantReply(lastSpokenAssistantText, { withoutFile: lastSpokenWithoutFile });
       });
 
-      callMoreDetailBtn?.addEventListener("click", () => {
+      function askForMoreDetail(isSpoken) {
         if (callStatusPillEl?.getAttribute("data-status") === "ended") return;
         if (activeTurnAbortController) {
           tellStillAnswering("Ask for more detail when it arrives.");
@@ -6882,8 +6855,10 @@ function renderPwaShellHtml(locale, nonce, { attachmentsOn = true } = {}) {
         }
         sendTurn("Please provide more detail on the previous answer.", {
           fromVoiceLoop: voiceContinuousActive,
+          spoken: isSpoken,
         });
-      });
+      }
+      callMoreDetailBtn?.addEventListener("click", () => askForMoreDetail(false));
 
       callPaceBtn?.addEventListener("click", () => {
         callSpeechRateSlow = !callSpeechRateSlow;
@@ -6958,7 +6933,7 @@ function renderPwaShellHtml(locale, nonce, { attachmentsOn = true } = {}) {
         }
         if (SPOKEN_MORE_RE.test(clean) && lastSpokenAssistantText) {
           appendCallCaption("caller", clean);
-          callMoreDetailBtn?.click();
+          askForMoreDetail(true);
           return true;
         }
         if (SPOKEN_SLOW_RE.test(clean)) {
@@ -6982,32 +6957,37 @@ function renderPwaShellHtml(locale, nonce, { attachmentsOn = true } = {}) {
         stopAssistantSpeechPlayback();
       });
 
-      function refreshServerVoiceStatus() {
-        if (navigator.onLine === false) {
-          serverVoiceSttCheckedAtMs = 0;
-          serverVoiceSttAvailable = false;
-          return Promise.resolve(null);
-        }
-        if (serverVoiceStatusPromise) return serverVoiceStatusPromise;
-        serverVoiceStatusPromise = fetch("/api/voice/status", {
+      // The microphone is never open on a page that nobody sees, and only a person opens it again.
+      document.addEventListener("visibilitychange", () => {
+        const isVoiceOn = voiceContinuousActive || activeSpeechRec || startingEpoch === voiceTurnEpoch;
+        if (!document.hidden || !isVoiceOn) return;
+        voiceContinuousActive = false;
+        stopActiveSpeechRecognition();
+        syncVoiceModalButtons();
+        setVoiceStatus("The microphone is off, because this page was hidden. Start it again when you are ready.");
+      });
+
+      const VOICE_REFUSALS = {
+        stopped: "SSRA has switched voice off for now.",
+        language_not_supported: "Voice does not work in this language yet.",
+        language_not_approved: "Voice does not work in this language yet.",
+      };
+      const describeVoiceRefusal = (reason) => VOICE_REFUSALS[reason] ?? "Speech recognition is not available right now.";
+      const voiceRowFor = (locale) => voiceRows?.find((row) => row.locale === locale);
+
+      function refreshVoiceStatus() {
+        voiceStatusPromise ??= fetch("/api/voice/status", {
           headers: { Accept: "application/json" },
           signal: AbortSignal.timeout(4000),
         })
           .then((r) => (r.ok ? r.json() : null))
+          .catch(() => null)
           .then((vs) => {
-            serverVoiceSttCheckedAtMs = Date.now();
-            serverVoiceSttAvailable = Boolean(vs?.speech_engines?.stt?.available);
-            return vs;
-          })
-          .catch(() => {
-            serverVoiceSttCheckedAtMs = Date.now();
-            serverVoiceSttAvailable = false;
-            return null;
-          })
-          .finally(() => {
-            serverVoiceStatusPromise = null;
+            voiceRows = Array.isArray(vs?.voice) ? vs.voice : null;
+            voiceRowsAtMs = Date.now();
+            voiceStatusPromise = null;
           });
-        return serverVoiceStatusPromise;
+        return voiceStatusPromise;
       }
 
       async function blobToBase64(blob) {
@@ -7020,50 +7000,43 @@ function renderPwaShellHtml(locale, nonce, { attachmentsOn = true } = {}) {
         return btoa(binary);
       }
 
-      function deliverVoiceTranscript(transcript, { continuousLoop, disclosure }) {
+      function deliverVoiceTranscript(transcript, { continuousLoop, disclosure, sinceAnswerMs, isConfirmed }) {
         const clean = String(transcript || "").trim();
-        if (!clean) return false;
-        const elapsedSinceTts = assistantCurrentlySpeaking ? 0 : Date.now() - lastTtsEndedAtMs;
-        if (isLikelyAssistantEcho(clean, lastSpokenAssistantText, elapsedSinceTts)) {
-          setVoiceStatus("Ignored speaker echo. Listening for your question…");
-          return false;
-        }
-        if (assistantCurrentlySpeaking && isBackchannelUtterance(clean)) {
-          return false;
+        if (isLikelyAssistantEcho(clean, lastSpokenAssistantText, sinceAnswerMs)) {
+          setVoiceStatus("That sounded like the answer, so it was not sent. Please say your question again.");
+          if (continuousLoop) scheduleNextVoiceTurnListen();
+          return;
         }
         voiceConsecutiveEmptyRetries = 0;
         const recTextEl = document.getElementById("composer-rec-text");
         if (recTextEl) recTextEl.textContent = "Listening…";
         const suffix = disclosure ? " (" + disclosure + ")" : "";
         if (continuousLoop && voiceContinuousActive) {
-          if (handleSpokenCallControl(clean)) {
-            return true;
-          }
-          if (voiceSilenceTimeoutMs === 0) {
+          if (handleSpokenCallControl(clean)) return;
+          if (voiceSilenceTimeoutMs === 0 && !isConfirmed) {
             if (input) {
               input.value = joinDictatedText(input.value, clean);
               syncComposerRows();
             }
             setVoiceStatus("Voice text ready. Tap Send to submit." + suffix);
-            return true;
+            return;
           }
           setVoiceStatus('Heard: "' + clean + '" — preparing answer…' + suffix);
+          lastHeardVoiceTranscript = clean;
           sendTurn(clean, { fromVoiceLoop: true, spoken: true });
-          return true;
+          return;
         }
-        if (continuousLoop) return false;
+        if (continuousLoop) return;
         stopActiveSpeechRecognition();
         if (input) {
           input.value = joinDictatedText(input.value, clean);
           syncComposerRows();
           input.focus();
         }
-        lastHeardVoiceTranscript = "";
         setVoiceStatus("Voice text added. Check it before you send." + suffix);
-        return true;
       }
 
-      function startSovereignVoiceRecording(continuousLoop) {
+      function startSovereignVoiceRecording(continuousLoop, goesOutside) {
         stopActiveSpeechRecognition();
         stopAssistantSpeechPlayback();
         if (callStatusPillEl?.getAttribute("data-status") === "ended") {
@@ -7074,11 +7047,13 @@ function renderPwaShellHtml(locale, nonce, { attachmentsOn = true } = {}) {
         let cancelled = false;
         let stopRequested = false;
         let stopBeforeReady = false;
+        let isConfirmed = false;
         let mediaStream = null;
         let recorder = null;
         let autoStopTimer = null;
         let asrAbortController = null;
         const captureEpoch = voiceTurnEpoch;
+        const { locale } = state;
         const chunks = [];
         const startedAtMs = Date.now();
         const releaseTracks = () => {
@@ -7096,7 +7071,6 @@ function renderPwaShellHtml(locale, nonce, { attachmentsOn = true } = {}) {
           }
         };
         const handle = {
-          submitsOnStop: true,
           cancel() {
             cancelled = true;
             if (asrAbortController) {
@@ -7112,9 +7086,10 @@ function renderPwaShellHtml(locale, nonce, { attachmentsOn = true } = {}) {
             }
             releaseTracks();
           },
-          stop() {
+          stop({ isByTimer = false } = {}) {
             if (stopRequested) return;
             stopRequested = true;
+            isConfirmed = !isByTimer;
             if (autoStopTimer) {
               window.clearTimeout(autoStopTimer);
               autoStopTimer = null;
@@ -7143,11 +7118,12 @@ function renderPwaShellHtml(locale, nonce, { attachmentsOn = true } = {}) {
         lastMicStartAtMs = startedAtMs;
         syncVoiceModalButtons();
         const recTextEl = document.getElementById("composer-rec-text");
-        if (recTextEl) recTextEl.textContent = "Listening (SSRA server ASR)…";
+        if (recTextEl) recTextEl.textContent = "Listening…";
         setVoiceStatus(
-          continuousLoop
-            ? "Listening via SSRA server speech recognition… speak your question."
-            : "Listening via SSRA server speech recognition… tap confirm when finished.",
+          (goesOutside
+            ? "Listening. This recording goes to an outside service (Cloudflare or Google)… "
+            : "Listening. This recording goes to SSRA's own speech recognition… ") +
+            (continuousLoop ? "speak your question." : "tap confirm when finished."),
         );
         navigator.mediaDevices
           .getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } })
@@ -7171,33 +7147,17 @@ function renderPwaShellHtml(locale, nonce, { attachmentsOn = true } = {}) {
             };
             recorder.onerror = () => {
               releaseTracks();
-              if (activeSpeechRec === handle) activeSpeechRec = null;
-              voiceContinuousActive = false;
-              syncVoiceModalButtons();
-              setVoiceStatus("Voice capture failed. Type your question instead.");
+              offerTyping("The recording failed.");
             };
             recorder.onstop = async () => {
               releaseTracks();
-              let switchedToBrowserFallback = false;
-              const fallbackFromServerAsrFailure = (failMsg) => {
-                serverVoiceSttAvailable = false;
-                serverVoiceSttCheckedAtMs = Date.now();
-                const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-                if (SR && (state.locale === "en" || state.locale === "ar" || state.locale === "pga")) {
-                  if (activeSpeechRec === handle) activeSpeechRec = null;
-                  switchedToBrowserFallback = true;
-                  setVoiceStatus(
-                    "Server speech recognition is unavailable; switching to browser speech recognition (your browser may process audio outside SSRA).",
-                  );
-                  startBrowserVoiceRecognition(continuousLoop && voiceContinuousActive);
-                  return;
-                }
-                voiceContinuousActive = false;
-                syncVoiceModalButtons();
-                setVoiceStatus(failMsg);
-              };
               try {
                 if (cancelled || captureEpoch !== voiceTurnEpoch) return;
+                if (goesOutside && !hasOutsideYes(locale)) {
+                  // Another conversation is open now. Nobody has said yes there, so this is not sent.
+                  startVoiceRecognition({ continuousLoop });
+                  return;
+                }
                 const blob = new Blob(chunks, { type: recorder.mimeType || "audio/webm" });
                 if (blob.size === 0 || blob.size > 2_000_000) {
                   voiceContinuousActive = false;
@@ -7210,43 +7170,61 @@ function renderPwaShellHtml(locale, nonce, { attachmentsOn = true } = {}) {
                   return;
                 }
                 if (recTextEl) recTextEl.textContent = "Transcribing…";
-                setVoiceStatus("Transcribing via SSRA server speech recognition…");
+                setVoiceStatus("Turning your recording into text…");
                 const audioBase64 = await blobToBase64(blob);
                 if (cancelled || captureEpoch !== voiceTurnEpoch) return;
                 const durationSeconds = Math.max(0.5, Math.min(60, (Date.now() - startedAtMs) / 1000));
-                asrAbortController = new AbortController();
-                const asrTimeoutId = window.setTimeout(() => asrAbortController?.abort(), 45_000);
+                const body = JSON.stringify({
+                  audio_base64: audioBase64,
+                  locale,
+                  duration_seconds: durationSeconds,
+                  outside_agreed: goesOutside,
+                });
                 let resp;
                 let data = null;
-                try {
-                  resp = await fetch("/api/voice/asr", {
-                    method: "POST",
-                    headers: { "Content-Type": "application/json", Accept: "application/json" },
-                    body: JSON.stringify({
-                      audio_base64: audioBase64,
-                      locale: state.locale,
-                      duration_seconds: durationSeconds,
-                    }),
-                    signal: asrAbortController.signal,
-                  });
-                  if (resp.ok) {
-                    data = await resp.json().catch(() => null);
+                for (let tries = 1; ; tries += 1) {
+                  asrAbortController = new AbortController();
+                  const asrTimeoutId = window.setTimeout(() => asrAbortController?.abort(), 45_000);
+                  try {
+                    resp = await fetch("/api/voice/asr", {
+                      method: "POST",
+                      headers: { "Content-Type": "application/json", Accept: "application/json" },
+                      body,
+                      signal: asrAbortController.signal,
+                    });
+                    data = resp.ok ? await resp.json().catch(() => null) : null;
+                  } finally {
+                    window.clearTimeout(asrTimeoutId);
+                    asrAbortController = null;
                   }
-                } finally {
-                  window.clearTimeout(asrTimeoutId);
-                  asrAbortController = null;
+                  if (cancelled || captureEpoch !== voiceTurnEpoch) return;
+                  if (data?.status !== "busy" || tries === SPEECH_TRIES) break;
+                  setVoiceStatus("Speech recognition is busy. Trying again in a moment…");
+                  await new Promise((resolve) => window.setTimeout(resolve, SPEECH_RETRY_MS));
+                  if (cancelled || captureEpoch !== voiceTurnEpoch) return;
                 }
-                if (cancelled || captureEpoch !== voiceTurnEpoch) return;
                 if (resp.status === 429) {
-                  // Server speech recognition still works, so do not switch to the browser's.
                   const { lang, text } = describeTooManyQuestions(resp.headers.get("retry-after"));
                   voiceContinuousActive = false;
                   syncVoiceModalButtons();
                   setVoiceStatus(text, lang);
                   return;
                 }
-                if (!resp.ok || !data || data.status !== "ok") {
-                  fallbackFromServerAsrFailure("Server speech recognition failed. Type your question instead.");
+                if (data?.status === "busy") {
+                  offerTyping("Speech recognition is busy.");
+                  return;
+                }
+                if (data?.status !== "ok") {
+                  // The answer may name no reason. The status knows it, also if the recogniser has died.
+                  await refreshVoiceStatus();
+                  if (cancelled || captureEpoch !== voiceTurnEpoch) return;
+                  const reason = data?.reason ?? voiceRowFor(locale)?.reason;
+                  if (reason === "outside_not_agreed" && !goesOutside) {
+                    startVoiceRecognition({ continuousLoop });
+                    return;
+                  }
+                  const wasHeard = data && ["ok", "outside_not_agreed"].includes(reason);
+                  offerTyping(wasHeard ? "Your words were not understood." : describeVoiceRefusal(reason));
                   return;
                 }
                 const tx = String(data.text || "").trim();
@@ -7273,22 +7251,27 @@ function renderPwaShellHtml(locale, nonce, { attachmentsOn = true } = {}) {
                   setVoiceStatus("No speech detected. Tap the microphone or type your question.");
                   return;
                 }
-                deliverVoiceTranscript(tx, { continuousLoop, disclosure });
+                deliverVoiceTranscript(tx, {
+                  continuousLoop,
+                  disclosure,
+                  isConfirmed,
+                  // Only a recording that began during or right after the answer can hold the answer.
+                  sinceAnswerMs: startedAtMs - lastTtsEndedAtMs,
+                });
               } catch {
                 if (cancelled || captureEpoch !== voiceTurnEpoch) return;
-                fallbackFromServerAsrFailure("Server speech recognition could not be reached. Type your question instead.");
+                voiceRows = null;
+                offerTyping("Speech recognition could not be reached.");
               } finally {
-                if (!switchedToBrowserFallback) {
-                  if (activeSpeechRec === handle) activeSpeechRec = null;
-                  syncComposerRecordingUi();
-                }
+                if (activeSpeechRec === handle) activeSpeechRec = null;
+                syncComposerRecordingUi();
               }
             };
             const maxClipMs = continuousLoop
               ? Math.max(4500, Math.min(10000, (voiceSilenceTimeoutMs || 1200) * 4))
               : 15000;
             autoStopTimer = window.setTimeout(() => {
-              handle.stop();
+              handle.stop({ isByTimer: true });
             }, maxClipMs);
             recorder.start();
           })
@@ -7297,188 +7280,50 @@ function renderPwaShellHtml(locale, nonce, { attachmentsOn = true } = {}) {
             if (cancelled || stopBeforeReady || activeSpeechRec !== handle || captureEpoch !== voiceTurnEpoch) {
               return;
             }
-            activeSpeechRec = null;
-            voiceContinuousActive = false;
-            syncVoiceModalButtons();
-            openCallTextFallback(
-              "Microphone permission or capture failed — allow microphone access or type your question below.",
-            );
+            offerTyping("The microphone did not open. Check that this page may use it.");
           });
       }
 
-      function startBrowserVoiceRecognition(continuousLoop) {
-        const speechLocale =
-          state.locale === "ar"
-            ? "ar-SS"
-            : state.locale === "en" || state.locale === "pga"
-              ? "en-US"
-              : null;
-        if (!speechLocale) {
-          voiceContinuousActive = false;
-          syncVoiceModalButtons();
-          openCallTextFallback(
-            "Voice typing is unavailable for this selected language. Type your question below instead.",
-          );
-          return;
-        }
-        const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-        if (!SR) {
-          voiceContinuousActive = false;
-          syncVoiceModalButtons();
-          openCallTextFallback(
-            "Browser speech recognition is unavailable right now — type your question below to continue.",
-          );
-          return;
-        }
+      /** Opens the microphone if voice may be used in this language, and says why if not (ADR-0068). */
+      async function startVoiceRecognition({ continuousLoop }) {
         stopActiveSpeechRecognition();
-        stopAssistantSpeechPlayback();
-        if (callStatusPillEl?.getAttribute("data-status") === "ended") {
-          resetOfficerBtnUi();
-          callStatusPillEl.setAttribute("data-status", "ai");
-        }
-        voiceContinuousActive = continuousLoop;
-        syncVoiceModalButtons();
-
-        const rec = new SR();
-        const handle = {
-          submitsOnStop: false,
-          cancel() {
-            rec.onresult = null;
-            rec.onerror = null;
-            rec.onend = null;
-            try {
-              rec.stop();
-            } catch {}
-          },
-          stop() {
-            rec.stop();
-          },
-        };
-        activeSpeechRec = handle;
-        rec.lang = speechLocale;
-        rec.continuous = false;
-        rec.interimResults = true;
-        let receivedTranscript = false;
-        let hadError = false;
-        const recTextEl = document.getElementById("composer-rec-text");
-        if (recTextEl) recTextEl.textContent = "Listening…";
-        setVoiceStatus(
-          voiceContinuousActive
-            ? "Listening via browser speech recognition (audio may be processed outside SSRA)… speak your question for hands-free conversation."
-            : "Listening via browser speech recognition (audio may be processed outside SSRA)… speak your question.",
-        );
-        rec.onresult = (ev) => {
-          const resultsArr = Array.from(ev.results || []);
-          const transcript = resultsArr
-            .map((r) => String(r?.[0]?.transcript || "").trim())
-            .filter(Boolean)
-            .join(" ")
-            .trim();
-          if (!transcript) return;
-          const lastRes = resultsArr[resultsArr.length - 1];
-          const isInterim = Boolean(lastRes && lastRes.isFinal === false);
-          const elapsedSinceTts = assistantCurrentlySpeaking ? 0 : Date.now() - lastTtsEndedAtMs;
-          if (isLikelyAssistantEcho(transcript, lastSpokenAssistantText, elapsedSinceTts)) {
-            setVoiceStatus("Ignored speaker echo. Listening for your question…");
-            return;
-          }
-          if (assistantCurrentlySpeaking && isBackchannelUtterance(transcript)) {
-            return;
-          }
-          lastHeardVoiceTranscript = transcript;
-          if (isInterim) {
-            if (recTextEl) {
-              recTextEl.textContent = 'Listening… "' + transcript.slice(0, 64) + '"';
-            }
-            syncComposerRecordingUi();
-            return;
-          }
-          receivedTranscript = true;
-          deliverVoiceTranscript(transcript, { continuousLoop: voiceContinuousActive, disclosure: "" });
-        };
-        rec.onerror = (ev) => {
-          hadError = true;
-          if (activeSpeechRec === handle) activeSpeechRec = null;
-          const errCode = String(ev?.error || "");
-          const isFatal = errCode === "not-allowed" || errCode === "service-not-allowed" || errCode === "audio-capture";
-          if (!isFatal && voiceContinuousActive) {
-            voiceConsecutiveEmptyRetries += 1;
-            if (voiceConsecutiveEmptyRetries <= MAX_VOICE_EMPTY_RETRIES) {
-              scheduleNextVoiceTurnListen();
-              return;
-            }
-            voiceContinuousActive = false;
-            syncVoiceModalButtons();
-            setVoiceStatus("Voice conversation paused after silence. Tap Start voice conversation to continue.");
-            return;
-          }
-          voiceContinuousActive = false;
-          syncVoiceModalButtons();
-          if (isFatal) {
-            openCallTextFallback(
-              "Microphone permission or capture failed — allow microphone access or type your question below.",
-            );
-          } else {
-            setVoiceStatus("Voice typing stopped. Type your question instead.");
-          }
-        };
-        rec.onend = () => {
-          if (activeSpeechRec === handle) {
-            activeSpeechRec = null;
-          }
-          syncComposerRecordingUi();
-          if (!hadError && !receivedTranscript && voiceContinuousActive && !callMuted && !assistantCurrentlySpeaking && !activeTurnAbortController) {
-            voiceConsecutiveEmptyRetries += 1;
-            if (voiceConsecutiveEmptyRetries <= MAX_VOICE_EMPTY_RETRIES) {
-              scheduleNextVoiceTurnListen();
-            } else {
-              voiceContinuousActive = false;
-              syncVoiceModalButtons();
-              setVoiceStatus("Voice conversation paused after silence. Tap Start voice conversation to continue.");
-            }
-          }
-        };
-        try {
-          lastHeardVoiceTranscript = "";
-          lastMicStartAtMs = Date.now();
-          rec.start();
-        } catch {
-          activeSpeechRec = null;
-          voiceContinuousActive = false;
-          syncVoiceModalButtons();
-          setVoiceStatus("Voice typing stopped. Type your question instead.");
-        }
-      }
-
-      function startVoiceRecognition(options) {
-        const continuousLoop = Boolean(options && options.continuousLoop);
-        const canSovereignCapture =
-          typeof MediaRecorder === "function" && Boolean(navigator.mediaDevices?.getUserMedia);
-        if (serverVoiceSttAvailable && canSovereignCapture) {
-          startSovereignVoiceRecording(continuousLoop);
+        if (typeof MediaRecorder !== "function" || !navigator.mediaDevices?.getUserMedia) {
+          offerTyping("This browser cannot record your voice.");
           return;
         }
-        const statusStale =
-          serverVoiceSttCheckedAtMs === 0 || Date.now() - serverVoiceSttCheckedAtMs >= SERVER_VOICE_STATUS_TTL_MS;
-        if (statusStale && canSovereignCapture && navigator.onLine !== false) {
-          const statusEpoch = voiceTurnEpoch;
-          refreshServerVoiceStatus().then(() => {
-            if (statusEpoch !== voiceTurnEpoch || activeSpeechRec) return;
-            if (serverVoiceSttAvailable) {
-              startSovereignVoiceRecording(continuousLoop);
-            } else {
-              startBrowserVoiceRecognition(continuousLoop);
-            }
-          });
+        const startEpoch = voiceTurnEpoch;
+        const isOver = () => startEpoch !== voiceTurnEpoch || document.hidden;
+        if (!voiceRows || Date.now() - voiceRowsAtMs >= VOICE_STATUS_TTL_MS) {
+          startingEpoch = startEpoch;
+          await refreshVoiceStatus();
+          startingEpoch = null;
+          if (isOver()) return;
+        }
+        const { locale } = state;
+        const row = voiceRowFor(locale);
+        const goesOutside = row?.reason === "outside_not_agreed";
+        if (!row?.listens && !goesOutside) {
+          offerTyping(describeVoiceRefusal(row?.reason));
           return;
         }
-        startBrowserVoiceRecognition(continuousLoop);
+        if (goesOutside && !hasOutsideYes(locale)) {
+          const words = LOCALE_UI_STRINGS[interfaceLang()].outsideSpeech;
+          const answer = await askInPage({ ...words, lang: interfaceLang() });
+          if (isOver()) return;
+          if (!answer) {
+            offerTyping("The microphone stays off.");
+            return;
+          }
+          if (outsideYes.chatId !== state.activeId) forgetOutsideYes();
+          outsideYes.locales.add(locale);
+        }
+        startSovereignVoiceRecording(continuousLoop, goesOutside);
       }
 
       let lastMicStartAtMs = 0;
       document.getElementById("voice-dictate-btn")?.addEventListener("click", () => {
         if (activeSpeechRec && !voiceContinuousActive) {
-          if (Date.now() - lastMicStartAtMs < 250 && !lastHeardVoiceTranscript) return;
+          if (Date.now() - lastMicStartAtMs < 250) return;
           composerRecConfirmBtn?.click();
           return;
         }
@@ -7530,7 +7375,7 @@ function renderPwaShellHtml(locale, nonce, { attachmentsOn = true } = {}) {
       document.getElementById("open-call-btn")?.addEventListener("click", (e) => {
         if (voiceContinuousActive) {
           voiceTurnEpoch += 1;
-          leaveVoiceMode();
+          voiceContinuousActive = false;
           stopActiveSpeechRecognition();
           stopAssistantSpeechPlayback();
         }
@@ -7538,15 +7383,12 @@ function renderPwaShellHtml(locale, nonce, { attachmentsOn = true } = {}) {
         syncVoiceModalButtons();
         if (navigator.onLine !== false) {
           const statusSeqAtOpen = voiceStatusSeq;
-          refreshServerVoiceStatus()
-            .then((vs) => {
-              if (!vs || !callBackdrop?.classList.contains("open") || voiceStatusSeq !== statusSeqAtOpen) return;
-              const speech = vs.speech_engines;
-              if (speech?.stt?.available === false && speech?.tts?.available === false) {
-                setVoiceStatus("Server speech services are offline; browser speech or typed questions are available.");
-              }
-            })
-            .catch(() => {});
+          refreshVoiceStatus().then(() => {
+            if (!callBackdrop?.classList.contains("open") || voiceStatusSeq !== statusSeqAtOpen) return;
+            const row = voiceRowFor(state.locale);
+            if (row?.listens || row?.reason === "outside_not_agreed") return;
+            setVoiceStatus(describeVoiceRefusal(row?.reason) + " You can type your question.");
+          });
         }
       });
       function closeCallDialog() {
@@ -9367,7 +9209,9 @@ function sanitizeBrowserTurnBody(rawBodyStr) {
   return JSON.stringify({
     message: typeof parsed.message === "string" ? parsed.message : "",
     locale: typeof parsed.locale === "string" ? parsed.locale : "en",
+    // A browser does not choose its channel, because a staff stop of the web channel must hold here.
     channel: "web",
+    is_spoken: parsed.is_spoken === true,
     // The caller gets this id back and can continue or delete the conversation with it.
     thread_id: parsed.thread_id ?? `thr_web_${crypto.randomBytes(16).toString("hex")}`,
     low_data_mode: Boolean(parsed.low_data_mode),

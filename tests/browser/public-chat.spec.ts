@@ -73,6 +73,7 @@ test("public chat renders a safe answer through the subject-stripping BFF", asyn
   expect(captured?.body).toMatchObject({
     auth_level: "ANONYMOUS",
     channel: "web",
+    is_spoken: false,
     locale: "en",
     low_data_mode: false,
     message: "Synthetic public guidance question",
@@ -81,6 +82,7 @@ test("public chat renders a safe answer through the subject-stripping BFF", asyn
   expect(Object.keys(captured?.body ?? {}).sort()).toEqual([
     "auth_level",
     "channel",
+    "is_spoken",
     "locale",
     "low_data_mode",
     "message",
@@ -116,6 +118,7 @@ test("public chat renders a safe answer through the subject-stripping BFF", asyn
   expect(forgedRequest?.body).toEqual({
     auth_level: "ANONYMOUS",
     channel: "web",
+    is_spoken: false,
     locale: "en",
     low_data_mode: false,
     message: "Synthetic forged-identity request",
@@ -148,6 +151,7 @@ test("public chat renders a safe answer through the subject-stripping BFF", asyn
   expect(streamCaptured?.body).toEqual({
     auth_level: "ANONYMOUS",
     channel: "web",
+    is_spoken: false,
     locale: "en",
     low_data_mode: false,
     message: "Synthetic forged-stream request",

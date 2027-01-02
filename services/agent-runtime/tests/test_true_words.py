@@ -40,9 +40,15 @@ from ssra_runtime.safety_replies import SafetyReply, fit_officer_reply, safety_r
 from ssra_runtime.schemas import PendingConfirmation, RuntimeTurnResponse, ToolArtifact
 from ssra_runtime.state import ConversationGraphState
 from ssra_testing import AsgiTestClient, make_conversation_event
-from ssra_voice import VoiceCallSession, clean_text_for_speech, fixed_voice_prompts
+from ssra_voice import (
+    VoiceAccess,
+    VoiceCallSession,
+    clean_text_for_speech,
+    fixed_voice_prompts,
+)
 
 SMS_MAX_CHARS = 160
+ALLOWED = VoiceAccess(True, "ssra", "ok")
 PORTAL = "https://etax.nra.gov.ss/"
 LOCALES = (LocaleCode.EN, LocaleCode.AR)
 
@@ -357,7 +363,7 @@ def test_a_call_promises_neither_an_officer_nor_a_callback() -> None:
         _assert_no_promise(prompt)
 
     session = VoiceCallSession(
-        session_id="call_words", locale=LocaleCode.EN, recording_offered=False
+        session_id="call_words", locale=LocaleCode.EN, recording_offered=False, access=ALLOWED
     )
     session.start_call()
     session.mark_disclosure_finished()
@@ -367,7 +373,9 @@ def test_a_call_promises_neither_an_officer_nor_a_callback() -> None:
 
 @pytest.mark.parametrize("locale", LOCALES)
 def test_a_spoken_answer_gives_the_officer_notice_once(locale: LocaleCode) -> None:
-    session = VoiceCallSession(session_id="call_once", locale=locale, recording_offered=False)
+    session = VoiceCallSession(
+        session_id="call_once", locale=locale, recording_offered=False, access=ALLOWED
+    )
     spoken = session.prepare_spoken_answer(
         safety_reply(SafetyReply.NO_EVIDENCE, locale), offer_officer=True
     )
@@ -638,7 +646,9 @@ def test_a_caller_can_ask_on_after_the_officer_notice(officer_wish: dict[str, st
 def test_a_spoken_answer_never_cuts_off_how_to_contact_ssra(
     reply: SafetyReply, locale: LocaleCode
 ) -> None:
-    session = VoiceCallSession(session_id="call_cut", locale=locale, recording_offered=False)
+    session = VoiceCallSession(
+        session_id="call_cut", locale=locale, recording_offered=False, access=ALLOWED
+    )
     spoken = session.prepare_spoken_answer(safety_reply(reply, locale))
     assert spoken.count(_NOT_PASSED_ON[locale].rstrip(".")) == 1
     contact = safety_reply(SafetyReply.CONTACT_SSRA, locale)

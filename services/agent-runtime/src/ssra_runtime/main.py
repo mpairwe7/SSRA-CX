@@ -46,29 +46,35 @@ from ssra_security import (
     ValkeySecurityReplayStore,
     assert_sovereign_and_production_readiness,
     evaluate_sovereign_and_production_readiness,
+    is_signed_speech,
     metrics_scrape_token,
+    sign_speech,
 )
 from ssra_testing import make_conversation_event
 from ssra_voice import (
     APPROVED_VOICE_WER_EVIDENCE,
-    MAX_TTS_SYNTHESIS_CHARS,
     TTS_CHAIN_DEADLINE_BUDGET_SECONDS,
     LocalOrpheusTtsClient,
     LocalSpeechT5TtsClient,
     LocalWhisperAsrClient,
     TtsPhraseCache,
     TtsSynthesizer,
+    VoiceAccess,
     VoiceCallSession,
+    VoiceEngines,
     VoiceWerEvidence,
-    clean_text_for_speech,
     describe_speech_engine,
     get_local_asr_transcriber,
     get_local_tier2_tts_synthesizer,
     get_local_tts_synthesizer,
+    is_fixed_speech,
     speech_engine_availability,
     synthesize_with_cloudflare_fallback,
+    text_to_speak,
     transcribe_with_cloudflare_fallback,
+    voice_access,
 )
+from ssra_voice.access import VoicePurpose
 
 from ssra_runtime.caller_identity import CallerIdentity, CallerIdentityPolicy
 from ssra_runtime.field_officer import (
@@ -109,6 +115,8 @@ class AguiStreamRequest(RequestModel):
     thread_id: str | None = None
     locale: LocaleCode = LocaleCode.EN
     channel: ChannelName = ChannelName.WEB
+    # The person said this question and did not type it. A stop of voice by staff holds for it too.
+    is_spoken: bool = False
     auth_level: AuthLevel = AuthLevel.ANONYMOUS
     subject_ref: str | None = None
     confirmation_token: str | None = None
@@ -158,8 +166,10 @@ class BatchAguiTurnRequest(RequestModel):
 class VoiceTtsRequest(RequestModel):
     model_config = ConfigDict(extra="forbid")
 
-    text: str = Field(min_length=1, max_length=2000)
+    text: str = Field(min_length=1, max_length=MAX_TURN_MESSAGE_CHARS)
     locale: LocaleCode = LocaleCode.EN
+    # `speech_proof` of the answer that has this text. Only our own fixed texts do without one.
+    proof: str | None = Field(default=None, max_length=128)
     voice: str | None = None
 
 
@@ -169,6 +179,8 @@ class VoiceAsrRequest(RequestModel):
     audio_base64: str = Field(min_length=8, max_length=2_800_000)
     locale: LocaleCode = LocaleCode.EN
     duration_seconds: float = Field(default=5.0, gt=0.0, le=120.0)
+    # The speaker's yes: this recording may go to a recogniser outside SSRA.
+    outside_agreed: bool = False
 
 
 class VoiceReceptionistTurnRequest(RequestModel):
@@ -178,7 +190,8 @@ class VoiceReceptionistTurnRequest(RequestModel):
     session_token: str | None = Field(default=None, max_length=128)
     transcript: str = Field(default="", max_length=1000)
     dtmf_digit: str | None = Field(default=None, max_length=2)
-    locale: LocaleCode = LocaleCode.EN
+    # Without one, the call goes on in its language. A new call is in English then.
+    locale: LocaleCode | None = None
     voice_id: str | None = None
     disclosure_finished: bool = False
     assistant_speaking: bool = False
@@ -286,7 +299,7 @@ def create_runtime_app(
     *,
     local_tts_synthesizer: TtsSynthesizer | None = None,
     local_tier2_tts_synthesizer: TtsSynthesizer | None = None,
-    local_asr_transcriber: Callable[[bytes, str], str] | None = None,
+    local_asr_transcriber: LocalWhisperAsrClient | None = None,
     tts_phrase_cache: TtsPhraseCache | None = None,
     wer_evidence: Mapping[LocaleCode, VoiceWerEvidence] | None = None,
     max_voice_call_sessions: int = _MAX_VOICE_CALL_SESSIONS,
@@ -721,9 +734,44 @@ def create_runtime_app(
                 thread_id=item.thread_id,
                 stage="subject_check" if caller_policy.trusts_request else "identity_check",
                 channel=item.channel,
+                is_spoken=item.is_spoken,
                 auth_level=item.auth_level,
             )
             raise
+
+    def _answer(item: AguiStreamRequest, caller: CallerIdentity) -> RuntimeTurnResponse:
+        """Run one turn. Every route that answers a question does it here.
+
+        The answer gets the proof with which it can be read aloud.
+        """
+        started = time.perf_counter()
+        turn = active_runtime.run_turn(
+            make_conversation_event(
+                item.message,
+                locale=item.locale,
+                channel=item.channel,
+                thread_id=item.thread_id,
+                rich_ui=not item.low_data_mode,
+                metadata=item.metadata,
+            ),
+            is_spoken=item.is_spoken,
+            auth_level=caller.auth_level,
+            subject_ref=caller.subject_ref,
+            step_up_verified_at=caller.step_up_verified_at,
+            identity_token=caller.identity_token,
+            confirmation_token=item.confirmation_token,
+            idempotency_key=item.idempotency_key,
+        )
+        _record_runtime_turn_metrics(
+            turn,
+            elapsed_ms=(time.perf_counter() - started) * 1000.0,
+            channel=item.channel.value.lower(),
+            requested_locale=item.locale,
+        )
+        answered = " ".join(segment.text for segment in turn.answer.segments)
+        if not answered.strip():
+            return turn
+        return turn.model_copy(update={"speech_proof": sign_speech(answered, turn.locale)})
 
     @app.post("/v1/turns", response_model=RuntimeTurnResponse)
     def execute_turn(
@@ -735,32 +783,7 @@ def create_runtime_app(
         caller = _identify_caller(
             body, authorization=authorization, header_subject=x_ssra_subject_ref
         )
-        started = time.perf_counter()
-        event = make_conversation_event(
-            body.message,
-            locale=body.locale,
-            channel=body.channel,
-            thread_id=body.thread_id,
-            rich_ui=not body.low_data_mode,
-            metadata=body.metadata,
-        )
-        turn_resp = active_runtime.run_turn(
-            event,
-            auth_level=caller.auth_level,
-            subject_ref=caller.subject_ref,
-            step_up_verified_at=caller.step_up_verified_at,
-            identity_token=caller.identity_token,
-            confirmation_token=body.confirmation_token,
-            idempotency_key=body.idempotency_key,
-        )
-        elapsed_ms = (time.perf_counter() - started) * 1000.0
-        _record_runtime_turn_metrics(
-            turn_resp,
-            elapsed_ms=elapsed_ms,
-            channel=body.channel.value.lower(),
-            requested_locale=body.locale,
-        )
-        return turn_resp
+        return _answer(body, caller)
 
     @app.post("/v1/turns/batch", response_model=list[RuntimeTurnResponse])
     def execute_turn_batch(
@@ -773,34 +796,7 @@ def create_runtime_app(
             _identify_caller(item, authorization=authorization, header_subject=x_ssra_subject_ref)
             for item in body.items
         ]
-        out: list[RuntimeTurnResponse] = []
-        for item, caller in zip(body.items, callers, strict=True):
-            started_item = time.perf_counter()
-            ev = make_conversation_event(
-                item.message,
-                locale=item.locale,
-                channel=item.channel,
-                thread_id=item.thread_id,
-                rich_ui=not item.low_data_mode,
-                metadata=item.metadata,
-            )
-            item_resp = active_runtime.run_turn(
-                ev,
-                auth_level=caller.auth_level,
-                subject_ref=caller.subject_ref,
-                step_up_verified_at=caller.step_up_verified_at,
-                identity_token=caller.identity_token,
-                confirmation_token=item.confirmation_token,
-                idempotency_key=item.idempotency_key,
-            )
-            _record_runtime_turn_metrics(
-                item_resp,
-                elapsed_ms=(time.perf_counter() - started_item) * 1000.0,
-                channel=item.channel.value.lower(),
-                requested_locale=item.locale,
-            )
-            out.append(item_resp)
-        return out
+        return [_answer(item, caller) for item, caller in zip(body.items, callers, strict=True)]
 
     @app.post("/v1/conversations/forget", response_model=ForgetConversationsResponse)
     def forget_conversations(body: ForgetConversationsRequest) -> ForgetConversationsResponse:
@@ -858,31 +854,7 @@ def create_runtime_app(
         caller = _identify_caller(
             body, authorization=authorization, header_subject=x_ssra_subject_ref
         )
-        started_sse = time.perf_counter()
-        event = make_conversation_event(
-            body.message,
-            locale=body.locale,
-            channel=body.channel,
-            thread_id=body.thread_id,
-            rich_ui=not body.low_data_mode,
-            metadata=body.metadata,
-        )
-        turn = await asyncio.to_thread(
-            active_runtime.run_turn,
-            event,
-            auth_level=caller.auth_level,
-            subject_ref=caller.subject_ref,
-            step_up_verified_at=caller.step_up_verified_at,
-            identity_token=caller.identity_token,
-            confirmation_token=body.confirmation_token,
-            idempotency_key=body.idempotency_key,
-        )
-        _record_runtime_turn_metrics(
-            turn,
-            elapsed_ms=(time.perf_counter() - started_sse) * 1000.0,
-            channel=body.channel.value.lower(),
-            requested_locale=body.locale,
-        )
+        turn = await asyncio.to_thread(_answer, body, caller)
         return StreamingResponse(
             stream_agui_events(turn, last_event_id=last_event_id),
             media_type="text/event-stream",
@@ -892,25 +864,83 @@ def create_runtime_app(
             },
         )
 
+    def _is_voice_stopped() -> bool:
+        stops = active_runtime.gateway.stop_switches.current()
+        return stops.stops_channel(ChannelName.VOICE.value)
+
+    def _voice_access(
+        locale: LocaleCode,
+        purpose: VoicePurpose,
+        *,
+        is_stopped: bool,
+        outside_agreed: bool = False,
+    ) -> VoiceAccess:
+        """Ask the one check about a language, with what this deployment has now."""
+        own = local_asr_transcriber
+        evidence = wer_evidence
+        if evidence is None:
+            evidence = (
+                REFERENCE_WER_EVIDENCE if is_reference_mode() else APPROVED_VOICE_WER_EVIDENCE
+            )
+        return voice_access(
+            locale,
+            purpose,
+            is_stopped=is_stopped,
+            evidence=evidence,
+            engines=VoiceEngines(
+                has_own=own is not None,
+                own_languages=None if own is None or is_stopped else own.languages(),
+                has_outside=speech_engine_availability(local_asr=False, local_tts=False)["stt"][
+                    "cloud_fallback"
+                ],
+            ),
+            outside_agreed=outside_agreed,
+        )
+
     @app.get("/v1/voice/status")
     def voice_status() -> dict[str, Any]:
-        """Return whether speech works: what the page and the post-deployment checks read, no more."""
+        """Return whether speech works: what the page and the post-deployment checks read, no more.
+
+        `voice` says for each language whether a recording would be recognised now, for a speaker who
+        has not agreed to an outside service.
+        """
         has_local_tts = local_tts_synthesizer is not None or local_tier2_tts_synthesizer is not None
+        is_stopped = _is_voice_stopped()
+        own = local_asr_transcriber
+        engines = speech_engine_availability(
+            local_asr=own is not None and own.languages() is not None,
+            local_tts=has_local_tts,
+        )
+        if is_stopped:
+            for engine in engines.values():
+                engine["available"] = False
+        local_health = {
+            "stt": _public_voice_health(local_asr_transcriber),
+            "tts": _public_voice_health(local_tts_synthesizer),
+            "tts_tier2": _public_voice_health(local_tier2_tts_synthesizer),
+        }
+        voice: list[dict[str, Any]] = []
+        for locale in LocaleCode:
+            access = _voice_access(locale, "listen", is_stopped=is_stopped)
+            voice.append(
+                {
+                    "locale": locale.value,
+                    "listens": access.allowed,
+                    "place": access.place,
+                    "reason": access.reason,
+                }
+            )
         return {
             # Issue #211: clients hide a speech control whose `available` is false.
-            "speech_engines": speech_engine_availability(
-                local_asr=local_asr_transcriber is not None,
-                local_tts=has_local_tts,
-            ),
-            "local_health": {
-                "stt": _public_voice_health(local_asr_transcriber),
-                "tts": _public_voice_health(local_tts_synthesizer),
-                "tts_tier2": _public_voice_health(local_tier2_tts_synthesizer),
-            },
+            "speech_engines": engines,
+            "local_health": local_health,
+            "voice": voice,
         }
 
     def _refuse_if_voice_is_stopped() -> None:
-        if active_runtime.gateway.stop_switches.current().stops_channel(ChannelName.VOICE.value):
+        # Reading aloud depends on the staff stop alone, so its answer tells whether there is one.
+        access = _voice_access(LocaleCode.EN, "speak", is_stopped=_is_voice_stopped())
+        if not access.allowed:
             raise SSRAError(
                 McpErrorCode.UPSTREAM_UNAVAILABLE, "The voice channel is stopped", status_code=503
             )
@@ -919,10 +949,19 @@ def create_runtime_app(
 
     @app.post("/v1/voice/tts", dependencies=voice_guard)
     def voice_tts(body: VoiceTtsRequest) -> dict[str, Any]:
-        """Synthesize speech preferring fixed-phrase cache + local sovereign Tier-1/Tier-2 TTS first, falling back to Cloudflare Workers AI."""
-        cleaned = clean_text_for_speech(body.text, locale=body.locale)[
-            :MAX_TTS_SYNTHESIS_CHARS
-        ].strip()
+        """Read an answer of this service or one of its fixed texts aloud, and nothing else.
+
+        The sound comes from the fixed-phrase cache, a local engine or Cloudflare Workers AI.
+        """
+        if not is_fixed_speech(body.text) and not is_signed_speech(
+            body.text, body.locale, body.proof
+        ):
+            record_voice_tts(backend="none", status="refused", elapsed_ms=0.0)
+            raise SSRAError(
+                McpErrorCode.NOT_AUTHORIZED,
+                "Only an answer of this service can be read aloud, with its speech_proof",
+                status_code=403,
+            )
         res = synthesize_with_cloudflare_fallback(
             body.text,
             locale=body.locale,
@@ -938,7 +977,7 @@ def create_runtime_app(
             "backend": res.backend,
             "voice": res.voice,
             "locale": body.locale.value,
-            "cleaned_text": cleaned,
+            "cleaned_text": text_to_speak(body.text, body.locale),
             "audio_base64": base64.b64encode(res.audio).decode("ascii") if res.audio else "",
             "audio_bytes_len": len(res.audio),
             "latency_ms": res.latency_ms,
@@ -948,7 +987,11 @@ def create_runtime_app(
 
     @app.post("/v1/voice/asr", dependencies=voice_guard)
     def voice_asr(body: VoiceAsrRequest) -> dict[str, Any]:
-        """Transcribe speech preferring local sovereign ASR first, falling back to Cloudflare Workers AI."""
+        """Transcribe speech with SSRA's recogniser, or outside SSRA if the speaker has agreed to it.
+
+        A language that voice may not use gets `refused` with the reason. `busy` means that the
+        recogniser works on another recording: the same one may be sent again.
+        """
         try:
             raw_audio = base64.b64decode(body.audio_base64, validate=True)
         except Exception as exc:
@@ -958,13 +1001,29 @@ def create_runtime_app(
                 status_code=400,
             ) from exc
         asr_started = time.perf_counter()
-        result = transcribe_with_cloudflare_fallback(
-            raw_audio,
-            locale=body.locale,
-            duration_seconds=body.duration_seconds,
-            local_transcriber=local_asr_transcriber,
-            replay_store=voice_replay_store,
+        access = _voice_access(
+            body.locale,
+            "listen",
+            is_stopped=_is_voice_stopped(),
+            outside_agreed=body.outside_agreed,
         )
+        if access.allowed:
+            result = transcribe_with_cloudflare_fallback(
+                raw_audio,
+                locale=body.locale,
+                duration_seconds=body.duration_seconds,
+                local_transcriber=local_asr_transcriber if access.place == "ssra" else None,
+                outside_allowed=body.outside_agreed,
+                replay_store=voice_replay_store,
+            )
+        else:
+            result: dict[str, Any] = {
+                "status": "refused",
+                "reason": access.reason,
+                "text": "",
+                "backend": "unavailable",
+                "locale": body.locale.value,
+            }
         asr_elapsed_ms = (time.perf_counter() - asr_started) * 1000.0
         asr_outcome = (
             "silence" if result.get("silence_detected") else str(result.get("status") or "error")
@@ -982,8 +1041,12 @@ def create_runtime_app(
         body: VoiceReceptionistTurnRequest,
         x_voice_session_token: str | None = Header(default=None, alias="X-Voice-Session-Token"),
     ) -> dict[str, Any]:
-        """Execute a Call Receptionist turn (`VoiceCallSession` + 11-node runtime + Cloudflare TTS fallback)."""
+        """Execute a Call Receptionist turn (`VoiceCallSession` + 11-node runtime + Cloudflare TTS fallback).
+
+        The language of every turn is checked, and the fixed replies follow it.
+        """
         turn_started = time.monotonic()
+        is_stopped = _is_voice_stopped()
         caller_spoke = bool(body.transcript.strip() or (body.dtmf_digit or "").strip())
         with voice_call_lock:
             now_ts = time.monotonic()
@@ -1037,20 +1100,12 @@ def create_runtime_app(
                             status_code=429,
                         )
                     _drop_voice_session(droppable, "store_full")
-                active_wer = (
-                    wer_evidence
-                    if wer_evidence is not None
-                    else (
-                        REFERENCE_WER_EVIDENCE
-                        if is_reference_mode()
-                        else APPROVED_VOICE_WER_EVIDENCE
-                    )
-                )
+                opened_in = body.locale or LocaleCode.EN
                 sess = VoiceCallSession(
                     session_id=body.session_id,
-                    locale=body.locale,
+                    locale=opened_in,
                     voice_id=body.voice_id,
-                    wer_evidence=active_wer,
+                    access=_voice_access(opened_in, "call", is_stopped=is_stopped),
                 )
                 opening_prompts = [p.text for p in sess.start_call()]
                 session_token = secrets.token_urlsafe(24)
@@ -1066,6 +1121,8 @@ def create_runtime_app(
         rt_turn: RuntimeTurnResponse | None = None
         intent_name: str | None = None
         with sess_lock:
+            locale = body.locale or sess.locale
+            sess.begin_turn(locale, _voice_access(locale, "call", is_stopped=is_stopped))
             if body.disclosure_finished and sess.disclosure_playing:
                 sess.mark_disclosure_finished()
 
@@ -1084,12 +1141,12 @@ def create_runtime_app(
             ):
                 ev = make_conversation_event(
                     body.transcript.strip(),
-                    locale=body.locale,
+                    locale=locale,
                     channel=ChannelName.VOICE,
                     thread_id=f"thr_call_{body.session_id}",
                     rich_ui=False,
                 )
-                rt_turn = active_runtime.run_turn(ev)
+                rt_turn = active_runtime.run_turn(ev, is_spoken=True)
                 intent_name = rt_turn.intent.intent.value if rt_turn.intent else None
                 raw_answer = " ".join(s.text for s in rt_turn.answer.segments).strip()
                 spoken_reply = sess.prepare_spoken_answer(
@@ -1137,7 +1194,7 @@ def create_runtime_app(
             )
             tts_res = synthesize_with_cloudflare_fallback(
                 spoken_reply,
-                locale=body.locale,
+                locale=locale,
                 voice=voice_id_snapshot,
                 local_synthesizer=local_tts_synthesizer,
                 local_tier2_synthesizer=local_tier2_tts_synthesizer,
@@ -1168,7 +1225,7 @@ def create_runtime_app(
                 rt_turn,
                 elapsed_ms=(time.monotonic() - turn_started) * 1000.0,
                 channel="voice",
-                requested_locale=body.locale,
+                requested_locale=locale,
             )
 
         return {

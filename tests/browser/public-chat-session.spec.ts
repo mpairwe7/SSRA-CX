@@ -1,4 +1,5 @@
 import { expect, test, type APIRequestContext, type Locator, type Page } from "@playwright/test";
+import { FakeVoice } from "./fake-voice";
 import { browserTestPorts } from "./ports";
 
 const mockRuntimeUrl = `http://127.0.0.1:${browserTestPorts.runtime}`;
@@ -56,34 +57,6 @@ async function registerAndOpenChat(page: Page): Promise<void> {
   await page.goto("/en");
   await expect(page.getByRole("button", { name: /sign out/i })).toBeVisible();
 }
-
-// A microphone that stays on until something stops it.
-async function useFakeMicrophone(page: Page): Promise<void> {
-  await page.addInitScript(() => {
-    const live = new Set<object>();
-    class FakeRecognition {
-      onresult: ((ev: unknown) => void) | null = null;
-      onend: (() => void) | null = null;
-      start() {
-        live.add(this);
-      }
-      stop() {
-        live.delete(this);
-        this.onend?.();
-      }
-      abort() {
-        this.stop();
-      }
-    }
-    Object.defineProperty(window, "SpeechRecognition", { configurable: true, value: FakeRecognition });
-    Object.defineProperty(window, "MediaRecorder", { configurable: true, value: undefined });
-    Object.defineProperty(window, "__liveMicrophones", { value: () => live.size });
-  });
-}
-const liveMicrophones = (page: Page): Promise<number> =>
-  page.evaluate(() => (window as unknown as { __liveMicrophones: () => number }).__liveMicrophones());
-const savedAutoNarrate = (page: Page): Promise<boolean> =>
-  page.evaluate((key) => JSON.parse(localStorage.getItem(key) ?? "{}").autoNarrate, STORE_KEY);
 
 test("a question that failed never leaves private identifiers on the device", async ({ page, context }) => {
   await page.goto("/en");
@@ -594,31 +567,40 @@ test("the call dialog keeps a question or an officer request made while an answe
 });
 
 test("Escape on the call dialog turns the microphone off", async ({ page }) => {
-  await useFakeMicrophone(page);
+  const voice = await FakeVoice.install(page);
   await page.goto("/en");
   await page.locator("#open-call-btn").click();
   await page.locator("#call-listen-btn").click();
-  await expect.poll(() => liveMicrophones(page)).toBe(1);
+  await expect.poll(() => voice.live()).toBe(1);
   await page.keyboard.press("Escape");
   await expect(page.locator("#call-modal-backdrop")).not.toHaveClass(/open/);
-  expect(await liveMicrophones(page)).toBe(0);
+  expect(await voice.live()).toBe(0);
   await expect(page.locator("#composer-recording-bar")).toBeHidden();
 });
 
-test("cancelling voice mode also stops reading later answers aloud", async ({ page }) => {
-  await useFakeMicrophone(page);
+test("after voice mode is cancelled, later answers are read aloud only if the person has set that", async ({ page }) => {
+  const voice = await FakeVoice.install(page, { answerMs: 20_000 });
   await page.goto("/en");
-  for (const cancel of [
-    () => page.keyboard.press("Escape"),
-    // The dock covers this button in voice mode, but a screen reader or a switch can still press it.
-    () => page.locator("#composer-rec-cancel").dispatchEvent("click"),
-  ]) {
-    await page.locator("#composer-voicemode-btn").click();
-    await expect.poll(() => liveMicrophones(page)).toBe(1);
-    expect(await savedAutoNarrate(page)).toBe(true);
-    await cancel();
-    await expect.poll(() => liveMicrophones(page)).toBe(0);
-    expect(await savedAutoNarrate(page)).toBe(false);
+  for (const own of [false, true]) {
+    if (own) {
+      await page.locator("#open-settings-btn").click();
+      await page.getByRole("tab", { name: "Voice" }).click();
+      await page.getByRole("switch", { name: "Auto-narrate replies" }).click();
+      await page.keyboard.press("Escape");
+    }
+    for (const cancel of [
+      () => page.keyboard.press("Escape"),
+      // The dock covers this button in voice mode, but a screen reader or a switch can still press it.
+      () => page.locator("#composer-rec-cancel").dispatchEvent("click"),
+    ]) {
+      await page.locator("#composer-voicemode-btn").click();
+      await expect.poll(() => voice.live()).toBe(1);
+      await cancel();
+      await expect.poll(() => voice.live()).toBe(0);
+      await ask(page, "Where can I find filing guidance?");
+      await expect(page.locator("#narration-bar")).toBeVisible({ visible: own });
+      if (own) await page.keyboard.press("Escape");
+    }
   }
 });
 

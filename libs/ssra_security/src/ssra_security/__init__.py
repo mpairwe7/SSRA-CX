@@ -103,6 +103,7 @@ from ssra_security.siem import (
     format_audit_event_as_ocsf,
     validate_inter_model_handoff,
 )
+from ssra_security.speech_proof import is_signed_speech, sign_speech
 from ssra_security.step_grants import (
     STEP_GRANT_META_KEY,
     GrantFault,
@@ -231,6 +232,7 @@ __all__ = [
     "identity_tokens_required",
     "is_allowed_sovereign_host",
     "is_approval_reference",
+    "is_signed_speech",
     "issue_verifiable_credential",
     "mask_tin",
     "metrics_scrape_token",
@@ -241,6 +243,7 @@ __all__ = [
     "redact_pii",
     "resolve_runtime_secret",
     "sign_a2a_agent_card_jws",
+    "sign_speech",
     "validate_inter_model_handoff",
     "validate_keycloak_realm_export",
     "verify_a2a_agent_card_jws",

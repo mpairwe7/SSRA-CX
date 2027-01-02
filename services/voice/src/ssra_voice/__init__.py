@@ -44,8 +44,16 @@ from ssra_core import (
 from ssra_core import split_sentences as split_tts_sentences
 from ssra_security import SecurityReplayStore, redact_pii
 
-# Launch a language on voice only after its word-error rate on SSRA test sets meets the gate (<= 0.12)
-MAX_VOICE_WER_GATE: float = 0.12
+from ssra_voice.access import (
+    APPROVED_VOICE_WER_EVIDENCE,
+    MAX_VOICE_WER_GATE,
+    VoiceAccess,
+    VoiceEngines,
+    VoiceWerEvidence,
+    is_voice_language_approved,
+    voice_access,
+)
+
 MIN_UTTERANCE_ASR_CONFIDENCE: float = 0.75
 MAX_VOICE_SPOKEN_SENTENCES: int = MAX_SPOKEN_SENTENCES
 # The SMS follow-up budget is 160 characters: one GSM-7 segment, or up to three UCS-2 segments
@@ -219,52 +227,6 @@ def build_voice_prosody_eq_metadata(
 
 
 @dataclass(frozen=True)
-class VoiceWerEvidence:
-    """A measured word-error rate for one language on a named SSRA test set (OQ-008)."""
-
-    locale: LocaleCode
-    word_error_rate: float
-    test_set: str
-    measured_on: date
-    utterance_count: int
-
-
-# Governed launch evidence for voice languages. An entry needs an SSRA-approved measurement on an
-# SSRA test set (OQ-008). There is none yet, so every language routes callers to an officer.
-APPROVED_VOICE_WER_EVIDENCE: Mapping[LocaleCode, VoiceWerEvidence] = MappingProxyType({})
-
-
-def _wer_gate_failure(
-    locale: LocaleCode, evidence: Mapping[LocaleCode, VoiceWerEvidence]
-) -> str | None:
-    """Return why a language may not run on voice, or None when its evidence meets the gate."""
-    record = evidence.get(locale)
-    if (
-        record is None
-        or record.locale != locale
-        or record.utterance_count <= 0
-        or not record.test_set.strip()
-        or not math.isfinite(record.word_error_rate)
-        or record.word_error_rate < 0.0
-    ):
-        return f"no approved word-error-rate evidence for {locale.value} (OQ-008)"
-    if record.word_error_rate > MAX_VOICE_WER_GATE:
-        return (
-            f"{locale.value} word-error rate {record.word_error_rate:.2f} on {record.test_set} "
-            f"is above the {MAX_VOICE_WER_GATE:.2f} gate"
-        )
-    return None
-
-
-def is_voice_language_approved(
-    locale: LocaleCode,
-    evidence: Mapping[LocaleCode, VoiceWerEvidence] = APPROVED_VOICE_WER_EVIDENCE,
-) -> bool:
-    """Return whether governed word-error-rate evidence allows this language on voice."""
-    return _wer_gate_failure(locale, evidence) is None
-
-
-@dataclass(frozen=True)
 class WhisperSegmentSignals:
     """Per-segment signals reported by Whisper-family decoders."""
 
@@ -311,7 +273,7 @@ def route_voice_turn(
     session_id: str,
     locale: LocaleCode,
     recording_consent_granted: bool,
-    wer_evidence: Mapping[LocaleCode, VoiceWerEvidence] = APPROVED_VOICE_WER_EVIDENCE,
+    access: VoiceAccess,
     dtmf_digit: str | None = None,
     barge_in_detected: bool = False,
     utterance_confidence: float = 0.95,
@@ -321,7 +283,8 @@ def route_voice_turn(
 ) -> VoiceSessionDecision:
     """Route a voice turn across ASR, spoken ClarifyGate, hybrid DTMF disambiguation, and progressive warm transfer.
 
-    A barge-in sets ``cancel_active_reply`` on every decision. A Whisper transcript judged silent or
+    ``access`` is what ``voice_access`` decided for the language of this turn. A refused language goes
+    to an officer. A barge-in sets ``cancel_active_reply`` on every decision. A Whisper transcript judged silent or
     unreliable is never streamed to the runtime; the caller gets the keypad menu instead.
     """
     asr_verdict = (
@@ -336,7 +299,7 @@ def route_voice_turn(
         reason
         for reason in (
             "caller pressed 0 for an officer" if dtmf_digit == "0" else None,
-            _wer_gate_failure(locale, wer_evidence),
+            None if access.allowed else access.detail,
             f"{consecutive_low_confidence_turns} consecutive low-confidence turns"
             if consecutive_low_confidence_turns >= 2
             else None,
@@ -1164,7 +1127,7 @@ def build_voice_catalogue_payload(
     voices_by_locale: dict[str, list[dict[str, Any]]] = {}
     for loc, tags in TTS_VOICE_CATALOG.items():
         loc_enum = LocaleCode(loc)
-        oq008_ready = _wer_gate_failure(loc_enum, wer_evidence) is None
+        oq008_ready = is_voice_language_approved(loc_enum, wer_evidence)
         voices_by_locale[loc] = []
         for tag in tags:
             prof = TTS_SPEAKER_PROFILES[tag]
@@ -1873,8 +1836,20 @@ def fixed_voice_prompts() -> frozenset[str]:
     )
 
 
+# A short text with which a check after a deployment tells whether an engine speaks. It is not in
+# `fixed_voice_prompts`, because a cached sound would say nothing about the engine.
+VOICE_CHECK_TEXT = "Hello."
+
+
+def is_fixed_speech(text: str) -> bool:
+    """Return whether this is a text of our own that may be read aloud without an answer."""
+    return text == VOICE_CHECK_TEXT or text in fixed_voice_prompts()
+
+
 # Post-TTS room/handset acoustic tail cooldown (MARIA OS / Speko 2026 turn-taking standard).
 POST_TTS_ECHO_COOLDOWN_MS: int = 450
+# Only this long after an answer can the microphone still hear the answer itself (ADR-0068).
+TTS_ECHO_WINDOW_MS: int = 3_000
 
 _BACKCHANNEL_PHRASES: frozenset[str] = frozenset(
     {
@@ -1920,11 +1895,13 @@ def is_likely_tts_echo(
 ) -> bool:
     """Detect when a microphone transcript is acoustic echo of the assistant's own TTS output.
 
-    Within ``POST_TTS_ECHO_COOLDOWN_MS`` (450 ms) after TTS playback ends—or while TTS is still
-    playing (`elapsed_since_tts_end_ms <= 0`)—room reverberation and speaker coupling can feed the
-    assistant's words back into the recognizer. Outside the cooldown window, only long high-overlap
-    repeats (>= 4 words, >= 85% token overlap) count as self-echo.
+    The assistant's words count as an echo only while it speaks (`elapsed_since_tts_end_ms <= 0`) and
+    for ``TTS_ECHO_WINDOW_MS`` after. Later, or when nobody knows how long ago it was, the same words
+    are the caller's. A short reply often uses a word of the answer, so after
+    ``POST_TTS_ECHO_COOLDOWN_MS`` only four words or more count.
     """
+    if elapsed_since_tts_end_ms is None or not elapsed_since_tts_end_ms <= TTS_ECHO_WINDOW_MS:
+        return False
     caller_tokens = _speech_tokens(transcript)
     assistant_tokens = _speech_tokens(last_assistant_spoken_text)
     if not caller_tokens or not assistant_tokens:
@@ -1936,12 +1913,7 @@ def is_likely_tts_echo(
     assistant_set = set(assistant_tokens)
     overlap = sum(1 for tok in caller_tokens if tok in assistant_set) / len(caller_tokens)
 
-    in_echo_tail = (
-        elapsed_since_tts_end_ms is not None
-        and math.isfinite(elapsed_since_tts_end_ms)
-        and elapsed_since_tts_end_ms <= POST_TTS_ECHO_COOLDOWN_MS
-    )
-    if in_echo_tail:
+    if elapsed_since_tts_end_ms <= POST_TTS_ECHO_COOLDOWN_MS:
         if caller_padded in assistant_padded:
             return True
         if len(caller_tokens) >= 2 and overlap >= 0.75:
@@ -2253,16 +2225,18 @@ class VoiceCallSession:
         locale: LocaleCode,
         voice_id: str | None = None,
         recording_offered: bool = True,
-        wer_evidence: Mapping[LocaleCode, VoiceWerEvidence] = APPROVED_VOICE_WER_EVIDENCE,
+        access: VoiceAccess,
         enable_spoken_clarify_gate: bool = True,
     ) -> None:
         self.session_id = session_id
         self.locale = locale
+        self.access = access
         self.voice_id: str = (
             resolve_tts_voice(locale.value, voice_id) or TTS_DEFAULT_VOICE[locale.value]
         )
+        # The voice of each language that the caller has left, for the way back.
+        self._voices_left: dict[LocaleCode, str] = {}
         self.recording_offered = recording_offered
-        self.wer_evidence = wer_evidence
         self.enable_spoken_clarify_gate = enable_spoken_clarify_gate
         self.phase: Literal[
             "opening_disclosure", "recording_consent", "active_ai", "transferred", "ended"
@@ -2351,6 +2325,17 @@ class VoiceCallSession:
             self.needs_callback = True
             self.phase = "active_ai"
         return self.queue_epoch
+
+    def begin_turn(self, locale: LocaleCode, access: VoiceAccess) -> None:
+        """Take over the language of this turn, with what voice may do in it.
+
+        The voice and the fixed replies follow the caller into another language.
+        """
+        self.access = access
+        if locale != self.locale:
+            self._voices_left[self.locale] = self.voice_id
+            self.locale = locale
+            self.set_speaker_voice(self._voices_left.get(locale))
 
     def set_speaker_voice(self, requested_voice: str | None) -> VoiceSpeakerProfile:
         """Select a locale-validated speaker and dialect for this call session."""
@@ -2489,7 +2474,7 @@ class VoiceCallSession:
                 session_id=self.session_id,
                 locale=self.locale,
                 recording_consent_granted=False,
-                wer_evidence=self.wer_evidence,
+                access=self.access,
                 dtmf_digit="0",
             )
             self.begin_transfer_wait()
@@ -2696,6 +2681,23 @@ class VoiceCallSession:
             self.end_transfer_wait()
             self.phase = "active_ai"
 
+        if dtmf_digit is None and clean_tx and not self.access.allowed:
+            # Words in a language that voice may not use are not acted on, not even a "yes".
+            self.turn_index += 1
+            self.begin_transfer_wait()
+            return VoiceTurnOutcome(
+                session_id=self.session_id,
+                phase=self.phase,
+                turn_index=self.turn_index,
+                decision=self._build_officer_transfer_decision(
+                    self.access.detail, barge_in=assistant_speaking
+                ),
+                consecutive_low_confidence_turns=self.consecutive_low_confidence_turns,
+                heard_assistant_context=self.last_assistant_spoken_text,
+                speech_rate_slow=self.speech_rate_slow,
+                pending_offer=self.pending_offer,
+            )
+
         # Resolve pending offer replies and spoken in-call receptionist controls (`brain.py` lines 783-895)
         if dtmf_digit is None and clean_tx:
             unheard = self.offer_interrupted
@@ -2724,7 +2726,9 @@ class VoiceCallSession:
                     at_risk=offer_at_risk,
                 )
                 reask = (
-                    "Would you like more detail?"
+                    _RECEPTIONIST_MORE_OFFER_BY_LOCALE.get(
+                        self.locale, _RECEPTIONIST_MORE_OFFER_BY_LOCALE[LocaleCode.EN]
+                    )
                     if offer == "more"
                     else _officer_notice(self.locale)
                 )
@@ -2893,7 +2897,7 @@ class VoiceCallSession:
             session_id=self.session_id,
             locale=self.locale,
             recording_consent_granted=self.recording_consent_granted,
-            wer_evidence=self.wer_evidence,
+            access=self.access,
             dtmf_digit=dtmf_digit,
             barge_in_detected=assistant_speaking,
             utterance_confidence=utterance_confidence,
@@ -5028,6 +5032,19 @@ def build_cf_workers_ai_targets(
     return targets
 
 
+def text_to_speak(text: str, locale: LocaleCode) -> str:
+    """Return the words that are read aloud, at most MAX_TTS_SYNTHESIS_CHARS of them.
+
+    A longer text ends after a whole sentence: a cut inside a figure would say another figure.
+    """
+    cleaned = clean_text_for_speech(text, locale=locale).strip()
+    if len(cleaned) <= MAX_TTS_SYNTHESIS_CHARS:
+        return cleaned
+    return fit_text(
+        cleaned, fits=lambda said: len(said) <= MAX_TTS_SYNTHESIS_CHARS, omission_marker=""
+    ).text
+
+
 def synthesize_with_cloudflare_fallback(
     text: str,
     *,
@@ -5041,7 +5058,7 @@ def synthesize_with_cloudflare_fallback(
 ) -> TtsCachedAudio:
     """Synthesize speech preferring fixed-phrase cache + local sovereign Tier-1/Tier-2 TTS first, falling back to Cloudflare Workers AI."""
     resolved_voice = resolve_tts_voice(locale.value, voice) or TTS_DEFAULT_VOICE["en"]
-    cleaned_text = clean_text_for_speech(text, locale=locale)[:MAX_TTS_SYNTHESIS_CHARS].strip()
+    cleaned_text = text_to_speak(text, locale)
     if not cleaned_text:
         return TtsCachedAudio(
             audio=b"",
@@ -5749,6 +5766,10 @@ class LocalAsrRecordingRefusedError(RuntimeError):
     """The local ASR server refused the recording as too long or too large (HTTP 413)."""
 
 
+class LocalAsrBusyError(RuntimeError):
+    """The local ASR server is working on another recording. It takes one at a time."""
+
+
 class LocalWhisperAsrClient:
     """Tier-1 ASR: pooled loopback client + half-open breaker for local faster-whisper server."""
 
@@ -5784,10 +5805,23 @@ class LocalWhisperAsrClient:
         self._http_client: Any | None = None
         self._health_lock = threading.Lock()
         self._health_cache: tuple[float, dict[str, Any]] | None = None
+        self._languages: frozenset[str] | None = None
 
     @property
     def circuit_state(self) -> Literal["closed", "open", "half_open"]:
         return self._breaker.state()
+
+    def languages(self) -> frozenset[str] | None:
+        """Return the languages that the server can recognise now, or None if it cannot be used.
+
+        A server at work can be late with its health check, and it keeps its languages then. While
+        the circuit is open nobody asks it, and after that it has to answer its health check first.
+        """
+        health = self.health_status()
+        is_trusted = health["circuit_state"] == "closed" or (
+            health["circuit_state"] == "half_open" and health["ready"]
+        )
+        return self._languages if is_trusted else None
 
     def _get_client(self) -> Any:
         import httpx
@@ -5822,6 +5856,7 @@ class LocalWhisperAsrClient:
                 snap["circuit_state"] = self._breaker.state()
                 return snap
             ready = False
+            is_late = False
             details: dict[str, Any] = {}
             try:
                 resp = self._get_client().get(
@@ -5834,6 +5869,8 @@ class LocalWhisperAsrClient:
                         details = body
                 except ValueError:
                     details = {}
+            except (httpx.ReadTimeout, httpx.PoolTimeout):
+                is_late = True  # Somebody took the call, or our own recordings hold every line.
             except Exception:
                 ready = False
             result: dict[str, Any] = {
@@ -5843,6 +5880,11 @@ class LocalWhisperAsrClient:
                 "details": details,
             }
             self._health_cache = (time.monotonic(), result)
+            listed = details.get("languages")
+            if ready and isinstance(listed, list):
+                self._languages = frozenset(str(code) for code in cast("list[Any]", listed))
+            elif not is_late:
+                self._languages = None
             return dict(result)
 
     def transcribe_with_outcome(
@@ -5891,9 +5933,11 @@ class LocalWhisperAsrClient:
             except Exception:
                 self._breaker.record_transient_failure(token)
                 settled = True
+                self._health_cache = None  # It may be gone. Ask again.
                 raise
             if resp.status_code != 200:
-                if resp.status_code in {400, 413, 422} or _is_busy_response(resp):
+                is_busy = _is_busy_response(resp)
+                if resp.status_code in {400, 413, 422} or is_busy:
                     self._breaker.release_probe_without_failure(token)
                 else:
                     self._breaker.record_transient_failure(token)
@@ -5902,6 +5946,10 @@ class LocalWhisperAsrClient:
                     raise LocalAsrRecordingRefusedError(
                         "local faster-whisper ASR refused the recording (HTTP 413)"
                     )
+                if resp.status_code == 422:
+                    self._health_cache = None  # Its model has changed. Ask again.
+                if is_busy:
+                    raise LocalAsrBusyError("local faster-whisper ASR is busy (HTTP 503)")
                 raise RuntimeError(f"local faster-whisper ASR returned HTTP {resp.status_code}")
             try:
                 payload = resp.json()
@@ -6320,11 +6368,16 @@ def transcribe_with_cloudflare_fallback(
     locale: LocaleCode = LocaleCode.EN,
     duration_seconds: float = 5.0,
     local_transcriber: Callable[[bytes, str], str] | None = None,
+    outside_allowed: bool = False,
     env: Mapping[str, str] | None = None,
     replay_store: SecurityReplayStore | None = None,
     compressed_decoder: Callable[[bytes], bytes | None] | None = None,
 ) -> dict[str, Any]:
     """Transcribe speech preferring local sovereign ASR first, falling back to Cloudflare Workers AI (`@cf/openai/whisper-large-v3-turbo` -> `@cf/openai/whisper`).
+
+    A cloud engine gets the recording only with `outside_allowed`, the yes of the speaker. Without it,
+    a local server that works on another recording is reported as `busy`, and the same recording may
+    be sent again.
 
     A recording that the local ASR server refuses as too long or too large is not sent to the cloud,
     and neither is one that is longer than MAX_CLOUD_RECORDING_SECONDS by its WAV samples or by the
@@ -6404,6 +6457,19 @@ def transcribe_with_cloudflare_fallback(
         except LocalAsrRecordingRefusedError:
             # The recording is the reason, not the server, so no cloud engine gets it either.
             return too_long
+        except LocalAsrBusyError as exc:
+            last_err = type(exc).__name__
+            if not outside_allowed:
+                if replay_store is not None:
+                    # Nobody has recognised it, so sending it again is no replay.
+                    replay_store.release_single_use("voice_audio_replay", acoustic.audio_sha256)
+                return {
+                    "status": "busy",
+                    "text": "",
+                    "backend": "unavailable",
+                    "model": ASR_MODEL_BY_LOCALE[locale],
+                    "locale": locale.value,
+                }
         except Exception as exc:
             last_err = type(exc).__name__
 
@@ -6412,14 +6478,15 @@ def transcribe_with_cloudflare_fallback(
 
     # 2. Fall back to Cloudflare Workers AI STT (`@cf/openai/whisper-large-v3-turbo` -> `@cf/openai/whisper`)
     cf_cfg = get_cloudflare_voice_fallback_config(env)
-    if not cf_cfg.stt_fallback_active:
+    if not outside_allowed or not cf_cfg.stt_fallback_active:
         return {
             "status": "degraded",
             "text": "",
             "backend": "unavailable",
             "model": ASR_MODEL_BY_LOCALE[locale],
             "locale": locale.value,
-            "error": f"Local ASR unavailable ({last_err or 'none'}) and Cloudflare STT fallback not active",
+            "error": f"Local ASR unavailable ({last_err or 'none'}) and Cloudflare STT fallback "
+            + ("not active" if outside_allowed else "not agreed to by the speaker"),
         }
 
     quota_reserved = False
@@ -6681,9 +6748,11 @@ __all__ = [
     "SUNBIRD_FASTER_WHISPER_REVISION",
     "TTS_CHAIN_DEADLINE_BUDGET_SECONDS",
     "TTS_DEFAULT_VOICE",
+    "TTS_ECHO_WINDOW_MS",
     "TTS_MODEL_BY_LOCALE",
     "TTS_SPEAKER_PROFILES",
     "TTS_VOICE_CATALOG",
+    "VOICE_CHECK_TEXT",
     "VOICE_EVENT_TYPES",
     "VOICE_SAMPLES_BY_LOCALE",
     "WHISPER_COMPRESSION_RATIO_THRESHOLD",
@@ -6718,7 +6787,9 @@ __all__ = [
     "TtsPhraseCache",
     "TtsSynthesizer",
     "VADConfig",
+    "VoiceAccess",
     "VoiceCallSession",
+    "VoiceEngines",
     "VoicePrompt",
     "VoiceRetentionPolicy",
     "VoiceSessionDecision",
@@ -6765,6 +6836,7 @@ __all__ = [
     "inspect_audio_for_acoustic_threats",
     "is_backchannel_utterance",
     "is_callback_request",
+    "is_fixed_speech",
     "is_goodbye_request",
     "is_likely_tts_echo",
     "is_native_language_word",
@@ -6800,6 +6872,7 @@ __all__ = [
     "sync_affective_state_to_call_lobby",
     "synthesize_tts_speech_envelope",
     "synthesize_with_cloudflare_fallback",
+    "text_to_speak",
     "transcribe_with_cloudflare_fallback",
     "validate_audio_pcm_expansion_budget",
     "validate_call_wrap_up",
@@ -6809,4 +6882,5 @@ __all__ = [
     "verify_call_to_web_carryover",
     "verify_spoken_figure_fidelity",
     "verify_voice_dtmf_step_up",
+    "voice_access",
 ]

@@ -1,6 +1,7 @@
 # ADR-025: Voice Launch Evidence and Truthful Call Records
 
 - **Status:** Accepted as a repository safety baseline; not production authorization
+- **Amended by:** [ADR-068](./0068-one-check-for-voice-and-a-yes-before-sound-leaves.md) (2027-01-02): one function checks the evidence for every voice route, for recognition too
 - **Date:** 2026-10-24
 - **Deciders:** SSRA Assist engineering maintainers
 - **Reversal Cost:** Medium

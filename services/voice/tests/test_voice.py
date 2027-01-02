@@ -7,10 +7,14 @@ from typing import Any
 
 from ssra_core import LocaleCode
 from ssra_voice import (
+    APPROVED_VOICE_WER_EVIDENCE,
     ASR_MODEL_BY_LOCALE,
+    VoiceAccess,
+    VoiceEngines,
     VoiceWerEvidence,
     is_voice_language_approved,
     route_voice_turn,
+    voice_access,
 )
 
 
@@ -27,6 +31,17 @@ def _synthetic_wer(locale: LocaleCode, wer: float) -> dict[LocaleCode, VoiceWerE
     }
 
 
+def _access(locale: LocaleCode, wer: float | None = None) -> VoiceAccess:
+    """Return what the one check says about a call, with synthetic evidence or with none."""
+    return voice_access(
+        locale,
+        "call",
+        is_stopped=False,
+        evidence=APPROVED_VOICE_WER_EVIDENCE if wer is None else _synthetic_wer(locale, wer),
+        engines=VoiceEngines(has_own=False, own_languages=None, has_outside=False),
+    )
+
+
 def test_voice_language_gate_requires_governed_evidence() -> None:
     """No language is approved without evidence, and the transfer summary states the real reasons."""
     assert is_voice_language_approved(LocaleCode.EN) is False
@@ -38,7 +53,10 @@ def test_voice_language_gate_requires_governed_evidence() -> None:
     )
 
     unmeasured = route_voice_turn(
-        session_id="v_none", locale=LocaleCode.EN, recording_consent_granted=False
+        session_id="v_none",
+        locale=LocaleCode.EN,
+        recording_consent_granted=False,
+        access=_access(LocaleCode.EN),
     )
     assert unmeasured.action == "WARM_TRANSFER_TO_OFFICER"
     assert unmeasured.warm_transfer_summary == (
@@ -48,7 +66,7 @@ def test_voice_language_gate_requires_governed_evidence() -> None:
         session_id="v_zero",
         locale=LocaleCode.EN,
         recording_consent_granted=False,
-        wer_evidence=_synthetic_wer(LocaleCode.EN, 0.05),
+        access=_access(LocaleCode.EN, 0.05),
         dtmf_digit="0",
     )
     assert pressed_zero.warm_transfer_summary == (
@@ -80,7 +98,7 @@ def test_voice_asr_model_selection_wer_gate_and_warm_transfer() -> None:
     d1 = route_voice_turn(
         session_id="v_01",
         locale=LocaleCode.PGA,
-        wer_evidence=_synthetic_wer(LocaleCode.PGA, 0.09),
+        access=_access(LocaleCode.PGA, 0.09),
         recording_consent_granted=False,
     )
     assert d1.action == "STREAM_ASR"
@@ -91,7 +109,7 @@ def test_voice_asr_model_selection_wer_gate_and_warm_transfer() -> None:
     d2 = route_voice_turn(
         session_id="v_02",
         locale=LocaleCode.DIN,
-        wer_evidence=_synthetic_wer(LocaleCode.DIN, 0.18),
+        access=_access(LocaleCode.DIN, 0.18),
         recording_consent_granted=True,
     )
     assert d2.action == "WARM_TRANSFER_TO_OFFICER"
@@ -110,7 +128,7 @@ def test_voice_asr_model_selection_wer_gate_and_warm_transfer() -> None:
     d_low = route_voice_turn(
         session_id="v_03",
         locale=LocaleCode.EN,
-        wer_evidence=_synthetic_wer(LocaleCode.EN, 0.05),
+        access=_access(LocaleCode.EN, 0.05),
         recording_consent_granted=False,
         utterance_confidence=0.60,
         consecutive_low_confidence_turns=1,
@@ -120,7 +138,7 @@ def test_voice_asr_model_selection_wer_gate_and_warm_transfer() -> None:
     d_clarify = route_voice_turn(
         session_id="v_03_clarify",
         locale=LocaleCode.DIN,
-        wer_evidence=_synthetic_wer(LocaleCode.DIN, 0.05),
+        access=_access(LocaleCode.DIN, 0.05),
         recording_consent_granted=False,
         utterance_confidence=0.65,
         consecutive_low_confidence_turns=1,
@@ -131,7 +149,7 @@ def test_voice_asr_model_selection_wer_gate_and_warm_transfer() -> None:
     d_strike2 = route_voice_turn(
         session_id="v_04",
         locale=LocaleCode.EN,
-        wer_evidence=_synthetic_wer(LocaleCode.EN, 0.05),
+        access=_access(LocaleCode.EN, 0.05),
         recording_consent_granted=False,
         utterance_confidence=0.55,
         consecutive_low_confidence_turns=2,
@@ -817,7 +835,7 @@ def test_voice_caller_output_disclosure_barge_in_and_asr_guard() -> None:
         session_id="v_barge",
         locale=LocaleCode.EN,
         recording_consent_granted=False,
-        wer_evidence=_synthetic_wer(LocaleCode.EN, 0.05),
+        access=_access(LocaleCode.EN, 0.05),
         barge_in_detected=True,
     )
     assert (barged.action, barged.cancel_active_reply) == ("STREAM_ASR", True)
@@ -834,7 +852,7 @@ def test_voice_caller_output_disclosure_barge_in_and_asr_guard() -> None:
         session_id="v_silence",
         locale=LocaleCode.EN,
         recording_consent_granted=False,
-        wer_evidence=_synthetic_wer(LocaleCode.EN, 0.05),
+        access=_access(LocaleCode.EN, 0.05),
         utterance_confidence=0.97,
         whisper_signals=silent,
     )
@@ -901,12 +919,19 @@ def test_voice_multiturn_call_session_echo_guard_and_recovery() -> None:
         )
         is True
     )
+    # Three seconds after the answer, and when nobody knows how long ago it was, the caller is believed.
+    for elapsed in (3_001, None):
+        assert not is_likely_tts_echo(
+            "Your PAYE return is due by the fifteenth",
+            assistant_line,
+            elapsed_since_tts_end_ms=elapsed,
+        )
 
     # Keypad 0 during recording consent transfers immediately; keypad 1 via process_caller_turn grants consent.
     call_zero = VoiceCallSession(
         session_id="call_zero",
         locale=LocaleCode.EN,
-        wer_evidence=_synthetic_wer(LocaleCode.EN, 0.05),
+        access=_access(LocaleCode.EN, 0.05),
     )
     call_zero.start_call()
     assert call_zero.phase == "opening_disclosure"
@@ -929,7 +954,7 @@ def test_voice_multiturn_call_session_echo_guard_and_recovery() -> None:
     call_zero_consent = VoiceCallSession(
         session_id="call_zero_consent",
         locale=LocaleCode.EN,
-        wer_evidence=_synthetic_wer(LocaleCode.EN, 0.05),
+        access=_access(LocaleCode.EN, 0.05),
     )
     call_zero_consent.start_call()
     zero_out = call_zero_consent.submit_recording_consent("0")
@@ -939,7 +964,7 @@ def test_voice_multiturn_call_session_echo_guard_and_recovery() -> None:
     call_direct = VoiceCallSession(
         session_id="call_direct",
         locale=LocaleCode.EN,
-        wer_evidence=_synthetic_wer(LocaleCode.EN, 0.05),
+        access=_access(LocaleCode.EN, 0.05),
     )
     call_direct.start_call()
     call_direct.mark_disclosure_finished()
@@ -954,7 +979,7 @@ def test_voice_multiturn_call_session_echo_guard_and_recovery() -> None:
     call_unspoken_consent = VoiceCallSession(
         session_id="call_unspoken_consent",
         locale=LocaleCode.EN,
-        wer_evidence=_synthetic_wer(LocaleCode.EN, 0.05),
+        access=_access(LocaleCode.EN, 0.05),
     )
     call_unspoken_consent.start_call()
     call_unspoken_consent.mark_disclosure_finished()
@@ -968,7 +993,7 @@ def test_voice_multiturn_call_session_echo_guard_and_recovery() -> None:
     call = VoiceCallSession(
         session_id="call_multi_01",
         locale=LocaleCode.EN,
-        wer_evidence=_synthetic_wer(LocaleCode.EN, 0.05),
+        access=_access(LocaleCode.EN, 0.05),
     )
     prompts = call.start_call()
     assert len(prompts) == 2
@@ -1127,7 +1152,7 @@ def test_voice_call_session_controls_pending_offers_interruption_and_transfer_ep
         session_id="call_brain_01",
         locale=LocaleCode.EN,
         recording_offered=False,
-        wer_evidence=_synthetic_wer(LocaleCode.EN, 0.05),
+        access=_access(LocaleCode.EN, 0.05),
     )
     session.start_call()
     session.mark_disclosure_finished()
@@ -1701,7 +1726,7 @@ def test_multilingual_contact_url_pronunciation_and_receptionist_structuring() -
         session_id="call_struct_01",
         locale=LocaleCode.EN,
         recording_offered=False,
-        wer_evidence=_synthetic_wer(LocaleCode.EN, 0.05),
+        access=_access(LocaleCode.EN, 0.05),
     )
     session.start_call()
     session.mark_disclosure_finished()
@@ -1999,6 +2024,7 @@ def test_noisy_telephony_8khz_g711_and_hallucination_on_noise_guards(
     gem_res = transcribe_with_cloudflare_fallback(
         webm_bytes,
         locale=LocaleCode.EN,
+        outside_allowed=True,
         env={
             "FLAG_CLOUDFLARE_FALLBACK": "true",
             "CLOUDFLARE_ACCOUNT_ID": "test-acct",
@@ -2130,7 +2156,7 @@ def test_noisy_telephony_8khz_g711_and_hallucination_on_noise_guards(
     strike1 = route_voice_turn(
         session_id="v_gsm_noisy_1",
         locale=LocaleCode.EN,
-        wer_evidence=_synthetic_wer(LocaleCode.EN, 0.08),
+        access=_access(LocaleCode.EN, 0.08),
         recording_consent_granted=False,
         utterance_confidence=0.58,
         consecutive_low_confidence_turns=1,
@@ -2139,7 +2165,7 @@ def test_noisy_telephony_8khz_g711_and_hallucination_on_noise_guards(
     strike2 = route_voice_turn(
         session_id="v_gsm_noisy_2",
         locale=LocaleCode.EN,
-        wer_evidence=_synthetic_wer(LocaleCode.EN, 0.08),
+        access=_access(LocaleCode.EN, 0.08),
         recording_consent_granted=False,
         utterance_confidence=0.52,
         consecutive_low_confidence_turns=2,

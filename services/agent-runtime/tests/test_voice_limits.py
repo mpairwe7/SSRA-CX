@@ -133,7 +133,13 @@ def test_silent_limit_can_be_set(now: list[float], monkeypatch: pytest.MonkeyPat
 
 def _health(request: httpx.Request) -> httpx.Response:
     return httpx.Response(
-        200, json={"status": "ok", "model": "some-model", "completed_requests": 41}
+        200,
+        json={
+            "status": "ok",
+            "model": "some-model",
+            "completed_requests": 41,
+            "languages": ["en", "sna"],
+        },
     )
 
 
@@ -149,7 +155,7 @@ def test_status_shows_exactly_what_its_readers_use(monkeypatch: pytest.MonkeyPat
     )
     response = AsgiTestClient(app).get("/v1/voice/status")
     body = response.json()
-    assert set(body) == {"speech_engines", "local_health"}
+    assert set(body) == {"speech_engines", "local_health", "voice"}
     assert set(body["speech_engines"]) == {"stt", "tts"}
     assert set(body["local_health"]) == {"stt", "tts", "tts_tier2"}
     for engine in body["speech_engines"].values():
@@ -157,8 +163,11 @@ def test_status_shows_exactly_what_its_readers_use(monkeypatch: pytest.MonkeyPat
         assert engine["available"] is True
     for health in body["local_health"].values():
         assert health == {"configured": True, "ready": True, "circuit_state": "closed"}
-    assert "some-model" not in response.text and "gateway-name" not in response.text
+    for row in body["voice"]:
+        assert set(row) == {"locale", "listens", "place", "reason"}
+    for private in ("some-model", "gateway-name", "sna"):
+        assert private not in response.text
 
     bare = AsgiTestClient(create_runtime_app()).get("/v1/voice/status").json()
-    assert set(bare) == {"speech_engines", "local_health"}
+    assert set(bare) == {"speech_engines", "local_health", "voice"}
     assert all(h == {"configured": False} for h in bare["local_health"].values())

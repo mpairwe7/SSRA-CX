@@ -1,6 +1,7 @@
 # ADR-027: Multi-Turn Voice Continuity, Post-TTS Acoustic Echo Guard, and Backchannel Immunity
 
 - **Status:** Accepted as a repository safety baseline; not production authorization
+- **Amended by:** [ADR-068](./0068-one-check-for-voice-and-a-yes-before-sound-leaves.md) (2027-01-02): words count as an echo for 3 seconds after an answer, on the page only four or more and not after an interruption, and the page no longer uses the recogniser of the browser
 - **Date:** 2026-10-24
 - **Deciders:** SSRA Assist engineering maintainers
 - **Reversal Cost:** Medium

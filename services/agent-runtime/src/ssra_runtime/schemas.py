@@ -115,4 +115,7 @@ class RuntimeTurnResponse(BaseModel):
     outcome_verified: bool | None = None
     """True when everything that was asked is done. Nothing when there was nothing to verify."""
     safety_flags: list[str] = Field(default_factory=list)
+    speech_proof: str | None = None
+    """Lets `/v1/voice/tts` read this answer aloud for a few minutes: the texts of its segments joined
+    with one space, in `locale`."""
     audit_event_hash: str

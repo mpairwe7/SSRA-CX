@@ -256,7 +256,9 @@ def test_cloud_recognition_is_charged_by_length_and_refused_at_the_edge(
     env = {**_CF_ENV, "CF_NEURON_DAILY_BUDGET": "20"}
 
     def ask(seconds: float) -> dict[str, Any]:
-        return transcribe_with_cloudflare_fallback(_OGG, duration_seconds=seconds, env=env)
+        return transcribe_with_cloudflare_fallback(
+            _OGG, duration_seconds=seconds, outside_allowed=True, env=env
+        )
 
     assert ask(3.0)["status"] == "ok"
     assert get_cloudflare_neurons_used_today() == 5
@@ -294,7 +296,9 @@ def test_recording_refused_as_too_long_ends_the_request(
     now[0] += 16.0  # the cooldown is over
     # Each refusal gives the half-open probe back, so the next request reaches the server too.
     for count in (2, 3, 4):
-        result = transcribe_with_cloudflare_fallback(_OGG, local_transcriber=client, env=env)
+        result = transcribe_with_cloudflare_fallback(
+            _OGG, local_transcriber=client, outside_allowed=True, env=env
+        )
         assert result["status"] == "degraded" and result["text"] == ""
         assert result["backend"] == "unavailable"
         assert "longer or larger" in result["error"]
@@ -314,7 +318,9 @@ def test_other_local_failures_still_use_the_cloud(
         return httpx.Response(status, json={"error": "busy"})
 
     client = LocalWhisperAsrClient("http://127.0.0.1:8003", transport=httpx.MockTransport(handler))
-    result = transcribe_with_cloudflare_fallback(_OGG, local_transcriber=client, env=_CF_ENV)
+    result = transcribe_with_cloudflare_fallback(
+        _OGG, local_transcriber=client, outside_allowed=True, env=_CF_ENV
+    )
     assert result["status"] == "ok" and result["backend"] == "cf_workers_ai"
     assert len(sent) == 1 and get_cloudflare_neurons_used_today() > 0
     client.close()
@@ -339,6 +345,7 @@ def test_a_long_recording_never_reaches_the_cloud(
         audio,
         duration_seconds=stated,
         local_transcriber=None if local_status is None else client,
+        outside_allowed=True,
         env={**_CF_ENV, "GEMINI_API_KEY": "key-test"},
     )
     assert result["status"] == "degraded" and "longer or larger" in result["error"]
@@ -350,7 +357,9 @@ def test_a_recording_of_exactly_the_limit_may_use_the_cloud(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     sent = _record_posts(monkeypatch, httpx.Response(200, json={"result": {"text": "PAYE"}}))
-    result = transcribe_with_cloudflare_fallback(_wav(20.0), duration_seconds=20.0, env=_CF_ENV)
+    result = transcribe_with_cloudflare_fallback(
+        _wav(20.0), duration_seconds=20.0, outside_allowed=True, env=_CF_ENV
+    )
     assert result["status"] == "ok" and len(sent) == 1
 
 

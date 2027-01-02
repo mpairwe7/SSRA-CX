@@ -206,8 +206,10 @@ export function buildCallReceptionistScreen(params: {
   };
 }
 
-/** Post-TTS room/speaker echo cooldown before re-arming SpeechRecognition (MARIA OS / Speko 2026). */
+/** Pause between the end of an answer and the next recording. */
 export const POST_TTS_ECHO_COOLDOWN_MS = 450;
+/** Only this long after an answer can the microphone still hear the answer itself (ADR-0068). */
+export const ECHO_WINDOW_MS = 3000;
 /** Maximum consecutive no-speech / silent recognition retries before pausing hands-free mode. */
 export const MAX_CONSECUTIVE_SPEECH_RETRIES = 3;
 
@@ -243,13 +245,18 @@ export function isBackchannelText(text: string): boolean {
 }
 
 /**
- * Detect when a browser SpeechRecognition transcript is acoustic echo of the assistant's own TTS.
+ * Whether a transcript is the assistant's own answer, heard by the microphone. After the echo window,
+ * or when the time is not known, the same words are a question of the person.
  */
 export function isLikelyAssistantEcho(params: {
   readonly transcript: string;
   readonly lastAssistantText: string;
   readonly elapsedSinceTtsEndMs?: number | null | undefined;
 }): boolean {
+  const elapsed = params.elapsedSinceTtsEndMs;
+  if (typeof elapsed !== "number" || !(elapsed <= ECHO_WINDOW_MS)) return false;
+  // A short reply often uses a word of the answer, so it is always the person's.
+  if (params.transcript.trim().split(/\s+/).length < 4) return false;
   const callerTokens = normalizeSpeechTokens(params.transcript);
   const assistantTokens = normalizeSpeechTokens(params.lastAssistantText);
   if (callerTokens.length === 0 || assistantTokens.length === 0) return false;
@@ -263,20 +270,7 @@ export function isLikelyAssistantEcho(params: {
   for (const tok of callerTokens) {
     if (assistantSet.has(tok)) matched += 1;
   }
-  const overlap = matched / callerTokens.length;
-
-  const elapsed = params.elapsedSinceTtsEndMs;
-  const inEchoTail =
-    typeof elapsed === "number" && Number.isFinite(elapsed) && elapsed <= POST_TTS_ECHO_COOLDOWN_MS;
-
-  if (inEchoTail) {
-    if (assistantPadded.includes(callerPadded)) return true;
-    if (callerTokens.length >= 2 && overlap >= 0.75) return true;
-  }
-  if (callerTokens.length >= 4 && (assistantPadded.includes(callerPadded) || overlap >= 0.85)) {
-    return true;
-  }
-  return false;
+  return assistantPadded.includes(callerPadded) || matched / callerTokens.length >= 0.85;
 }
 
 export interface VoiceTurnContinuationDecision {
@@ -291,7 +285,7 @@ export interface VoiceTurnContinuationDecision {
 }
 
 /**
- * Decide how a continuous browser voice session should handle a recognition result or silence end.
+ * Decide how a continuous voice session should handle a recognised text or a silent recording.
  */
 export function evaluateVoiceTurnContinuation(params: {
   readonly transcript: string;

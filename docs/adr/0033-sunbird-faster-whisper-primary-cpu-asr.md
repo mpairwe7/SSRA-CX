@@ -6,6 +6,7 @@
 - **Reversal Cost:** Low
 - **Related:** [ADR-031](./0031-sunflower-bnb-4bit-default-ttt-and-container-modernization.md), [ADR-032](./0032-governed-sunflower-llm-route-and-cpu-only-images.md), `OQ-022`
 - Amended by [ADR-048](./0048-limits-for-visitors-and-verified-callers.md)
+- Amended by [ADR-068](./0068-one-check-for-voice-and-a-yes-before-sound-leaves.md) (2027-01-02): an outside recogniser answers only with the yes of the speaker
 
 ## Context and Problem Statement
 

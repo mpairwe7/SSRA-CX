@@ -173,6 +173,8 @@ async def stream_agui_events(
             "threadId": turn.thread_id,
             "runId": run_id,
             "auditEventHash": turn.audit_event_hash,
+            # For the deltas joined with one space. Words that were masked here cannot be read aloud.
+            "speechProof": turn.speech_proof,
             "abstained": turn.answer.abstained,
             "isEstimate": turn.answer.is_estimate,
         },

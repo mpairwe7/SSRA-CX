@@ -1446,6 +1446,8 @@ def test_security_replay_store_in_memory_and_valkey_wire_protocol(tmp_path: obje
     t0 = datetime(2026, 12, 20, 12, 0, 0, tzinfo=UTC)
     assert mem.consume_single_use("jti", "k1", 60, now=t0) is True
     assert mem.consume_single_use("jti", "k1", 60, now=t0) is False
+    mem.release_single_use("jti", "k1")
+    assert mem.consume_single_use("jti", "k1", 60, now=t0) is True
     assert mem.is_consumed("jti", "k1", now=t0) is True
     assert mem.consume_single_use("jti", "k2", 60, now=t0) is True
     with pytest.raises(SSRAError):
@@ -1673,6 +1675,11 @@ def test_security_replay_store_in_memory_and_valkey_wire_protocol(tmp_path: obje
         with pytest.raises(SSRAError) as exc_dup_vk:
             store.store_once("par", "dup_vk", "payload_b", 30)
         assert exc_dup_vk.value.status_code == 409
+
+        assert store.consume_single_use("audio", "busy", 30) is True
+        store.release_single_use("audio", "busy")
+        assert store.consume_single_use("audio", "busy", 30) is True
+        assert store.consume_single_use("audio", "busy", 30) is False
 
         # Idempotent EXISTS retries transparently once when server closes idle conn;
         # mutating GETDEL fails closed (503) instead of resending an ambiguous write.
