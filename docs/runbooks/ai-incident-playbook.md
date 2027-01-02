@@ -47,7 +47,8 @@ Each line is one event, in JSON. `resource` names the conversation (`thread://..
 | Did a tool write, and with what result? | `tool.write.intent`, then `tool.write.outcome` | `server`, `tool`, `tier`, `confirmation_ref`, `intent_event_id`, `status` (of the call), `result_status` (of the tool, for example `NOT_SAVED_NOT_FORWARDED`), `record_id` |
 
 - `GOAL_HIJACK_PAYMENT_DIVERSION` as the only reason in `safety_flags` is often a person who reports a fraud. The reply was the official warning ([ADR-065](../adr/0065-fraud-questions-and-sections-that-open.md)).
-- The application log line `cited_section_missing` names a section that a fixed answer cites and that could not be read. Warnings, HELP and menus are then given without a citation, and estimates are refused with `NOT_FOUND`. Publish the section again, or change its name in `services/agent-runtime/src/ssra_runtime/legal_sections.py`.
+- The application log line `cited_section_missing` names the section (`section`) that a warning, HELP or a menu cites, and the error (`error`). The text was given without a citation. Only the answers that cite this section are affected. With `error=SSRAError`, the section is not published today: publish it again, or change its name in `services/agent-runtime/src/ssra_runtime/legal_sections.py`. With any other error, the collection itself could not be read: check its files first, and change no name.
+- An estimate without its section is refused with `NOT_FOUND`. If the message asked for more, the log line `part_without_answer` names the intent, and the other answers were given.
 - An intent without an outcome means that the result of the call is not recorded. Check the record with the owner of the tool.
 - The application log line `audit_event_recorded` carries the egress payload as `audit_payload`, with `audit_event_id` and `audit_event_hash`.
 - Search the application log for `audit_event_not_recorded`. It marks an event that could not be stored.
