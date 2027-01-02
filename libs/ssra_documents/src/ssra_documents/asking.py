@@ -186,6 +186,33 @@ _IT_SAYS = word_set(
 )
 _SOMEBODY_MADE = word_set("signed wrote issued prepared made")
 _HAS_TO = word_set("must should need needs shall")
+
+
+def _how_a_summary_is(words: list[str], *, wants_summary: bool) -> set[int]:
+    """Return the places of words such as "short", and in an explanation only after "in"."""
+    found: set[int] = set()
+    follows = False
+    for i, word in enumerate(words):
+        if word in _OF_A_SUMMARY and (wants_summary or follows):
+            found.add(i)
+        else:
+            follows = word == "in"
+    return found
+
+
+def _is_read(words: list[str], i: int) -> bool:
+    """Tell whether the question is what stands in the report, or who made it."""
+    before, after = words[max(0, i - 3) : i], words[i + 1 : i + 2]
+    if not _IT_SAYS.isdisjoint(after):
+        return True
+    return _HAS_TO.isdisjoint(words) and not (_WRITTEN_IN | _SOMEBODY_MADE).isdisjoint(before)
+
+
+def _has_to_say(words: list[str], i: int) -> bool:
+    """Tell whether the question is what a report must have, as in "what must the report contain"."""
+    return not _HAS_TO.isdisjoint([*words[max(0, i - 3) : i], *words[i + 1 : i + 2]])
+
+
 _DETERMINED = word_set(
     "this that these those the my our your its both which whose first second last"
 )
@@ -519,8 +546,9 @@ def understand(question: str, *, language: str, just_attached: bool) -> Question
     left_out |= {
         i for i, word in enumerate(words) if word == "sum" and "up" in words[i + 1 : i + 3]
     }
+    wants_summary = not _SUMMARY.isdisjoint(runs)
     if not runs.isdisjoint(OVERVIEW):
-        left_out |= {i for i, word in enumerate(words) if word in _OF_A_SUMMARY}
+        left_out |= _how_a_summary_is(words, wants_summary=wants_summary)
     asks_number = any("=number" in meanings for meanings, _, _ in meant)
     for meanings, start, _ in meant:
         asks |= {_IDENTITIES[meaning] for meaning in meanings if meaning in _IDENTITIES}
@@ -533,7 +561,6 @@ def understand(question: str, *, language: str, just_attached: bool) -> Question
                 left_out.add(start)
     if asks & {Ask.TIN, Ask.ACCOUNT, Ask.PHONE}:
         asks.discard(Ask.REFERENCE)
-    wants_summary = not _SUMMARY.isdisjoint(runs)
     maybe_papers = {
         i
         for i, word in enumerate(words)
@@ -543,13 +570,8 @@ def understand(question: str, *, language: str, just_attached: bool) -> Question
     }
     terms = _terms_of(words, left_out | maybe_papers, asks)
     if maybe_papers and not names_paper:
-        names_paper = all(term.is_bare for term in terms) or (
-            _HAS_TO.isdisjoint(words)
-            and any(
-                not (_WRITTEN_IN | _SOMEBODY_MADE).isdisjoint(words[max(0, i - 3) : i])
-                or not _IT_SAYS.isdisjoint(words[i + 1 : i + 2])
-                for i in maybe_papers
-            )
+        names_paper = not any(_has_to_say(words, i) for i in maybe_papers) and (
+            all(term.is_bare for term in terms) or any(_is_read(words, i) for i in maybe_papers)
         )
         if not names_paper:
             terms = _terms_of(words, left_out, asks)

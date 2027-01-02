@@ -402,6 +402,13 @@ test("a file can be pasted without a click into the message box, but not behind 
   await paste("from-a-folder.pdf", "from-a-folder.pdf");
   await expect(chipsOf(page)).toHaveCount(2);
   await expect(chipsOf(page).last()).toContainText("from-a-folder.pdf");
+  // Words with the name of the file in them are what the visitor copied.
+  await paste("report.pdf", "Please explain report.pdf and keep this question.");
+  await paste("report.pdf", "Please explain reports/report.pdf");
+  await expect(chipsOf(page)).toHaveCount(2);
+  await paste("with-its-place.pdf", "file:///tmp/made up/with-its-place.pdf\r\n");
+  await expect(chipsOf(page)).toHaveCount(3);
+  await page.getByRole("button", { name: "Remove with-its-place.pdf" }).click();
 
   await page.locator("[data-inspect-att]").first().click();
   await paste("behind.pdf");
@@ -494,6 +501,14 @@ test("an open page says that there is a newer one, and waits for the visitor", a
   await composerOf(page).fill("");
   await attach(page, SECOND_PDF);
   await expect(notice.getByRole("status")).toHaveText("There is a newer version of this page. Add your files again after that.");
+
+  // The file of the other conversation would be lost too.
+  await page.locator("#new-chat-btn").click();
+  await expect(chipsOf(page)).toHaveCount(0);
+  await composerOf(page).fill("half a question");
+  await expect(notice.getByRole("status")).toHaveText(
+    "There is a newer version of this page. What you have written here is not kept. Add your files again after that.",
+  );
 
   await notice.getByRole("button", { name: "Reload" }).click();
   await expect.poll(() => page.evaluate(() => "isSamePage" in window)).toBe(false);

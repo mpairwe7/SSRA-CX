@@ -32,7 +32,7 @@ The same picture showed more: a button over the text of the answer, a file name 
 
 **Adding a file**
 
-- A file can be chosen, photographed, pasted or dropped anywhere on the page. While a dialog is open, a pasted or dropped file is ignored. The browser never opens it in place of the page.
+- A file can be chosen, photographed, pasted or dropped anywhere on the page. While a dialog is open, a pasted or dropped file is ignored. If a copied text comes with a file and is more than the name or place of that file, the text is pasted and not the file. The browser never opens it in place of the page.
 - The file picker offers the kinds that the service reads, and no others. The page learns them from `media_types` in `GET /api/documents/capability`.
 - The file shows its name with the type at the end, its state in words, and a small picture if it is a photo. The picture is made on the device. A press on the name opens the details, where the receipt can be downloaded.
 - One line says what happens to the file. That a file was added is said to screen readers only, because others see it.

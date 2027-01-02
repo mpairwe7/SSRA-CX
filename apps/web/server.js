@@ -3284,7 +3284,9 @@ function renderPwaShellHtml(locale, nonce, { attachmentsOn = true } = {}) {
         if (!isPageOld) return;
         const dict = LOCALE_UI_STRINGS[state.locale] || LOCALE_UI_STRINGS.en;
         const isLost = Boolean(input?.value.trim()) || (!state.saveHistory && state.conversations.some((conv) => conv.turns.length));
-        const words = [dict.newVersion, isLost ? dict.newVersionLost : "", openFiles().length ? dict.newVersionFiles : ""];
+        // Files of the other conversations are in the memory of this page too.
+        const hasFiles = Array.from(filesByChat.values()).some((files) => files.length);
+        const words = [dict.newVersion, isLost ? dict.newVersionLost : "", hasFiles ? dict.newVersionFiles : ""];
         const place = document.getElementById("update-notice-text");
         const text = words.filter(Boolean).join(" ");
         if (place.textContent !== text) place.textContent = text;
@@ -9040,9 +9042,12 @@ function renderPwaShellHtml(locale, nonce, { attachmentsOn = true } = {}) {
       document.addEventListener("paste", (e) => {
         const files = Array.from(e.clipboardData?.files ?? []);
         if (!files.length || modalStack.length) return;
-        // Some computers add the name of a copied file as text. Other text is what the visitor copied.
-        const text = e.clipboardData.getData("text/plain");
-        if (text && !files.every((file) => text.includes(file.name))) return;
+        // Some computers add the name or the place of a copied file as text. Other text is what the
+        // visitor copied.
+        const lines = e.clipboardData.getData("text/plain").split(/[\\r\\n]+/).map((line) => line.trim());
+        const isPlaceOf = (line, name) =>
+          line === name || (/^(?:file:|[/~]|\\\\|[a-z]:)/i.test(line) && /[/\\\\]$/.test(line.slice(0, -name.length)) && line.endsWith(name));
+        if (lines.some((line) => line && !files.some((file) => isPlaceOf(line, file.name)))) return;
         e.preventDefault();
         handleAttachFiles(files);
       });

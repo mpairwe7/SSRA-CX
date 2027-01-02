@@ -357,11 +357,12 @@ def _key_rows(paper: Paper, *, most: int, to_check: bool = False) -> list[Row]:
             rows[:1],
             title,
             warned[:2],
+            # The answer warns about these, so they have to be seen.
+            accounts[:1],
+            phones[:1],
             headings[: most // 2],
             totals[-2:] or amounts[:2],
             last_days[:1] or dated[:1],
-            accounts[:1],
-            phones[:1],
             headings,
             below,
         ]

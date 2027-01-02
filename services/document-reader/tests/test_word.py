@@ -19,6 +19,8 @@ from ssra_documents.text import MAX_LETTERS, MAX_QUOTE, MAX_ROWS
 from conftest import paragraph, run, word_file, word_table, zipped
 
 P = paragraph
+# A quiet computer needs 2 seconds for the slowest file. Without the limits it was 9 seconds or more.
+MOST_SECONDS = 6
 
 
 def page_of(data: bytes) -> dict[str, Any]:
@@ -477,7 +479,7 @@ def test_tables_inside_each_other_do_not_multiply_their_backgrounds() -> None:
     )
     start = time.process_time()
     assert rows(inside, styles=styles) == ["a" * 300]
-    assert time.process_time() - start < 5
+    assert time.process_time() - start < MOST_SECONDS
 
 
 def test_letters_on_more_backgrounds_than_a_table_has_count_as_hidden() -> None:
@@ -632,6 +634,74 @@ def test_a_blend_of_one_colour_is_that_colour(stops: tuple[str, str], hidden: in
     shape = f"<a:gradFill><a:gsLst>{colours}</a:gsLst></a:gradFill>"
     page = page_of(word_file(P(either(text_box(P(run("Tax", WHITE)), shape=shape)))))
     assert page["hidden_words"] == hidden
+
+
+@pytest.mark.parametrize(
+    "drawing",
+    [
+        '<wp:anchor><wp:docPr id="1" name="a" hidden="{}"/><wps:wsp><wps:spPr/>BOX</wps:wsp></wp:anchor>',
+        '<wp:inline><wps:wsp><wps:cNvPr id="1" name="a" hidden="{}"/>BOX</wps:wsp></wp:inline>',
+        '<wpg:wgp><wps:wsp><wps:cNvPr id="1" name="a" hidden="{}"/>BOX</wps:wsp></wpg:wgp>',
+        '<wpg:wgp><wpg:grpSp><wpg:cNvPr id="1" name="a" hidden="{}"/><wps:wsp>BOX</wps:wsp></wpg:grpSp></wpg:wgp>',
+    ],
+)
+@pytest.mark.parametrize(("state", "hidden"), [("1", 3), ("true", 3), ("0", 0)])
+def test_a_drawing_that_is_switched_off_is_hidden(drawing: str, state: str, hidden: int) -> None:
+    box = f"<wps:txbx><w:txbxContent>{P('Tax SSP 5,000')}</w:txbxContent></wps:txbx>"
+    inside = drawing.format(state).replace("BOX", box)
+    page = page_of(word_file(P(f"<w:r><w:drawing>{inside}</w:drawing></w:r>") + P("Fee")))
+    assert page["hidden_words"] == hidden
+    assert [line["text"] for line in page["lines"]] == ["Tax SSP 5,000"] * (not hidden) + ["Fee"]
+
+
+@pytest.mark.parametrize("style", ["visibility:hidden", "width:9pt; Visibility: Hidden", ""])
+@pytest.mark.parametrize("outer", ["v:group", "v:shape"])
+def test_an_old_drawing_that_is_switched_off_is_hidden(style: str, outer: str) -> None:
+    box = f"<v:textbox><w:txbxContent>{P('Tax SSP 5,000')}</w:txbxContent></v:textbox>"
+    inside = f"<v:shape>{box}</v:shape>" if outer == "v:group" else box
+    shape = f'<w:r><w:pict><{outer} style="{style}">{inside}</{outer}></w:pict></w:r>'
+    page = page_of(word_file(P(shape) + P("Fee")))
+    assert page["hidden_words"] == (3 if style else 0)
+    assert len(page["lines"]) == (1 if style else 2)
+
+
+@pytest.mark.parametrize("mark", ["vanish", "strike"])
+@pytest.mark.parametrize(
+    ("of_paragraph", "of_letters", "own", "is_seen"),
+    [
+        # The styles of a paragraph and of its letters are added: two of them cancel each other.
+        ("1", "0", None, False),
+        ("1", "1", None, True),
+        ("0", "1", None, False),
+        ("1", None, None, False),
+        # What the letters state themselves counts alone.
+        ("1", "0", "0", True),
+        ("1", "1", "1", False),
+    ],
+)
+def test_marks_of_two_styles_are_added(
+    mark: str, of_paragraph: str, of_letters: str | None, own: str | None, is_seen: bool
+) -> None:
+    def style(kind: str, name: str, value: str) -> str:
+        return (
+            f'<w:style w:type="{kind}" w:styleId="{name}"><w:name w:val="{name}"/>'
+            f'<w:rPr><w:{mark} w:val="{value}"/></w:rPr></w:style>'
+        )
+
+    styles = style("paragraph", "One", of_paragraph) + style("character", "Two", of_letters or "0")
+    look = '<w:rStyle w:val="Two"/>' * (of_letters is not None)
+    look += f'<w:{mark} w:val="{own}"/>' * (own is not None)
+    page = page_of(word_file(P(run("Tax", look), style="One"), styles=styles))
+    assert (len(page["lines"]), page["hidden_words"]) == ((1, 0) if is_seen else (0, 1))
+
+
+def test_a_mark_that_the_whole_file_has_is_not_cancelled_by_a_style() -> None:
+    styles = (
+        "<w:docDefaults><w:rPrDefault><w:rPr><w:vanish/></w:rPr></w:rPrDefault></w:docDefaults>"
+        '<w:style w:type="paragraph" w:styleId="One"><w:name w:val="One"/>'
+        "<w:rPr><w:vanish/></w:rPr></w:style>"
+    )
+    assert page_of(word_file(P("Tax", style="One"), styles=styles))["hidden_words"] == 1
 
 
 def grouped(*shapes: tuple[str, tuple[int, int, int, int], str], turn: int = 0) -> dict[str, Any]:
@@ -1336,7 +1406,7 @@ def test_a_small_file_cannot_hold_the_reader(make: Any) -> None:
     assert len(data) < 1024 * 1024
     start = time.process_time()
     assert refused(data) == "too_large_to_open"
-    assert time.process_time() - start < 3
+    assert time.process_time() - start < MOST_SECONDS
 
 
 def test_what_is_just_within_the_limits_is_still_read() -> None:
@@ -1344,7 +1414,7 @@ def test_what_is_just_within_the_limits_is_still_read() -> None:
     assert refused(word_file(in_versions("<w:t>Tax</w:t>", 4))) == "too_large_to_open"
     start = time.process_time()
     assert [line["text"] for line in page_of(many_headers("b"))["lines"]] == ["a"] * 60 + ["b", "x"]
-    assert time.process_time() - start < 3
+    assert time.process_time() - start < MOST_SECONDS
     address = "http://example.com/" + "a" * 900
     assert rows(f'<w:p xmlns:long="{address}">{run("Tax")}</w:p>') == ["Tax"]
 

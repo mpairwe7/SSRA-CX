@@ -859,6 +859,17 @@ def test_a_row_that_fits_half_of_the_question_does_not_keep_it_from_ssra(questio
     assert (answer.kind, answer.about) == ("found", "both")
 
 
+def test_such_a_word_is_still_looked_for_in_an_explanation() -> None:
+    rows = (
+        "Plan for the market",
+        "A simple licence costs SSP 500.",
+        "A full licence costs SSP 900.",
+    )
+    for question in ("Explain the full licence", "Describe the full licence in simple words"):
+        assert quotes(ask(question, rows))[0] == rows[2]
+        assert rows[1] not in quotes(ask(question, rows))
+
+
 def test_such_a_word_is_still_looked_for_in_another_question() -> None:
     rows = (
         "Plan for the market",
@@ -887,6 +898,22 @@ def test_an_outline_shows_the_rows_that_it_warns_about() -> None:
     answer = ask("summarise", headed((1, "A plan"), *parts, *rows))
     assert set(answer.warnings) == {"do_not_pay", "names_a_phone"}
     assert set(rows) <= set(quotes(answer))
+
+
+def test_a_full_outline_still_shows_an_account_and_a_phone() -> None:
+    parts = [row for n in range(8) for row in ((1, f"Part {n}"), f"Words of part {n}.")]
+    rows = (
+        "Pay cash to the officer.",
+        "Total SSP 5,000",
+        "Total of fees SSP 700",
+        "Pay before 5 May 2026.",
+        "Pay to account number 0112233445566.",
+        "Ask at 0912 345 678.",
+    )
+    answer = ask("summarise", headed((1, "A plan"), *parts, *rows))
+    assert set(answer.warnings) == {"do_not_pay", "names_a_phone", "asks_for_cash"}
+    assert {rows[0], rows[4], rows[5]} <= set(quotes(answer))
+    assert sum(quote.is_heading for quote in answer.quotes) >= 5
 
 
 def test_a_long_paper_of_a_known_kind_has_an_outline() -> None:
@@ -1023,13 +1050,26 @@ def test_what_a_report_says_is_asked_of_the_file(
     "question",
     [
         "What must the report say about VAT?",
+        "What must the report contain?",
+        "What should the report include?",
+        "What does the report need to contain?",
         "What should I write in the VAT report?",
         "Who must send the report?",
         "What happens if I send the report late?",
     ],
 )
 def test_what_a_report_has_to_say_is_a_rule(question: str) -> None:
-    assert ask(question, PLAN, just_attached=False).about != "paper"
+    assert ask(question, PLAN, just_attached=False).about == "ssra"
+    assert ask(question, PLAN).about != "paper"
+
+
+@pytest.mark.parametrize(
+    "question", ["What does the report say must be paid?", "Summarise the report", "The report?"]
+)
+def test_a_report_that_says_what_must_be_done_is_the_file(question: str) -> None:
+    rows = (*PLAN, "The fee that must be paid is SSP 5,000.")
+    for just_attached in (True, False):
+        assert ask(question, rows, just_attached=just_attached).about == "paper"
 
 
 def test_to_report_somewhere_can_be_asked_for() -> None:

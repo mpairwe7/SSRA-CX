@@ -134,6 +134,7 @@ _NOT_KNOWN = "?:"
 _PICTURES = frozenset(
     "a:blip a:t v:imagedata v:textpath c:chart cx:chart dgm:relIds m:oMath w14:contentPart".split()
 )
+_ABOUT_A_DRAWING = frozenset({"wp:docPr", "wps:cNvPr", "wpg:cNvPr", "wpc:cNvPr"})
 _LETTERS = frozenset({"w:t", "w:delText"})
 _WRAPPERS = frozenset({"w:sdt", "w:sdtContent", "w:customXml", "w:smartTag", "w:ins"})
 _WORD_RE = re.compile(r"\w+(?:[.,]\d+)*")
@@ -504,6 +505,10 @@ def _look_of(properties: Element | None, colours: _Colours) -> _Look:
     return {name: value for name, value in look.items() if value is not None or name == "heading"}
 
 
+# The standard calls these toggle properties. Two styles that both have one cancel each other.
+_TOGGLES = ("is_hidden", "is_struck", "is_bold", "is_bold_in_arabic")
+
+
 def _laid_on(ground: _Look, own: _Look) -> _Look:
     """Return the look of what lies on something, which is seen through a shade without a colour."""
     return ground | own | {"fill": own.get("fill") or ground.get("fill", "")}
@@ -613,6 +618,15 @@ class _Styles:
             )
             if style.get("w:type") == "paragraph" and style.get("w:default") in {"1", "true"}:
                 self._usual = style.get("w:styleId", "")
+
+    def added(self, ground: _Look, of_style: _Look) -> _Look:
+        """Return the look of a style as it is on letters that have the look of another style already."""
+        toggled = {
+            name: self.defaults.get(name, False) or ground.get(name, False) != of_style[name]
+            for name in _TOGGLES
+            if name in of_style
+        }
+        return of_style | toggled
 
     def look(self, named: Element | None, *, of_paragraph: bool = False) -> _Look:
         """Return the look of a style with that of the styles it rests on."""
@@ -848,6 +862,16 @@ def _has_picture(element: Element) -> bool:
     return any(one.tag in _PICTURES for one in element.iter())
 
 
+def _is_switched_off(drawing: Element) -> bool:
+    """Tell whether a drawing, or a part of one, is marked as not shown."""
+    return any(
+        one.get("hidden") in {"1", "true", "on"} for one in drawing if one.tag in _ABOUT_A_DRAWING
+    ) or (
+        drawing.tag.startswith("v:")
+        and bool(re.search(r"(?i)visibility:\s*hidden|display:\s*none", drawing.get("style", "")))
+    )
+
+
 def _is_floating(drawing: Element) -> bool:
     """Tell whether only the anchor of a drawing stands in the text, where nobody sees it."""
     return drawing.find("wp:anchor") is not None or any(
@@ -1002,7 +1026,9 @@ class _Document:
         own = element.find("w:pPr")
         style = _find(own, "w:pStyle")
         of_style = self._styles.look(style, of_paragraph=True)
-        look = _laid_on(self._styles.defaults | around, of_style | _look_of(own, self._colours))
+        ground = self._styles.defaults | around
+        of_style = self._styles.added(ground, of_style)
+        look = _laid_on(ground, of_style | _look_of(own, self._colours))
         line = _Line(look)
         self._read(element, line)
         rows = kept_turned("".join(line.letters).split("\n"))
@@ -1083,6 +1109,8 @@ class _Document:
                 self._run(one, line)
             case "w:del" | "w:moveFrom":
                 self._leave_out(one)
+            case _ if _is_switched_off(one):
+                self._leave_out(one)
             case "mc:AlternateContent":
                 self._read(self._branch(one), line)
             case "w:txbxContent":
@@ -1116,7 +1144,7 @@ class _Document:
         below: list[tuple[_Place | None, str]] = []
         for one in group:
             place = _place_of(one.find("wps:spPr" if one.tag == "wps:wsp" else "pic:spPr"))
-            if one.tag == "wps:wsp":
+            if one.tag == "wps:wsp" and not _is_switched_off(one):
                 own = _look_of_shape(one, self._colours)
                 self._shape(one, own or _look_below(place, below), line)
                 if own:
@@ -1129,7 +1157,8 @@ class _Document:
     def _run(self, element: Element, line: _Line) -> None:
         own = element.find("w:rPr")
         style = _find(own, "w:rStyle")
-        look = _laid_on(line.look, self._styles.look(style) | _look_of(own, self._colours))
+        of_style = self._styles.added(line.look, self._styles.look(style))
+        look = _laid_on(line.look, of_style | _look_of(own, self._colours))
         if look.get("is_hidden"):
             self._leave_out(element)
             for mark in element.iter("w:fldChar"):
