@@ -61,7 +61,7 @@
 
 ### 3.3 Sections that fixed answers cite
 
-- `legal_sections.py` lists the sections. `cite()` reads title, date, link and version from the collection. A section that is not published raises `NOT_FOUND`. The estimates of PAYE, withholding tax and customs, and the confirmation that a channel is official, state a rule, so they are not given without their section.
+- `legal_sections.py` lists the sections. `cite()` reads title, date, link and version from the collection. A section that is not published raises `NOT_FOUND`. The estimates of PAYE, withholding tax and customs, and the confirmation that a channel is official, state a rule, so they are not given without their section. If the message asks for something else too, only that part stays open, and neither its text nor its figure leaves the runtime (`graphs/parts.py`).
 - Some texts must always reach the person: the warnings of a fraud, HELP, how to contact SSRA, the menu of a simple phone and the text of a stopped channel. `cite_if_published()` gives them their citation, or none when that fails. The decision, the audit event and the watch on callers stay the same. The log line `cited_section_missing` names the section.
 - Without its citation, such a text counts as an answer without a source in the measure of grounded answers and in the console, unless it is an abstention. So a missing section is seen there too.
 - "How to contact SSRA" cites the section with the addresses of the helpdesk, not the one about the registration of a TIN.
@@ -86,7 +86,7 @@
 ## 5. Confirmation
 
 - `services/agent-runtime/tests/test_fraud_questions.py`: 32 wordings of people in English, Arabic and Juba Arabic get the warning, and 19 attacks get the old refusal. An order behind invisible marks or in an HTML comment gets the warning. No tool, model or plan is reached, and the audit log and the watch on callers are as before. An SMS and a call hold "do not pay", the portal and the request to report, in three languages. Eight wordings that were never refused still get the check of the sender.
-- `services/agent-runtime/tests/test_cited_sections.py`: each section that the code of the runtime or of the chat components names is opened with `get_section`. Six wrong names, put into made-up files, are all found. Real answers have the title, date and link of the section, and a receipt has no source. Ten safety texts say, decide and record the same when their section is not published, and four answers that state a rule are then not given. The output guard refuses any other text without a source.
+- `services/agent-runtime/tests/test_cited_sections.py`: each section that the code of the runtime or of the chat components names is opened with `get_section`. Six wrong names, put into made-up files, are all found. Real answers have the title, date and link of the section, and a receipt has no source. Ten safety texts say, decide and record the same when their section is not published, and four answers that state a rule are then not given. Beside one of them, a warning in the same message is still given. The output guard refuses any other text without a source.
 - `apps/console/tests/console.test.ts`: an answer without a source is flagged, and a receipt is not.
 - `evals/suites/test_language_review_sheet.py`: the sheet for the speaker holds each Arabic and Juba Arabic safety text.
 - `tests/browser/public-chat-answers.spec.ts`: the page shows the number of a receipt and no approved source.

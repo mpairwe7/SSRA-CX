@@ -168,7 +168,19 @@ def _run_part(
         return
     verification = verify_plan_outcomes(run.plan, state.get("artifacts", []))
     state["outcome_verification"] = verification.model_dump(mode="json")
-    _apply(state, compose_node(state))
+    try:
+        _apply(state, compose_node(state))
+    except SSRAError as error:
+        if len(run.plan.goals) == 1:
+            raise
+        # The tools ran, but a section that the answer must cite is not published. Nothing of this part
+        # is shown, and the page gets no figure for a card. The other parts keep their answers, which may
+        # hold the warning of a fraud.
+        logger.warning("part_without_answer intent=%s code=%s", _intent_name(state), error.code)
+        state["artifacts"] = []
+        for goal_id in goal_ids:
+            run.found_no_evidence(goal_id)
+        return
     _apply(state, output_guard_node(state))
     if state.get("validator_feedback") and state.get("answer") is None:
         _apply(state, compose_node(state))
@@ -204,6 +216,11 @@ def _act(
             _apply(state, confirm_or_execute_write_node(state, gateway, audit_ledger))
         case _:
             _apply(state, execute_handoff_subgraph(state))
+
+
+def _intent_name(state: ConversationGraphState) -> str:
+    intent = state.get("intent")
+    return intent.intent.value if intent is not None else "unknown"
 
 
 def _was_refused(run: PlanRun) -> bool:

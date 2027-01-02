@@ -498,3 +498,29 @@ def test_a_receipt_cannot_pose_as_a_citation(name: str) -> None:
         citations=[citation],
     )
     assert not validate_grounding(answer, tool_artifacts=[]).passed
+
+
+@pytest.mark.parametrize(
+    ("other", "section"),
+    (
+        ("Calculate PAYE on a salary of 200000 SSP.", LegalSection.PAYE),
+        ("Calculate withholding tax on 100000 SSP for a contract.", LegalSection.WITHHOLDING_TAX),
+    ),
+)
+@pytest.mark.parametrize("warning_first", (True, False))
+def test_a_missing_section_keeps_only_its_own_part_back(
+    other: str, section: LegalSection, warning_first: bool, unpublish: Unpublish
+) -> None:
+    unpublish(section)
+    warned = "Someone asked me for my OTP code."
+    message = f"{warned} {other}" if warning_first else f"{other} {warned}"
+    runtime = SSRAConversationRuntime()
+    turn = _ask(message, runtime=runtime)
+    first, *rest = (segment.text for segment in turn.answer.segments)
+    assert "Do not pay money" in first
+    # Neither the figure nor the section of the other part is given, and the person is told.
+    assert "could not prepare" in " ".join(rest)
+    assert "ESTIMATE" not in " ".join([first, *rest])
+    assert section not in {citation.section_anchor for citation in turn.citations}
+    assert {artifact.tool for artifact in turn.artifacts} == {"verify_payment_account"}
+    assert not turn.outcome_verified
