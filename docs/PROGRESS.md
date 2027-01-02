@@ -5,6 +5,29 @@
 **Current Status:** Phases 0–4 contain reference implementations; Gates R0 and R1 are approved for non-production remediation. Production readiness remains blocked by provider, staff identity, analytics provenance, durable-state questions, artifact/model trust, and later phase gates. Local verification is separate from production approval.
 **Single Source of Truth:** [`docs/00-master-prompt.md`](./00-master-prompt.md)
 
+## 0.88 Files in the Chat Are Easier to Work With (2027-01-02)
+
+- **Why:** The product owner attached a Word file, asked "summarise the document", and got an answer about tax. The screenshot also showed a button over the text, a cut file name, two notes about one file, and a page older than the release of that day.
+- **Adding (ADR-064; `apps/web/server.js`):** Drop or paste anywhere, a picker that offers only what the service reads, a chip with the whole type and a small picture, one note, and three questions for one press.
+- **Asking:** If no file can be read, the service says whom the question is for. A question about the file is answered with the reason and the way out, and SSRA is not asked.
+- **Reading:** Rows of one page stand together, headings look like headings, the round button stands beside the text, and "How to contact SSRA" is said once.
+- **Newer page:** An open tab shows a line with a button. It is never reloaded by itself, because files are only in the page.
+- **Faults found on the way:** The arrow of the Send button was squeezed to a few pixels. The focus ring stood twice around the message box. About one Word file in 64 of 256 KB or more would have been refused, because the page looked for `../` in packed bytes. Macros were seen only in the first 256 KB.
+- **Tests:** `tests/browser/file-experience.spec.ts` is new. `tests/browser/document-api.ts` holds what the tests of files share. axe now also checks the page before the question is sent. All run in CI, but axe-core is no dependency here, so those tests need `SSRA_AXE_CORE` and do not run there.
+- **Left as it is:** An Excel file cannot be read, and the page says so at once. On a narrow phone the round button covers the end of a line until the visitor scrolls down. The new Arabic and Juba Arabic words wait for a speaker (`OQ-008`).
+- **Threat-model delta:** `POST /api/documents/check` refuses another origin, because a browser sends plain text to another site without asking first.
+
+## 0.87 Word and Text Files Are Read (2027-01-02)
+
+- **Reading (ADR-063; `services/document-reader/reader/word.py`, `stated.py`, `plain.py`, reader 1.1.0):** Our own reader opens `.docx` and text files in the locked process. It uses only the standard library, so there is no new dependency. Tracked changes, hidden text, text boxes, footnotes and tables are handled. Files with macros, a DOCTYPE or too much in them are refused.
+- **Trust:** Each line has the source `file_only`, because nobody compared it with a page. No value is ever `auto_use`.
+- **Questions (`libs/ssra_documents`):** "Summarise the document" gives the outline of the file in its own words. A later question about a tax that no file names goes to SSRA alone.
+- **Fault found on the way:** A file without heading styles was refused by the running service, although all tests passed. Python loaded a module at the first call of a function, and the locked process can open no file. A test now reads every part of a Word file behind the lock.
+- **Independent review before the release:** It found 18 faults, and a second look found 10 more, some of them in the first fixes. All are fixed with a test, or the decision record names what stays. In the worst ones a number changed without a doubt: a text file with one amount in each row lost its thousands, and two numbers in one table cell became one. Another one let a small file hold the reader for a minute. 205 built-in table styles, 3,000 made-up notes and 7,500 damaged files were read after the fixes.
+- **Evaluation:** 27 more questions in `evals/datasets/document-questions-jan2027.json`. The results are in [the evaluation](./ai-governance/document-reading-evaluation.md#questions-about-a-file).
+- **Not tested:** No file that Word itself had written was at hand. Files from LibreOffice and made-up files were read (`OQ-029`).
+- **Threat-model delta:** One new row for Word and text files.
+
 ## 0.86 The Audit Log Names the Exact Knowledge (2027-01-02)
 
 - **Audit (`nodes/egress.py`, `graphs/conversation.py`):** The events of a turn have `knowledge_snapshot_checksum`, also when the answer comes from the cache. Before, they had only the version, and section 0.85 changed the glossary under the same version `2026.10.1`.

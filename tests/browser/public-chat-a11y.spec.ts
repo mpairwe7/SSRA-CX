@@ -737,7 +737,7 @@ test("continuous voice conversation auto-advances across turns and filters speak
   });
   const chip = page.locator('[data-testid="attachment-chip"]');
   await expect(chip).toBeVisible();
-  await expect(chip).toContainText("SSRA e-Tax Portal Screenshot");
+  await expect(chip.locator(".attachment-meta")).toHaveText("8 B");
 
   await chip.locator("[data-inspect-att]").click();
   await expect(page.locator("#doc-inspect-modal-backdrop")).toHaveClass(/open/);
@@ -1132,7 +1132,7 @@ test("every problem gets a sentence that says what to do next", async ({ page })
     [422, "too_large_to_open", "Send fewer pages at a time."],
     [422, "unreadable_document", "Take a clear photo of the page"],
     [413, "too_large", "This file is larger than 10.0 MB. Send fewer pages"],
-    [415, undefined, "Only PDF, JPEG, PNG, WebP and TIFF files can be read."],
+    [415, undefined, "This kind of file cannot be read. Save it as a PDF, or take a photo of it."],
     [504, "time_limit_exceeded", "Try again with fewer pages. The service may have read the file."],
     [503, "scan_unavailable", "The malware scan is not working at the moment"],
     [503, undefined, "Documents cannot be read at the moment."],
@@ -1165,7 +1165,7 @@ test("a lost connection is named, and a file of another kind has no button", asy
   });
   await expect(page.getByTestId("attachment-chip")).toHaveCount(2);
   await page.locator("[data-inspect-att]").last().click();
-  await expect(section).toContainText("Only PDF, JPEG, PNG, WebP and TIFF files can be read.");
+  await expect(section).toContainText("This kind of file cannot be read. Save it as a PDF, or take a photo of it.");
   await expect(section.getByRole("button")).toHaveCount(0);
 });
 
@@ -1229,7 +1229,10 @@ test("the page checks the whole PDF for active content, also when its name is es
       name: name ?? "",
     });
     const chip = page.getByTestId("attachment-chip").filter({ hasText: name });
-    await expect(chip).toContainText("Blocked by PDF security guard");
+    await expect(chip).toContainText("Cannot be read");
+    await expect(page.locator("#composer-attachment-privacy")).toContainText(
+      "This PDF has a program or other files inside, so it is not opened.",
+    );
     await chip.locator("[data-inspect-att]").click();
     await expect(page.locator("#doc-modal-preflight-note")).toContainText("PDF contains active or embedded content");
     await expect(page.locator("#doc-read-section")).toBeHidden();

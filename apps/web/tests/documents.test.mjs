@@ -10,6 +10,7 @@ const DIGEST = "ab".repeat(32);
 const READING = {
   reading_id: `rdg_${"0".repeat(32)}`,
   document_sha256: DIGEST,
+  kind: "pdf",
   malware_scan: "clamd",
   legibility: "partly_legible",
   advice: ["blurred"],
@@ -37,6 +38,7 @@ const READING = {
 const SHOWN_READING = {
   reading_id: READING.reading_id,
   document_sha256: DIGEST,
+  kind: "pdf",
   malware_scan: "clamd",
   legibility: "partly_legible",
   advice: ["blurred"],
@@ -81,7 +83,7 @@ test("the page learns what the service says about itself, and nothing else", asy
       malware_scan: "not_performed",
       max_bytes: MAX_BYTES,
       max_pages: 5,
-      media_types: ["application/pdf", "image/heic"],
+      media_types: ["application/pdf", "text/plain", "image/heic"],
       languages: ["ar", "en", "pga"],
       internal_host: "reader.internal",
     },
@@ -100,7 +102,7 @@ test("the page learns what the service says about itself, and nothing else", asy
       malware_scan: "not_performed",
       max_bytes: MAX_BYTES,
       max_pages: 5,
-      media_types: ["application/pdf"],
+      media_types: ["application/pdf", "text/plain"],
       languages: ["ar", "en", "pga"],
       attachments: true,
     },
@@ -141,6 +143,32 @@ test("a document reaches the service unchanged, and only known fields come back"
 
   await check(base, { language: "xx%26a=b" });
   assert.equal(seen[1][1], "/v1/documents/check?language=en");
+});
+
+test("a Word file and a text go through, but not from a page of another site", async (t) => {
+  const { base, calls } = await startWeb(t, { onCall: (_req, res) => answer(res, 200, READING) });
+  const word = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+  for (const type of [word, "text/plain"]) {
+    const own = await check(base, { headers: { "Content-Type": type, Origin: base } });
+    assert.equal(own.status, 200, type);
+    // A browser sends plain text to another site without asking that site first.
+    const foreign = { "Content-Type": type, Origin: "https://example.invalid" };
+    const refused = await check(base, { headers: foreign });
+    assert.equal(refused.status, 403, type);
+    assert.deepEqual(await refused.json(), { error: "ORIGIN_MISMATCH_BFF_DOCUMENT_FORBIDDEN" });
+  }
+  assert.equal(calls.length, 2);
+});
+
+test("each answer names the version of the page that the server has now", async (t) => {
+  const { base } = await startWeb(t, { onCall: (_req, res) => answer(res, 200, READING) });
+  const page = await fetch(`${base}/en`);
+  const version = page.headers.get("x-ssra-page-version");
+  assert.match(version, /^[0-9a-f]{12}$/);
+  assert.ok((await page.text()).includes(`const PAGE_VERSION = "${version}";`));
+  const probe = await fetch(`${base}/sw.js`, { method: "HEAD" });
+  assert.equal(probe.headers.get("x-ssra-page-version"), version);
+  assert.equal((await check(base)).headers.get("x-ssra-page-version"), version);
 });
 
 test("a document that may not be sent is refused here and takes no token", async (t) => {

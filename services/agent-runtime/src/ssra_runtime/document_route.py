@@ -1,4 +1,4 @@
-"""agentgateway route for document readings: scans and PDFs, read on our own computers (ADR-058).
+"""agentgateway route for document readings, which our own computers make (ADR-058, ADR-063).
 
 The core API sends the bytes of one document, and the gateway passes them to the document reader.
 The address of the reader must be local or private in every mode. No setting allows a hosted service.
@@ -6,8 +6,8 @@ The address of the reader must be local or private in every mode. No setting all
 The core API has a token of its own for this route. That token opens no model and no tool, and the
 internal token of the gateway does not open this route.
 
-A reply is checked before it is passed on: the digest of the document, the models that read it and
-the number of pages. Neither an error nor a log line repeats anything from a document.
+A reply is checked before it is passed on: the digest of the document, its kind, the models that read
+it and the number of pages. Neither an error nor a log line repeats anything from a document.
 """
 
 from __future__ import annotations
@@ -30,6 +30,7 @@ from pydantic import ValidationError
 from ssra_core import McpErrorCode, RiskTier, SSRAError, get_active_traceparent, metrics
 from ssra_core.deployment import is_reference_mode
 from ssra_documents import (
+    KINDS_WITHOUT_A_PICTURE,
     MAX_DOCUMENT_BYTES,
     MAX_PAGES,
     MAX_READING_BYTES,
@@ -38,7 +39,7 @@ from ssra_documents import (
     READINGS_ROUTE,
     DocumentKind,
     DocumentReading,
-    approved_model_versions,
+    models_for,
     sniff_kind,
 )
 from ssra_llm import RISK_TIER_HEADER
@@ -59,8 +60,9 @@ DEFAULT_TIMEOUT_SECONDS = 90
 TRAVEL_SECONDS = 15
 # The web server waits 150 seconds for the scan, the reading and all ways between.
 LONGEST_SECONDS = 90
-# A photo has one page. A refused one must not use up the pages of a long document.
-_ONE_PAGE = frozenset({DocumentKind.JPEG, DocumentKind.PNG, DocumentKind.WEBP})
+# A photo has one page, and so has a file that states its text. A refused one must not use up the pages
+# of a long document.
+_ONE_PAGE = KINDS_WITHOUT_A_PICTURE | {DocumentKind.JPEG, DocumentKind.PNG, DocumentKind.WEBP}
 _RETRY_AFTER_SECONDS = 5
 _SHORTEST_TOKEN = 32
 # Longer than a day, so that no count ends while its day still runs.
@@ -74,6 +76,7 @@ _REASONS = frozenset(
         "empty_page",
         "image_too_large",
         "unreadable_image",
+        "unreadable_word_file",
         "too_large_to_open",
         "time_limit_exceeded",
         "unreadable_document",
@@ -290,7 +293,7 @@ def _stated_word(raw: bytes) -> str:
     return word if isinstance(word, str) else ""
 
 
-def _checked(raw: bytes, document: bytes, pages: int) -> DocumentReading:
+def _checked(raw: bytes, document: bytes, kind: DocumentKind, pages: int) -> DocumentReading:
     try:
         reading = DocumentReading.model_validate_json(raw)
     except ValidationError:
@@ -298,7 +301,9 @@ def _checked(raw: bytes, document: bytes, pages: int) -> DocumentReading:
         raise _unusable("not_a_reading") from None
     if reading.document_sha256 != hashlib.sha256(document).hexdigest():
         raise _unusable("other_document")
-    if reading.models != approved_model_versions():
+    if reading.kind != kind:
+        raise _unusable("other_kind")
+    if reading.models != models_for(kind):
         raise _unusable("other_models")
     if len(reading.pages) > pages:
         raise _unusable("too_many_pages")
@@ -389,7 +394,7 @@ def register_document_route(
                     transport=transport,
                 )
                 if status == 200:
-                    reading = _checked(raw, document, pages)
+                    reading = _checked(raw, document, kind, pages)
                     unread = pages - len(reading.pages)
                     return reading, raw
                 word = _stated_word(raw)
@@ -430,7 +435,7 @@ def register_document_route(
                 )
             kind = _KIND_OF.get(content_type or "")
             if kind is None:
-                raise _EndedError(415, "Content-Type must name a PDF or a picture")
+                raise _EndedError(415, "Content-Type must name a kind of document that is read")
             pages = _PAGES.get(pages_wanted)
             if pages is None:
                 raise _EndedError(422, f"{PAGES_HEADER} must be a number from 1 to {MAX_PAGES}")

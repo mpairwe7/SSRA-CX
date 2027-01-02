@@ -12,7 +12,7 @@ from hypothesis import given, settings
 from hypothesis import strategies as st
 from ssra_documents import DocumentAnswer, DocumentText, Doubt, answer_question, text_of
 from ssra_documents.text import MAX_LETTERS
-from test_fields import reading
+from test_fields import reading, word_reading
 from test_text import table
 
 NOTICE = (
@@ -519,6 +519,17 @@ def test_a_new_file_never_answers_a_question_about_tax_alone(question: str) -> N
     assert ask("How much PAYE was taken?", ("PAYE SSP 9,000",)).about == "paper"
 
 
+def test_a_tax_that_no_earlier_file_names_is_a_question_for_ssra_alone() -> None:
+    plan = ("Plan for one desk", "Send comments before 28 February 2027.")
+    later = ask("When is PAYE due?", plan, just_attached=False)
+    assert (later.kind, later.about, later.quotes) == ("not_found", "ssra", [])
+    # Nobody has seen yet what a new file says, and a tax can be misread in it.
+    assert ask("When is PAYE due?", plan).about == "both"
+    for paper in ((*plan, "PAYE for January"), ("PAYE is due on 12/03/2026",)):
+        assert ask("When is PAYE due?", paper, just_attached=False).about == "both"
+    assert ask("When is PAYE due in this letter?", plan, just_attached=False).about != "ssra"
+
+
 def test_a_long_story_is_asked_by_its_question() -> None:
     story = "My cousin came to the shop on Monday and we spoke about many things. " * 12
     for question in (story + "What is the penalty here?", "What is the penalty here? " + story):
@@ -732,3 +743,365 @@ def test_the_longest_paper_is_searched_in_a_moment() -> None:
     answer = ask("how much is the penalty", made, made, made)
     assert time.perf_counter() - started < 30
     assert answer.kind == "not_found"
+
+
+# --- a summary --------------------------------------------------------------------------------------
+
+
+def headed(*rows: str | tuple[int, str]) -> DocumentText:
+    """Return the text of a Word file. A pair is a heading with its level."""
+    lines = [
+        {"text": row} if isinstance(row, str) else {"text": row[1], "heading": row[0]}
+        for row in rows
+    ]
+    made = text_of(word_reading(*lines), language="en")
+    assert made is not None
+    return made
+
+
+NOTE = headed(
+    "Directorate of Markets",
+    (1, "Moving the vegetable market"),
+    "Traders have asked for more room since the floods.",
+    (2, "Reasons"),
+    "The old place has no roof and no water.",
+    (2, "Costs"),
+    "The roof costs SSP 7,500,000.",
+    "All works together cost a total of SSP 9,250,000.",
+    (2, "Next steps"),
+    "The council decides on 14 March 2026.",
+)
+
+
+@pytest.mark.parametrize(
+    ("question", "language"),
+    [
+        ("summarise the document", "en"),
+        ("summarize this", "en"),
+        ("give me a summary", "en"),
+        ("Can you give me a short summary please?", "en"),
+        ("what is this about", "en"),
+        ("main points", "en"),
+        ("What are the key points?", "en"),
+        ("tl;dr", "en"),
+        ("TLDR", "en"),
+        ("explain this file", "en"),
+        ("what are the contents", "en"),
+        ("summarise the report", "en"),
+        ("what is the report about?", "en"),
+        ("sum it up for me", "en"),
+        ("sum up this document", "en"),
+        ("What is in this Word file?", "en"),
+        ("لخص المستند", "ar"),
+        ("أعطني ملخصًا", "ar"),
+        ("ما هي أهم النقاط؟", "ar"),
+        ("عن ماذا يتحدث هذا الملف؟", "ar"),
+        ("ما موضوع هذه الوثيقة؟", "ar"),
+        ("اشرح هذا الملف", "ar"),
+        ("lakhis waraga de", "pga"),
+        ("adini mulakhas", "pga"),
+        ("waraga de an shunu?", "pga"),
+        ("nugat muhim shunu?", "pga"),
+    ],
+)
+@pytest.mark.parametrize("just_attached", [True, False])
+def test_a_question_for_a_summary_gets_the_outline_of_the_file(
+    question: str, language: str, just_attached: bool
+) -> None:
+    answer = ask(question, NOTE, language=language, just_attached=just_attached)
+    assert (answer.kind, answer.about, answer.more) == ("overview", "paper", False)
+    assert [(quote.text, quote.is_heading) for quote in answer.quotes] == [
+        ("Directorate of Markets", False),
+        ("Moving the vegetable market", True),
+        ("Traders have asked for more room since the floods.", False),
+        ("Reasons", True),
+        ("The old place has no roof and no water.", False),
+        ("Costs", True),
+        ("The roof costs SSP 7,500,000.", False),
+        ("All works together cost a total of SSP 9,250,000.", False),
+        ("Next steps", True),
+        ("The council decides on 14 March 2026.", False),
+    ]
+
+
+@pytest.mark.parametrize(
+    ("question", "language"),
+    [
+        ("Can you give me a brief overview?", "en"),
+        ("give me a quick summary", "en"),
+        ("full summary please", "en"),
+        ("kindly summarise", "en"),
+        ("make a summary for me", "en"),
+        ("write me a detailed summary", "en"),
+        ("summary in bullet points", "en"),
+        ("please give a short summary in simple words", "en"),
+        ("summarise the whole thing in one paragraph", "en"),
+        ("explain it in plain language", "en"),
+        ("ملخص سريع من فضلك", "ar"),
+        ("اكتب ملخصا قصيرا", "ar"),
+        ("lakhis le ana bisura", "pga"),
+        ("make it short", "en"),
+        ("اختصر المستند", "ar"),
+        ("ما هي النقاط الأساسية؟", "ar"),
+    ],
+)
+def test_how_long_or_simple_a_summary_should_be_is_no_subject(question: str, language: str) -> None:
+    answer = ask(question, NOTE, language=language)
+    assert (answer.kind, answer.about) == ("overview", "paper")
+
+
+@pytest.mark.parametrize(
+    "question", ["when is the annual report due?", "outline the steps to register a business"]
+)
+def test_a_row_that_fits_half_of_the_question_does_not_keep_it_from_ssra(question: str) -> None:
+    rows = ("Plan for the market", "Next steps", "Comments until 28 February 2027.")
+    answer = ask(question, rows)
+    assert (answer.kind, answer.about) == ("found", "both")
+
+
+def test_such_a_word_is_still_looked_for_in_an_explanation() -> None:
+    rows = (
+        "Plan for the market",
+        "A simple licence costs SSP 500.",
+        "A full licence costs SSP 900.",
+    )
+    for question in ("Explain the full licence", "Describe the full licence in simple words"):
+        assert quotes(ask(question, rows))[0] == rows[2]
+        assert rows[1] not in quotes(ask(question, rows))
+
+
+def test_such_a_word_is_still_looked_for_in_another_question() -> None:
+    rows = (
+        "Plan for the market",
+        "The simple licence costs SSP 500.",
+        "The full one costs SSP 900.",
+    )
+    assert quotes(ask("how much is the full one?", rows)) == [rows[2]]
+
+
+def test_a_letterhead_in_large_print_is_no_outline() -> None:
+    head = ((1, "Republic of Example"), (1, "Directorate of Markets"), (1, "Circular 7"))
+    rows = (
+        "All traders must register before 1 June 2026.",
+        "The fee is SSP 5,000.",
+        "Pay to account number 0112233445566.",
+        "Ask at 0912 345 678.",
+        "The office opens at eight.",
+    )
+    answer = ask("summarise", headed(*head, *rows))
+    assert quotes(answer) == [*(text for _, text in head), *rows]
+
+
+def test_an_outline_shows_the_rows_that_it_warns_about() -> None:
+    parts = [row for n in range(8) for row in ((1, f"Part {n}"), f"Words of part {n}.")]
+    rows = ("Pay to account number 0112233445566.", "Ask at 0912 345 678.")
+    answer = ask("summarise", headed((1, "A plan"), *parts, *rows))
+    assert set(answer.warnings) == {"do_not_pay", "names_a_phone"}
+    assert set(rows) <= set(quotes(answer))
+
+
+def test_a_full_outline_still_shows_an_account_and_a_phone() -> None:
+    parts = [row for n in range(8) for row in ((1, f"Part {n}"), f"Words of part {n}.")]
+    rows = (
+        "Pay cash to the officer.",
+        "Total SSP 5,000",
+        "Total of fees SSP 700",
+        "Pay before 5 May 2026.",
+        "Pay to account number 0112233445566.",
+        "Ask at 0912 345 678.",
+    )
+    answer = ask("summarise", headed((1, "A plan"), *parts, *rows))
+    assert set(answer.warnings) == {"do_not_pay", "names_a_phone", "asks_for_cash"}
+    assert {rows[0], rows[4], rows[5]} <= set(quotes(answer))
+    assert sum(quote.is_heading for quote in answer.quotes) >= 5
+
+
+def test_a_long_paper_of_a_known_kind_has_an_outline() -> None:
+    parts = [
+        row
+        for name in ("Rent", "Repairs", "Visitors", "End")
+        for row in ((1, name), *(f"Rule {n} about {name}." for n in range(12)))
+    ]
+    answer = ask("summarise", headed((1, "LEASE AGREEMENT"), *parts))
+    assert {"LEASE AGREEMENT", "Rent", "Repairs", "Visitors", "End"} <= set(quotes(answer))
+
+
+def test_a_long_outline_keeps_the_main_parts_and_the_values() -> None:
+    parts = [(1, f"Part {word}") for word in "one two three".split()]
+    details = [(3, f"Detail {n}") for n in range(30)]
+    answer = ask("summarise", headed("Title", *details, *parts, "Total SSP 5,000"))
+    assert (len(answer.quotes), answer.more) == (12, True)
+    assert {"Title", "Total SSP 5,000", *(text for _, text in parts)} <= set(quotes(answer))
+    places = [quotes(answer).index(text) for _, text in parts]
+    assert places == sorted(places)
+
+
+def test_an_outline_has_the_first_words_of_each_part_if_there_is_room() -> None:
+    parts = (
+        (1, "Aim"),
+        "One desk takes all papers.",
+        *(f"More {n}." for n in range(9)),
+        (1, "Limits"),
+        (2, "Time"),
+        "It ends in May.",
+    )
+    answer = ask("summarise", headed("A plan for one desk", *parts))
+    shown = [text for text in quotes(answer) if not text.startswith("More")]
+    assert shown == [
+        "A plan for one desk",
+        "Aim",
+        "One desk takes all papers.",
+        "Limits",
+        "Time",
+        "It ends in May.",
+    ]
+    assert answer.more
+
+
+def test_an_outline_warns_about_cash() -> None:
+    rows = [(1, f"Part {word}") for word in "one two three four five six seven".split()]
+    answer = ask("summarise", headed("Title", *rows, "Pay cash to the officer."))
+    assert "Pay cash to the officer." in quotes(answer)
+    assert answer.warnings == ["asks_for_cash"]
+
+
+def test_a_known_paper_has_no_outline() -> None:
+    rows = [(1, "NOTICE OF ASSESSMENT"), (1, "Tax"), (1, "Payment"), *NOTICE[2:]]
+    same = ask("summarise", headed(*(row if isinstance(row, str) else row[1] for row in rows)))
+    assert quotes(ask("summarise", headed(*rows))) == quotes(same)
+
+
+def test_a_summary_of_something_else_is_not_about_the_file() -> None:
+    answer = ask("give me a summary of the excise rules", NOTE, just_attached=False)
+    assert (answer.kind, answer.about) == ("not_found", "ssra")
+    assert ask("explain VAT", NOTE, just_attached=False).about == "ssra"
+
+
+PLAN = ("Plan for the market", "Traders asked for one desk.", "Comments until 28 February 2027.")
+
+
+@pytest.mark.parametrize(
+    ("question", "language"),
+    [
+        ("what are the main points of the Financial Act 2024?", "en"),
+        ("outline the steps to register a business", "en"),
+        ("what is the local content rule?", "en"),
+        ("what are the contents of an import declaration?", "en"),
+        ("give me an overview of business registration", "en"),
+        ("أعطني ملخصا عن ضريبة القيمة المضافة", "ar"),
+    ],
+)
+def test_a_summary_of_something_that_is_not_in_the_new_file_is_for_ssra_too(
+    question: str, language: str
+) -> None:
+    answer = ask(question, PLAN, language=language)
+    assert (answer.kind, answer.about) == ("not_found", "both")
+    assert ask(question, PLAN, language=language, just_attached=False).about == "ssra"
+
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        "when is the VAT report due?",
+        "when is the monthly PAYE report due?",
+        "when must I submit my report?",
+    ],
+)
+def test_a_report_that_a_trader_has_to_send_is_not_the_attached_file(question: str) -> None:
+    assert ask(question, PLAN).about == "both"
+    assert ask(question, PLAN, just_attached=False).about != "paper"
+
+
+def test_a_report_is_the_attached_file_if_nothing_else_is_asked_for() -> None:
+    for question in ("What is the date of the report?", "what are the dates in the report?"):
+        answer = ask(question, PLAN, just_attached=False)
+        assert (answer.about, quotes(answer)) == ("paper", [PLAN[-1]])
+    assert ask("Which reports do I need?", PLAN, just_attached=False).about == "ssra"
+
+
+@pytest.mark.parametrize(
+    ("question", "row"),
+    [
+        ("What does the report say about VAT?", "The VAT on the desk is SSP 810,000."),
+        ("How much VAT is in the report?", "The VAT on the desk is SSP 810,000."),
+        ("How much does the desk cost in the report?", "The desk costs SSP 4,500,000."),
+        ("What does the memo say about comments?", PLAN[-1]),
+        ("What is the deadline in the report?", PLAN[-1]),
+        ("Who signed the report?", "Signed by John Deng"),
+    ],
+)
+@pytest.mark.parametrize("just_attached", [True, False])
+def test_what_a_report_says_is_asked_of_the_file(
+    question: str, row: str, just_attached: bool
+) -> None:
+    rows = (
+        *PLAN[:2],
+        "The desk costs SSP 4,500,000.",
+        "The VAT on the desk is SSP 810,000.",
+        PLAN[-1],
+        "Signed by John Deng",
+    )
+    answer = ask(question, rows, just_attached=just_attached)
+    assert (answer.kind, answer.about) == ("found", "paper")
+    assert row in quotes(answer)
+
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        "What must the report say about VAT?",
+        "What must the report contain?",
+        "What should the report include?",
+        "What does the report need to contain?",
+        "What should I write in the VAT report?",
+        "Who must send the report?",
+        "What happens if I send the report late?",
+    ],
+)
+def test_what_a_report_has_to_say_is_a_rule(question: str) -> None:
+    assert ask(question, PLAN, just_attached=False).about == "ssra"
+    assert ask(question, PLAN).about != "paper"
+
+
+@pytest.mark.parametrize(
+    "question", ["What does the report say must be paid?", "Summarise the report", "The report?"]
+)
+def test_a_report_that_says_what_must_be_done_is_the_file(question: str) -> None:
+    rows = (*PLAN, "The fee that must be paid is SSP 5,000.")
+    for just_attached in (True, False):
+        assert ask(question, rows, just_attached=just_attached).about == "paper"
+
+
+def test_to_report_somewhere_can_be_asked_for() -> None:
+    row = "Please report to the office in Juba by 5 May 2026."
+    assert quotes(ask("Where do I have to report?", (*PLAN, row))) == [row]
+
+
+def test_a_subject_line_can_still_be_asked_for() -> None:
+    assert quotes(ask("ما الموضوع؟", ("وزارة المالية", "الموضوع: نقل السوق"), language="ar")) == [
+        "الموضوع: نقل السوق"
+    ]
+
+
+@pytest.mark.parametrize(
+    ("question", "language", "about"),
+    [
+        ("summarise the document", "en", "paper"),
+        ("tl;dr", "en", "paper"),
+        ("what does it say", "en", "paper"),
+        ("what is in the second file?", "en", "paper"),
+        ("لخص", "ar", "paper"),
+        ("waraga de gul shunu", "pga", "paper"),
+        ("how do I register for a TIN?", "en", "ssra"),
+        ("What is the VAT rate?", "en", "ssra"),
+        ("hello", "en", "ssra"),
+        ("ما هو معدل الضريبة؟", "ar", "ssra"),
+    ],
+)
+@pytest.mark.parametrize("files", [1, 3])
+def test_without_a_file_that_was_read_only_its_own_questions_stay_here(
+    question: str, language: str, about: str, files: int
+) -> None:
+    answer = ask(question, *[None] * files, language=language)
+    assert (answer.kind, answer.about) == ("not_found", about)
+    assert (answer.quotes, answer.looks_like, answer.warnings) == ([], [], [])

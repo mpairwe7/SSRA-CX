@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import io
 import time
+import zipfile
 from typing import Any
 
 import pytest
@@ -22,8 +24,44 @@ from ssra_documents import (
 )
 
 
+def zip_of(*names: str) -> bytes:
+    out = io.BytesIO()
+    with zipfile.ZipFile(out, "w") as archive:
+        for name in names:
+            archive.writestr(name, "x")
+    return out.getvalue()
+
+
+def word_reading(*lines: str | dict[str, Any], kind: str = "docx", **page: Any) -> DocumentReading:
+    """Build the reading of a file that only states its text. No model took part in it."""
+    given = [{"text": line} if isinstance(line, str) else line for line in lines]
+    stated = [{"source": "file_only", "second_text": None, "confidence": 1, **one} for one in given]
+    return DocumentReading.model_validate(
+        reading().model_dump()
+        | {
+            "kind": kind,
+            "models": {},
+            "pages": [page_of(*stated, **{"origin": "native", "sharpness": 0, **page})],
+        }
+    )
+
+
 def reading(*lines: str | dict[str, Any], **page: Any) -> DocumentReading:
     """Build a reading of one page. By default the second reading agrees."""
+    return DocumentReading.model_validate(
+        {
+            "reading_id": "rdg_" + "a" * 32,
+            "document_sha256": "b" * 64,
+            "kind": "pdf",
+            "page_count": 1,
+            "reader_version": "1",
+            "models": {k: v.model_dump() for k, v in approved_model_versions().items()},
+            "pages": [page_of(*lines, **page)],
+        }
+    )
+
+
+def page_of(*lines: str | dict[str, Any], **page: Any) -> dict[str, Any]:
     built = []
     for row, line in enumerate(lines):
         given = {"text": line} if isinstance(line, str) else line
@@ -38,31 +76,19 @@ def reading(*lines: str | dict[str, Any], **page: Any) -> DocumentReading:
                 **given,
             }
         )
-    return DocumentReading.model_validate(
-        {
-            "reading_id": "rdg_" + "a" * 32,
-            "document_sha256": "b" * 64,
-            "kind": "pdf",
-            "page_count": 1,
-            "reader_version": "1",
-            "models": {k: v.model_dump() for k, v in approved_model_versions().items()},
-            "pages": [
-                {
-                    "page": 1,
-                    "width": 1654,
-                    "height": 2339,
-                    "origin": "scan",
-                    "quarter_turns": 0,
-                    "slant_degrees": 0,
-                    "sharpness": 500,
-                    "hidden_words": 0,
-                    "lines": built,
-                    "tables": [],
-                    **page,
-                }
-            ],
-        }
-    )
+    return {
+        "page": 1,
+        "width": 1654,
+        "height": 2339,
+        "origin": "scan",
+        "quarter_turns": 0,
+        "slant_degrees": 0,
+        "sharpness": 500,
+        "hidden_words": 0,
+        "lines": built,
+        "tables": [],
+        **page,
+    }
 
 
 def fields_of(read: DocumentReading, *, language: str = "en") -> list[ExtractedField]:
@@ -199,9 +225,56 @@ def test_a_line_cannot_name_a_table_that_is_not_there() -> None:
         reading({"text": "x", "table": 0, "cell": 0})
 
 
+def test_what_only_the_file_states_needs_no_second_reading() -> None:
+    [field] = fields_of(word_reading("Total SSP 1,250,000"))
+    assert (field.status, field.doubts) == (FieldStatus.USE_WITH_WARNING, [])
+    [turned] = fields_of(word_reading("Total SSP 1,250\u202e000,9"))
+    assert turned.status is FieldStatus.REVIEW_REQUIRED
+    [beside_hidden_text] = fields_of(word_reading("Total SSP 1,250,000", hidden_words=3))
+    assert beside_hidden_text.doubts == [Doubt.HIDDEN_TEXT]
+
+
+def test_pictures_in_a_word_file_are_named_because_nobody_read_them() -> None:
+    read = word_reading("Rent of the stall", unread_pictures=1)
+    assert document_legibility(read, language="en") == (
+        Legibility.LEGIBLE,
+        ["pictures_not_read"],
+    )
+    only = word_reading(unread_pictures=2)
+    assert document_legibility(only, language="en") == (
+        Legibility.NOT,
+        ["no_text_found", "pictures_not_read"],
+    )
+    assert document_legibility(word_reading("Rent: 5", kind="text"), language="en") == (
+        Legibility.LEGIBLE,
+        [],
+    )
+
+
 @pytest.mark.parametrize(
     ("first", "kind"),
-    [(b"%PDF-1.7", "pdf"), (b"\xff\xd8\xff\xe0", "jpeg"), (b"PK\x03\x04", None), (b"", None)],
+    [
+        (b"%PDF-1.7", "pdf"),
+        (b"\xff\xd8\xff\xe0", "jpeg"),
+        (b"PK\x03\x04", None),
+        (b"", None),
+        (zip_of("[Content_Types].xml", "word/document.xml"), "docx"),
+        (zip_of("[Content_Types].xml", "word/document2.xml"), "docx"),
+        (zip_of("[Content_Types].xml", "xl/workbook.xml"), None),
+        (zip_of("word/document.xml"), None),
+        (b"Item,SSP\r\nRent,\t5,000\n", "text"),
+        ("\ufeffنقدا".encode(), "text"),
+        ("نقدا".encode("utf-16"), "text"),
+        ("نقدا".encode("cp1256"), None),
+        ("Rent".encode("utf-16-le"), None),
+        (b"\xff\xfe\x00", None),
+        (b"Rent\x1b[2J", None),
+        ("Rent\x85".encode(), None),
+        (b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1", None),
+        # What a browser could run is text here. It is shown as it was typed.
+        (b"<script>alert(1)</script>", "text"),
+        (b"{\\rtf1 Rent}", "text"),
+    ],
 )
 def test_the_kind_comes_from_the_bytes(first: bytes, kind: str | None) -> None:
     assert sniff_kind(first) == kind

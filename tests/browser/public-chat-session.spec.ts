@@ -626,7 +626,10 @@ for (const viewport of [
   { height: 640, width: 360 },
   { height: 844, width: 390 },
 ]) {
-  for (const locale of ["en", "ar"]) {
+  for (const [locale, added] of [
+    ["en", "quarterly_return_screenshot_october.png attached. ledger.xlsm: This kind of file cannot be read. Save it as a PDF, or take a photo of it."],
+    ["ar", "أُرفق الملف quarterly_return_screenshot_october.png. ledger.xlsm: لا يمكن قراءة هذا النوع من الملفات. احفظه بصيغة PDF أو التقط صورة له."],
+  ] as const) {
     test(`call dialog and attachments fit ${viewport.width}x${viewport.height} in ${locale}`, async ({ browser }) => {
       const context = await browser.newContext({ hasTouch: true, isMobile: true, viewport });
       const page = await context.newPage();
@@ -647,14 +650,14 @@ for (const viewport of [
           },
           { buffer: Buffer.from("synthetic"), mimeType: "application/octet-stream", name: "ledger.xlsm" },
         ]);
-        const hint = hintOf(page);
-        await expect(hint).toContainText("quarterly_return_screenshot_october.png attached.");
-        await expect(hint).toContainText("ledger.xlsm was rejected");
+        await expect(page.locator("#chat-announcer")).toHaveText(added);
         const chips = page.getByTestId("attachment-chip");
         await expect(chips).toHaveCount(2);
         for (const chip of await chips.all()) {
-          const name = await chip.locator(".attachment-name").boundingBox();
-          expect(name?.width).toBeGreaterThan(150);
+          const type = chip.locator(".attachment-name > span").last();
+          await expect(type).toHaveText(/^\.(png|xlsm)$/);
+          expect(await type.evaluate((el) => el.scrollWidth <= el.parentElement!.clientWidth)).toBe(true);
+          expect((await chip.locator(".attachment-stem").boundingBox())?.width).toBeGreaterThan(30);
           const spilled = await chip.locator(".attachment-meta").evaluate((el) => {
             const chipBox = el.parentElement?.getBoundingClientRect();
             const box = el.getBoundingClientRect();

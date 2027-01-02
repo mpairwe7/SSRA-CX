@@ -40,6 +40,7 @@ class Refusal(StrEnum):
     EMPTY_PAGE = "empty_page"
     IMAGE_TOO_LARGE = "image_too_large"
     UNREADABLE_IMAGE = "unreadable_image"
+    UNREADABLE_WORD_FILE = "unreadable_word_file"
     TOO_LARGE_TO_OPEN = "too_large_to_open"
     UNREADABLE_DOCUMENT = "unreadable_document"
     BUSY = "busy"
@@ -58,6 +59,7 @@ READER_REFUSALS = frozenset(
         Refusal.EMPTY_PAGE,
         Refusal.IMAGE_TOO_LARGE,
         Refusal.UNREADABLE_IMAGE,
+        Refusal.UNREADABLE_WORD_FILE,
         Refusal.TOO_LARGE_TO_OPEN,
         Refusal.UNREADABLE_DOCUMENT,
     }
@@ -69,7 +71,10 @@ _ANSWERS: dict[Refusal, tuple[int, str]] = {
         "Answers about a document are not kept, so no Idempotency-Key is taken.",
     ),
     Refusal.TOO_LARGE: (413, "The request is larger than the limit."),
-    Refusal.UNSUPPORTED_KIND: (415, "Only PDF, JPEG, PNG, WebP and TIFF documents are read."),
+    Refusal.UNSUPPORTED_KIND: (
+        415,
+        "Only PDF, JPEG, PNG, WebP, TIFF, Word (.docx) and plain text documents are read.",
+    ),
     Refusal.KIND_DIFFERS: (415, "The document is of another kind than its Content-Type says."),
     Refusal.MALWARE: (422, "The malware scan refused the document. It was not read."),
     Refusal.BUSY: (503, "Other documents are being checked. Try again shortly."),

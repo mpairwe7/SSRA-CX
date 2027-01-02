@@ -1,6 +1,6 @@
 # ADR-058: Documents Are Read on Our Own Computers, and Every Number Is Doubted First
 
-- **Status:** Accepted. The reading is switched off until SSRA approves it (`OQ-017`). Since [ADR-059](./0059-documents-read-in-the-rd-demo-and-switches-for-staff.md) it is on in the public R&D demo, for evaluation. Since [ADR-061](./0061-questions-about-attached-files.md) visitors can also ask about a document, still without a language model.
+- **Status:** Accepted. The reading is switched off until SSRA approves it (`OQ-017`). Since [ADR-059](./0059-documents-read-in-the-rd-demo-and-switches-for-staff.md) it is on in the public R&D demo, for evaluation. Since [ADR-061](./0061-questions-about-attached-files.md) visitors can also ask about a document, still without a language model. Since [ADR-063](./0063-word-and-text-files-are-read.md) Word and text files are read too, without a model.
 - **Date:** 2027-01-01
 - **Deciders:** SSRA Assist engineering
 - **Reversal Cost:** Medium. The contract of a reading is stored with each knowledge draft.

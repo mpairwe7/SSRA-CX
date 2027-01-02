@@ -20,7 +20,8 @@
           "language_not_supported",
           "hidden_text",
           "more_pages_than_read",
-          "more_values_than_shown"
+          "more_values_than_shown",
+          "pictures_not_read"
         ],
         "title": "Advice",
         "type": "string"
@@ -706,6 +707,9 @@
             "title": "Kept",
             "type": "boolean"
           },
+          "kind": {
+            "$ref": "#/components/schemas/DocumentKind"
+          },
           "legibility": {
             "$ref": "#/components/schemas/Legibility"
           },
@@ -751,6 +755,7 @@
         "required": [
           "reading_id",
           "document_sha256",
+          "kind",
           "malware_scan",
           "legibility",
           "advice",
@@ -763,6 +768,19 @@
         ],
         "title": "DocumentCheck",
         "type": "object"
+      },
+      "DocumentKind": {
+        "enum": [
+          "pdf",
+          "jpeg",
+          "png",
+          "webp",
+          "tiff",
+          "docx",
+          "text"
+        ],
+        "title": "DocumentKind",
+        "type": "string"
       },
       "DocumentPrecheckRequest": {
         "additionalProperties": false,
@@ -1538,6 +1556,10 @@
             "title": "Is Doubted",
             "type": "boolean"
           },
+          "is_heading": {
+            "title": "Is Heading",
+            "type": "boolean"
+          },
           "page": {
             "title": "Page",
             "type": "integer"
@@ -1560,6 +1582,7 @@
           "file",
           "page",
           "text",
+          "is_heading",
           "is_doubted",
           "values"
         ],
@@ -1800,7 +1823,8 @@
       "TextSource": {
         "enum": [
           "vector_glyph",
-          "ocr_inset"
+          "ocr_inset",
+          "file_only"
         ],
         "title": "TextSource",
         "type": "string"
@@ -3218,7 +3242,7 @@
             "application/json": {
               "schema": {
                 "additionalProperties": false,
-                "description": "A question about documents that were checked before, with the `sealed_text` of each.\n\nA document without such a text has null in its place, so that \"the second file\" stays the second.",
+                "description": "A question about documents that were checked before, with the `sealed_text` of each.\n\nA document without such a text has null in its place, so that \"the second file\" stays the second. If\nno document has one, the answer only says whom the question was for.",
                 "properties": {
                   "files": {
                     "items": {
@@ -3345,6 +3369,12 @@
                 "type": "string"
               }
             },
+            "application/vnd.openxmlformats-officedocument.wordprocessingml.document": {
+              "schema": {
+                "format": "binary",
+                "type": "string"
+              }
+            },
             "image/jpeg": {
               "schema": {
                 "format": "binary",
@@ -3364,6 +3394,12 @@
               }
             },
             "image/webp": {
+              "schema": {
+                "format": "binary",
+                "type": "string"
+              }
+            },
+            "text/plain": {
               "schema": {
                 "format": "binary",
                 "type": "string"

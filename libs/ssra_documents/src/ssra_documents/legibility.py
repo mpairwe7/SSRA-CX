@@ -5,7 +5,7 @@ from __future__ import annotations
 from enum import StrEnum
 
 from ssra_documents.fields import LOWEST_CONFIDENCE, SUPPORTED_LANGUAGES
-from ssra_documents.reading import DocumentReading, PageReading
+from ssra_documents.reading import DocumentReading, PageReading, TextSource
 
 
 class Legibility(StrEnum):
@@ -23,6 +23,7 @@ class Advice(StrEnum):
     HIDDEN_TEXT = "hidden_text"
     MORE_PAGES = "more_pages_than_read"
     MORE_VALUES = "more_values_than_shown"
+    PICTURES = "pictures_not_read"
 
 
 # Variance of the second derivative of the grey page at a width of 1,000 pixels.
@@ -31,11 +32,12 @@ _BLURRED_BELOW = 60.0
 
 def page_legibility(page: PageReading) -> tuple[Legibility, set[Advice]]:
     letters = sum(len(line.text) for line in page.lines)
-    if letters < 10:
-        return Legibility.NOT, {Advice.NO_TEXT}
+    is_stated = any(line.source is TextSource.FILE_ONLY for line in page.lines)
+    advice: set[Advice] = {Advice.PICTURES} if page.unread_pictures else set()
+    if letters < 10 and not is_stated:  # A picture with so little is no page that was read.
+        return Legibility.NOT, advice | {Advice.NO_TEXT}
     clear = sum(len(line.text) for line in page.lines if line.confidence >= LOWEST_CONFIDENCE)
     share = clear / letters
-    advice: set[Advice] = set()
     if page.hidden_words:
         advice.add(Advice.HIDDEN_TEXT)
     if page.has_unreliable_numbers:
