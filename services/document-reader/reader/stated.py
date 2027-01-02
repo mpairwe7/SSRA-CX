@@ -21,6 +21,7 @@ MAX_LETTERS = 200_000
 # Of the contract (`ssra_documents.reading`).
 _LONGEST_LINE = 2_000
 _MOST_LINES = 10_000
+MAX_CELLS = _MOST_LINES
 _MOST_TABLES = 200
 _MOST_COLUMNS = 100
 
@@ -30,6 +31,9 @@ _HYPHENS = str.maketrans("\u2010\u2011", "--")
 # With one space between them, the numbers of two columns would look like one. No text has this mark.
 _COLUMN = "\x1f"
 _BETWEEN_NUMBERS_RE = re.compile(r"(?<=\d)\s+(?=\d)")
+_TURNED_RE = re.compile("[\u202d\u202e]")
+TURNED, TURNED_BACK = "\u202e", "\u202c"
+"""Letters between these two marks are shown in the other direction: 1,000 looks like 000,1."""
 
 _SENTENCE_END_RE = re.compile(
     r"(?P<word>[^\s.!?؟]{0,20})(?P<mark>[.!?؟])[\"'”’»)\]]{0,3} "
@@ -57,6 +61,10 @@ class Row:
     """The size of its smallest letters, in half points."""
     is_bold: bool = False
     """Whether all its letters are bold."""
+    is_title: bool = False
+    """Whether it is the title of the file, and not only a heading."""
+    is_unclear: bool = False
+    """Whether its numbers can be meant in another way too. Then nothing confirms them."""
 
 
 @dataclass
@@ -80,6 +88,18 @@ class Grid:
 
 def _too_large() -> DocumentRefusedError:
     return DocumentRefusedError("too_large_to_open")
+
+
+def kept_turned(pieces: Iterable[str]) -> Iterator[str]:
+    """Put the mark that turns letters round before each later piece of a text that has it.
+
+    It can have ended before. Then the numbers of these pieces get a doubt too many.
+    """
+    mark = ""
+    for piece in pieces:
+        yield mark + piece
+        if found := _TURNED_RE.search(piece):
+            mark = found.group()
 
 
 def _sentence_ends(text: str) -> Iterator[int]:
@@ -135,15 +155,15 @@ def _rows_of(row: Row) -> Iterator[list[str]]:
         raise _too_large()
     marked = _BETWEEN_NUMBERS_RE.sub(gap, row.text.translate(_HYPHENS))
     plain = _COLUMN.join(" ".join(column.split()) for column in marked.split(_COLUMN))
-    for short in _short_rows(plain):
-        yield short.split(_COLUMN)
+    for short in kept_turned(_short_rows(plain)):
+        yield list(kept_turned(short.split(_COLUMN)))
 
 
 class _Page:
     def __init__(self) -> None:
         self.lines: list[dict[str, Any]] = []
         self.tables: list[dict[str, Any]] = []
-        self._height = self._row = self._letters = 0
+        self._height = self._row = self._letters = self._cells = 0
 
     def _grow(self, rows: int) -> int:
         """Make room for some rows, and return the place of the first."""
@@ -153,10 +173,12 @@ class _Page:
             raise _too_large()
         return top
 
-    def _add_lines(self, texts: list[str], heading: int | None, top: int, **place: int) -> None:
+    def _add_lines(self, texts: list[str], row: Row, top: int, **place: int) -> None:
         for text in texts:
             self._letters += len(text)
             if self._letters > MAX_LETTERS or len(self.lines) == _MOST_LINES:
+                raise _too_large()
+            if len(text) > _LONGEST_LINE:
                 raise _too_large()
             self.lines.append(
                 {
@@ -166,7 +188,8 @@ class _Page:
                     "source": "file_only",
                     "script": "arabic" if _ARABIC_RE.search(text) else "latin",
                     "row": self._row,
-                    "heading": heading,
+                    "heading": row.heading,
+                    "second_text": "" if row.is_unclear else None,
                     **place,
                 }
             )
@@ -174,19 +197,20 @@ class _Page:
 
     def add_row(self, row: Row) -> None:
         for texts in _rows_of(row):
-            self._add_lines(texts, row.heading, self._grow(1))
+            self._add_lines(texts, row, self._grow(1))
 
     def add_table(self, grid: Grid) -> None:
         if len(self.tables) == _MOST_TABLES or grid.columns > _MOST_COLUMNS:
             raise _too_large()
-        if len(grid.cells) > _MOST_LINES:
+        self._cells += len(grid.cells)
+        if self._cells > MAX_CELLS:
             raise _too_large()
         top = self._grow(grid.rows)
         for number, cell in enumerate(grid.cells):
             for row in cell.content:
                 for texts in _rows_of(row):
                     place = {"table": len(self.tables), "cell": number}
-                    self._add_lines(texts, row.heading, top + cell.row, **place)
+                    self._add_lines(texts, row, top + cell.row, **place)
         self.tables.append(
             {
                 "box": _box(top, grid.rows),

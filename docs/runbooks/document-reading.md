@@ -208,7 +208,7 @@ The answer of a check has the `kind` of the file: `pdf`, `jpeg`, `png`, `webp`, 
 | Word | Meaning |
 |---|---|
 | `found` | The rows that answer it |
-| `overview` | The most important rows, for "what is this?" and "summarise it". For a file with at least three headings that is no known paper, these are its headings in order, with amounts, dates and the first words of each part. `is_heading` marks the headings |
+| `overview` | The most important rows, for "what is this?" and "summarise it". For a file with at least three headings, other than a short paper of a known kind, these are its headings in order, with amounts, dates and the first words of each part. `is_heading` marks the headings |
 | `compared` | The rows of two or three files side by side |
 | `genuine` | For "is this real?" and "should I pay?": the rows that a person can check. It never says yes or no |
 | `not_found` | No row answers it. The rules know English, Arabic and Juba Arabic only |
@@ -223,7 +223,7 @@ The answer of a check has the `kind` of the file: `pdf`, `jpeg`, `png`, `webp`, 
 | `unusual_grouping` | The groups of digits do not fit a number |
 | `part_of_longer_number` | The number seems to go on beside the value, as in `SSP 1 250 000`, or a minus may stand outside it, as in `- 5,000 SSP` and `(SSP 5,000)`, or its currency stands between two numbers, as in `500 SSP 2024` |
 | `no_such_date` | The calendar does not have this date |
-| `second_reading_differs` | The second model read something else, or the text of the file states something else |
+| `second_reading_differs` | The second model read something else, or the text of the file states something else, or a typed row such as `Rent,100,200` can mean one number or two |
 | `no_second_reading` | No second model can confirm it. This is so for every number of a document with Arabic text |
 | `numbers_of_page_unreliable` | The two models disagree about many numbers of the page |
 | `low_confidence` | The model itself was unsure |

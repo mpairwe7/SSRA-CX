@@ -123,7 +123,7 @@ _NOTHING_SAID = word_set(
     "check year month day time long juba ssra nra south sudan sudanese attached attachment first second third last next page pages "
     "file files document documents doc paper papers photo picture image scan pdf text mean means "
     "meaning understand explain describe summary summarise summarize summarised overview detail details "
-    "short briefly report reports note notes memo proposal essay docx csv "
+    "short briefly kindly word memo proposal essay docx csv "
     "translate translated arabic english yet too very up out per "
     "في من لمن إلى على عن مع ما ماذا كيف متى أين هل هو هي هم أن إن أو و لا لم لن قد كان هذا هذه هذي ذلك تلك "
     "دا دي ده التي الذي كل بعض بين عند بعد قبل حول أنا نحن أنت لك لكم لنا لي كم بكم أي أية فيه فيها عليه "
@@ -136,6 +136,14 @@ _NOTHING_SAID = word_set(
     "anina nina intu ashan kan bikun bita bitau bitai tai taki tana to ma la le ila munu kam bikam wala "
     "lazim kalam gul bigul gal katib maktub dair aju arif fahimni lakhis sharih hasil hasa waraga waragat "
     "warag feil malaf yatu sura safha shukran salam itnin aw kul fogo indu adini "
+)
+
+# How long or simple a summary should be. In another question, such as one about the full licence, these
+# are words to look for.
+_OF_A_SUMMARY = word_set(
+    "brief quick simple simply plain language term terms bullet bullets detailed full complete whole "
+    "entire provide make paragraph paragraphs sentence sentences line lines words "
+    "قصير قصيرا قصيرة سريع سريعا سريعة بسيط بسيطة مبسط مختصر مختصرا اكتب اعمل الأساسية bisura deru gusair gusayir "
 )
 
 # Words that stand in most papers and questions. They help to choose a row, and never choose alone.
@@ -168,8 +176,16 @@ _ENGLISH_PAPERS = word_set(
     "invoices bill notice certificate slip payslip photo picture image scan pdf page statement contract "
     "agreement lease declaration attachment attachments"
 )
-# These are a file only after "this", "the" or "my". "How do I report a trader" has no file.
+# These are a file only after "this", "the" or "my", and only if the question is about nothing else.
+# "How do I report a trader" has no file, and "when is the VAT report due" means another one.
 _MAYBE_PAPERS = word_set("report reports note notes memo proposal essay docx csv")
+# "What does the report say about VAT" and "how much is in the report" ask what is written there.
+_WRITTEN_IN = word_set("in on from")
+_IT_SAYS = word_set(
+    "say says said mention mentions state states show shows contain contains include includes tell tells"
+)
+_SOMEBODY_MADE = word_set("signed wrote issued prepared made")
+_HAS_TO = word_set("must should need needs shall")
 _DETERMINED = word_set(
     "this that these those the my our your its both which whose first second last"
 )
@@ -216,9 +232,9 @@ _ARABIC_POINTERS = word_set("هذا هذه هذي دا دي ده هذان هذي
 _SUMMARY = phrases(
     "summary|summaries|summarise|summarize|summarised|summarized|summarising|summarizing|overview|outline",
     "main point|main points|key point|key points|main idea|main ideas|important points|takeaways|gist",
-    "tl dr|tldr|content|contents|sum up|sum it up|in a nutshell",
+    "tl dr|tldr|make it short|make this short|shorten|content|contents|sum up|sum it up|sum this up|sum that up|sum them up|in a nutshell",
     "لخص|لخصه|لخصها|لخصي|لخصوا|تلخيص|التلخيص|ملخص|ملخصا|الملخص|خلاصة|الخلاصة|باختصار|المحتوى|محتوى",
-    "أهم النقاط|النقاط الرئيسية|النقاط المهمة|الأفكار الرئيسية|عن ماذا يتحدث|عن ماذا تتحدث|عم يتحدث",
+    "اختصر|اختصره|اختصرها|أهم النقاط|النقاط الرئيسية|النقاط الأساسية|النقاط المهمة|الأفكار الرئيسية|عن ماذا يتحدث|عن ماذا تتحدث|عم يتحدث",
     "lakhis|lakhisu|talkhis|mulakhas|mulakas|nugat muhim|nugat muhima|kalam muhim|bitkalim an shunu",
 )
 # A paper may have a row that begins with this word, so it stays a word to look for.
@@ -326,6 +342,10 @@ class Term:
     """What may stand in the paper instead, such as "total" for "pay" in "how much do I pay"."""
 
     @property
+    def is_bare(self) -> bool:
+        return self.meanings <= _OF_A_BARE_QUESTION or "=date" in self.meanings
+
+    @property
     def is_common(self) -> bool:
         return bool(self.meanings & _COMMON)
 
@@ -342,6 +362,8 @@ class Question:
     file: int | None
     names_paper: bool
     asks_rule: bool
+    speaks_of_report: bool
+    """Whether it has a word such as "report", which may mean the file or something else."""
     speaks_of_tax: bool
     names_tax: bool
     """Whether it has the name of a tax, or a word such as "penalty" and not only "deadline"."""
@@ -362,9 +384,7 @@ class Question:
 
     @property
     def is_bare(self) -> bool:
-        return all(
-            term.meanings <= _OF_A_BARE_QUESTION or "=date" in term.meanings for term in self.terms
-        )
+        return all(term.is_bare for term in self.terms)
 
     @property
     def rare_terms(self) -> list[Term]:
@@ -386,22 +406,20 @@ def _numbered(words: list[str], nouns: frozenset[str]) -> tuple[int | None, set[
     return None, set()
 
 
+def _article_before(words: list[str], i: int) -> str | None:
+    """Return the nearest word before a noun that says whether it is a certain one."""
+    near = reversed(words[max(0, i - 3) : i])
+    return next((word for word in near if word in _DETERMINED | _NOT_DETERMINED), None)
+
+
 def _names_paper_in_english(words: list[str], *, just_attached: bool) -> bool:
     """Tell whether the question means the file: "this", "it", "the letter", but not "a letter"."""
     speaks_of_tax = False
     for i, word in enumerate(words):
         after = words[i + 1] if i + 1 < len(words) else ""
-        if word in _ENGLISH_PAPERS | _MAYBE_PAPERS:
-            before = next(
-                (
-                    w
-                    for w in reversed(words[max(0, i - 3) : i])
-                    if w in _DETERMINED | _NOT_DETERMINED
-                ),
-                None,
-            )
-            is_surely = just_attached and word not in _MAYBE_PAPERS
-            if before in _DETERMINED or (before is None and is_surely):
+        if word in _ENGLISH_PAPERS:
+            before = _article_before(words, i)
+            if before in _DETERMINED or (before is None and just_attached):
                 return True
         elif word in {"this", "these", "those"}:
             if after not in _NO_PAPER_AFTER_THIS:
@@ -497,6 +515,12 @@ def understand(question: str, *, language: str, just_attached: bool) -> Question
     )
     papers: set[PaperName] = set()
     left_out = page_words | file_words
+    # "Sum it up" wants no sum.
+    left_out |= {
+        i for i, word in enumerate(words) if word == "sum" and "up" in words[i + 1 : i + 3]
+    }
+    if not runs.isdisjoint(OVERVIEW):
+        left_out |= {i for i, word in enumerate(words) if word in _OF_A_SUMMARY}
     asks_number = any("=number" in meanings for meanings, _, _ in meant)
     for meanings, start, _ in meant:
         asks |= {_IDENTITIES[meaning] for meaning in meanings if meaning in _IDENTITIES}
@@ -509,7 +533,26 @@ def understand(question: str, *, language: str, just_attached: bool) -> Question
                 left_out.add(start)
     if asks & {Ask.TIN, Ask.ACCOUNT, Ask.PHONE}:
         asks.discard(Ask.REFERENCE)
-    terms = _terms_of(words, left_out, asks)
+    wants_summary = not _SUMMARY.isdisjoint(runs)
+    maybe_papers = {
+        i
+        for i, word in enumerate(words)
+        if word in _MAYBE_PAPERS
+        and (before := _article_before(words, i)) not in _NOT_DETERMINED | {"which", "whose"}
+        and (before is not None or wants_summary)
+    }
+    terms = _terms_of(words, left_out | maybe_papers, asks)
+    if maybe_papers and not names_paper:
+        names_paper = all(term.is_bare for term in terms) or (
+            _HAS_TO.isdisjoint(words)
+            and any(
+                not (_WRITTEN_IN | _SOMEBODY_MADE).isdisjoint(words[max(0, i - 3) : i])
+                or not _IT_SAYS.isdisjoint(words[i + 1 : i + 2])
+                for i in maybe_papers
+            )
+        )
+        if not names_paper:
+            terms = _terms_of(words, left_out, asks)
     if not runs.isdisjoint(_FOR_WHOM) or ("who" in words and words[-1] in {"for", "to"}):
         terms.append(Term(frozenset({"=owner"})))
     if not runs.isdisjoint(_WHERE) and (names_paper or just_attached) and Ask.PAYMENT not in asks:
@@ -523,7 +566,7 @@ def understand(question: str, *, language: str, just_attached: bool) -> Question
         or (not _DUTY.isdisjoint(runs) and _ASKS_A_FACT.isdisjoint(runs))
     )
     speaks_of_ssra = not _OF_SSRA.isdisjoint(runs)
-    if not (terms or asks or speaks_of_ssra or _SUMMARY.isdisjoint(runs)):
+    if wants_summary and not (terms or asks or speaks_of_ssra):
         names_paper = True
     if asks_rule and not names_paper:
         # "How do I get a receipt?" speaks of receipts, and not of the one that is attached.
@@ -538,6 +581,7 @@ def understand(question: str, *, language: str, just_attached: bool) -> Question
         file=file,
         names_paper=names_paper,
         asks_rule=asks_rule,
+        speaks_of_report=not _MAYBE_PAPERS.isdisjoint(words),
         speaks_of_tax=any(meanings & (_ABOUT_TAX | TAX_NAMES) for meanings, _, _ in meant),
         names_tax=any(
             meanings & (_ABOUT_TAX - {"=deadline"} | TAX_NAMES) for meanings, _, _ in meant

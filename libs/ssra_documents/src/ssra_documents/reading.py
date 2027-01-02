@@ -11,6 +11,7 @@ took part in it, and each line says that only the file states it.
 
 from __future__ import annotations
 
+import codecs
 import json
 import re
 from enum import StrEnum
@@ -68,6 +69,8 @@ _PARTS_OF_A_WORD_FILE = (
     re.compile(rb"PK\x01\x02.{42}word/document\d{0,3}\.xml", re.DOTALL),
 )
 _CONTROL_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]")
+# The reader takes no text that is longer, and it looks at each letter itself.
+_ENOUGH_OF_A_TEXT = 1024 * 1024
 
 
 def _is_word_file(data: bytes) -> bool:
@@ -83,10 +86,12 @@ def _is_word_file(data: bytes) -> bool:
 
 
 def _is_text(data: bytes) -> bool:
-    """Tell whether the bytes are letters and nothing else. The reader has the same rule."""
+    """Tell whether the bytes are letters and nothing else, as far as a text may go."""
     encoding = "utf-16" if data[:2] in (b"\xff\xfe", b"\xfe\xff") else "utf-8-sig"
     try:
-        text = data.decode(encoding)
+        text = codecs.getincrementaldecoder(encoding)().decode(
+            data[:_ENOUGH_OF_A_TEXT], final=len(data) <= _ENOUGH_OF_A_TEXT
+        )
     except UnicodeDecodeError:
         return False
     return bool(text) and _CONTROL_RE.search(text) is None
@@ -162,9 +167,10 @@ class TextLine(_Strict):
     def confirmation(self) -> str | None:
         """What confirms the numbers of the line, or None if nothing does.
 
-        Nobody can misread what only the file states, so it confirms itself.
+        Nobody can misread what only the file states, so it confirms itself, unless the reader says
+        that the numbers can be meant in another way too.
         """
-        if self.source is not TextSource.FILE_ONLY:
+        if self.source is not TextSource.FILE_ONLY or self.second_text is not None:
             return self.second_text
         return "" if _TURNED_RE.search(self.text) else self.text
 
@@ -212,11 +218,16 @@ class PageReading(_Strict):
             len(self.lines) > lines
             or len(self.tables) > tables
             or any(one.rows > rows or len(one.cells) > cells for one in self.tables)
+            or any(max(c.row, c.row_span) > rows for one in self.tables for c in one.cells)
         )
 
     @property
     def has_unreliable_numbers(self) -> bool:
-        return page_is_unreliable((line.text, line.second_text) for line in self.lines)
+        return page_is_unreliable(
+            (line.text, line.second_text)
+            for line in self.lines
+            if line.source is not TextSource.FILE_ONLY  # No print that is too small for a model.
+        )
 
     @model_validator(mode="after")
     def _cells_exist(self) -> Self:
@@ -260,6 +271,8 @@ class DocumentReading(_Strict):
         for page in self.pages:
             if any((line.source is TextSource.FILE_ONLY) != has_no_picture for line in page.lines):
                 raise ValueError("a line has a source that its kind of document does not have")
+            if not has_no_picture and any(line.heading is not None for line in page.lines):
+                raise ValueError("a picture states no headings")
             if not has_no_picture and page.has_more_than(*_MOST_ON_A_REAL_PAGE):
                 raise ValueError("a reading has more than a page shows")
         if has_no_picture and (self.page_count, len(self.pages)) != (1, 1):

@@ -10,6 +10,7 @@ from __future__ import annotations
 import math
 from collections.abc import Iterable, Sequence
 from enum import StrEnum
+from itertools import takewhile
 from typing import Annotated, NamedTuple
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -43,6 +44,7 @@ MAX_FILES = 3
 MAX_QUOTES = 12
 _QUOTES_OF_AN_OVERVIEW = 8
 _LEAST_HEADINGS_OF_AN_OUTLINE = 3
+_MOST_ROWS_OF_A_FORM = 40
 
 # How much of the question a row must have, and how near it must come to the best row.
 _LEAST_SCORE = 0.45
@@ -313,10 +315,13 @@ def _search(
 def _headings_of(paper: Paper) -> list[Row]:
     """Return the headings, the main parts first, if the paper has an outline of its own.
 
-    Whoever fills in a receipt or a notice puts everything in known places, and those are shown.
+    A receipt or a notice has everything in known places, and those are shown. A long contract is a
+    known paper too, but its headings say more. Large print above the first text is a letterhead.
     """
     headings = [row for row in paper.rows if row.printed.heading is not None]
-    if paper.name is not None or len(headings) < _LEAST_HEADINGS_OF_AN_OUTLINE:
+    above = sum(1 for _ in takewhile(lambda row: row.printed.heading is not None, paper.rows))
+    is_form = paper.name is not None and len(paper.rows) <= _MOST_ROWS_OF_A_FORM
+    if is_form or len(headings) - max(above - 1, 0) < _LEAST_HEADINGS_OF_AN_OUTLINE:
         return []
     return sorted(headings, key=lambda row: (row.printed.heading or 0, row.place))
 
@@ -343,13 +348,26 @@ def _key_rows(paper: Paper, *, most: int, to_check: bool = False) -> list[Row]:
         unnamed = [row for row in rows if row.has_unnamed_number]
         where_to_pay = [*accounts, *unnamed][:2]
         groups = [title, warned[:3], where_to_pay, phones[:2], numbers[:1], sender, tins[:1]]
-    elif headings := _headings_of(paper):
-        values = [totals[-2:] or amounts[:2], last_days[:1] or dated[:1]]
-        below = [row for row in map(paper.after, headings) if row and row.printed.heading is None]
-        groups = [rows[:1], warned[:2], headings[: most // 2], *values, headings, below]
+    elif len(rows) <= most:
+        return rows
     else:
+        headings = _headings_of(paper)
+        below = [row for row in map(paper.after, headings) if row and row.printed.heading is None]
+        outline = [
+            rows[:1],
+            title,
+            warned[:2],
+            headings[: most // 2],
+            totals[-2:] or amounts[:2],
+            last_days[:1] or dated[:1],
+            accounts[:1],
+            phones[:1],
+            headings,
+            below,
+        ]
         subject = [row for row in rows if row.words[:1] == ["subject"] or row.words[:1] == ["re"]]
         groups = [
+            *(outline if headings else ()),
             title,
             subject[:1],
             totals[-2:] or amounts[:2],
@@ -458,6 +476,7 @@ def _about(
         return About.BOTH
     if question.names_paper:
         return About.BOTH if question.asks_rule else About.PAPER
+    printed = frozenset[str]().union(*(row.meanings for paper in papers for row in paper.rows))
     if kind is not AnswerKind.NOT_FOUND:
         # A forged paper must not be the only one that answers a question about tax, or where to pay it.
         is_general = (
@@ -467,15 +486,15 @@ def _about(
             or (question.names_tax and not question.asks & {Ask.AMOUNT, Ask.COUNT})
             or (question.speaks_of_tax and (Ask.RATE in question.asks or not just_attached))
             or (bool(question.asks & {Ask.ACCOUNT, Ask.PHONE}) and not just_attached)
+            # "When is the annual report due?" finds the deadline of a file that has no such report.
+            or (
+                (question.speaks_of_report or question.has(OVERVIEW))
+                and any(term.meanings.isdisjoint(printed) for term in question.rare_terms)
+            )
         )
         return About.BOTH if is_general else About.PAPER
     shared = [term for term in question.terms if term.meanings.isdisjoint(SAYS_NOTHING_SHARED)]
-    shares = any(
-        not term.meanings.isdisjoint(row.meanings)
-        for term in shared
-        for paper in papers
-        for row in paper.rows
-    )
+    shares = any(not term.meanings.isdisjoint(printed) for term in shared)
     # Whatever is asked with a paper that asks for cash, its warning has to be seen.
     is_warned = just_attached and any(paper.rows_that_ask_for_cash for paper in papers)
     is_for_both = shares or is_warned or (just_attached and not question.asks_rule)
@@ -560,7 +579,9 @@ def _answered(
         rows, is_cut = _chosen(found, papers, most=MAX_QUOTES)
         return AnswerKind.FOUND, rows, more or is_cut
     wants_overview = question.names_paper or (just_attached and not question.asks_rule)
-    wants_whole = question.wants_all or question.has(OVERVIEW | SUBJECT)
+    # "Outline the steps to register" means no file, and an outline of this one would be in the way.
+    is_about_else = not question.names_paper and bool(question.rare_terms)
+    wants_whole = question.wants_all or (question.has(OVERVIEW | SUBJECT) and not is_about_else)
     # "What should I do with this letter?", and the letter asks for nothing in words that are known.
     wants_whole = wants_whole or (Ask.ACTION in question.asks and not question.rare_terms)
     if question.page is None and wants_overview and wants_whole:

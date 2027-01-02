@@ -46,6 +46,7 @@ _ROWS_AT_THE_TOP = 8
 _LARGE_PRINT = 1.3
 # Between two cells of a file without a picture. With a space, 100 200 300 would look like one number.
 _BAR = " | "
+_ENDS_AS_NUMBER_RE = re.compile(r"\d[.,]?$")
 
 _BREAKS_RE = re.compile(r"[\x00-\x1f\x7f-\x9f\u2028\u2029]")
 
@@ -189,7 +190,11 @@ class _Part:
 
 
 def _gap(before: _Part, after: _Part) -> str:
-    return " " if before.column == after.column else _BAR
+    if before.column != after.column:
+        return _BAR
+    # One cell may have "100" and below it "200", and that is not 100 200.
+    are_numbers = _ENDS_AS_NUMBER_RE.search(before.text) and after.text[0].isdigit()
+    return _BAR if before.column is not None and are_numbers else " "
 
 
 def _joined(parts: Sequence[_Part]) -> str:

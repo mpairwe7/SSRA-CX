@@ -23,6 +23,7 @@
 - **Trust:** Each line has the source `file_only`, because nobody compared it with a page. No value is ever `auto_use`.
 - **Questions (`libs/ssra_documents`):** "Summarise the document" gives the outline of the file in its own words. A later question about a tax that no file names goes to SSRA alone.
 - **Fault found on the way:** A file without heading styles was refused by the running service, although all tests passed. Python loaded a module at the first call of a function, and the locked process can open no file. A test now reads every part of a Word file behind the lock.
+- **Independent review before the release:** It found 18 faults, and a second look found 10 more, some of them in the first fixes. All are fixed with a test, or the decision record names what stays. In the worst ones a number changed without a doubt: a text file with one amount in each row lost its thousands, and two numbers in one table cell became one. Another one let a small file hold the reader for a minute. 205 built-in table styles, 3,000 made-up notes and 7,500 damaged files were read after the fixes.
 - **Evaluation:** 27 more questions in `evals/datasets/document-questions-jan2027.json`. The results are in [the evaluation](./ai-governance/document-reading-evaluation.md#questions-about-a-file).
 - **Not tested:** No file that Word itself had written was at hand. Files from LibreOffice and made-up files were read (`OQ-029`).
 - **Threat-model delta:** One new row for Word and text files.

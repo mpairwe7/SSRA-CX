@@ -276,16 +276,34 @@ def test_every_part_of_a_word_file_is_read_behind_the_lock_as_without_it() -> No
     bold = paragraph(run("Costs", "<w:b/>"))
     text = paragraph("The desk costs SSP 5,000. " * 30)
     note = paragraph("As decided.", run("").replace("<w:t", '<w:footnoteReference w:id="2"/><w:t'))
+    office = "http://schemas.openxmlformats.org"
+    tricky = paragraph(
+        "Stall ",
+        run("1", '<w:position w:val="8"/><w:color w:val="0" w:themeColor="accent1"/>'),
+        '<w:bdo w:val="rtl">' + run("2   3") + "</w:bdo>",
+        '<w:r><w:fldChar w:fldCharType="begin"><w:ffData><w:checkBox/></w:ffData></w:fldChar></w:r>'
+        '<w:r><w:fldChar w:fldCharType="end"/></w:r>',
+        "<w:r><mc:AlternateContent><mc:Fallback><w:t> or 4</w:t></mc:Fallback>"
+        "</mc:AlternateContent></w:r>",
+    )
     section = '<w:sectPr><w:headerReference w:type="default" r:id="header1"/></w:sectPr>'
     data = word_file(
-        bold + text + word_table(["Tax", "SSP"], ["PIT", "5,000"]) + note + section,
+        bold + text + word_table(["Tax", "SSP"], ["PIT", "5,000"]) + tricky + note + section,
         header1=paragraph("Letterhead"),
         footnotes=f'<w:footnote w:id="2">{paragraph("A footnote")}</w:footnote>',
         styles='<w:style w:type="paragraph" w:styleId="A"><w:name w:val="heading 1"/></w:style>',
+        relations=f'<Relationship Id="t" Type="{office}/officeDocument/2006/relationships/theme" '
+        'Target="theme.xml"/>',
+        more={
+            "word/theme.xml": f'<a:theme xmlns:a="{office}/drawingml/2006/main"><a:themeElements>'
+            '<a:clrScheme><a:accent1><a:srgbClr val="18A303"/></a:accent1></a:clrScheme>'
+            "</a:themeElements></a:theme>"
+        },
     )
     page = page_without_a_picture(data, "docx")
     texts = [line["text"] for line in page["lines"]]
     assert {"Letterhead", "Costs", "PIT", "A footnote"} <= set(texts)
+    assert "\u202e3\u202c☐or 4" in texts
     assert [line["text"] for line in page["lines"] if line["heading"]] == ["Costs"]
     assert page == word_page(data)
 

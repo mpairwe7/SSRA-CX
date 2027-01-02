@@ -5,6 +5,7 @@ from __future__ import annotations
 import io
 import random
 import re
+import time
 import zipfile
 from typing import Any
 
@@ -179,6 +180,15 @@ def test_a_raised_digit_is_no_part_of_the_number_before_it() -> None:
     assert [f.value for f in extract_fields(reading_of(page), language="en")[0]] == ["SSP 500"]
 
 
+@pytest.mark.parametrize(
+    ("place", "sign"), [("8", "\u00b9"), ("4pt", "\u00b9"), ("-6", "\u2081"), ("0", "1")]
+)
+def test_a_digit_that_is_moved_up_or_down_is_no_part_of_the_number(place: str, sign: str) -> None:
+    """LibreOffice writes raised letters like this."""
+    moved = run("1", f'<w:position w:val="{place}"/>')
+    assert rows(P("Fee SSP 500", moved, " a day")) == [f"Fee SSP 500{sign} a day"]
+
+
 def test_a_letter_of_a_picture_font_is_not_left_out_silently() -> None:
     minus = '<w:r><w:sym w:font="Symbol" w:char="F02D"/></w:r>'
     tick = '<w:r><w:sym w:font="Wingdings" w:char="F0FE"/></w:r>'
@@ -207,6 +217,29 @@ def test_text_that_is_turned_around_is_doubted() -> None:
     assert text.rows[0].is_doubted
 
 
+def test_numbers_that_an_element_turns_around_are_doubted_in_each_row_and_column() -> None:
+    def turned(*runs: str, way: str = "rtl") -> str:
+        return f'<w:bdo w:val="{way}">{"".join(map(run, runs))}</w:bdo>'
+
+    two_rows = turned("100   200", "#", "300").replace(run("#"), "<w:r><w:br/></w:r>")
+    body = (
+        P("Total SSP ", turned("1,0", "00"), " due")
+        + P("Tax ", two_rows)
+        + P("Fee SSP ", turned("1,000", way="ltr"))
+        + P("Fee SSP 2,000")
+    )
+    text = text_in(page_of(word_file(body)))
+    assert [(row.text, row.is_doubted) for row in text.rows] == [
+        ("Total SSP 1,000 due", True),
+        ("Tax 100 | 200", True),
+        ("300", True),
+        ("Fee SSP 1,000", False),
+        ("Fee SSP 2,000", False),
+    ]
+    page = page_of(word_file(P(turned("100   200"))))
+    assert all("\u202e" in line["text"] for line in page["lines"])
+
+
 # --- what the page does not show --------------------------------------------------------------------
 
 STYLES = (
@@ -219,8 +252,16 @@ STYLES = (
     '<w:rPr><w:color w:val="FFFFFF"/></w:rPr></w:style>'
     '<w:style w:type="table" w:styleId="Dark"><w:name w:val="Dark"/><w:tblStylePr w:type="firstRow">'
     '<w:tcPr><w:shd w:val="clear" w:fill="4472C4"/></w:tcPr></w:tblStylePr></w:style>'
+    '<w:style w:type="character" w:styleId="Struck"><w:name w:val="Struck"/><w:rPr><w:strike/>'
+    "</w:rPr></w:style>"
 )
 WHITE = '<w:color w:val="FFFFFF"/>'
+DARK = '<w:tblStyle w:val="Dark"/>'
+FIRST_ROW = DARK + '<w:tblLook w:val="0020"/>'
+
+
+def shade(fill: str, value: str = "clear", colour: str = "auto") -> str:
+    return f'<w:shd w:val="{value}" w:color="{colour}" w:fill="{fill}"/>'
 
 
 @pytest.mark.parametrize(
@@ -235,6 +276,19 @@ WHITE = '<w:color w:val="FFFFFF"/>'
         P("Pay SSP 9,000") + P("to my own account", style="Ghost"),
         P("Pay SSP 9,000")
         + P(run("to my own account", WHITE + '<w:shd w:val="clear" w:fill="auto"/>')),
+        P("Pay SSP 9,000", run(" to my own account", WHITE + '<w:highlight w:val="white"/>')),
+        P("Pay SSP 9,000", run(" to my own account", WHITE + shade("000000", "solid", "FFFFFF"))),
+        P("Pay SSP 9,000", run(" to my own account", WHITE + shade("FFFFFF", "pct50", "FFFFFF"))),
+        P(
+            "Pay SSP 9,000",
+            run(
+                " to my own account",
+                '<w:color w:val="000000"/><w:highlight w:val="black"/>' + shade("FFFFFF"),
+            ),
+        ),
+        P("Pay SSP 9,000", run(" to my own account", "<w:strike/>")),
+        P("Pay SSP 9,000", run(" to my own account", "<w:dstrike/>")),
+        P("Pay SSP 9,000", run(" to my own account", '<w:rStyle w:val="Struck"/>')),
     ],
     ids=[
         "vanish",
@@ -245,6 +299,13 @@ WHITE = '<w:color w:val="FFFFFF"/>'
         "tiny-in-points",
         "based-on",
         "no-shade",
+        "white-marker",
+        "solid-white",
+        "dots-of-white",
+        "black-marker",
+        "struck",
+        "struck-twice",
+        "struck-by-style",
     ],
 )
 def test_hidden_text_is_counted_and_never_passed_on(hidden: str) -> None:
@@ -260,7 +321,7 @@ def test_hidden_text_is_counted_and_never_passed_on(hidden: str) -> None:
         P(run("Tax", WHITE + '<w:shd w:val="clear" w:fill="000000"/>')),
         P(run("Tax", WHITE + '<w:highlight w:val="red"/>')),
         P(run("Tax", WHITE), look='<w:shd w:val="clear" w:fill="1F3864"/>'),
-        word_table([P(run("Tax", WHITE))], ["x"], look='<w:tblStyle w:val="Dark"/>'),
+        word_table([P(run("Tax", WHITE))], ["x"], look=FIRST_ROW),
         "<w:tbl><w:tr><w:tc><w:tcPr><w:shd w:val='clear' w:fill='333333'/></w:tcPr>"
         + P(run("Tax", WHITE))
         + "</w:tc></w:tr></w:tbl>",
@@ -275,12 +336,363 @@ def test_hidden_text_is_counted_and_never_passed_on(hidden: str) -> None:
         P(run("Tax", '<w:vanish w:val="0"/><w:sz w:val="5"/>')),
         # Arabic print has a size of its own.
         P(run("Tax", '<w:rtl/><w:sz w:val="2"/><w:szCs w:val="24"/>')),
+        P(run("Tax", WHITE + shade("FFFFFF", "solid"))),
+        P(run("Tax", '<w:color w:val="000000"/>' + shade("auto", "pct10"))),
+        P(run("Tax", '<w:rStyle w:val="Struck"/><w:strike w:val="0"/>')),
     ],
-    ids=["run", "marker", "paragraph", "table-style", "cell", "text-box", "off", "arabic-size"],
+    ids=[
+        "run",
+        "marker",
+        "paragraph",
+        "table-style",
+        "cell",
+        "text-box",
+        "off",
+        "arabic-size",
+        "solid-black",
+        "dots",
+        "not-struck",
+    ],
 )
 def test_text_that_a_person_can_see_is_not_hidden(seen: str) -> None:
     page = page_of(word_file(seen, styles=STYLES))
     assert ("Tax" in [line["text"] for line in page["lines"]], page["hidden_words"]) == (True, 0)
+
+
+def styled_table(look: str, *parts: str) -> dict[str, str]:
+    """Return the styles with a table style that gives each part of a table a shade of its own."""
+    own = "".join(
+        f'<w:tblStylePr w:type="{part}"><w:tcPr>{shade(fill)}</w:tcPr></w:tblStylePr>'
+        for part, fill in (one.split("=") for one in parts)
+    )
+    base = f'<w:style w:type="table" w:styleId="Base"><w:name w:val="Base"/>{own}</w:style>'
+    return {
+        "styles": f'{base}<w:style w:type="table" w:styleId="Own"><w:name w:val="Own"/>'
+        f'<w:basedOn w:val="Base"/><w:tcPr>{look}</w:tcPr></w:style>'
+    }
+
+
+@pytest.mark.parametrize(
+    ("switches", "parts", "look", "seen"),
+    [
+        ('w:val="0020"', ["firstRow=1F3864"], "", "abc"),
+        ('w:firstRow="1"', ["firstRow=1F3864"], "", "abc"),
+        ('w:val="0020" w:firstRow="0"', ["firstRow=1F3864"], "", ""),
+        ('w:val="0000"', ["firstRow=1F3864"], "", ""),
+        ('w:val="0040"', ["lastRow=1F3864"], "", "ghi"),
+        ('w:val="0080"', ["firstCol=1F3864"], "", "adg"),
+        ('w:val="0100"', ["lastCol=1F3864"], "", "cfi"),
+        ('w:val="0000"', [], shade("1F3864"), "abcdefghi"),
+        ('w:val="0020"', ["firstRow=FFFFFF"], shade("1F3864"), "defghi"),
+        ('w:val="0020"', ["firstRow=auto"], shade("1F3864"), "defghi"),
+        # Where both meet, Word shows the row. List Table 3 has such a white column.
+        ('w:val="00A0"', ["firstRow=1F3864", "firstCol=FFFFFF"], "", "abc"),
+        ('w:val="00A0"', ["firstRow=FFFFFF", "firstCol=1F3864"], "", "dg"),
+        ('w:val="00A0"', ["firstRow=1F3864", "nwCell=FFFFFF"], "", "bc"),
+        ('w:val="0000"', ["band1Horz=1F3864"], "", ""),
+        ('w:val="0000"', ["band1Horz=1F3864", "band2Horz=2F5496"], shade("1F3864"), "abcdefghi"),
+        ('w:val="0600"', ["band1Horz=FFFFFF"], shade("1F3864"), "abcdefghi"),
+    ],
+)
+def test_the_shade_of_a_table_style_counts_only_where_it_is(
+    switches: str, parts: list[str], look: str, seen: str
+) -> None:
+    table = word_table(
+        *[[P(run(letter, WHITE)) for letter in row] for row in ("abc", "def", "ghi")],
+        look=f'<w:tblStyle w:val="Own"/><w:tblLook {switches}/>',
+    )
+    page = page_of(word_file(table, **styled_table(look, *parts)))
+    assert "".join(line["text"] for line in page["lines"]) == seen
+    assert page["hidden_words"] == 9 - len(seen)
+
+
+@pytest.mark.parametrize(
+    ("part", "value", "seen"),
+    [
+        ("firstRow", "0620", "b"),
+        ("firstRow", "0600", "ab"),
+        ("band1Horz", "0600", "ab"),
+        ("band1Horz", "0000", ""),
+    ],
+)
+def test_the_letters_of_a_part_of_a_table_have_the_colour_of_its_style(
+    part: str, value: str, seen: str
+) -> None:
+    styles = (
+        '<w:style w:type="table" w:styleId="Own"><w:name w:val="Own"/>'
+        f'<w:tblStylePr w:type="{part}"><w:rPr>{WHITE}</w:rPr></w:tblStylePr></w:style>'
+    )
+    look = f'<w:tblStyle w:val="Own"/><w:tblLook w:val="{value}"/>'
+    page = page_of(word_file(word_table(["a", "a"], ["b", "b"], look=look), styles=styles))
+    assert "".join(line["text"] for line in page["lines"]) == seen.replace("a", "aa").replace(
+        "b", "bb"
+    )
+
+
+def banded(**bands: tuple[str, str]) -> dict[str, str]:
+    """Return a table style whose bands have letters and a background of their own."""
+    own = "".join(
+        f'<w:tblStylePr w:type="{band}"><w:rPr><w:color w:val="{colour}"/></w:rPr>'
+        f"<w:tcPr>{shade(fill)}</w:tcPr></w:tblStylePr>"
+        for band, (colour, fill) in bands.items()
+    )
+    return {
+        "styles": f'<w:style w:type="table" w:styleId="Own"><w:name w:val="Own"/>{own}</w:style>'
+    }
+
+
+@pytest.mark.parametrize(
+    ("bands", "letters", "seen"),
+    [
+        # Its letters are seen on its own background, and never stand on that of the other band.
+        ({"band1Horz": ("FFFFFF", "1F3864")}, "", "abcd"),
+        ({"band1Horz": ("FFFFFF", "1F3864"), "band2Horz": ("1F3864", "FFFFFF")}, "", "abcd"),
+        ({"band1Horz": ("FFFFFF", "FFFFFF"), "band2Horz": ("1F3864", "FFFFFF")}, "", ""),
+        # Letters with a colour of their own can stand in each of the bands.
+        ({"band1Horz": ("FFFFFF", "1F3864"), "band2Horz": ("1F3864", "FFFFFF")}, WHITE, ""),
+        ({"band1Horz": ("000000", "FFFFFF"), "band2Horz": ("FFFFFF", "1F3864")}, WHITE, ""),
+    ],
+)
+def test_the_letters_of_a_band_are_seen_on_its_own_background(
+    bands: dict[str, tuple[str, str]], letters: str, seen: str
+) -> None:
+    cells = [[P(run(letter, letters)) for letter in row] for row in ("ab", "cd")]
+    table = word_table(*cells, look='<w:tblStyle w:val="Own"/><w:tblLook w:val="0000"/>')
+    page = page_of(word_file(table, **banded(**bands)))
+    assert "".join(line["text"] for line in page["lines"]) == seen
+
+
+def test_tables_inside_each_other_do_not_multiply_their_backgrounds() -> None:
+    bands = ("band1Vert", "band2Vert", "band1Horz", "band2Horz")
+    inside = P(*[run("a")] * 300)
+    for _ in range(9):
+        look = '<w:tblStyle w:val="Own"/><w:tblLook w:val="0000"/>'
+        inside = word_table([inside + "<w:p/>"], look=look)
+    clear = {band: shade("auto") for band in bands}
+    styles = '<w:style w:type="table" w:styleId="Own"><w:name w:val="Own"/>{}</w:style>'.format(
+        "".join(
+            f'<w:tblStylePr w:type="{band}"><w:tcPr>{fill}</w:tcPr></w:tblStylePr>'
+            for band, fill in clear.items()
+        )
+    )
+    start = time.process_time()
+    assert rows(inside, styles=styles) == ["a" * 300]
+    assert time.process_time() - start < 5
+
+
+def test_letters_on_more_backgrounds_than_a_table_has_count_as_hidden() -> None:
+    def style(number: int) -> str:
+        fill = f"{number:02X}0000"
+        return (
+            f'<w:style w:type="table" w:styleId="T{number}"><w:name w:val="T{number}"/>'
+            f'<w:tblStylePr w:type="band1Horz"><w:tcPr>{shade(fill)}</w:tcPr></w:tblStylePr></w:style>'
+        )
+
+    def nested(depth: int) -> dict[str, Any]:
+        inside = P(run("Tax", WHITE))
+        for number in range(depth):
+            look = f'<w:tblStyle w:val="T{number}"/><w:tblLook w:val="0000"/>'
+            look += shade("1F3864") * (number == depth - 1)
+            inside = word_table([inside + "<w:p/>"], look=look)
+        return page_of(word_file(inside, styles="".join(map(style, range(depth)))))
+
+    assert nested(3)["hidden_words"] == 0
+    assert nested(20)["hidden_words"] == 1
+
+
+def test_white_letters_below_a_dark_first_row_are_hidden() -> None:
+    hidden = P("SSP 5,000", run(" to my account", WHITE))
+    table = word_table([P(run("Item", WHITE)), "Amount"], ["Rent", hidden], look=FIRST_ROW)
+    page = page_of(word_file(table, styles=STYLES))
+    assert [line["text"] for line in page["lines"]] == ["Item", "Amount", "Rent", "SSP 5,000"]
+    assert page["hidden_words"] == 3
+
+
+def test_a_shade_that_was_taken_away_shows_what_lies_below() -> None:
+    def cell(own: str) -> str:
+        inside = P(run("Tax", WHITE), look=shade("auto"))
+        return (
+            f"<w:tbl><w:tblPr>{FIRST_ROW}</w:tblPr><w:tr><w:tc>{own}{inside}</w:tc></w:tr></w:tbl>"
+        )
+
+    assert rows(cell(""), styles=STYLES) == ["Tax"]
+    cleared = page_of(word_file(cell(f"<w:tcPr>{shade('auto')}</w:tcPr>"), styles=STYLES))
+    assert (cleared["lines"], cleared["hidden_words"]) == ([], 1)
+
+
+def scheme(**colours: str) -> str:
+    """Return the colours of a theme. The accent names a colour, and the others the one of the system."""
+    return "<a:themeElements><a:clrScheme>{}</a:clrScheme></a:themeElements>".format(
+        "".join(
+            f'<a:{name}><a:srgbClr val="{colour}"/></a:{name}>'
+            if name.startswith("accent")
+            else f'<a:{name}><a:sysClr val="x" lastClr="{colour}"/></a:{name}>'
+            for name, colour in colours.items()
+        )
+    )
+
+
+def themed(look: str, *, theme: str = "", settings: str = "") -> bool:
+    """Tell whether letters of this look are seen. Without a theme the file has the usual colours."""
+    more: dict[str, Any] = {}
+    relations = ""
+    if theme:
+        drawing = "http://schemas.openxmlformats.org/drawingml/2006/main"
+        more["word/theme/theme1.xml"] = f'<a:theme xmlns:a="{drawing}">{theme}</a:theme>'
+        relations = (
+            '<Relationship Id="t" Type="http://schemas.openxmlformats.org/officeDocument/2006/'
+            'relationships/theme" Target="theme/theme1.xml"/>'
+        )
+    data = word_file(P(run("Tax", look)), settings=settings, relations=relations, more=more)
+    page = page_of(data)
+    assert len(page["lines"]) + page["hidden_words"] == 1
+    return bool(page["lines"])
+
+
+def test_a_colour_of_the_theme_counts_more_than_the_one_beside_it() -> None:
+    def letters(name: str, more: str = "", value: str = "000000") -> str:
+        return f'<w:color w:val="{value}" w:themeColor="{name}" {more}/>'
+
+    def on(name: str, more: str = "") -> str:
+        return WHITE + f'<w:shd w:val="clear" w:fill="1F3864" w:themeFill="{name}" {more}/>'
+
+    assert not themed(letters("background1"))
+    assert themed(letters("background1", 'w:themeShade="BF"'))
+    assert themed(letters("text1", value="FFFFFF"))
+    assert themed(letters("text1", 'w:themeTint="80"', value="FFFFFF"))
+    assert not themed(letters("text1", 'w:themeTint="05"'))
+    assert themed(letters("none"))
+    assert not themed(on("background1"))
+    assert themed(on("text1"))
+
+    theme = scheme(lt1="202020", dk1="FDFDFD", lt2="EEECE1", accent1="FFFFFF", accent2="1F3864")
+    assert themed(letters("background1"), theme=theme)
+    assert not themed(letters("text1"), theme=theme)
+    assert not themed(letters("accent1"), theme=theme)
+    assert themed(on("accent2"), theme=theme)
+    swapped = '<w:clrSchemeMapping w:bg1="dark1" w:t1="light1" w:bg2="light2"/>'
+    assert not themed(letters("background1"), theme=theme, settings=swapped)
+    # A colour that the theme does not explain could be that of the paper.
+    assert not themed(letters("accent5"), theme=theme)
+    # Without a theme, Word takes the colours that it has itself.
+    assert themed(letters("hyperlink", value="FFFFFF"))
+    assert themed(on("accent5"))
+    of_system = '<a:{0}><a:sysClr val="{1}"/></a:{0}>'
+    usual = "".join(
+        of_system.format(*one) for one in (("dk1", "windowText"), ("lt1", "window"), ("lt2", "x"))
+    )
+    theme = f"<a:themeElements><a:clrScheme>{usual}</a:clrScheme></a:themeElements>"
+    assert themed(letters("text1", value="FFFFFF"), theme=theme)
+    assert not themed(letters("background1"), theme=theme)
+    assert not themed(letters("background2"), theme=theme)
+
+
+def test_a_text_box_in_the_colour_of_the_paper_hides_white_letters() -> None:
+    def box(colour: str) -> dict[str, Any]:
+        filled = f"<a:solidFill>{colour}</a:solidFill>"
+        return page_of(word_file(P(either(text_box(P(run("Tax", WHITE)), shape=filled)))))
+
+    assert box('<a:schemeClr val="lt1"/>')["hidden_words"] == 1
+    assert box('<a:schemeClr val="bg1"/>')["hidden_words"] == 1
+    assert box('<a:schemeClr val="tx1"/>')["hidden_words"] == 0
+    assert box('<a:schemeClr val="bg1"><a:lumMod val="50000"/></a:schemeClr>')["hidden_words"] == 0
+
+
+@pytest.mark.parametrize(
+    ("fill", "hidden"),
+    [
+        ('<a:prstClr val="white"/>', 1),
+        ('<a:sysClr val="window"/>', 1),
+        ('<a:schemeClr val="bg1"><a:lumMod val="95000"/></a:schemeClr>', 1),
+        ('<a:srgbClr val="002060"><a:lumMod val="2000"/><a:lumOff val="98000"/></a:srgbClr>', 1),
+        ('<a:srgbClr val="002060"><a:lumMod val="75000"/></a:srgbClr>', 0),
+        ('<a:srgbClr val="002060"><a:tint val="2000"/></a:srgbClr>', 1),
+        ('<a:srgbClr val="FFFFFF"><a:shade val="30000"/></a:srgbClr>', 0),
+        ('<a:srgbClr val="002060"><a:alpha val="0"/></a:srgbClr>', 1),
+        ('<a:srgbClr val="002060"><a:alpha val="80000"/></a:srgbClr>', 0),
+        ('<a:srgbClr val="002060"><a:satMod val="110000"/></a:srgbClr>', 0),
+        # Nobody works these out, so the letters could stand on their own colour.
+        ('<a:prstClr val="ivory"/>', 1),
+        ('<a:srgbClr val="000000"><a:inv/></a:srgbClr>', 1),
+        ('<a:srgbClr val="002060"><a:lumMod val="x"/></a:srgbClr>', 1),
+    ],
+)
+def test_a_change_to_the_colour_of_a_box_counts(fill: str, hidden: int) -> None:
+    shape = f"<a:solidFill>{fill}</a:solidFill>"
+    page = page_of(word_file(P(either(text_box(P(run("Tax", WHITE)), shape=shape)))))
+    assert page["hidden_words"] == hidden
+
+
+@pytest.mark.parametrize(
+    ("stops", "hidden"),
+    [(("FFFFFF", "FDFDFD"), 1), (("1F3864", "4472C4"), 0), (("FFFFFF", "x"), 1)],
+)
+def test_a_blend_of_one_colour_is_that_colour(stops: tuple[str, str], hidden: int) -> None:
+    colours = "".join(f'<a:gs pos="0"><a:srgbClr val="{one}"/></a:gs>' for one in stops)
+    shape = f"<a:gradFill><a:gsLst>{colours}</a:gsLst></a:gradFill>"
+    page = page_of(word_file(P(either(text_box(P(run("Tax", WHITE)), shape=shape)))))
+    assert page["hidden_words"] == hidden
+
+
+def grouped(*shapes: tuple[str, tuple[int, int, int, int], str], turn: int = 0) -> dict[str, Any]:
+    """Read a group of shapes. Each has a fill, a place with its size, and perhaps white letters."""
+    inside = "".join(
+        f'<wps:wsp><wps:spPr><a:xfrm rot="{turn}"><a:off x="{x}" y="{y}"/><a:ext cx="{wide}" cy="{high}"/>'
+        f"</a:xfrm>{fill}</wps:spPr>"
+        + (
+            f"<wps:txbx><w:txbxContent>{P(run(text, WHITE))}</w:txbxContent></wps:txbx>"
+            * bool(text)
+        )
+        + "</wps:wsp>"
+        for fill, (x, y, wide, high), text in shapes
+    )
+    group = f"<w:r><w:drawing><wpg:wgp>{inside}</wpg:wgp></w:drawing></w:r>"
+    return page_of(word_file(P(group) + P("Fee: SSP 5,000")))
+
+
+@pytest.mark.parametrize(
+    ("below", "hidden"),
+    [
+        # On a cover page, a title without a fill often stands on a dark shape.
+        ([("1F3864", (0, 0, 100, 100))], 0),
+        ([("FFFFFF", (0, 0, 100, 100)), ("1F3864", (0, 0, 100, 100))], 0),
+        ([("1F3864", (0, 0, 100, 100)), ("FFFFFF", (0, 0, 100, 100))], 1),
+        ([("1F3864", (0, 0, 100, 100)), ("FFFFFF", (20, 20, 5, 5))], 1),
+        ([("1F3864", (0, 0, 100, 100)), ("FFFFFF", (80, 80, 9, 9))], 0),
+        ([("1F3864", (0, 0, 15, 15))], 1),
+        ([("1F3864", (200, 0, 100, 100))], 1),
+        ([], 1),
+    ],
+)
+def test_a_box_in_a_group_has_the_background_of_the_shape_below_it(
+    below: list[tuple[str, tuple[int, int, int, int]]], hidden: int
+) -> None:
+    def filled(colour: str) -> str:
+        return f'<a:solidFill><a:srgbClr val="{colour}"/></a:solidFill>'
+
+    shapes = [(filled(colour), place, "") for colour, place in below]
+    page = grouped(*shapes, ("<a:noFill/>", (10, 10, 50, 50), "Budget"))
+    assert page["hidden_words"] == hidden
+
+
+def test_a_shape_that_comes_later_or_is_turned_is_no_background() -> None:
+    dark = '<a:solidFill><a:srgbClr val="1F3864"/></a:solidFill>'
+    box = ("<a:noFill/>", (10, 10, 50, 50), "Budget")
+    assert grouped(box, (dark, (0, 0, 100, 100), ""))["hidden_words"] == 1
+    assert grouped((dark, (0, 0, 100, 100), ""), box)["hidden_words"] == 0
+    assert grouped((dark, (0, 0, 100, 100), ""), box, turn=2_700_000)["hidden_words"] == 1
+
+
+def test_words_in_a_slide_that_was_pasted_count_as_a_picture() -> None:
+    slide = "<a:sp><a:txSp><a:txBody><a:p><a:r><a:t>Deadline 5 May</a:t></a:r></a:p></a:txBody></a:txSp></a:sp>"
+    page = page_of(word_file(P(f"<w:r><w:drawing>{slide}</w:drawing></w:r>") + P("Fee")))
+    assert ([line["text"] for line in page["lines"]], page["unread_pictures"]) == (["Fee"], 1)
+
+
+def test_letters_that_take_room_and_are_not_seen_leave_a_gap() -> None:
+    struck = run(" 90,000 ", "<w:strike/>")
+    assert rows(P("due", struck, "50,000")) == ["due 50,000"]
+    assert rows(P("100", run(" x ", WHITE), "200")) == ["100 | 200"]
 
 
 def test_changes_that_were_tracked_show_the_new_text() -> None:
@@ -306,6 +718,53 @@ def test_the_code_of_a_field_is_not_read() -> None:
     assert page["hidden_words"] == 1, "what stands inside the code of a field is not shown"
 
 
+def test_a_field_whose_marks_are_hidden_still_hides_its_code() -> None:
+    def mark(kind: str) -> str:
+        return f'<w:r><w:rPr><w:vanish/></w:rPr><w:fldChar w:fldCharType="{kind}"/></w:r>'
+
+    page = page_of(word_file(P("Pay", mark("begin"), " SSP 9,000", mark("end"), " now")))
+    assert [line["text"] for line in page["lines"]] == ["Pay now"]
+    assert page["hidden_words"] == 2
+
+
+def form_field(inside: str, code: str) -> str:
+    return (
+        f'<w:r><w:fldChar w:fldCharType="begin"><w:ffData><w:name w:val="F"/>{inside}</w:ffData>'
+        f"</w:fldChar></w:r><w:r><w:instrText> {code} </w:instrText></w:r>"
+        '<w:r><w:fldChar w:fldCharType="end"/></w:r>'
+    )
+
+
+@pytest.mark.parametrize(
+    ("chosen", "seen"),
+    [
+        ('<w:result w:val="1"/>', "Taxable"),
+        ('<w:default w:val="1"/>', "Taxable"),
+        ('<w:result w:val="0"/><w:default w:val="1"/>', "Exempt"),
+        ("", "Exempt"),
+        ('<w:result w:val="7"/>', "\ufffd"),
+    ],
+)
+def test_an_old_list_to_choose_from_shows_the_chosen_entry(chosen: str, seen: str) -> None:
+    entries = '<w:listEntry w:val="Exempt"/><w:listEntry w:val="Taxable"/>'
+    field = form_field(f"<w:ddList>{chosen}{entries}</w:ddList>", "FORMDROPDOWN")
+    assert rows(P("The trader is ", field, " for VAT")) == [f"The trader is {seen} for VAT"]
+
+
+@pytest.mark.parametrize(
+    ("state", "seen"),
+    [
+        ('<w:default w:val="1"/>', "☒"),
+        ('<w:default w:val="1"/><w:checked w:val="0"/>', "☐"),
+        ('<w:default w:val="0"/><w:checked/>', "☒"),
+        ("", "☐"),
+    ],
+)
+def test_an_old_box_to_tick_shows_whether_it_is_ticked(state: str, seen: str) -> None:
+    field = form_field(f"<w:checkBox><w:sizeAuto/>{state}</w:checkBox>", "FORMCHECKBOX")
+    assert rows(P("Paid ", field, " yes")) == [f"Paid {seen} yes"]
+
+
 def test_comments_are_never_read() -> None:
     body = P('<w:commentRangeStart w:id="0"/>', "Text", '<w:r><w:commentReference w:id="0"/></w:r>')
     comments = f'<w:comment w:id="0">{P("Secret")}</w:comment>'
@@ -324,6 +783,98 @@ def test_of_two_branches_one_is_read_and_a_difference_is_counted() -> None:
     assert ([line["text"] for line in page["lines"]], page["hidden_words"]) == (["SSP 5,000"], 1)
 
 
+def test_only_extensions_that_word_has_are_taken() -> None:
+    old = "<mc:Fallback><w:t>SSP 5,000</w:t></mc:Fallback>"
+    new = '<mc:Choice xmlns:new="{}" Requires="{}"><w:t>SSP 90,000</w:t></mc:Choice>'
+    office = "http://schemas.microsoft.com/office"
+    for address, needs, seen in (
+        (f"{office}/word/2010/wordml", "new", "SSP 90,000"),
+        (f"{office}/word/2010/wordml", "new wps", "SSP 90,000"),
+        (f"{office}/word/2010/wordml", "new x", "SSP 5,000"),
+        (f"{office}/word/2010/wordml/other", "new", "SSP 5,000"),
+        (f"{office}/none/1999/x", "new", "SSP 5,000"),
+        (f"{office}/word/2010/wordml", "", "SSP 5,000"),
+    ):
+        page = page_of(word_file(P(either(new.format(address, needs), old))))
+        found = ([line["text"] for line in page["lines"]], page["hidden_words"])
+        assert found == ([seen], 1), (address, needs)
+
+
+def test_a_prefix_means_what_it_means_where_it_stands() -> None:
+    inner = '<w:proofErr xmlns:wps="http://example.com/unknown"/>'
+    body = P(inner, either(text_box(P("SSP 5,000")), old_text_box(P("SSP 90,000"))))
+    assert rows(body) == ["SSP 5,000"]
+
+
+def test_the_words_of_two_branches_are_compared_in_their_order() -> None:
+    shown = P("Pay account 111222333, never 444555666")
+    other = P("Pay account 444555666, never 111222333")
+    page = page_of(word_file(P(either(text_box(shown), old_text_box(other)))))
+    assert page["hidden_words"] == 3
+    assert text_in(page).rows[0].is_doubted
+
+
+CHART = "http://schemas.microsoft.com/office/drawing/2015/9/8/chartex"
+INK = "http://schemas.microsoft.com/office/word/2010/wordprocessingInk"
+A_PICTURE = '<w:drawing><a:blip r:embed="rId5"/></w:drawing>'
+
+
+@pytest.mark.parametrize(
+    "drawn",
+    [
+        f'<mc:Choice xmlns:cx1="{CHART}" Requires="cx1"><w:drawing><cx1:chart r:id="rId9"/>'
+        f"</w:drawing></mc:Choice><mc:Fallback>{A_PICTURE}</mc:Fallback>",
+        f'<mc:Choice xmlns:wpi="{INK}" Requires="wpi"><w:drawing><wpi:wpi/></w:drawing>'
+        f"</mc:Choice><mc:Fallback>{A_PICTURE}</mc:Fallback>",
+        f'<mc:Choice xmlns:cx1="{CHART}" Requires="cx1"><w:drawing><cx1:chart r:id="rId9"/>'
+        "</w:drawing></mc:Choice>",
+        f'<mc:Choice Requires="wps">{A_PICTURE}</mc:Choice><mc:Fallback>{A_PICTURE}</mc:Fallback>',
+    ],
+    ids=["new-chart", "ink", "new-chart-alone", "both"],
+)
+def test_a_drawing_that_only_another_branch_has_as_a_picture_is_counted(drawn: str) -> None:
+    assert page_of(word_file(P("Sales", either(drawn))))["unread_pictures"] == 1
+
+
+def test_a_picture_between_two_numbers_is_a_gap() -> None:
+    in_line = f"<w:r>{A_PICTURE}</w:r>"
+    assert rows(P("100", in_line, "200")) == ["100 | 200"]
+    assert rows(P("100", "<w:r><w:pict><v:shape/></w:pict></w:r>", "200")) == ["100 | 200"]
+    assert rows(P("Stall", in_line, "14")) == ["Stall 14"]
+
+
+@pytest.mark.parametrize(
+    "picture",
+    [
+        '<w:drawing><wp:anchor><a:blip r:embed="rId5"/></wp:anchor></w:drawing>',
+        '<w:pict><v:shape style="position: absolute;left:0"><v:imagedata/></v:shape></w:pict>',
+    ],
+)
+def test_a_picture_that_floats_parts_no_number(picture: str) -> None:
+    """Only its anchor stands between the letters, and nobody sees that."""
+    page = page_of(word_file(P("SSP 1,2", f"<w:r>{picture}</w:r>", "50,000")))
+    assert [line["text"] for line in page["lines"]] == ["SSP 1,250,000"]
+    assert page["unread_pictures"] == 1
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        '{0}<y:z xmlns:y="http://example.com/y">{1}</y:z>{0}',
+        '{0}<w:p><y:z xmlns:y="http://example.com/y">{2}</y:z></w:p>{0}',
+        '{0}<w:p><w:r><y:z xmlns:y="http://example.com/y"><w:t>to my account</w:t></y:z></w:r></w:p>{0}',
+        '{0}<w:tbl><y:z xmlns:y="http://example.com/y"><w:tr><w:tc>{1}</w:tc></w:tr></y:z></w:tbl>{0}',
+        "{0}<z>{1}</z>{0}",
+    ],
+    ids=["paragraph", "run", "letters", "row", "no-namespace"],
+)
+def test_what_stands_in_an_element_that_word_does_not_know_is_left_out(body: str) -> None:
+    hidden = run("to my account")
+    page = page_of(word_file(body.format(P("Pay"), P(hidden), hidden)))
+    assert [line["text"] for line in page["lines"]] == ["Pay", "Pay"]
+    assert page["hidden_words"] == 3
+
+
 @pytest.mark.parametrize(
     "picture",
     [
@@ -335,6 +886,9 @@ def test_of_two_branches_one_is_read_and_a_difference_is_counted() -> None:
 def test_pictures_are_counted_because_they_are_not_read(picture: str) -> None:
     assert page_of(word_file(P("Text", picture)))["unread_pictures"] == 1
     assert page_of(word_file(P("Text")))["unread_pictures"] == 0
+    formula = "http://schemas.openxmlformats.org/officeDocument/2006/math"
+    alone = f'<m:oMathPara xmlns:m="{formula}"><m:oMath/></m:oMathPara>'
+    assert page_of(word_file(P("Text") + alone))["unread_pictures"] == 1
 
 
 # --- headings and tables ----------------------------------------------------------------------------
@@ -424,7 +978,22 @@ def test_bold_letters_alone_make_no_heading(line: str) -> None:
 def test_bold_letters_say_nothing_in_a_bold_file_or_beside_real_headings() -> None:
     bold = P(run("A short line", BOLD))
     assert headings(*[bold, P(run(BODY, BOLD))] * 3) == []
-    assert headings(bold, P(BODY), P("Costs", style="Titel"), styles=HEADINGS) == [("Costs", 1)]
+    styled = P("Costs", style="berschrift1")
+    assert headings(bold, P(BODY), styled, styles=HEADINGS) == [("Costs", 1)]
+
+
+def test_beside_a_title_bold_lines_are_still_headings() -> None:
+    office, title = P(run("The office", BOLD)), P("A plan", style="Titel")
+    parts = [P(run("Reasons", BOLD)), P(BODY * 3), P(run("Costs", LARGE)), P(BODY * 3)]
+    found = [("A plan", 1), ("Reasons", 2), ("Costs", 1)]
+    assert headings(office, title, *parts, styles=HEADINGS) == found
+    with_level = HEADINGS.replace(
+        '<w:name w:val="Title"/>', '<w:name w:val="Title"/><w:pPr><w:outlineLvl w:val="0"/></w:pPr>'
+    )
+    assert headings(office, title, *parts, styles=with_level) == found
+    styled = P("More", style="berschrift1")
+    assert headings(title, *parts, styled, styles=HEADINGS) == [("A plan", 1), ("More", 1)]
+    assert headings(title, styles=HEADINGS) == [("A plan", 1)]
 
 
 def test_styles_that_rest_on_each_other_come_to_an_end() -> None:
@@ -512,8 +1081,9 @@ def test_the_limits_are_those_of_the_contract() -> None:
         word_table(*[["1"] * 20] * 501),
         word_table(["1"] * 101, ["1"] * 101),
         word_table(["1", "2"], ["3", "4"]) * 201,
+        word_table(*[[""] * 50] * 50) * 5,
     ],
-    ids=["rows", "letters", "no-place-to-cut", "cells", "columns", "tables"],
+    ids=["rows", "letters", "no-place-to-cut", "cells", "columns", "tables", "cells-of-all"],
 )
 def test_a_file_beyond_the_limits_is_refused_and_never_cut(body: str) -> None:
     assert refused(word_file(body)) == "too_large_to_open"
@@ -686,6 +1256,158 @@ def test_elements_inside_elements_have_a_limit() -> None:
     for _ in range(20):
         nested = word_table([nested], ["y"])
     assert rows(nested).count("x") == 1
+
+
+def in_versions(inside: str, depth: int) -> str:
+    for _ in range(depth):
+        inside = (
+            f'<mc:AlternateContent><mc:Choice Requires="wps">{inside}</mc:Choice>'
+            "<mc:Fallback/></mc:AlternateContent>"
+        )
+    return f"<w:p><w:r>{inside}</w:r></w:p>"
+
+
+def many_headers(last: str = "") -> bytes:
+    """Return a file with 1,900 headers that differ only in their last row."""
+    names = [f"header{number}" for number in range(1_900)]
+    used = "".join(f'<w:headerReference w:type="default" r:id="{name}"/>' for name in names)
+    same = "<w:p><w:r><w:t>a</w:t></w:r></w:p>" * 60
+    parts = {name: same + P(last or name) for name in names}
+    return word_file(P("x") + f"<w:sectPr>{used}</w:sectPr>", **parts)
+
+
+def long_addresses(elements: int, *, letters: int) -> bytes:
+    """Return a file whose elements and attributes all stand in a namespace with a long address."""
+    names = " ".join(f'q:a{number}=""' for number in range(300))
+    return with_document(f'<q:d xmlns:q="{"u" * letters}">{f"<q:a {names}/>" * elements}</q:d>')
+
+
+def fields_in_fields() -> bytes:
+    mark = '<w:fldChar w:fldCharType="{}"/>'
+    opened = mark.format("begin") + mark.format("separate")
+    return word_file(f"<w:p><w:r>{opened * 100_000}{'<w:t>a</w:t>' * 250_000}</w:r></w:p>")
+
+
+def styles_in_styles() -> bytes:
+    styles = '<w:tblStylePr w:type="firstRow"><w:shd/></w:tblStylePr>' * 200_000
+    for _ in range(95):
+        styles = f"<w:style>{styles}</w:style>"
+    return word_file(P("a" * 200_001), styles=styles)
+
+
+def cells_in_a_style() -> bytes:
+    """Return a file with a huge table in a style that rests on twenty others."""
+    styles = "".join(
+        f'<w:style w:type="table" w:styleId="s{number}"><w:basedOn w:val="s{number + 1}"/>'
+        '<w:rPr><w:b/></w:rPr><w:tblStylePr w:type="firstRow"><w:rPr><w:b/></w:rPr></w:tblStylePr>'
+        "</w:style>"
+        for number in range(21)
+    )
+    look = '<w:tblPr><w:tblStyle w:val="s0"/><w:tblLook w:val="01E0"/></w:tblPr>'
+    cells = f"<w:tr>{'<w:tc/>' * 100}</w:tr>" * 4_800
+    return word_file(f"<w:tbl>{look}{cells}</w:tbl>", styles=styles)
+
+
+@pytest.mark.parametrize(
+    "make",
+    [
+        lambda: word_file(in_versions(f"<w:t>{'ab ' * 5_000_000}</w:t>", 40)),
+        lambda: word_file(in_versions(f"<w:t>{'ab ' * 5_000_000}</w:t>", 3)),
+        lambda: with_document(f'<d xmlns="{"u" * 10_000_000}">{"<a/>" * 400_000}</d>'),
+        lambda: long_addresses(5_000, letters=1_000),
+        many_headers,
+        fields_in_fields,
+        styles_in_styles,
+        cells_in_a_style,
+    ],
+    ids=[
+        "versions-in-versions",
+        "three-versions",
+        "long-address",
+        "many-long-names",
+        "headers",
+        "fields",
+        "styles",
+        "cells",
+    ],
+)
+def test_a_small_file_cannot_hold_the_reader(make: Any) -> None:
+    data = make()
+    assert len(data) < 1024 * 1024
+    start = time.process_time()
+    assert refused(data) == "too_large_to_open"
+    assert time.process_time() - start < 3
+
+
+def test_what_is_just_within_the_limits_is_still_read() -> None:
+    assert rows(in_versions("<w:t>Tax</w:t>", 3)) == ["Tax"]
+    assert refused(word_file(in_versions("<w:t>Tax</w:t>", 4))) == "too_large_to_open"
+    start = time.process_time()
+    assert [line["text"] for line in page_of(many_headers("b"))["lines"]] == ["a"] * 60 + ["b", "x"]
+    assert time.process_time() - start < 3
+    address = "http://example.com/" + "a" * 900
+    assert rows(f'<w:p xmlns:long="{address}">{run("Tax")}</w:p>') == ["Tax"]
+
+
+KIND = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
+
+
+def relation(name: str, kind: str, target: str) -> str:
+    return f'<Relationship Id="{name}" Type="{kind}" Target="{target}"/>'
+
+
+def test_a_relation_is_known_by_its_whole_address() -> None:
+    word_space = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
+    styles = f'<w:styles xmlns:w="{word_space}">{HEADINGS}</w:styles>'
+    strict = "http://purl.oclc.org/ooxml/officeDocument/relationships"
+    for base, level in ((KIND, 1), (strict, 1), ("http://example.com/relationships", None)):
+        data = word_file(
+            P("Costs", style="berschrift1"),
+            relations=relation("s", f"{base}/styles", "mine.xml"),
+            more={"word/mine.xml": styles},
+        )
+        [row] = text_in(page_of(data)).rows
+        assert row.heading == level, base
+
+
+@pytest.mark.parametrize(
+    "relations",
+    [
+        relation("a", f"{KIND}/styles", "styles.xml"),
+        relation("a", f"{KIND}/settings", "x.xml") + relation("b", f"{KIND}/settings", "y.xml"),
+        relation("a", f"{KIND}/theme", "x.xml") + relation("b", f"{KIND}/theme", "y.xml"),
+        relation("a", f"{KIND}/footnotes", "x.xml") + relation("b", f"{KIND}/footnotes", "y.xml"),
+        relation("a", f"{KIND}/endnotes", "x.xml") + relation("b", f"{KIND}/endnotes", "y.xml"),
+        relation("a", f"{KIND}/image", "x.png") + relation("a", f"{KIND}/image", "y.png"),
+    ],
+    ids=["styles", "settings", "theme", "footnotes", "endnotes", "same-name"],
+)
+def test_two_parts_that_claim_the_same_place_are_refused(relations: str) -> None:
+    """Each program could show another one."""
+    more: dict[str, str | bytes] = {"word/x.xml": "<x/>", "word/y.xml": "<x/>"}
+    data = word_file(P("SSP 5,000"), relations=relations, more=more, styles=STYLES)
+    assert refused(data) == "unreadable_word_file"
+
+
+def test_a_file_with_two_documents_is_refused() -> None:
+    document = f"{KIND}/officeDocument"
+    package = "http://schemas.openxmlformats.org/package/2006/relationships"
+    both = relation("a", document, "word/document.xml") + relation("b", document, "word/b.xml")
+    data = word_file(
+        P("x"),
+        more={"_rels/.rels": f'<Relationships xmlns="{package}">{both}</Relationships>'},
+    )
+    assert refused(data) == "unreadable_word_file"
+
+
+def test_a_header_has_to_be_a_header() -> None:
+    section = '<w:sectPr><w:headerReference w:type="default" r:id="h"/></w:sectPr>'
+    data = word_file(
+        P("x") + section,
+        relations=relation("h", f"{KIND}/customXml", "mine.xml"),
+        more={"word/mine.xml": "<x/>"},
+    )
+    assert refused(data) == "unreadable_word_file"
 
 
 @pytest.mark.parametrize(

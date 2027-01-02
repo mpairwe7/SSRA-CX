@@ -72,6 +72,25 @@ def test_the_cells_of_a_file_without_a_picture_stay_apart() -> None:
     assert texts(beside.rows) == ["Tax 100 | 200"]
 
 
+@pytest.mark.parametrize(
+    ("pieces", "row"),
+    [
+        (("100", "200"), "Rent | 100 | 200"),
+        (("SSP 1", "250 000"), "Rent | SSP 1 | 250 000"),
+        (("until 2026.", "5 days"), "Rent | until 2026. | 5 days"),
+        (("SSP 100", "a month"), "Rent | SSP 100 a month"),
+        (("for", "12 months"), "Rent | for 12 months"),
+    ],
+)
+def test_two_numbers_in_one_cell_stay_two_numbers(pieces: tuple[str, ...], row: str) -> None:
+    [first, *_], grid = table(["Rent", "x"])
+    cell = {"row": 0, "table": 0, "cell": 1}
+    lines = [first, *({"text": piece, **cell} for piece in pieces)]
+    made = text_of(word_reading(*lines, tables=[grid]), language="en")
+    assert made is not None
+    assert texts(made.rows) == [row]
+
+
 def test_a_row_knows_whether_it_is_a_heading() -> None:
     text = text_of(word_reading("Note", {"text": "Fees", "heading": 2}, "Rent"), language="en")
     assert text is not None
