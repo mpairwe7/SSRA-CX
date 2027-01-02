@@ -24,7 +24,8 @@
     "ai/termbase/glossary.yaml": "af52ef23498c881acca528d608e412d75f5f1952decacd9913a9694b37eb6e18",
     "knowledge/corpus/seed-documents.json": "db0df765912a03900bdc0f31a3b50c522775c110328d9302c30f6de0d0e4093c",
     "knowledge/ontology/tax-topics.jsonld": "39f67523db9059543a31a2ee8090bd5c87caf92c194630f9a4db9eb51816abb5",
-    "knowledge/sources.yaml": "5c4ff999488ca434b436fa38f4d741acfa2a110efced17283dba00c0b6fbee12"
+    "knowledge/sources.yaml": "5c4ff999488ca434b436fa38f4d741acfa2a110efced17283dba00c0b6fbee12",
+    "knowledge/tax-facts/seed-2026.10.1.yaml": "89be868ffe5705231874dcd2a18ded7902679e1be6c4eb86eab11deaa4eda33b"
   },
   "locales_covered": [
     "ar",

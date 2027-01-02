@@ -158,11 +158,15 @@ def _with_change(tmp_path: Path, **change: Any) -> Path:
     return broken
 
 
-def test_an_edited_knowledge_file_no_longer_matches_the_manifest(tmp_path: Path) -> None:
+@pytest.mark.parametrize(
+    "file", ("knowledge/ontology/tax-topics.jsonld", "knowledge/tax-facts/seed-2026.10.1.yaml")
+)
+def test_an_edited_knowledge_file_no_longer_matches_the_manifest(file: str, tmp_path: Path) -> None:
     adapter = KnowledgeCorpusAdapter()
     assert adapter.verify_manifest_integrity()
     manifest = json.loads(MANIFEST_JSON.read_text(encoding="utf-8"))
-    manifest["files_sha256"]["knowledge/ontology/tax-topics.jsonld"] = "0" * 64
+    assert file in manifest["files_sha256"]
+    manifest["files_sha256"][file] = "0" * 64
     changed = tmp_path / "manifest.json"
     changed.write_text(json.dumps(manifest), encoding="utf-8")
     assert not adapter.verify_manifest_integrity(changed)

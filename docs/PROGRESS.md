@@ -10,7 +10,8 @@
 - **Audit (`nodes/egress.py`, `graphs/conversation.py`):** The events of a turn have `knowledge_snapshot_checksum`, also when the answer comes from the cache. Before, they had only the version, and section 0.85 changed the glossary under the same version `2026.10.1`.
 - **Knowledge server (`mcp-servers/knowledge`):** `search_knowledge` returns `snapshot_checksum`. It is empty if the files on disk are not the published ones, so the log never names a snapshot that was not used.
 - **Left as it is:** The version stays `2026.10.1`. It is the version of the sources that SSRA has to approve (`OQ-009`), and no source changed.
-- **Found by CodeRabbit** in the review of section 0.85.
+- **Manifest (`tools/ingest_public_corpus.py`):** It names the file of the tax facts too, so a changed rate also fails the check of the knowledge server. Before, the checksum covered the rates, but the check did not read that file.
+- **Found by CodeRabbit**, in the reviews of section 0.85 and of this one.
 - **Threat-model delta:** None. The log has one more field, and it holds no personal data.
 
 ## 0.85 No Translation for Other Readers Comes First (2027-01-02)
