@@ -701,7 +701,7 @@ def test_a_call_that_a_later_one_overtakes_is_counted_with_it(
     def a_second_later() -> None:
         nonlocal now
         now += 1
-        gateway.call(IntentName.GET_BALANCE, BALANCE)
+        assert not _is_over(lambda: gateway.call(IntentName.GET_BALANCE, BALANCE))
 
     store.overtake = a_second_later
     assert _is_over(lambda: gateway.call(IntentName.GET_BALANCE, BALANCE))
