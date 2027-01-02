@@ -734,7 +734,12 @@ class GovernedMcpGatewayClient:
                 is_idempotent=is_retryable_read,
                 max_attempts=2,
                 should_retry=lambda exc: (
-                    not isinstance(exc, SSRAError) or exc.code == McpErrorCode.UPSTREAM_UNAVAILABLE
+                    # Without time left, the first error says what happened: the source was asked.
+                    not (budget is not None and budget.is_late)
+                    and (
+                        not isinstance(exc, SSRAError)
+                        or exc.code == McpErrorCode.UPSTREAM_UNAVAILABLE
+                    )
                 ),
             )
         except SSRAError as exc:

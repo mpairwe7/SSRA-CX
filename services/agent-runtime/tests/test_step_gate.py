@@ -510,17 +510,28 @@ def test_a_source_that_is_slow_but_answers_still_gives_answers(
     assert "asked for more than" not in " ".join(s.text for s in turn.answer.segments)
 
 
+@pytest.mark.parametrize("slow_step", ["decide_step", "stop_switches"])
 def test_a_call_that_was_never_sent_is_over_the_limit_and_no_fault_of_its_source(
-    monkeypatch: pytest.MonkeyPatch,
+    slow_step: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The time ends after the policy was asked and before the call."""
+    """The time ends while the policy or the switches are asked, before the call."""
     link = _SlowGateway(monkeypatch, 0.1)
     runtime = SSRAConversationRuntime(gateway=client_of(link))
 
     def take_long(_: StepFacts) -> str:
         return link.pass_time(20.0)
 
-    monkeypatch.setattr(planner, "decide_step", take_long)
+    switches = runtime.gateway.stop_switches
+    current = switches.current
+
+    def read_switches_slowly() -> Any:
+        link.pass_time(20.0)
+        return current()
+
+    if slow_step == "decide_step":
+        monkeypatch.setattr(planner, "decide_step", take_long)
+    else:
+        monkeypatch.setattr(switches, "current", read_switches_slowly)
     turn = runtime.run_turn(
         make_conversation_event("What is the PAYE filing deadline? How do I register for a TIN?")
     )

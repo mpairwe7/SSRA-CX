@@ -17,12 +17,10 @@ from ssra_core import (
     HandoffTicket,
     Intent,
     LocaleCode,
-    McpErrorCode,
     RiskTier,
-    SSRAError,
 )
 
-from ssra_runtime.plan import Plan
+from ssra_runtime.plan import Plan, TurnIsOverError
 
 
 class TurnBudget(BaseModel):
@@ -54,11 +52,7 @@ class TurnBudget(BaseModel):
 
     def refuse_if_late(self, tool: str) -> None:
         if self.is_late:
-            raise SSRAError(
-                McpErrorCode.UPSTREAM_UNAVAILABLE,
-                f"The time of this turn is over, so '{tool}' was not called",
-                status_code=503,
-            )
+            raise TurnIsOverError(tool)
 
     def let_the_part_finish(self) -> None:
         """Its source answers. A part that was cut off now would throw away what it has read."""

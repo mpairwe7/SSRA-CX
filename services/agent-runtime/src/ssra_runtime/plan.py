@@ -150,8 +150,19 @@ class UnplannedCallError(RuntimeError):
 _REACHED = frozenset({StepOutcome.DONE, StepOutcome.HANDED_OVER})
 
 
+class TurnIsOverError(SSRAError):
+    """The time of the turn ended before this call was sent."""
+
+    def __init__(self, tool: str) -> None:
+        super().__init__(
+            McpErrorCode.UPSTREAM_UNAVAILABLE,
+            f"The time of this turn is over, so '{tool}' was not called",
+            status_code=503,
+        )
+
+
 def outcome_of(error: SSRAError) -> StepOutcome:
-    if error.code is McpErrorCode.RATE_LIMITED:
+    if error.code is McpErrorCode.RATE_LIMITED or isinstance(error, TurnIsOverError):
         return StepOutcome.OVER_BUDGET
     if error.code in {McpErrorCode.NOT_AUTHORIZED, McpErrorCode.STEP_UP_REQUIRED}:
         return StepOutcome.NOT_ALLOWED
