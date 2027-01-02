@@ -262,7 +262,9 @@ Used only with the overlay `infra/compose/docker-compose.documents.yml`, and in 
 | `SSRA_ENABLE_UPSTREAM_T3_TCC` | `1` opens requests for a tax clearance certificate. Production waits for OQ-001. | `0`, `1` | GPU stack |
 | `SSRA_ENABLE_UPSTREAM_T3_PAYMENT_REF` | `1` opens the making of payment references. Production waits for OQ-006. | `0`, `1` | GPU stack |
 | `SSRA_MCP_TRANSPORT` | `http` sends tool calls through the gateway. The production stack sets it. | `http` | GPU stack |
-| `SSRA_STEP_GRANTS` | At the gateway: `enforce` refuses a tool call that belongs to no plan, and `observe` only counts it. Both need `SSRA_GATEWAY_INTERNAL_TOKEN`. Outside reference mode it always refuses (ADR-062). | `observe`, `enforce` | GPU stack, base stack, production stack |
+| `SSRA_STEP_GRANTS` | At the gateway: `enforce` refuses a tool call that belongs to no plan, and `observe` only counts it. Both need `SSRA_GATEWAY_INTERNAL_TOKEN`. Outside reference mode it always refuses (ADR-062). A tool that no skill uses is refused in both modes (ADR-067). | `observe`, `enforce` | GPU stack, base stack, production stack |
+| `SSRA_GATEWAY_PERSONAL_READS_IN_TEN_MINUTES` | At the gateway: the most personal records that one person, or one conversation, may read in ten minutes, 40 if it is empty. 40 is a starting value that the security team sets (`OQ-032`). It counts and refuses as `SSRA_STEP_GRANTS` says (ADR-067). | integer | GPU stack, base stack, production stack |
+| `SSRA_GATEWAY_WRITES_IN_TEN_MINUTES` | The same for actions such as a case or an appointment, 5 if it is empty. 5 is a starting value too. | integer | GPU stack, base stack, production stack |
 | `SSRA_AGENTGATEWAY_URL` | Address of the gateway for tool calls. The production stack sets it. | address | GPU stack |
 
 ### Voice

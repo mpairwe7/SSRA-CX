@@ -38,10 +38,17 @@ _PNPM_INTEGRITY = (
 _UV_VERSION = "0.13.7"
 _UV_ARCHIVE_SHA256 = "c5221ff41b7892bfc223543883600125f6a47fe845093e0f5bdff4f359196d83"
 _CERTIFI_MIN_VERSION = (2026, 10, 19)
-_CHANGE_AGENT_MODELS = {
-    "change-orchestrator": "claude-opus-5-6",
-    "change-executor-opus": "claude-opus-5-6",
-    "change-executor-sonnet": "claude-sonnet-5-6",
+# OPA 1.23.3, released 2026-12-16 under Apache-2.0.
+_OPA_RELEASE = "open-policy-agent/opa/releases/download/v1.23.3/opa_linux_amd64_static"
+_OPA_SHA256 = "eb9f15fa31dcef64b0becae753dbd3e27ec6fe7641748614d4ea7903af50bd1c"
+_EXECUTOR_TOOLS = "Read, Grep, Glob, Edit, Write, Bash"
+_CHANGE_AGENTS = {
+    "change-orchestrator": {
+        "model": "claude-opus-5-6",
+        "tools": f"Agent, {_EXECUTOR_TOOLS}, WebSearch, WebFetch",
+    },
+    "change-executor-opus": {"model": "claude-opus-5-6", "tools": _EXECUTOR_TOOLS},
+    "change-executor-sonnet": {"model": "claude-sonnet-5-6", "tools": _EXECUTOR_TOOLS},
 }
 _DEPENDABOT_ECOSYSTEMS = ("npm", "uv", "github-actions")
 _NODE_ENGINE = ">=24.0.0 <25.0.0"
@@ -398,6 +405,14 @@ def verify_ci_security_policy(repo_root: Path) -> None:
             f"{uv_job_name} must validate the pinned uv release archive checksum"
         )
 
+    verify_run = "\n".join(
+        str(step.get("run", "")) for step in _workflow_steps(jobs["verify"], ci_path, "verify")
+    )
+    assert (
+        _OPA_RELEASE in verify_run
+        and f'"{_OPA_SHA256}" "$RUNNER_TEMP/opa" | sha256sum --check' in verify_run
+    ), "verify must install the reviewed OPA release and check its SHA-256"
+
     history_job = jobs["secret-history"]
     history_steps = _workflow_steps(history_job, ci_path, "secret-history")
     checkout = _find_step_with_uses(
@@ -483,6 +498,11 @@ def verify_ci_security_policy(repo_root: Path) -> None:
         rule.startswith("/.github/dependabot.yml") and "@ssra-org/secops" in rule.split()
         for rule in codeowners_rules
     ), "CODEOWNERS must require SSRA SecOps review for .github/dependabot.yml"
+    for folder in ("/mcp-servers/", "/infra/gateway/", "/.claude/", "/.agents/"):
+        assert any(
+            rule.split()[:1] == [folder] and "@ssra-org/secops" in rule.split()
+            for rule in codeowners_rules
+        ), f"CODEOWNERS must require SSRA SecOps review for {folder}"
 
 
 def verify_dependabot_policy(repo_root: Path) -> None:
@@ -517,18 +537,35 @@ def verify_dependabot_policy(repo_root: Path) -> None:
         )
 
 
+def _front_matter(file: Path) -> dict[str, Any]:
+    """Return the header of an agent or a skill. Claude Code ignores one that is no valid YAML."""
+    try:
+        header = yaml.safe_load(file.read_text(encoding="utf-8").split("---\n")[1])
+    except (IndexError, yaml.YAMLError) as error:
+        raise AssertionError(f"{file} has no header that is valid YAML: {error}") from error
+    assert isinstance(header, dict), f"{file} has no header with fields"
+    return cast(dict[str, Any], header)
+
+
 def verify_change_agents(repo_root: Path) -> None:
-    """Keep the models of ADR-046 and the link through which Claude Code finds the skill."""
-    for name, model in _CHANGE_AGENT_MODELS.items():
-        agent = repo_root / ".claude" / "agents" / f"{name}.md"
-        header = yaml.safe_load(agent.read_text(encoding="utf-8").split("---\n")[1])
-        assert header["model"] == model, (
-            f"{agent.relative_to(repo_root)} must set 'model: {model}' (ADR-046)"
+    """Keep the models and tools of the agents (ADR-046, ADR-067), and the skills in their reach."""
+    for name, fields in _CHANGE_AGENTS.items():
+        header = _front_matter(repo_root / ".claude" / "agents" / f"{name}.md")
+        for field, value in fields.items():
+            assert header.get(field) == value, (
+                f".claude/agents/{name}.md must set '{field}: {value}'. Without `tools` an agent "
+                "has every tool"
+            )
+    for folder in sorted((repo_root / ".agents" / "skills").iterdir()):
+        header = _front_matter(folder / "SKILL.md")
+        assert header.get("name") == folder.name and header.get("description"), (
+            f".agents/skills/{folder.name}/SKILL.md must name the skill and describe it"
         )
-    skill = Path("skills") / "orchestrate-changes" / "SKILL.md"
-    assert (repo_root / ".claude" / skill).resolve() == (repo_root / ".agents" / skill).resolve(
-        strict=True
-    ), f".claude/{skill} must link to .agents/{skill}, because Claude Code reads only .claude"
+        link = repo_root / ".claude" / "skills" / folder.name
+        assert link.resolve() == folder.resolve(), (
+            f".claude/skills/{folder.name} must link to .agents/skills/{folder.name}, because "
+            "Claude Code reads only .claude"
+        )
 
 
 def verify_no_onnxruntime_telemetry(repo_root: Path) -> None:

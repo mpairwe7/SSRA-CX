@@ -25,6 +25,7 @@ class _Why(StrEnum):
     NOT_PREPARED = auto()
     NO_SOURCE = auto()
     TOO_MUCH = auto()
+    TOO_OFTEN = auto()
     OFFICER_FIRST = auto()
     ONE_ACTION = auto()
     ONE_ANSWER = auto()
@@ -84,6 +85,12 @@ _WORDINGS: dict[LocaleCode, _Wording] = {
                 "Your message asked for more than I can do at once, so I did not get to {things}. "
                 "Please ask for {it} in a new message."
             ),
+            # The time is `WAIT_SECONDS` of `personal_totals.py`. It stands in words, because each figure
+            # in an answer must come from a tool.
+            _Why.TOO_OFTEN: (
+                "There were too many requests in a short time, so I did not get to {things}. "
+                "Please try again in about fifteen minutes."
+            ),
             _Why.OFFICER_FIRST: (
                 "An officer has to decide first, so I did not get to {things}. "
                 "Please ask for {it} in a new message."
@@ -137,6 +144,10 @@ _WORDINGS: dict[LocaleCode, _Wording] = {
                 "طلبت رسالتك أكثر مما أستطيع فعله مرة واحدة، لذلك لم أصل إلى {things}. "
                 "اطلب ذلك في رسالة جديدة."
             ),
+            _Why.TOO_OFTEN: (
+                "أُرسلت طلبات كثيرة خلال وقت قصير، لذلك لم أصل إلى {things}. "
+                "حاول مرة أخرى بعد نحو ربع ساعة."
+            ),
             _Why.OFFICER_FIRST: (
                 "يجب أن يقرر موظف أولاً، لذلك لم أصل إلى {things}. اطلب ذلك في رسالة جديدة."
             ),
@@ -189,6 +200,10 @@ _WORDINGS: dict[LocaleCode, _Wording] = {
                 "Risala taki talab ketir fi marra wahid, ashan kida ana ma wosil le {things}. "
                 "As'al tani fi risala jedid."
             ),
+            _Why.TOO_OFTEN: (
+                "Talab ketir ja fi wakit gisayir, ashan kida ana ma wosil le {things}. "
+                "Jarrib tani bad ruba saa."
+            ),
             _Why.OFFICER_FIRST: (
                 "Muwazaf lazim garrir awal, ashan kida ana ma wosil le {things}. "
                 "As'al tani fi risala jedid."
@@ -211,6 +226,7 @@ _REFUSALS = {
     Refusal.ONE_WRITE_ONLY: _Why.ONE_ACTION,
     Refusal.ONE_ANSWER_ONLY: _Why.ONE_ANSWER,
     StepOutcome.OVER_BUDGET: _Why.TOO_MUCH,
+    StepOutcome.OVER_TOTAL: _Why.TOO_OFTEN,
 }
 
 

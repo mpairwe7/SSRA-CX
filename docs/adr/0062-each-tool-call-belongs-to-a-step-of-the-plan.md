@@ -1,6 +1,6 @@
 # ADR-062: Each Tool Call Belongs to a Step of the Plan
 
-- **Status:** Accepted for reference mode. Production stays closed (`OQ-014`, `OQ-015`).
+- **Status:** Accepted for reference mode. Production stays closed (`OQ-014`, `OQ-015`). [ADR-067](./0067-policy-decides-what-a-skill-may-use.md) adds the skill and the origin of each argument to the grant, and totals for a person. Since then a grant is good for one call, also for a read.
 - **Date:** 2027-01-02
 - **Deciders:** Product owner (close the gaps in the orchestration); SSRA Assist engineering (how)
 - **Reversal Cost:** Medium. The runtime and the gateway have to change together.
@@ -39,7 +39,7 @@ For the proof that a call belongs to a plan, no other option than a signed note 
 **The gateway checks and counts (`step_gate.py`)**
 
 - It refuses a call whose grant is missing, not genuine, expired, or made for another call. The answer is 503 and not 403: a wrong key or clock is our fault, and the person lacks no right.
-- It counts in the shared store, for all processes together: 16 calls for a plan, 2 uses of a grant for a read, because a failed read is tried once more, and 1 for a write. If a fault or an overlap leaves it open whether an attempt was counted, it counts again. So the limit can be stricter by a call, and never looser.
+- It counts in the shared store, for all processes together: 16 calls for a plan, 2 uses of a grant for a read, because a failed read is tried once more (since [ADR-067](./0067-policy-decides-what-a-skill-may-use.md) 1, because the gateway tries again itself), and 1 for a write. If a fault or an overlap leaves it open whether an attempt was counted, it counts again. So the limit can be stricter by a call, and never looser.
 - If the store does not answer, public reads go on and all other calls are refused, as in ADR-055. Public reads then do not ask the store for 5 seconds, so that they do not wait for it one after the other.
 - `SSRA_STEP_GRANTS=observe` only counts and logs. It works in reference mode only. Outside it, the gateway always refuses. Without `SSRA_GATEWAY_INTERNAL_TOKEN` nobody can sign: then `enforce` refuses every call, and `observe` checks and counts nothing and says so in the log when it starts.
 

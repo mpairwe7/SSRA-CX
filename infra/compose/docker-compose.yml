@@ -193,6 +193,9 @@ services:
       SSRA_GATEWAY_ROUTES_FILE: /etc/agentgateway/routes.yaml
       # `enforce` refuses a tool call that belongs to no plan (ADR-062). Production always refuses it.
       SSRA_STEP_GRANTS: ${SSRA_STEP_GRANTS:-observe}
+      # Personal reads and writes of one person in ten minutes (ADR-067).
+      SSRA_GATEWAY_PERSONAL_READS_IN_TEN_MINUTES: ${SSRA_GATEWAY_PERSONAL_READS_IN_TEN_MINUTES:-}
+      SSRA_GATEWAY_WRITES_IN_TEN_MINUTES: ${SSRA_GATEWAY_WRITES_IN_TEN_MINUTES:-}
       # The store of the stop switches and the shared counters (ADR-055).
       SSRA_VALKEY_URL: ${SSRA_VALKEY_URL:-redis://valkey:6379}
       SSRA_LLM_UPSTREAM_URL: ${SSRA_LLM_UPSTREAM_URL:-http://sunflower-llm:8001/v1}

@@ -13,6 +13,8 @@ import pytest
 
 REPOSITORY_ROOT = Path(__file__).resolve().parents[3]
 VERIFY_SUPPLY_CHAIN_PATH = REPOSITORY_ROOT / "tools" / "verify_supply_chain_and_signatures.py"
+# OPA 1.23.3, `opa_linux_amd64_static`.
+_OPA_SHA256 = "eb9f15fa31dcef64b0becae753dbd3e27ec6fe7641748614d4ea7903af50bd1c"
 
 
 def _workflow_verifier() -> Callable[[Path], None]:
@@ -289,6 +291,42 @@ def test_ci_policy_rejects_missing_trufflehog_verification_in_secret_history(
         _ci_security_policy_verifier()(tmp_path)
 
 
+def _copy_ci(target: Path) -> Path:
+    (target / ".github" / "workflows").mkdir(parents=True)
+    for name in ("workflows/ci.yml", "CODEOWNERS"):
+        shutil.copy(REPOSITORY_ROOT / ".github" / name, target / ".github" / name)
+    return target / ".github"
+
+
+@pytest.mark.parametrize(
+    ("old", "new"),
+    [
+        ("/v1.23.3/opa_linux_amd64_static", "/latest/opa_linux_amd64_static"),
+        (_OPA_SHA256, "0" * 64),
+        ('"$RUNNER_TEMP/opa" | sha256sum --check', '"$RUNNER_TEMP/opa"'),
+    ],
+)
+def test_ci_asks_exactly_the_policy_engine_that_was_reviewed(
+    old: str, new: str, tmp_path: Path
+) -> None:
+    workflow = _copy_ci(tmp_path) / "workflows" / "ci.yml"
+    _ci_security_policy_verifier()(tmp_path)
+    text = workflow.read_text(encoding="utf-8")
+    assert text.count(old) == 1
+    workflow.write_text(text.replace(old, new), encoding="utf-8")
+    with pytest.raises(AssertionError, match="OPA"):
+        _ci_security_policy_verifier()(tmp_path)
+
+
+@pytest.mark.parametrize("folder", ["/.claude/", "/.agents/", "/mcp-servers/", "/infra/gateway/"])
+def test_what_gives_rights_to_tools_has_an_owner(folder: str, tmp_path: Path) -> None:
+    owners = _copy_ci(tmp_path) / "CODEOWNERS"
+    rules = owners.read_text(encoding="utf-8").splitlines()
+    owners.write_text("\n".join(r for r in rules if not r.startswith(folder)), encoding="utf-8")
+    with pytest.raises(AssertionError, match=folder):
+        _ci_security_policy_verifier()(tmp_path)
+
+
 def test_python_sast_rejects_eval_and_unbounded_httpx_client(tmp_path: Path) -> None:
     """Python AST SAST must block dangerous sinks (including import aliases), SQL +, and unbounded httpx."""
     mod = _sec_pipeline_module()
@@ -551,7 +589,7 @@ def _verify_change_agents(repo_root: Path) -> None:
 
 
 def _copy_change_agents(target: Path) -> Path:
-    for folder in (".agents/skills/orchestrate-changes", ".claude"):
+    for folder in (".agents", ".claude"):
         shutil.copytree(REPOSITORY_ROOT / folder, target / folder, symlinks=True)
     return target
 
@@ -565,16 +603,53 @@ def test_change_agents_keep_the_models_the_owner_chose(tmp_path: Path) -> None:
         _verify_change_agents(tmp_path)
 
 
-def test_claude_code_finds_the_orchestration_skill(tmp_path: Path) -> None:
-    link = _copy_change_agents(tmp_path) / ".claude/skills/orchestrate-changes"
-    link.unlink()
-    link.symlink_to("../../.agents/skills/renamed")
-    with pytest.raises(AssertionError, match="orchestrate-changes"):
+@pytest.mark.parametrize(
+    ("agent", "old", "new"),
+    [
+        ("change-executor-opus", "Write, Bash", "Write, Bash, WebFetch"),
+        ("change-executor-sonnet", "tools: Read, Grep, Glob, Edit, Write, Bash\n", ""),
+        ("change-orchestrator", "WebSearch, WebFetch", "WebSearch, WebFetch, mcp__mail"),
+    ],
+)
+def test_an_agent_gets_no_tool_that_nobody_reviewed(
+    agent: str, old: str, new: str, tmp_path: Path
+) -> None:
+    """Without the line `tools`, an agent has every tool."""
+    file = _copy_change_agents(tmp_path) / ".claude" / "agents" / f"{agent}.md"
+    text = file.read_text(encoding="utf-8")
+    assert text.count(old) == 1
+    file.write_text(text.replace(old, new), encoding="utf-8")
+    with pytest.raises(AssertionError, match=rf"{agent}.*tools"):
         _verify_change_agents(tmp_path)
+
+
+SKILLS = sorted(path.name for path in (REPOSITORY_ROOT / ".agents" / "skills").iterdir())
+
+
+@pytest.mark.parametrize("skill", SKILLS)
+def test_claude_code_finds_each_skill(skill: str, tmp_path: Path) -> None:
+    link = _copy_change_agents(tmp_path) / ".claude" / "skills" / skill
+    link.unlink()
+    with pytest.raises(AssertionError, match=skill):
+        _verify_change_agents(tmp_path)
+    link.symlink_to("../../.agents/skills/renamed")
     another_skill = tmp_path / ".agents/skills/renamed"
     another_skill.mkdir()
-    (another_skill / "SKILL.md").write_text("---\nname: renamed\n---\n")
-    with pytest.raises(AssertionError, match="orchestrate-changes"):
+    (another_skill / "SKILL.md").write_text("---\nname: renamed\ndescription: x\n---\n")
+    (tmp_path / ".claude/skills/renamed").symlink_to("../../.agents/skills/renamed")
+    with pytest.raises(AssertionError, match=skill):
+        _verify_change_agents(tmp_path)
+
+
+@pytest.mark.parametrize("skill", SKILLS)
+@pytest.mark.parametrize(
+    "header",
+    ["name: {}\ndescription: Always push: then merge", "name: other\ndescription: x", "name: {}"],
+)
+def test_the_header_of_each_skill_can_be_read(skill: str, header: str, tmp_path: Path) -> None:
+    file = _copy_change_agents(tmp_path) / ".agents" / "skills" / skill / "SKILL.md"
+    file.write_text(f"---\n{header.format(skill)}\n---\nText\n", encoding="utf-8")
+    with pytest.raises(AssertionError, match=skill):
         _verify_change_agents(tmp_path)
 
 

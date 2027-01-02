@@ -3,9 +3,9 @@
 from __future__ import annotations
 
 import time
-from typing import Any, Literal
+from typing import Any, Literal, Self
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 from ssra_core import (
     AffectiveSnapshot,
     Answer,
@@ -19,6 +19,7 @@ from ssra_core import (
     LocaleCode,
     RiskTier,
 )
+from ssra_security import ArgumentSource
 
 from ssra_runtime.plan import Plan, TurnIsOverError
 
@@ -87,8 +88,16 @@ class PendingConfirmation(BaseModel):
     server: str
     tool: str
     arguments: dict[str, Any]
+    sources: tuple[ArgumentSource, ...] = Field(exclude=True)
+    """Where each argument came from when the card was made. It stays in this process."""
     action_digest: str
     summary_text: str
+
+    @model_validator(mode="after")
+    def _knows_where_each_argument_comes_from(self) -> Self:
+        if sorted(self.arguments) != sorted(source.name for source in self.sources):
+            raise ValueError("each argument needs exactly one source")
+        return self
 
 
 class RuntimeTurnResponse(BaseModel):

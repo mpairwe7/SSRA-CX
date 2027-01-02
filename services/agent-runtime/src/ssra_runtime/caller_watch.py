@@ -35,7 +35,7 @@ LIMIT = 10
 POINTS = {Signal.BLOCKED_MESSAGE: 2, Signal.REFUSED_LOOKUP: 1}
 
 
-def _callers(subject_ref: str | None, conversation_id: str | None) -> list[str]:
+def caller_keys(subject_ref: str | None, conversation_id: str | None) -> list[str]:
     """Name the account and the conversation. A visitor may choose the id of a conversation, and it
     must never count for an account of the same name."""
     named = (("account", subject_ref), ("conversation", conversation_id))
@@ -60,7 +60,7 @@ class CallerWatch:
         """Count one refusal. The one that reaches the limit is reported."""
         has_reached_limit = False
         points = POINTS[signal]
-        for caller in _callers(subject_ref, conversation_id):
+        for caller in caller_keys(subject_ref, conversation_id):
             try:
                 has_reached_limit |= LIMIT <= self._add(caller, points) < LIMIT + points
             except SSRAError as exc:
@@ -89,7 +89,7 @@ class CallerWatch:
         A silent store raises its error, so there is no personal data either, and nobody is told
         about refusals that may not exist.
         """
-        return any(self._add(c, 0) >= LIMIT for c in _callers(subject_ref, conversation_id))
+        return any(self._add(c, 0) >= LIMIT for c in caller_keys(subject_ref, conversation_id))
 
 
 def too_many_refusals() -> SSRAError:

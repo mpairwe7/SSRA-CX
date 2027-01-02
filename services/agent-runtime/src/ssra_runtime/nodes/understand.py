@@ -22,7 +22,6 @@ from ssra_core import (
 )
 from ssra_security import validate_inter_model_handoff
 
-from ssra_runtime.nodes.action_summary import NO_CONTACT_NAMED
 from ssra_runtime.nodes.amounts import (
     AmountReading,
     HsCodeReading,
@@ -107,14 +106,23 @@ _APPOINTMENT_CUES: tuple[str, ...] = (
 DEFAULT_OFFICE_CODE = "JUBA_HQ"
 
 
-def _extract_appointment_office_code(lower: str) -> str:
+def _named(**found: str | None) -> dict[str, str]:
+    """Return the slots that the message fills.
+
+    What it does not name stays out. So a value that fixed code puts there later is not taken for a word
+    of the person (`arguments.py`).
+    """
+    return {name: value for name, value in found.items() if value is not None}
+
+
+def _extract_appointment_office_code(lower: str) -> str | None:
     if "nimule" in lower:
         return "NIMULE_CUSTOMS"
     if "wau" in lower:
         return "WAU_BRANCH"
     if "malakal" in lower:
         return "MALAKAL_BRANCH"
-    return DEFAULT_OFFICE_CODE
+    return DEFAULT_OFFICE_CODE if "juba" in lower else None
 
 
 def default_appointment_slot_id() -> str:
@@ -125,7 +133,7 @@ def default_appointment_slot_id() -> str:
     return f"slot_{next_day.strftime('%Y_%m_%d')}_0900"
 
 
-def _extract_appointment_slot_id(text: str) -> str:
+def _extract_appointment_slot_id(text: str) -> str | None:
     now_eat = juba_now()
     explicit = _EXPLICIT_SLOT_ID_RE.search(text)
     if explicit:
@@ -156,10 +164,10 @@ def _extract_appointment_slot_id(text: str) -> str:
             slot_dt = datetime.combine(parsed, time(9, 0), tzinfo=JUBA_TZ)
             if slot_dt > now_eat:
                 return f"slot_{parsed.strftime('%Y_%m_%d')}_0900"
-    return default_appointment_slot_id()
+    return None
 
 
-def _extract_scam_suspected_identifier(text: str) -> str:
+def _extract_scam_suspected_identifier(text: str) -> str | None:
     for rx in (
         _URL_TOKEN_RE,
         _EMAIL_RE,
@@ -176,7 +184,7 @@ def _extract_scam_suspected_identifier(text: str) -> str:
     acct = _ACCOUNT_NUM_RE.search(text)
     if acct:
         return acct.group(1).rstrip(".,;:)]?!'\"")
-    return NO_CONTACT_NAMED
+    return None
 
 
 def words_for_the_card(text: str) -> str:
@@ -283,23 +291,8 @@ _WHT_RENT_RE = re.compile(
 )
 
 
-def _has_explicit_wht_category_cue(lower: str) -> bool:
-    """Return True if the text explicitly names a statutory Withholding Tax category."""
-    return any(
-        rx.search(lower) is not None
-        for rx in (
-            _WHT_NON_RESIDENT_RE,
-            _WHT_GOV_CONTRACTOR_RE,
-            _WHT_TECH_FEES_RE,
-            _WHT_MOBILE_MONEY_RE,
-            _WHT_EOSB_RE,
-            _WHT_RENT_RE,
-        )
-    )
-
-
-def _detect_withholding_category(lower: str) -> str:
-    """Resolve the South Sudan statutory Withholding Tax category (Financial Act 2024/2025)."""
+def _detect_withholding_category(lower: str) -> str | None:
+    """Return the statutory Withholding Tax category that the text names (Financial Act 2024/2025)."""
     if _WHT_NON_RESIDENT_RE.search(lower) is not None:
         return "government_contractors_non_resident"
     if _WHT_GOV_CONTRACTOR_RE.search(lower) is not None:
@@ -312,7 +305,7 @@ def _detect_withholding_category(lower: str) -> str:
         return "end_of_service_benefits"
     if _WHT_RENT_RE.search(lower) is not None:
         return "rent"
-    return "goods_and_services"
+    return None
 
 
 _FOREIGN_TAX_AUTHORITY_RE = re.compile(
@@ -593,7 +586,9 @@ def classify_intent_deterministic(
         w in lower
         for w in ("report a scam", "report scam", "fake collector demanded", "scam caller")
     ):
-        slots["suspected_identifier"] = _extract_scam_suspected_identifier(normalized_digits_text)
+        slots.update(
+            _named(suspected_identifier=_extract_scam_suspected_identifier(normalized_digits_text))
+        )
         slots["summary"] = words_for_the_card(text)
         return Intent(
             intent=IntentName.REPORT_SCAM,
@@ -787,7 +782,7 @@ def classify_intent_deterministic(
         paye_amounts = wht_amounts = tax_amounts
         if has_wht_cue:
             slots["compound_wht"] = True
-            slots["wht_category"] = _detect_withholding_category(lower)
+            slots.update(_named(wht_category=_detect_withholding_category(lower)))
             paye_idx = min(
                 (
                     lower.find(w)
@@ -846,7 +841,7 @@ def classify_intent_deterministic(
 
     # 6. Withholding calculator (T0) — supports all 7 Financial Act 2024/2025 WHT categories
     if has_wht_cue:
-        slots["wht_category"] = _detect_withholding_category(lower)
+        slots.update(_named(wht_category=_detect_withholding_category(lower)))
         slots.update(
             _calculator_slots(
                 ssp_input(tax_amounts, unreadable=reading.unreadable, monthly=False),
@@ -864,8 +859,12 @@ def classify_intent_deterministic(
     # 7. Authenticated T1/T2 self-service intents
     has_appointment_cue = any(w in lower for w in _APPOINTMENT_CUES)
     if has_appointment_cue:
-        slots["office_code"] = _extract_appointment_office_code(lower)
-        slots["slot_id"] = _extract_appointment_slot_id(normalized_digits_text)
+        slots.update(
+            _named(
+                office_code=_extract_appointment_office_code(lower),
+                slot_id=_extract_appointment_slot_id(normalized_digits_text),
+            )
+        )
 
     if any(
         w in lower
@@ -1251,11 +1250,11 @@ def _resolve_multiturn_followup(
         return intent_obj, updated_stack
 
     # 2a. Withholding tax: a new amount, a new category, or both
-    has_wht_cat = _has_explicit_wht_category_cue(lower)
+    named_category = _detect_withholding_category(lower)
     if (
         (asked_for or prior_intent) in ("WHT", IntentName.CALCULATE_WITHHOLDING.value)
         and (
-            has_wht_cat
+            named_category is not None
             or (
                 reading.mentions_money
                 and (_is_only_a_figure(own_words, _PAYMENT_WORDS) or _WHT_FIGURE_RE.search(lower))
@@ -1271,15 +1270,10 @@ def _resolve_multiturn_followup(
             if keeps_prior_amount
             else ssp_input(reading.amounts, unreadable=reading.unreadable, monthly=False)
         )
-        category = (
-            _detect_withholding_category(lower)
-            if has_wht_cat
-            else str(prior_slots.get("wht_category", "goods_and_services"))
-        )
         reply = Intent(
             intent=IntentName.CALCULATE_WITHHOLDING,
             slots={
-                "wht_category": category,
+                **_named(wht_category=named_category or prior_slots.get("wht_category")),
                 **_calculator_slots(chosen, calculator="WHT", slot="amount_ssp"),
             },
             language=intent_obj.language,
@@ -1332,7 +1326,7 @@ def _resolve_multiturn_followup(
         (asked_for or prior_intent) in ("PAYE", IntentName.CALCULATE_PAYE.value)
         and reading.mentions_money
         and (_is_only_a_figure(own_words, _SALARY_WORDS) or _PAYE_FIGURE_RE.search(lower))
-        and not has_wht_cat
+        and named_category is None
         and not _TOPICS_OUTSIDE_PAYE_RE.search(lower)
     ):
         chosen = ssp_input(reading.amounts, unreadable=reading.unreadable, monthly=True)

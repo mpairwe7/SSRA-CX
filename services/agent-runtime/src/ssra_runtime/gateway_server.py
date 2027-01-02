@@ -2,7 +2,8 @@
 
 Enforces:
 - Stateless MCP 2026-07-28 header routing (`Mcp-Method` and `Mcp-Name`)
-- `tools/list` caching for server-declared `ttlMs`
+- `tools/list` with the tools that the level of the caller may use, kept for server-declared `ttlMs`
+- No `tasks/*` and no `elicitation/create`, because no skill uses them (ADR-067)
 - Per-invocation OPA policy, OAuth 2.1 RFC 8693 token exchange, and tool description SHA-256 hash pinning
 - Daily limits for the cost of all model calls and the tokens of one conversation (`spending.py`)
 - Reserved A2A v1.0 boundary (`/a2a/v1`) blocked while stub `"enabled": false` (ADR-014)
@@ -83,9 +84,11 @@ from ssra_security import (
 
 from ssra_runtime.decision_route import register_evidence_decision_route
 from ssra_runtime.document_route import register_document_route
+from ssra_runtime.personal_totals import WAIT_SECONDS
+from ssra_runtime.plan import OverTotalError
 from ssra_runtime.schemas import TurnBudget
 from ssra_runtime.spending import DailySpending, TokenPrices
-from ssra_runtime.step_gate import StepGate
+from ssra_runtime.step_gate import StepGate, may_use
 from ssra_runtime.tools import GovernedMcpGatewayClient
 from ssra_runtime.tools.gateway_link import IDENTITY_TOKEN_HEADER, TIME_LEFT_HEADER
 from ssra_runtime.tools.mcp_client import changes_something
@@ -276,7 +279,7 @@ def create_agentgateway_app(
     identity_exchange = _IdentityExchange() if identity_tokens_required() else None
     if identity_exchange is not None:
         gateway.watch.audit_ledger = identity_exchange.audit_ledger
-    tools_list_cache: dict[str, tuple[float, str, dict[str, Any]]] = {}
+    tools_list_cache: dict[tuple[str, AuthLevel], tuple[float, str, dict[str, Any]]] = {}
     counters: SharedState = effective_replay_store or InMemorySecurityReplayStore()
     spending = DailySpending(counters, daily_usd_cap=daily_usd_cap)
     step_gate = StepGate(counters)
@@ -615,11 +618,16 @@ def create_agentgateway_app(
                 )
 
             if mcp_method == "server/discover":
-                return JSONResponse(status_code=200, content=srv.handle_server_discover())
+                discovered = srv.handle_server_discover()
+                # The server can do more. The gateway passes on no more than the tools.
+                discovered["capabilities"] = {"tools": discovered["capabilities"]["tools"]}
+                return JSONResponse(status_code=200, content=discovered)
 
             if mcp_method == "tools/list":
                 now_ms = time.monotonic() * 1000.0
-                cached = tools_list_cache.get(mcp_name)
+                # A level that nobody proved shows no more than a visitor sees.
+                level = resolved_auth_level if is_proven else AuthLevel.ANONYMOUS
+                cached = tools_list_cache.get((mcp_name, level))
                 if cached is None or now_ms >= cached[0]:
                     listing = srv.handle_list_tools()
                     for t_item in listing.get("tools", []):
@@ -636,13 +644,20 @@ def create_agentgateway_app(
                                 f"Gateway detected tool hash drift on tools/list for '{t_key}'",
                                 status_code=403,
                             )
+                    listing["tools"] = [
+                        item
+                        for item in listing["tools"]
+                        if may_use(
+                            f"{mcp_name}.{item['name']}", srv.tools[item["name"]].tier, level
+                        )
+                    ]
                     ttl_ms = int(listing.get("_meta", {}).get("ttlMs", srv.ttl_ms))
                     digest = hashlib.sha256(
                         json.dumps(listing, sort_keys=True).encode("utf-8")
                     ).hexdigest()[:16]
                     etag = f'W/"{digest}"'
                     cached = (now_ms + ttl_ms, etag, listing)
-                    tools_list_cache[mcp_name] = cached
+                    tools_list_cache[mcp_name, level] = cached
 
                 _, etag, listing_payload = cached
                 ttl_sec = max(1, int(srv.ttl_ms // 1000))
@@ -659,22 +674,10 @@ def create_agentgateway_app(
                 )
 
             params = mcp_request.params
-            if mcp_method.startswith("tasks/"):
-                task_res = srv.handle_task_method(
-                    mcp_method,
-                    params,
-                    caller_sub=resolved_subject_ref or "ANONYMOUS",
-                )
-                return JSONResponse(status_code=200, content=task_res)
-
-            if mcp_method == "elicitation/create":
-                elicit_res = srv.handle_elicitation_create(params)
-                return JSONResponse(status_code=200, content=elicit_res)
-
             if mcp_method != "tools/call":
                 raise SSRAError(
                     McpErrorCode.VALIDATION_FAILED,
-                    f"Unsupported MCP method '{mcp_method}' at agentgateway",
+                    f"Unsupported MCP method '{mcp_method}' at agentgateway, because no skill uses it",
                     status_code=400,
                 )
 
@@ -707,6 +710,7 @@ def create_agentgateway_app(
                     arguments=arguments,
                     auth_level=resolved_auth_level,
                     subject_ref=resolved_subject_ref,
+                    conversation_id=conversation_id,
                     is_approved=is_approved,
                 )
 
@@ -756,6 +760,10 @@ def create_agentgateway_app(
                 err_headers["Retry-After"] = "30"
                 err_payload["retryable"] = True
                 err_payload["retry_after_seconds"] = 30
+            if isinstance(err, OverTotalError):
+                # Who comes back after 30 seconds is refused again.
+                err_headers["Retry-After"] = str(WAIT_SECONDS)
+                err_payload |= {"over_total": True, "retry_after_seconds": WAIT_SECONDS}
             return JSONResponse(
                 status_code=err.status_code,
                 content={"error": err_payload},

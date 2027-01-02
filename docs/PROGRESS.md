@@ -5,6 +5,20 @@
 **Current Status:** Phases 0–4 contain reference implementations; Gates R0 and R1 are approved for non-production remediation. Production readiness remains blocked by provider, staff identity, analytics provenance, durable-state questions, artifact/model trust, and later phase gates. Local verification is separate from production approval.
 **Single Source of Truth:** [`docs/00-master-prompt.md`](./00-master-prompt.md)
 
+## 0.91 Policy Decides What a Skill May Use (2027-01-02)
+
+- **Skills (ADR-067; `ai/policies/capabilities.yaml`, `capability.rego`, `skill_policy.py`):** One file says which intents, tools, numbers of calls and flows each skill has. The assistant uses 15 tools. The other 26 are closed, and nothing calls them in any mode, also where the tools run inside the runtime. The runtime asks this policy before each call, and the gateway asks it again. A key that stands twice in this file or in `risk-tiers.yaml` stops the start and CI.
+- **Grant, version 2 (`step_grants.py`, `arguments.py`):** It also names the intent, and the origin and class of each argument. A write takes nothing from a tool, a file or a model. What code fills in has the origin `code`. A grant is good for one call, also for a read.
+- **Totals (`personal_totals.py`):** At most 40 personal reads and 5 writes in any ten minutes, for a person and for a conversation, over all gateway processes. Before, 200 of 200 reads passed when each had a plan of its own. The store looks and counts in one step (`count_within` in `replay_store.py`, checked in memory and against Valkey 8.1.13). Only calls that the policies allow are counted, and a card that is pressed again counts once. A limit of 0 is refused at the start. A person over the total reads that they can try again in about fifteen minutes. The Arabic and the Juba Arabic sentence wait for a review (`OQ-008`). Both numbers are starting values (`OQ-032`).
+- **Staff:** No skill serves staff, so a staff session gets no record of a taxpayer through the assistant (`OQ-014`).
+- **Gateway:** `tools/list` shows the open tools that the caller may use. `tasks/*` and `elicitation/create` are refused.
+- **Policies:** `policy_gate.rego` and `plan_step.rego` refuse an input that says nothing about the limits. The version of the policy covers every file that decides.
+- **Real engine in CI (`tools/verify_opa_policy_parity.py`):** OPA decides all cases of the three policies, also with fields missing or wrong. The fields of each tier in `risk-tiers.yaml` are compared with both policies. The tool found one difference between our reader and the engine for a missing field. Both refused the call. Each rule of `capability.rego` has a test that fails without it.
+- **Tool added to CI, not to a service:** OPA 1.23.3, released on 2026-12-16, Apache-2.0, pinned by version and SHA-256. Checked on 2027-01-02: the version that the binary states, and its SHA-256 against the checksum file of the release.
+- **Skills of the coding agents:** The verifier pins the tools of each agent and reads the header of each skill. One header was no valid YAML, and two skills were not linked for Claude Code.
+- **Checked:** All 989 questions of the new test (the open split `dev` and questions that need several tools) ran as whole turns, signed in. The skill policy refused none of their calls.
+- **Threat-model delta:** New row for the skills, and the rows ASI02, ASI03, the grant and the request checks changed. No risk tier changed.
+
 ## 0.90 One Check for Voice, and a Yes Before Sound Leaves SSRA (2027-01-02)
 
 - **One check (ADR-068; `services/voice/src/ssra_voice/access.py`):** The staff stop, the languages of the recogniser, the evidence for a language and the yes of the speaker are checked in one function. Recognition, reading aloud, every turn of a call and the status ask it. `GET /v1/voice/status` names the reason for each language.

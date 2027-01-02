@@ -80,17 +80,22 @@ After 5 blocked messages, 10 refused look-ups or a mixture (a blocked message co
 
 ### A tool call without a plan
 
-`SsraToolCallWithoutPlan` says that the gateway got a call without a good grant ([ADR-062](../adr/0062-each-tool-call-belongs-to-a-step-of-the-plan.md)). Look for `step_not_allowed` in the log of the gateway. `reason` names the cause:
+`SsraToolCallWithoutPlan` says that the gateway got a call without a good grant ([ADR-062](../adr/0062-each-tool-call-belongs-to-a-step-of-the-plan.md)), or one that the skill of the request may not make ([ADR-067](../adr/0067-policy-decides-what-a-skill-may-use.md)). Look for `step_not_allowed` in the log of the gateway. `reason` names the cause:
 
 | `reason` | Meaning | What to do |
 |---|---|---|
 | `missing` | The caller sends no grant | Update the runtime. It is older than the gateway |
-| `not_genuine` | The grant was changed, or made with another key | Compare the source of `SSRA_GATEWAY_INTERNAL_TOKEN` of both services, without showing the value |
+| `not_genuine` | The grant was changed, made with another key, or made by a runtime of another version | Update both services together. Compare the source of `SSRA_GATEWAY_INTERNAL_TOKEN` of both, without showing the value |
 | `expired` | The grant is older than 15 seconds, or the clocks differ by more than 5 | Check the clocks of both computers |
 | `other_call` | The grant is for another tool, argument, taxpayer or tier | Treat it as an incident: no version of the runtime does this |
-| `over_limit` | A plan made more than 16 calls, or a grant was used too often | Treat it as an incident, and look up the plan in the audit log |
+| `over_limit` | A plan made more than 16 calls, or a grant was used twice | Treat it as an incident, and look up the plan in the audit log |
+| `over_total` | One person, or one conversation, wanted more personal records or actions in ten minutes than the limit allows: 40 and 5, if the two settings in the next column are empty. The gateway counts in pieces of five minutes, so calls of up to 15 minutes ago can still count. Refused calls and a second press on the same card do not count | Look in the audit log at what the person does. If it is right, the security team may raise `SSRA_GATEWAY_PERSONAL_READS_IN_TEN_MINUTES` or `SSRA_GATEWAY_WRITES_IN_TEN_MINUTES` |
+| `outside_skill` | The skill of the request may not make this call. `checks` in the log line names what does not hold | Compare the version of `ai/policies` in both services. If they are the same, treat it as an incident |
+| `closed_tool` | Somebody called a tool that no skill uses | Treat it as an incident: no version of the runtime does this |
 
-If no update is running and the cause is not clear, change `SSRA_GATEWAY_INTERNAL_TOKEN`: whoever has the old value can then sign nothing. In reference mode, `SSRA_STEP_GRANTS=observe` counts these calls and lets them pass, and `enforce` refuses them. Both need `SSRA_GATEWAY_INTERNAL_TOKEN` in both services. Without it, `enforce` refuses every call, and `observe` checks and counts nothing (`step_grants_not_checked` in the log). Outside reference mode they are always refused. For `over_limit` the caller gets 429 and does not try again. For the other reasons it gets 503 and tries a read once more, so one question can count as two refusals.
+If no update is running and the cause is not clear, change `SSRA_GATEWAY_INTERNAL_TOKEN`: whoever has the old value can then sign nothing. In reference mode, `SSRA_STEP_GRANTS=observe` counts these calls and lets them pass, and `enforce` refuses them. Both need `SSRA_GATEWAY_INTERNAL_TOKEN` in both services. Without it, `enforce` refuses every call, and `observe` checks and counts nothing (`step_grants_not_checked` in the log). Outside reference mode they are always refused. `closed_tool` is refused in every mode, also without the token.
+
+For `over_limit` and `over_total` the caller gets 429, and for `outside_skill` and `closed_tool` 403. For the other reasons it gets 503. The runtime sends no call twice, so each refusal counts once. A person who is over the total can read their records again after 15 minutes at the latest, and the assistant tells them so. General questions work all the time.
 
 ---
 

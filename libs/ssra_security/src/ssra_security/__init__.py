@@ -106,6 +106,8 @@ from ssra_security.siem import (
 from ssra_security.speech_proof import is_signed_speech, sign_speech
 from ssra_security.step_grants import (
     STEP_GRANT_META_KEY,
+    ArgumentSource,
+    DataClass,
     GrantFault,
     GrantRefusedError,
     PlannedCall,
@@ -171,11 +173,13 @@ __all__ = [
     "ActorClaim",
     "AiGovernanceComplianceReport",
     "ApprovedStep",
+    "ArgumentSource",
     "AuditChainIntegrityError",
     "AuditEvent",
     "BackchannelLogoutClaims",
     "ConfirmationRecord",
     "ConfirmationTokenManager",
+    "DataClass",
     "DpopProofClaims",
     "Ed25519IssuerKeyPair",
     "GrantFault",

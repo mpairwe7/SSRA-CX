@@ -39,6 +39,7 @@ from ssra_runtime.nodes.router import deterministic_router_node
 from ssra_runtime.safety_replies import SafetyReply, fit_officer_reply, safety_reply
 from ssra_runtime.schemas import PendingConfirmation, RuntimeTurnResponse, ToolArtifact
 from ssra_runtime.state import ConversationGraphState
+from ssra_security import ArgumentSource
 from ssra_testing import AsgiTestClient, make_conversation_event
 from ssra_voice import (
     VoiceAccess,
@@ -319,6 +320,13 @@ def test_a_long_scam_address_does_not_push_out_the_notice_of_an_sms(address: str
         server="official-channels",
         tool="report_scam",
         arguments={"suspected_identifier": address},
+        sources=(
+            ArgumentSource(
+                name="suspected_identifier",
+                origin="person",
+                data_class="CONFIDENTIAL_TAXPAYER",
+            ),
+        ),
         action_digest="d",
         summary_text=describe_action("report_scam", {"suspected_identifier": address}),
     )

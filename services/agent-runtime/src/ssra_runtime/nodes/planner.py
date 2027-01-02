@@ -1,24 +1,22 @@
 """Make the plan of a turn, and let no tool call past it (ADR-060).
 
 Which tool serves which request stands in the tables here. What a tool may do stands in
-`ai/policies/risk-tiers.yaml` only. The workflow cursor lets a person ask something in the middle of a
-guide and go on with their step.
+`ai/policies/risk-tiers.yaml`, and which skill may use it in `ai/policies/capabilities.yaml` (ADR-067).
+The workflow cursor lets a person ask something in the middle of a guide and go on with their step.
 """
 
 from __future__ import annotations
 
-import hashlib
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
-from pathlib import Path
 from typing import Any, Literal, NamedTuple
 
-import yaml
 from pydantic import BaseModel, ConfigDict, Field
 from ssra_core import AuthLevel, Intent, IntentName, RiskTier, SSRAError, new_id
 from ssra_security import PlannedCall
 
+from ssra_runtime.arguments import Argument, sources_of, values_of
 from ssra_runtime.plan import (
     MAX_GOALS,
     Goal,
@@ -33,6 +31,15 @@ from ssra_runtime.plan import (
     outcome_of,
 )
 from ssra_runtime.schemas import ToolArtifact
+from ssra_runtime.skill_policy import (
+    ROOT,
+    SKILL_POLICY,
+    TIERS_FILE,
+    SkillFacts,
+    policy_version,
+    read_policy,
+    refused_by_skill,
+)
 from ssra_runtime.state import ConversationGraphState
 from ssra_runtime.step_policy import StepFacts, decide_step, refusal_of
 from ssra_runtime.tools import GovernedMcpGatewayClient
@@ -41,8 +48,6 @@ from ssra_runtime.tools.mcp_client import changes_something
 MAX_WORKFLOW_STACK_DEPTH: int = 2
 # A message that may not be this long (SMS, USSD) holds one answer.
 ROOM_FOR_SEVERAL: int = 600
-
-_POLICIES = Path(__file__).resolve().parents[5] / "ai" / "policies"
 
 
 class ActiveWorkflowCursor(BaseModel):
@@ -67,13 +72,9 @@ class _Policy(NamedTuple):
 
 
 def _load_policy() -> _Policy:
-    tiers_file = (_POLICIES / "risk-tiers.yaml").read_bytes()
-    rules = b"".join(
-        (_POLICIES / name).read_bytes() for name in ("policy_gate.rego", "plan_step.rego")
-    )
-    raw = yaml.safe_load(tiers_file)
+    raw = read_policy((ROOT / TIERS_FILE).read_text(encoding="utf-8"))
     return _Policy(
-        version=hashlib.sha256(tiers_file + rules).hexdigest(),
+        version=policy_version(),
         intent_tiers={name: RiskTier(tier) for name, tier in raw["intent_tiers"].items()},
         tool_tiers={name: RiskTier(tier) for name, tier in raw["tool_tiers"].items()},
         confirmed_tiers=frozenset(
@@ -314,12 +315,15 @@ def call_planned_tool(
     state: ConversationGraphState,
     gateway: GovernedMcpGatewayClient,
     tool: str,
-    arguments: dict[str, Any],
+    arguments: Mapping[str, Argument],
     *,
     step_up_verified_at: datetime | None = None,
     conversation_id: str | None = None,
 ) -> ToolArtifact:
-    """Call a tool that the plan names for this part, and record how the step ended."""
+    """Call a tool that the plan names for this part, and record how the step ended.
+
+    `plan_step.rego` and `capability.rego` both have to allow the call.
+    """
     run = state.get("plan_run")
     if run is None:
         raise UnplannedCallError(f"{tool} was called without a plan")
@@ -328,6 +332,8 @@ def call_planned_tool(
     server_name, tool_name = tool.split(".", 1)
     definition = gateway.servers[server_name].tools[tool_name]
     effect = "write" if changes_something(definition) else "read"
+    values, sources = values_of(arguments), sources_of(arguments)
+    intent = run.plan.intent_of(step.goal_id)
     facts = StepFacts(
         tier=step.tier,
         auth_level=state.get("auth_level", AuthLevel.ANONYMOUS),
@@ -335,8 +341,18 @@ def call_planned_tool(
         is_registered=(definition.tier, effect) == (step.tier, step.effect),
         is_planned=True,  # `claim_call` has raised otherwise.
         has_budget=budget is None or budget.has_room,
-        is_approved=gateway.is_confirmed(tool_name, arguments, conversation_id),
+        is_approved=gateway.is_confirmed(tool_name, values, conversation_id),
         rate_limited=state.get("is_limited", False),
+    )
+    refusals = SKILL_POLICY.refusals(
+        SkillFacts(
+            intent=intent.value,
+            tool=tool,
+            auth_level=facts.auth_level,
+            calls_before=run.calls(step.step_id) - 1,  # `claim_call` has counted this one.
+            argument_names=tuple(values),
+            arguments=sources,
+        )
     )
     try:
         decision = decide_step(facts)
@@ -344,16 +360,18 @@ def call_planned_tool(
             if decision == "DENY" and budget is not None:
                 budget.refuse_if_late(tool)
             raise refusal_of(decision, facts)
+        if refusals:
+            raise refused_by_skill(refusals)
         artifact = gateway.invoke_tool(
             server_name=server_name,
             tool_name=tool_name,
-            arguments=arguments,
+            arguments=values,
             auth_level=state.get("auth_level", AuthLevel.ANONYMOUS),
             subject_ref=state.get("subject_ref"),
             step_up_verified_at=step_up_verified_at,
             conversation_id=conversation_id,
             budget=budget,
-            call=PlannedCall(run.plan.digest, step.step_id),
+            call=PlannedCall(run.plan.digest, step.step_id, intent, sources),
         )
     except SSRAError as error:
         run.finish(step, outcome_of(error))
@@ -375,7 +393,7 @@ def planned_steps(state: ConversationGraphState) -> list[ToolStep]:
 def call_planned_tools(
     state: ConversationGraphState,
     gateway: GovernedMcpGatewayClient,
-    calls: Mapping[str, dict[str, Any]],
+    calls: Mapping[str, Mapping[str, Argument]],
 ) -> list[ToolArtifact]:
     """Make each call, and raise the first error only when no call worked.
 

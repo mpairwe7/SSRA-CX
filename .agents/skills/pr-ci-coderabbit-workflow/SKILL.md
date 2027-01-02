@@ -1,6 +1,6 @@
 ---
 name: pr-ci-coderabbit-workflow
-description: Mandatory Git branching, Pull Request, CI resolution, and CodeRabbit review workflow for all changes. Trigger before any git push, commit, or PR operation: always push changes via a feature/fix branch, open a PR against main, watch and fix any CI failures, inspect and resolve all CodeRabbit/reviewer comments, and merge only when CI is 100% green.
+description: "Mandatory Git branching, Pull Request, CI resolution, and CodeRabbit review workflow for all changes. Trigger before any git push, commit, or PR operation: always push changes via a feature/fix branch, open a PR against main, watch and fix any CI failures, inspect and resolve all CodeRabbit/reviewer comments, and merge only when CI is 100% green."
 ---
 
 # pr-ci-coderabbit-workflow — Feature Branch -> PR -> Green CI + CodeRabbit -> Merge

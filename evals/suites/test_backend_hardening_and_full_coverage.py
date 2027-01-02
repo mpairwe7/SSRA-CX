@@ -946,7 +946,7 @@ def test_runtime_nodes_subgraphs_gateway_and_channels_remaining_branches() -> No
             json={
                 "jsonrpc": "2.0",
                 "method": "tools/call",
-                "params": {"name": "list_forms", "arguments": {}},
+                "params": {"name": "search_knowledge", "arguments": {"query": "PAYE"}},
             },
             headers={
                 "Mcp-Method": "tools/call",
@@ -965,6 +965,7 @@ def test_runtime_nodes_subgraphs_gateway_and_channels_remaining_branches() -> No
             tier=RiskTier.T3,
             auth_level=AuthLevel.T3_STEP_UP,
             subject_ref="sub_1",
+            rate_limited=False,
         )
         == "ALLOW"
     )
@@ -974,6 +975,7 @@ def test_runtime_nodes_subgraphs_gateway_and_channels_remaining_branches() -> No
             tier=RiskTier.T3,
             auth_level=AuthLevel.T1_TIN_BOUND,
             subject_ref="sub_1",
+            rate_limited=False,
         )
         == "STEP_UP"
     )
@@ -1148,8 +1150,8 @@ def test_runtime_nodes_subgraphs_gateway_and_channels_remaining_branches() -> No
     with pytest.raises(SSRAError):
         gw.invoke_tool(
             server_name="knowledge",
-            tool_name="list_forms",
-            arguments={},
+            tool_name="search_knowledge",
+            arguments={"query": "TIN"},
             budget=budget,
         )
     with pytest.raises(SSRAError):
@@ -2144,18 +2146,19 @@ def test_agentic_tool_audit_phases_1_to_4_regression() -> None:
     b_memo = TurnBudget()
     art1 = gw.invoke_tool(
         server_name="knowledge",
-        tool_name="list_forms",
-        arguments={},
+        tool_name="search_knowledge",
+        arguments={"query": "TIN"},
         budget=b_memo,
     )
-    art1.structured_content["forms"] = []
+    found = len(art1.structured_content["results"])
+    art1.structured_content["results"] = []
     art2 = gw.invoke_tool(
         server_name="knowledge",
-        tool_name="list_forms",
-        arguments={},
+        tool_name="search_knowledge",
+        arguments={"query": "TIN"},
         budget=b_memo,
     )
-    assert len(art2.structured_content["forms"]) >= 4
+    assert len(art2.structured_content["results"]) == found > 0
 
     # 3. Code / Rule Execution Verifier: Band sum & cross-field arithmetic quiet-fault checks
     bad_paye_bands = ToolArtifact(

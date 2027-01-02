@@ -19,6 +19,14 @@ sec_sast_dast_trivy_trufflehog:
 
 verify_code_and_contracts:
   stage: verify
+  # `task lint` runs the policies in the real engine. The version and its SHA-256 are those of
+  # `.github/workflows/ci.yml`.
+  before_script:
+    - OPA_DIR="$(mktemp -d)"
+    - curl --fail --silent --show-error --location --proto '=https' --tlsv1.2 -o "$OPA_DIR/opa" https://github.com/open-policy-agent/opa/releases/download/v1.23.3/opa_linux_amd64_static
+    - printf '%s  %s\n' "eb9f15fa31dcef64b0becae753dbd3e27ec6fe7641748614d4ea7903af50bd1c" "$OPA_DIR/opa" | sha256sum --check
+    - chmod 0755 "$OPA_DIR/opa"
+    - export PATH="$OPA_DIR:$PATH"
   script:
     - pnpm install --frozen-lockfile
     - uv sync --locked

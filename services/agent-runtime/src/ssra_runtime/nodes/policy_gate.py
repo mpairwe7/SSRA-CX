@@ -18,7 +18,7 @@ def evaluate_opa_policy(
     auth_level: AuthLevel,
     subject_ref: str | None,
     intent_name: IntentName | None,
-    rate_limited: bool = False,
+    rate_limited: bool,
 ) -> PolicyDecision:
     """Deterministic Python evaluation matching ai/policies/policy_gate.rego."""
     if rate_limited:

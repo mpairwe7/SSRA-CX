@@ -1,0 +1,87 @@
+# What each skill of the assistant may use (ADR-067). `capability.rego` decides with this file, in the
+# runtime before each call and again at the gateway.
+#
+# A skill serves the intents that it names. `tools` says how often one step of a plan may call a tool.
+# `flows` names the only results of a tool that may become an argument of another one.
+# A skill that changes something has one tool and does nothing else.
+#
+# To open a closed tool, move it into a skill, with a decision record of its own.
+# How much risk an intent or a tool carries stands in another file and never here. The loader checks that.
+
+version: "2027.01.1"
+owner: "SSRA SecOps & Principal Architect"
+
+skills:
+  answer_question:
+    intents: [knowledge_qa, guided_tin_registration, guided_filing_and_payment, guided_tcc]
+    tools:
+      knowledge.search_knowledge: 2
+      tax-facts.list_tax_facts: 2
+      customs.lookup_tariff: 1
+      customs.estimate_duties: 1
+    flows:
+      - {source: knowledge.search_knowledge, target: tax-facts.list_tax_facts}
+  estimate_tax:
+    intents: [calculate_paye, calculate_withholding]
+    tools:
+      tax-facts.calculate_paye_estimate: 1
+      tax-facts.calculate_withholding_estimate: 1
+  check_contact:
+    intents: [verify_official_channel]
+    tools:
+      official-channels.verify_payment_account: 6
+      official-channels.verify_sender: 6
+  read_own_record:
+    intents: [get_balance, get_filing_status, get_tcc_status]
+    tools:
+      ledger.get_balance: 1
+      ledger.get_filing_status: 1
+      tcc.get_tcc_status: 1
+      customs.get_declaration_status: 1
+  report_scam:
+    intents: [report_scam]
+    tools:
+      official-channels.report_scam: 1
+  open_case:
+    intents: [create_case]
+    tools:
+      cases.create_case: 1
+  book_appointment:
+    intents: [book_appointment]
+    tools:
+      appointments.book_appointment: 1
+  talk_to_officer:
+    intents: [request_waiver_or_dispute_t4, human_handoff]
+    tools: {}
+  decline:
+    intents: [out_of_scope]
+    tools: {}
+
+# Registered, but no skill uses them. Each call of them is refused, in every mode.
+closed:
+  - appointments.cancel_appointment
+  - appointments.list_slots
+  - cases.add_case_note
+  - cases.get_case_status
+  - customs.verify_epermit
+  - customs.verify_exemption_no_objection
+  - knowledge.get_office_info
+  - knowledge.get_section
+  - knowledge.list_forms
+  - ledger.list_assessments
+  - ledger.list_payments
+  - notifications.send_template_message
+  - official-channels.report_illegal_checkpoint
+  - payments-info.generate_payment_reference
+  - payments-info.get_payment_instructions
+  - payments-info.list_payment_channels
+  - payments-info.reconcile_payment_receipt
+  - tax-facts.get_eaudit_case_status
+  - tax-facts.get_tax_fact
+  - tax-facts.validate_b2b_einvoice
+  - taxpayer.get_profile_masked
+  - taxpayer.get_registration_status
+  - taxpayer.verify_tin
+  - tcc.get_vc_revocation_status
+  - tcc.request_tcc
+  - tcc.verify_offline_vc_qr

@@ -10,12 +10,13 @@ import rego.v1
 # input.plan:     "NAMED" if a step of the plan names this call (gateway: if a signed grant does)
 # input.budget:   "LEFT" if the turn has calls and time left
 # input.approval: "GIVEN" if a person confirmed this call
+# input.rate_limited: false if the caller is within their limits. Without this word, nothing passes
 
 default decision := "DENY"
 
 decision := "HANDOFF" if {
     input.tier == "T4"
-    not input.rate_limited
+    input.rate_limited == false
 }
 
 decision := "ALLOW" if {
@@ -23,28 +24,28 @@ decision := "ALLOW" if {
     input.registry == "MATCH"
     input.plan == "NAMED"
     input.budget == "LEFT"
-    not input.rate_limited
+    input.rate_limited == false
 }
 
 # A personal record needs a taxpayer who is signed in.
 decision := "STEP_UP" if {
     input.tier in {"T1", "T2"}
     input.registry == "MATCH"
-    not input.rate_limited
+    input.rate_limited == false
     not input.auth_level in {"T1_TIN_BOUND", "T3_STEP_UP", "STAFF_PASSKEY"}
 }
 
 decision := "STEP_UP" if {
     input.tier in {"T1", "T2", "T3"}
     input.registry == "MATCH"
-    not input.rate_limited
+    input.rate_limited == false
     object.get(input, "subject_ref", null) == null
 }
 
 decision := "STEP_UP" if {
     input.tier == "T3"
     input.registry == "MATCH"
-    not input.rate_limited
+    input.rate_limited == false
     object.get(input, "auth_level", null) != "T3_STEP_UP"
 }
 
@@ -55,7 +56,7 @@ decision := "ALLOW" if {
     input.budget == "LEFT"
     input.auth_level in {"T1_TIN_BOUND", "T3_STEP_UP", "STAFF_PASSKEY"}
     object.get(input, "subject_ref", null) != null
-    not input.rate_limited
+    input.rate_limited == false
 }
 
 # A write waits until a person has confirmed it.
@@ -65,7 +66,7 @@ decision := "AWAIT_APPROVAL" if {
     input.auth_level in {"T1_TIN_BOUND", "T3_STEP_UP", "STAFF_PASSKEY"}
     object.get(input, "subject_ref", null) != null
     object.get(input, "approval", null) != "GIVEN"
-    not input.rate_limited
+    input.rate_limited == false
 }
 
 decision := "AWAIT_APPROVAL" if {
@@ -74,7 +75,7 @@ decision := "AWAIT_APPROVAL" if {
     input.auth_level == "T3_STEP_UP"
     object.get(input, "subject_ref", null) != null
     object.get(input, "approval", null) != "GIVEN"
-    not input.rate_limited
+    input.rate_limited == false
 }
 
 decision := "ALLOW" if {
@@ -85,7 +86,7 @@ decision := "ALLOW" if {
     input.approval == "GIVEN"
     input.auth_level in {"T1_TIN_BOUND", "T3_STEP_UP", "STAFF_PASSKEY"}
     object.get(input, "subject_ref", null) != null
-    not input.rate_limited
+    input.rate_limited == false
 }
 
 decision := "ALLOW" if {
@@ -96,5 +97,5 @@ decision := "ALLOW" if {
     input.approval == "GIVEN"
     input.auth_level == "T3_STEP_UP"
     object.get(input, "subject_ref", null) != null
-    not input.rate_limited
+    input.rate_limited == false
 }

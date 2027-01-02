@@ -494,10 +494,12 @@ def check_valkey(engine: Engine, password: str, operator_password: str) -> None:
     check("Valkey refuses a client without a certificate", "PONG" not in shown, shown)
     check("Valkey accepts a client with a certificate", ask("ping") == "PONG")
     key = "ssra:sec:drill:once"
-    advance, add = (
+    advance, add, count = (
         script.strip()
         for script in re.findall(r'_LUA = """(.*?)"""', STORE.read_text(encoding="utf-8"), re.S)
     )
+    # A marker and one counter, with the limit 1: the same card passes again, and another one does not.
+    cards = ["ssra:sec:drill:card1", "ssra:sec:drill:card1", "ssra:sec:drill:card2"]
     answers = [
         ask("set", key, "1", "NX", "EX", "60"),
         ask("set", key, "1", "NX", "EX", "60"),
@@ -506,10 +508,14 @@ def check_valkey(engine: Engine, password: str, operator_password: str) -> None:
         ask("eval", advance, "1", "ssra:sec:drill:count", "7"),
         ask("eval", advance, "1", "ssra:sec:drill:count", "7"),
         *(ask("eval", add, "1", "ssra:sec:drill:sum", amount, "60") for amount in ("2", "3", "0")),
+        *(
+            ask("eval", count, "2", card, "ssra:sec:drill:total", *"1 60 1 1".split())
+            for card in cards
+        ),
     ]
     check(
         "Valkey answers the commands of the replay store",
-        answers == ["OK", "", "1", "1", "7", "-1", "2", "5", "5"],
+        answers == ["OK", "", "1", "1", "7", "-1", "2", "5", "5", "1", "1", "0"],
         str(answers),
     )
     stops = "ssra:stop:drill"

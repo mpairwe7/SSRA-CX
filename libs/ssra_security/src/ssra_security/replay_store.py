@@ -8,7 +8,7 @@ import os
 import socket
 import ssl
 import threading
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from datetime import datetime, timedelta
 from typing import Protocol
 from urllib.parse import unquote, urlparse
@@ -46,6 +46,37 @@ end
 local sum = redis.call('INCRBY', KEYS[1], ARGV[1])
 redis.call('EXPIRE', KEYS[1], ARGV[2])
 return sum
+""".strip()
+
+
+# KEYS: a marker if ARGV[4] is '1', then groups of ARGV[3] counters. The first of a group is the one that
+# grows. The server runs a script as one step, so nobody counts between the look and the change.
+_COUNT_WITHIN_LUA = """
+local limit, quiet, width = tonumber(ARGV[1]), ARGV[2], tonumber(ARGV[3])
+local first = 1
+if ARGV[4] == '1' then
+  if redis.call('EXISTS', KEYS[1]) == 1 then
+    return 1
+  end
+  first = 2
+end
+for group = first, #KEYS, width do
+  local sum = 0
+  for key = group, group + width - 1 do
+    sum = sum + tonumber(redis.call('GET', KEYS[key]) or '0')
+  end
+  if sum >= limit then
+    return 0
+  end
+end
+for group = first, #KEYS, width do
+  redis.call('INCRBY', KEYS[group], 1)
+  redis.call('EXPIRE', KEYS[group], quiet)
+end
+if first == 2 then
+  redis.call('SET', KEYS[1], '1', 'EX', quiet)
+end
+return 1
 """.strip()
 
 
@@ -104,6 +135,23 @@ class SharedState(SecurityReplayStore, Protocol):
 
     def add_until_quiet(self, namespace: str, key: str, amount: int, quiet_seconds: int) -> int:
         """Add *amount* and return the sum. 0 only reads it."""
+        ...
+
+    def count_within(
+        self,
+        namespace: str,
+        groups: Sequence[Sequence[str]],
+        *,
+        limit: int,
+        quiet_seconds: int,
+        once: str | None,
+    ) -> bool:
+        """Count one more in every group, or in none, and tell whether it was within the limit.
+
+        A group is a list of counters whose sum may not pass *limit*. All groups have the same length,
+        and the first counter of each one grows. Something that was counted under the key *once* counts
+        as within the limit and is not counted again. All of it is one step for every other caller.
+        """
         ...
 
     def write_field(self, namespace: str, key: str, field: str, value: str | None) -> None:
@@ -250,22 +298,50 @@ class InMemorySecurityReplayStore:
         full_key = self._scoped(namespace, key)
         with self._lock:
             self._purge_expired_locked(current)
-            before = self._sums.get(full_key)
-            if before is None:
-                if amount == 0:
-                    return 0
-                if len(self._sums) >= self._max_entries:
-                    raise SSRAError(
-                        McpErrorCode.RATE_LIMITED,
-                        f"Shared state capacity ({self._max_entries}) saturated",
-                        status_code=429,
-                    )
-                before = (0, current)
             if amount == 0:
-                return before[0]
-            total = before[0] + amount
-            self._sums[full_key] = (total, current + timedelta(seconds=max(1, quiet_seconds)))
-            return total
+                return self._sum_locked(full_key)
+            self._room_for_locked([full_key])
+            return self._add_locked(full_key, amount, current, quiet_seconds)
+
+    def _sum_locked(self, full_key: str) -> int:
+        return self._sums[full_key][0] if full_key in self._sums else 0
+
+    def _room_for_locked(self, full_keys: Iterable[str]) -> None:
+        if len(self._sums.keys() | set(full_keys)) > max(self._max_entries, len(self._sums)):
+            raise SSRAError(
+                McpErrorCode.RATE_LIMITED,
+                f"Shared state capacity ({self._max_entries}) saturated",
+                status_code=429,
+            )
+
+    def _add_locked(self, full_key: str, amount: int, current: datetime, quiet_seconds: int) -> int:
+        total = self._sum_locked(full_key) + amount
+        self._sums[full_key] = (total, current + timedelta(seconds=max(1, quiet_seconds)))
+        return total
+
+    def count_within(
+        self,
+        namespace: str,
+        groups: Sequence[Sequence[str]],
+        *,
+        limit: int,
+        quiet_seconds: int,
+        once: str | None,
+    ) -> bool:
+        current = utc_now()
+        counters = [[self._scoped(namespace, key) for key in group] for group in groups]
+        marker = None if once is None else self._scoped(namespace, once)
+        with self._lock:
+            self._purge_expired_locked(current)
+            if marker is not None and self._sum_locked(marker):
+                return True
+            if any(sum(map(self._sum_locked, group)) >= limit for group in counters):
+                return False
+            growing = [group[0] for group in counters] + ([] if marker is None else [marker])
+            self._room_for_locked(growing)
+            for full_key in growing:
+                self._add_locked(full_key, 1, current, quiet_seconds)
+            return True
 
     def write_field(self, namespace: str, key: str, field: str, value: str | None) -> None:
         with self._lock:
@@ -582,8 +658,9 @@ class ValkeySecurityReplayStore:
             )
         return reply
 
-    def _counted(self, script: str, namespace: str, key: str, *arguments: str) -> int:
-        reply = self._execute("EVAL", script, "1", self._full_key(namespace, key), *arguments)
+    def _counted(self, script: str, namespace: str, keys: Sequence[str], *arguments: str) -> int:
+        full_keys = [self._full_key(namespace, key) for key in keys]
+        reply = self._execute("EVAL", script, str(len(full_keys)), *full_keys, *arguments)
         if not isinstance(reply, int):
             raise SSRAError(
                 McpErrorCode.UPSTREAM_UNAVAILABLE,
@@ -594,7 +671,23 @@ class ValkeySecurityReplayStore:
 
     def add_until_quiet(self, namespace: str, key: str, amount: int, quiet_seconds: int) -> int:
         quiet = str(max(1, quiet_seconds))
-        return self._counted(_ADD_UNTIL_QUIET_LUA, namespace, key, str(amount), quiet)
+        return self._counted(_ADD_UNTIL_QUIET_LUA, namespace, [key], str(amount), quiet)
+
+    def count_within(
+        self,
+        namespace: str,
+        groups: Sequence[Sequence[str]],
+        *,
+        limit: int,
+        quiet_seconds: int,
+        once: str | None,
+    ) -> bool:
+        keys = ([] if once is None else [once]) + [key for group in groups for key in group]
+        quiet, width = str(max(1, quiet_seconds)), str(len(groups[0]))
+        has_marker = "0" if once is None else "1"
+        return bool(
+            self._counted(_COUNT_WITHIN_LUA, namespace, keys, str(limit), quiet, width, has_marker)
+        )
 
     def write_field(self, namespace: str, key: str, field: str, value: str | None) -> None:
         full_key = self._full_key(namespace, key)

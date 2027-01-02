@@ -233,22 +233,11 @@ def _classify(words: str, locale: LocaleCode) -> Intent:
     )
 
 
-def _details(intent: Intent, words: str) -> dict[str, Any]:
-    found: dict[str, Any] = {
-        key: intent.slots[key]
-        for key in ("hs_code", "amount_ssp", "cif_value_usd")
-        if key in intent.slots
-    }
+def _details(intent: Intent) -> dict[str, Any]:
+    keys = ["hs_code", "amount_ssp", "cif_value_usd"]
     if intent.intent == IntentName.BOOK_APPOINTMENT:
-        from ssra_runtime.nodes.understand import DEFAULT_OFFICE_CODE, default_appointment_slot_id
-
-        # Juba and the next free morning are filled in when the words name no office and no time.
-        office, slot = intent.slots.get("office_code"), intent.slots.get("slot_id")
-        if office != DEFAULT_OFFICE_CODE or "juba" in words.lower():
-            found["office_code"] = office
-        if slot != default_appointment_slot_id():
-            found["slot_id"] = slot
-    return found
+        keys += ["office_code", "slot_id"]
+    return {key: intent.slots[key] for key in keys if key in intent.slots}
 
 
 def _is_another(reading: _Reading, known: Intent, details: Mapping[str, Any]) -> bool:
@@ -398,7 +387,7 @@ def _read(text: str, part: _Part, locale: LocaleCode, *, is_first: bool) -> _Rea
         is_goal = is_question and topics is not None
     else:
         is_goal = asks
-    return _Reading(intent, is_goal, is_question, topics, _details(intent, words))
+    return _Reading(intent, is_goal, is_question, topics, _details(intent))
 
 
 def _read_all(text: str, parts: list[_Part], locale: LocaleCode) -> list[_Reading]:

@@ -26,7 +26,7 @@ class StepFacts:
     is_planned: bool
     has_budget: bool
     is_approved: bool
-    rate_limited: bool = False
+    rate_limited: bool
 
 
 def decide_step(facts: StepFacts) -> StepDecision:
@@ -47,6 +47,10 @@ def decide_step(facts: StepFacts) -> StepDecision:
 
 def refusal_of(decision: StepDecision, facts: StepFacts) -> SSRAError:
     """Return the error for a call that the decision does not let pass."""
+    if facts.rate_limited:
+        return SSRAError(
+            McpErrorCode.RATE_LIMITED, "This caller has no call left for now", status_code=429
+        )
     if decision == "STEP_UP":
         return SSRAError(
             McpErrorCode.STEP_UP_REQUIRED,

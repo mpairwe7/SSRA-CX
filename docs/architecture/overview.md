@@ -19,7 +19,7 @@ It operates strictly as a **governed, intelligent front door** to SSRA's existin
 
 1. **Grounded or Silent:** Every factual claim cites an SSRA-approved source (`KnowledgeSnapshot` version, document, section anchor, and effective date). Insufficient evidence triggers abstention and a human handoff offer.
 2. **Numbers Come from Tools:** Tax rates, thresholds, deadlines (`Africa/Juba`, UTC+02:00), penalties, balances, and official BoSS exchange rates originate exclusively from deterministic MCP tools (`tax_facts` or authenticated ledger tools). The `numeric_provenance` output validator blocks any numeric claim not traceable to a tool result or cited Tax Fact.
-3. **Risk-Tiered Autonomy (T0–T4):** Risk tier is assigned deterministically from `ai/policies/risk-tiers.yaml` by intent and tool—never by the LLM—and enforced at both the `policy_gate` node (OPA) and `agentgateway`.
+3. **Risk-Tiered Autonomy (T0–T4):** Risk tier is assigned deterministically from `ai/policies/risk-tiers.yaml` by intent and tool—never by the LLM—and enforced at both the `policy_gate` node and `agentgateway`. Which tools serve a request stands in `ai/policies/capabilities.yaml` ([ADR-067](../adr/0067-policy-decides-what-a-skill-may-use.md)).
 4. **Single Governed Egress (`agentgateway`):** The architecture requires every LLM inference request and MCP tool invocation (stateless revision `2026-07-28`) to transit the governed gateway. The general Compose profile declares the gateway; the GPU profile does not, so that profile must not be treated as satisfying this invariant until its egress path is verified. Future A2A v1.0 traffic also requires this gate.
 5. **Subject Binding & Zero Trust for Model Arguments:** Identity proofing occurs outside the LLM in the `deterministic_router`. Verified identity is bound to the conversation thread as an opaque `subject_ref` and propagated via RFC 8693 token exchange. Adapters enforce ownership server-side and never trust TIN or identity arguments emitted by a model.
 6. **Sovereign & Low-Bandwidth First:** Docker Compose is the current container-operation direction (ADR-016); NCA hosting remains an open deployment decision (`OQ-003`). The experience is designed for intermittent mobile networks, low-end Android and feature phones. UI assets include eight locales, while legal/tax content requires qualified language review before publication.
@@ -289,7 +289,7 @@ We detail Level 3 components for the four most critical containers in the reques
    - Documents do not enter a turn. The core API has them scanned for malware and read through the route `POST /v1/document-readings` of the gateway, where an operator has switched this on ([ADR-058](../adr/0058-documents-read-on-our-own-computers.md)). By default the UI says that reading is unavailable. In the public R&D demo it is on, **without a malware scan**, and an admin can switch it off on the dashboard ([ADR-059](../adr/0059-documents-read-in-the-rd-demo-and-switches-for-staff.md)). A question about an attached file is answered beside the turn, by rules that quote the file ([ADR-061](../adr/0061-questions-about-attached-files.md)). The turn gets the question only if it is also for SSRA, and never a word of the file.
 3. **Input Guard (`nodes/guards.py`, `guardrails/injection.py`, `guardrails/pii.py`):** Runs language identification (`en`, `pga`, `ar`, `din`, `nus`, `bfa`, `zne`, `shk`), prompt-injection heuristics + classifier, toxicity/abuse filter, and Presidio PII tagging (+211 phones, TINs, national IDs) so logs and traces are masked before storage. A message with a sign of an attack is refused before any tool or model. If the only sign is a diverted payment, the reply is the official fraud warning, because a person who reports a fraud repeats its words ([ADR-065](../adr/0065-fraud-questions-and-sections-that-open.md)).
 4. **Understand Node (`nodes/understand.py`):** Uses a small, fast model via `ModelPort` (`agentgateway`) with structured output (`Intent` Pydantic v2 schema) to extract `intent`, `slots`, `language`, and `confidence`. Looks up the immutable risk tier (`T0`–`T4`) from `ai/policies/risk-tiers.yaml`—never from the model.
-5. **Policy Gate (`nodes/policy_gate.py`):** Evaluates OPA policy (`ai/policies/*.rego`) against `(auth_level, tier, channel, office_hours, rate_limits, safety_flags)` to return one of: `ALLOW`, `DENY`, `STEP_UP_AUTH`, or `HANDOFF`. `T4` intents (`waiver`, `refund`, `penalty_remission`, `dispute`, `legal_ruling`) deterministically route to `handoff` after explaining the official process. `plan_step.rego` decides again before each tool call, in the runtime and in the gateway ([ADR-062](../adr/0062-each-tool-call-belongs-to-a-step-of-the-plan.md)).
+5. **Policy Gate (`nodes/policy_gate.py`):** Decides as `ai/policies/policy_gate.rego` does, from the level of the caller, the tier, the intent, the taxpayer and the limits, and returns one of: `ALLOW`, `DENY`, `STEP_UP`, or `HANDOFF`. The services run Python twins of the policies. OPA itself is the reference that CI compares them with, and no service runs it. `T4` intents (`waiver`, `refund`, `penalty_remission`, `dispute`, `legal_ruling`) deterministically route to `handoff` after explaining the official process. `plan_step.rego` ([ADR-062](../adr/0062-each-tool-call-belongs-to-a-step-of-the-plan.md)) and `capability.rego` ([ADR-067](../adr/0067-policy-decides-what-a-skill-may-use.md)) decide again before each tool call, in the runtime and in the gateway, and both must allow it.
 6. **Specialist Subgraphs (`graphs/*.py`):**
    - `knowledge_qa`: Hybrid retrieval (`retrieval/hybrid.py`, `rerank.py`, `filters.py`) via `knowledge` and `tax-facts` MCP servers.
    - `guided_journey`: Step-by-step procedural wizards (TIN registration, e-Tax filing, bank payment, TCC application, customs basics).
@@ -298,7 +298,7 @@ We detail Level 3 components for the four most critical containers in the reques
    - `self_service`: Authenticated `T1`/`T2`/`T3` flows (`taxpayer`, `ledger`, `tcc`, `customs`, `appointments`, `cases`).
    - `complaint_intake` & `handoff`: Minimal-data complaint capture and a handoff ticket. No queue for officers exists yet (OQ-010), so the reply says how to contact SSRA. The `Handoff` queue in `services/api` is the target.
 7. **Confirmation Interrupt Node (`nodes/confirm.py`):** For `T2` and `T3` state-changing tools, calls LangGraph `interrupt()` with a plain-language action summary and argument digest. When the user confirms via AG-UI `ConfirmActionSheet`, WhatsApp interactive button, or USSD option, issues a short-lived, single-use `confirmation_token` bound to `args_hash` and `idempotency_key`.
-8. **Tool Execution Client (`tools/mcp_client.py`):** Invokes MCP servers exclusively through `agentgateway` using stateless MCP `2026-07-28` (`Mcp-Method`, `Mcp-Name`, W3C `traceparent`), enforcing per-tool timeouts, idempotent-only retries, and circuit breakers. Each call carries a signed grant that names its plan and step, and the gateway counts the calls of a plan (ADR-062). Stores tool outputs as typed `Artifact` records referenced by ID.
+8. **Tool Execution Client (`tools/mcp_client.py`):** Invokes MCP servers exclusively through `agentgateway` using stateless MCP `2026-07-28` (`Mcp-Method`, `Mcp-Name`, W3C `traceparent`), enforcing per-tool timeouts, idempotent-only retries, and circuit breakers. Each call carries a signed grant that names its plan, step and intent, and the origin of each argument. The gateway checks it against the skill, and counts the calls of a plan and the personal reads and writes of a person (ADR-062, ADR-067). Stores tool outputs as typed `Artifact` records referenced by ID.
 9. **Compose Node (`nodes/compose.py`):** Assembles the layered prompt (`L0` immutable policy → `L1` channel contract → `L2` persona/tone → `L3` node task → `L4` spotlighted data-only evidence → `L5` minimal tool artifacts), enforces the `ai/termbase/` glossary, and produces a structured `Answer` (`segments[]`, `citations[]`, `numbers[]`, optional registered UI component request). A fixed answer takes the sections it cites from `legal_sections.py`, which reads title, date and link from the published collection. An answer that states a rule of law is not given without its section. A fraud warning, HELP, a menu and the text of a stopped channel are then given without a citation. The receipt of a confirmed action (`nodes/receipts.py`) cites nothing.
 10. **Output Guard (`guardrails/grounding.py`, `numeric_provenance.py`, `neutrality.py`):** Validates:
     - **Numeric provenance:** Every number in `segments[]` and `numbers[]` matches a `TaxFact` or `Artifact` from the current turn (`100%` gate).
@@ -317,7 +317,7 @@ flowchart TB
         DetRouter["2. nodes/router.py\nDeterministic Router\n(OTP/Step-Up, USSD, STOP/HELP/AGENT, Malware Scan)"]
         InputGuard["3. nodes/guards.py + guardrails/injection.py\nLanguage ID, Injection Classifier,\nAbuse Check, Presidio PII Tagging"]
         Understand["4. nodes/understand.py\nStructured Intent Extraction (Pydantic v2)\n+ Deterministic Tier Lookup (risk-tiers.yaml)"]
-        PolicyGate["5. nodes/policy_gate.py\nOPA Policy Evaluation\n(allow | deny | step_up | handoff)"]
+        PolicyGate["5. nodes/policy_gate.py\nPolicy Evaluation\n(allow | deny | step_up | handoff)"]
 
         subgraph Subgraphs["6. Specialist Subgraphs (graphs/)"]
             SG_QA["knowledge_qa.py\nHybrid Search + Tax Facts"]
@@ -336,7 +336,7 @@ flowchart TB
     end
 
     MemoryCheck[("LangGraph InMemorySaver\nProcess-local checkpoint")]
-    OPASvc["OPA Policy Engine\n(risk-tiers.yaml + Rego)"]
+    Policies["ai/policies\n(tiers + skills + Rego, evaluated by Python twins)"]
     Gateway["agentgateway 1.x\n(Models & MCP Servers)"]
 
     Ingress <--> MemoryCheck
@@ -346,7 +346,7 @@ flowchart TB
     InputGuard --> Understand
     Understand <-->|"Small Model via ModelPort"| Gateway
     Understand --> PolicyGate
-    PolicyGate <--> OPASvc
+    PolicyGate <--> Policies
 
     PolicyGate -->|"allow (T0)"| SG_QA
     PolicyGate -->|"allow (T0)"| SG_Journey

@@ -17,9 +17,16 @@ spec:
     dailyUsdCap: 150.00
     perConversationDailyTokens: 100000
     perTurnMaxToolCalls: 16
+    # For one person and one conversation (ADR-067). Starting values: the security team sets them.
+    personalReadsInTenMinutes: 40
+    writesInTenMinutes: 5
+  # The gateway decides with the Python twins of these files. CI compares the twins with the real `opa`.
   policyEngine:
     type: opa
     policyPath: "../../ai/policies/policy_gate.rego"
+    stepPolicyPath: "../../ai/policies/plan_step.rego"
+    skillPolicyPath: "../../ai/policies/capability.rego"
+    skillsPath: "../../ai/policies/capabilities.yaml"
     riskTiersPath: "../../ai/policies/risk-tiers.yaml"
   mcp:
     protocolRevision: "2026-07-28"

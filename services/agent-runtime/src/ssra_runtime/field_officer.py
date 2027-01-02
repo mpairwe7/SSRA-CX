@@ -17,7 +17,14 @@ from ssra_adapters import (
     MockBankPaymentReconciliationAdapter,
     MockEBorderAndExemptionAdapter,
 )
-from ssra_core import AuthLevel, LocaleCode, McpErrorCode, RequestModel, SSRAError
+from ssra_core import (
+    AuthLevel,
+    IntentName,
+    LocaleCode,
+    McpErrorCode,
+    RequestModel,
+    SSRAError,
+)
 from ssra_security import (
     HashChainedAuditLedger,
     IssuerTrustRegistry,
@@ -25,6 +32,8 @@ from ssra_security import (
     verify_vc_qr_payload,
 )
 
+from ssra_runtime.arguments import Argument, from_person, sources_of, values_of
+from ssra_runtime.schemas import ToolArtifact
 from ssra_runtime.tools import GovernedMcpGatewayClient
 
 
@@ -80,6 +89,30 @@ def _required(value: str | None, field: str) -> str:
     return value.strip()
 
 
+def _ask_a_public_tool(
+    gateway: GovernedMcpGatewayClient,
+    tool: str,
+    arguments: dict[str, Argument],
+    *,
+    intent: IntentName,
+    auth_level: AuthLevel,
+    officer_id: str,
+) -> ToolArtifact:
+    """Ask what every visitor may ask, so the call serves the intent of a visitor.
+
+    The tools are open and public. Records of taxpayers need a skill for staff (OQ-014).
+    """
+    server_name, tool_name = tool.split(".", 1)
+    return gateway.invoke_tool(
+        server_name=server_name,
+        tool_name=tool_name,
+        arguments=values_of(arguments),
+        auth_level=auth_level,
+        subject_ref=officer_id,
+        call=PlannedCall.alone(intent, sources_of(arguments)),
+    )
+
+
 def execute_field_officer_assist(
     req: FieldOfficerAssistRequest,
     *,
@@ -108,21 +141,21 @@ def execute_field_officer_assist(
     if req.task_type == "TARIFF_CHECK":
         hs = _required(req.hs_code, "hs_code")
         cif = _required(req.cif_value_usd, "cif_value_usd")
-        tariff_art = gateway.invoke_tool(
-            server_name="customs",
-            tool_name="lookup_tariff",
-            arguments={"hs_code": hs},
+        tariff_art = _ask_a_public_tool(
+            gateway,
+            "customs.lookup_tariff",
+            {"hs_code": from_person(hs)},
+            intent=IntentName.KNOWLEDGE_QA,
             auth_level=auth_level,
-            subject_ref=req.officer_id,
-            call=PlannedCall.alone(),
+            officer_id=req.officer_id,
         )
-        art = gateway.invoke_tool(
-            server_name="customs",
-            tool_name="estimate_duties",
-            arguments={"hs_code": hs, "cif_value_usd": cif},
+        art = _ask_a_public_tool(
+            gateway,
+            "customs.estimate_duties",
+            {"hs_code": from_person(hs), "cif_value_usd": from_person(cif)},
+            intent=IntentName.KNOWLEDGE_QA,
             auth_level=auth_level,
-            subject_ref=req.officer_id,
-            call=PlannedCall.alone(),
+            officer_id=req.officer_id,
         )
         sc = art.structured_content
         excise_pct = tariff_art.structured_content.get("excise_rate_percent", "0")
@@ -136,13 +169,13 @@ def execute_field_officer_assist(
         legal_ref = "Customs Service Act 2013 & Financial Act 2024/2025 Tariff Schedule"
     elif req.task_type == "VERIFY_CHANNEL":
         cand = _required(req.candidate_channel, "candidate_channel")
-        art = gateway.invoke_tool(
-            server_name="official-channels",
-            tool_name="verify_payment_account",
-            arguments={"account_or_portal": cand},
+        art = _ask_a_public_tool(
+            gateway,
+            "official-channels.verify_payment_account",
+            {"account_or_portal": from_person(cand)},
+            intent=IntentName.VERIFY_OFFICIAL_CHANNEL,
             auth_level=auth_level,
-            subject_ref=req.officer_id,
-            call=PlannedCall.alone(),
+            officer_id=req.officer_id,
         )
         sc = art.structured_content
         guidance = f"{sc['status']}: {sc['guidance']}"
