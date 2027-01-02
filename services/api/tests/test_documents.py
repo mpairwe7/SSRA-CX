@@ -262,7 +262,15 @@ def test_the_check_is_closed_until_an_operator_opens_it(reference: Api) -> None:
         "malware_scan": None,
         "max_bytes": 10_485_760,
         "max_pages": 5,
-        "media_types": ["application/pdf", "image/jpeg", "image/png", "image/webp", "image/tiff"],
+        "media_types": [
+            "application/pdf",
+            "image/jpeg",
+            "image/png",
+            "image/webp",
+            "image/tiff",
+            "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            "text/plain",
+        ],
         "languages": ["ar", "en", "pga"],
     }
     before = counted("off")
@@ -288,6 +296,7 @@ def test_reference_mode_without_a_scanner_says_that_nothing_was_scanned(referenc
     assert body == {
         "reading_id": "rdg_" + "a" * 32,
         "document_sha256": hashlib.sha256(PDF).hexdigest(),
+        "kind": "pdf",
         "malware_scan": "not_performed",
         "legibility": "legible",
         "advice": [],
@@ -302,6 +311,20 @@ def test_reference_mode_without_a_scanner_says_that_nothing_was_scanned(referenc
         ("amount", "SSP 1,250,000", "use_with_warning"),
     ]
     assert SECRET_TEXT not in response.text
+
+
+def test_a_text_file_is_checked_and_says_its_kind(reference: Api) -> None:
+    lines = reference.gateway.reading(PDF)["pages"][0]["lines"]
+    stated = [{**line, "source": "file_only", "second_text": None} for line in lines]
+    reference.gateway.changes = {"kind": "text", "models": {}}
+    reference.gateway.page = {"lines": stated, "origin": "native"}
+    table = b"Item,SSP\nStall,1250000\n"
+    body = reference.check(table, content_type="text/plain; charset=utf-8").json()
+    assert (body["kind"], body["models"], body["page_count"]) == ("text", {}, 1)
+    assert (body["legibility"], body["advice"]) == ("legible", [])
+    assert reference.gateway.asked[0].headers["content-type"] == "text/plain"
+    for other in ("text/csv", "text/html", "application/pdf"):
+        refused(reference.check(table, content_type=other), 415, "kind_differs_from_content_type")
 
 
 def test_production_with_every_setting_scans_and_reads(production: Api) -> None:
@@ -667,6 +690,7 @@ UPSTREAM_TEXT = "upstream says: " + SECRET_TEXT
         (415, None, 415, "unsupported_kind"),
         (422, "encrypted_or_damaged_pdf", 422, "encrypted_or_damaged_pdf"),
         (422, "image_too_large", 422, "image_too_large"),
+        (422, "unreadable_word_file", 422, "unreadable_word_file"),
         (422, "malware_found", 422, "unreadable_document"),
         (422, UPSTREAM_TEXT, 422, "unreadable_document"),
         (422, None, 422, "unreadable_document"),

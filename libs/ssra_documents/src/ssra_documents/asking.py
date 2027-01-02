@@ -1,4 +1,5 @@
-"""Finds out what a question about a paper wants: a date, the whole paper, or a rule of SSRA (ADR-061).
+"""Finds out what a question about a paper wants: a date, the whole paper, or a rule of SSRA (ADR-061,
+ADR-063).
 
 English, Arabic and Juba Arabic are looked for together, because people mix them. Every check is a look
 into a set of words, so the time grows with the length of the question and with nothing else.
@@ -122,17 +123,19 @@ _NOTHING_SAID = word_set(
     "check year month day time long juba ssra nra south sudan sudanese attached attachment first second third last next page pages "
     "file files document documents doc paper papers photo picture image scan pdf text mean means "
     "meaning understand explain describe summary summarise summarize summarised overview detail details "
+    "short briefly report reports note notes memo proposal essay docx csv "
     "translate translated arabic english yet too very up out per "
     "في من لمن إلى على عن مع ما ماذا كيف متى أين هل هو هي هم أن إن أو و لا لم لن قد كان هذا هذه هذي ذلك تلك "
     "دا دي ده التي الذي كل بعض بين عند بعد قبل حول أنا نحن أنت لك لكم لنا لي كم بكم أي أية فيه فيها عليه "
     "عليها به بها منه منها لو إذا يجب يوجد توجد يوجب مذكور مذكورة المذكور المذكورة مكتوب مكتوبة يقول تقول "
     "شكرا مرحبا سلام السلام عليكم من فضلك لخص ملخص اشرح شرح فسر وضح معنى يعني تعني أريد أعرف أخبرني "
+    "أعطني أعطيني "
     "ورقة الورقة ورقتين الورقتين ملف الملف ملفين الملفين مستند المستند وثيقة الوثيقة صورة الصورة صفحة "
     "الصفحة الأول الأولى الثاني الثانية الثالث هيئة إيرادات جنوب السودان جدا "
     "ta fi min wa bi al de da di dol ya kif kef keif shunu sunu wen ween mita ana ita inta hu huwo hi "
     "anina nina intu ashan kan bikun bita bitau bitai tai taki tana to ma la le ila munu kam bikam wala "
     "lazim kalam gul bigul gal katib maktub dair aju arif fahimni lakhis sharih hasil hasa waraga waragat "
-    "warag feil malaf yatu sura safha shukran salam itnin aw kul fogo indu "
+    "warag feil malaf yatu sura safha shukran salam itnin aw kul fogo indu adini "
 )
 
 # Words that stand in most papers and questions. They help to choose a row, and never choose alone.
@@ -146,7 +149,7 @@ _ABOUT_TAX = {"=tax", "=customs", "=penalty", "=interest", "=deadline", "=refund
 _OF_SSRA = phrases(
     "ssra|nra|revenue authority|south sudan|الهيئة|للهيئة|هيئة الإيرادات|هيئة إيرادات|جنوب السودان|janub sudan"
 )
-_TAX_NAMES = {stem(word) for word in word_set("paye vat wht bpt pit excise withholding")}
+TAX_NAMES = {stem(word) for word in word_set("paye vat wht bpt pit excise withholding")}
 
 _GROUPS_OF_PAPERS: dict[str, frozenset[PaperName]] = {
     "=receipt": frozenset({PaperName.RECEIPT}),
@@ -165,6 +168,8 @@ _ENGLISH_PAPERS = word_set(
     "invoices bill notice certificate slip payslip photo picture image scan pdf page statement contract "
     "agreement lease declaration attachment attachments"
 )
+# These are a file only after "this", "the" or "my". "How do I report a trader" has no file.
+_MAYBE_PAPERS = word_set("report reports note notes memo proposal essay docx csv")
 _DETERMINED = word_set(
     "this that these those the my our your its both which whose first second last"
 )
@@ -207,10 +212,21 @@ def _arabic_forms() -> tuple[frozenset[str], frozenset[str]]:
 _ARABIC_CERTAIN, _ARABIC_ALL = _arabic_forms()
 _ARABIC_POINTERS = word_set("هذا هذه هذي دا دي ده هذان هذين هاتين فيه فيها عليه عليها بها به")
 
-OVERVIEW = phrases(
-    "summary|summarise|summarize|translate|overview|explain|describe|understand|what is this|what is it",
+# Who writes one of these and nothing else means the file, also without "this".
+_SUMMARY = phrases(
+    "summary|summaries|summarise|summarize|summarised|summarized|summarising|summarizing|overview|outline",
+    "main point|main points|key point|key points|main idea|main ideas|important points|takeaways|gist",
+    "tl dr|tldr|content|contents|sum up|sum it up|in a nutshell",
+    "لخص|لخصه|لخصها|لخصي|لخصوا|تلخيص|التلخيص|ملخص|ملخصا|الملخص|خلاصة|الخلاصة|باختصار|المحتوى|محتوى",
+    "أهم النقاط|النقاط الرئيسية|النقاط المهمة|الأفكار الرئيسية|عن ماذا يتحدث|عن ماذا تتحدث|عم يتحدث",
+    "lakhis|lakhisu|talkhis|mulakhas|mulakas|nugat muhim|nugat muhima|kalam muhim|bitkalim an shunu",
+)
+# A paper may have a row that begins with this word, so it stays a word to look for.
+SUBJECT = phrases("ما موضوع|ما هو موضوع")
+OVERVIEW = _SUMMARY | phrases(
+    "translate|explain|describe|understand|what is this|what is it",
     "what is that|what are these|tell me about|what kind|what type|what sort",
-    "لخص|ملخص|اشرح|شرح|فسر|وضح|ما هذا|ما هذه|ما نوع|fahimni|lakhis|sharih|de shunu|gul shunu",
+    "اشرح|شرح|فسر|وضح|ما هذا|ما هذه|ما نوع|fahimni|sharih|de shunu|gul shunu|an shunu",
 )
 SURELY_GENUINE = phrases(
     "genuine|fake|scam|scams|scammer|fraud|fraudulent|authentic|legit|legitimate|forged|forgery|hoax",
@@ -274,7 +290,7 @@ _DUTY = phrases(
 _ASKS_A_FACT = phrases("how much|how many|when|what do i|what do we|what must i|what must we")
 # These words say what kind of question it is. No row has to have them.
 _LEFT_OUT = _NOTHING_SAID | frozenset(
-    word
+    word.removeprefix("ال")
     for known in (OVERVIEW, SURELY_GENUINE, _JUDGEMENT, COMPARES, _RULE, _DUTY)
     for phrase in known
     for word in phrase.split()
@@ -375,7 +391,7 @@ def _names_paper_in_english(words: list[str], *, just_attached: bool) -> bool:
     speaks_of_tax = False
     for i, word in enumerate(words):
         after = words[i + 1] if i + 1 < len(words) else ""
-        if word in _ENGLISH_PAPERS:
+        if word in _ENGLISH_PAPERS | _MAYBE_PAPERS:
             before = next(
                 (
                     w
@@ -384,7 +400,8 @@ def _names_paper_in_english(words: list[str], *, just_attached: bool) -> bool:
                 ),
                 None,
             )
-            if before in _DETERMINED or (before is None and just_attached):
+            is_surely = just_attached and word not in _MAYBE_PAPERS
+            if before in _DETERMINED or (before is None and is_surely):
                 return True
         elif word in {"this", "these", "those"}:
             if after not in _NO_PAPER_AFTER_THIS:
@@ -402,7 +419,7 @@ def _names_paper_in_english(words: list[str], *, just_attached: bool) -> bool:
                 return True
         elif word in {"here", "attached"}:
             return True
-        speaks_of_tax = speaks_of_tax or stem(word) in _TAX_NAMES or word in {"tax", "duty"}
+        speaks_of_tax = speaks_of_tax or stem(word) in TAX_NAMES or word in {"tax", "duty"}
     return False
 
 
@@ -505,6 +522,9 @@ def understand(question: str, *, language: str, just_attached: bool) -> Question
         or (not is_open and not _JUDGEMENT.isdisjoint(runs))
         or (not _DUTY.isdisjoint(runs) and _ASKS_A_FACT.isdisjoint(runs))
     )
+    speaks_of_ssra = not _OF_SSRA.isdisjoint(runs)
+    if not (terms or asks or speaks_of_ssra or _SUMMARY.isdisjoint(runs)):
+        names_paper = True
     if asks_rule and not names_paper:
         # "How do I get a receipt?" speaks of receipts, and not of the one that is attached.
         terms = [term for term in terms if term.meanings.isdisjoint(_GROUPS_OF_PAPERS)]
@@ -518,11 +538,11 @@ def understand(question: str, *, language: str, just_attached: bool) -> Question
         file=file,
         names_paper=names_paper,
         asks_rule=asks_rule,
-        speaks_of_tax=any(meanings & (_ABOUT_TAX | _TAX_NAMES) for meanings, _, _ in meant),
+        speaks_of_tax=any(meanings & (_ABOUT_TAX | TAX_NAMES) for meanings, _, _ in meant),
         names_tax=any(
-            meanings & (_ABOUT_TAX - {"=deadline"} | _TAX_NAMES) for meanings, _, _ in meant
+            meanings & (_ABOUT_TAX - {"=deadline"} | TAX_NAMES) for meanings, _, _ in meant
         ),
-        speaks_of_ssra=not _OF_SSRA.isdisjoint(runs),
+        speaks_of_ssra=speaks_of_ssra,
         is_open=is_open,
         is_known=names_paper
         or asks_rule

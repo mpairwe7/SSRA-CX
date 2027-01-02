@@ -40,22 +40,26 @@ A **number** is each number in the text. A **value** is what a visitor sees: an 
 
 ## Questions about a file
 
-`evals/suites/test_document_questions.py` asks 165 questions about 16 made-up papers, in English, Arabic and Juba Arabic ([ADR-061](../adr/0061-questions-about-attached-files.md)). Measured on 2027-01-01:
+`evals/suites/test_document_questions.py` asks 192 questions about 19 made-up papers, in English, Arabic and Juba Arabic ([ADR-061](../adr/0061-questions-about-attached-files.md)). Measured on 2027-01-01, and with Word and text files ([ADR-063](../adr/0063-word-and-text-files-are-read.md)) on 2027-01-02:
 
 | | Questions | Right kind of answer | Right about whom to ask | All wanted rows quoted | All of it |
 |---|---|---|---|---|---|
 | `dev`, used to write the rules | 81 | 81 | 81 | 69 of 69 | 81 |
+| `dev`, questions about Word and text files | 27 | 27 | 27 | 24 of 25 | 26 |
 | `test`, where only the counts were looked at | 84 | 78 | 79 | 63 of 70 | 76 |
 
 In no case did an answer quote a row that the file does not have, mix up two files, show a misread number without its doubt, or say yes or no to "is this real?". In 52 test answers, 20 other rows were quoted beside the wanted ones.
 
 These are the numbers after the changes that followed the independent review of 2027-01-01. Before them, 80 test questions were right about whom to ask, and 77 in all. Since then a question that names a tax always goes to SSRA too, and one test question was written for the earlier rule. Its expected answer was left as it was. The rules changed once more after the code review of 2027-01-02, and the numbers stayed the same.
 
+The 27 questions about Word and text files were written after the rules for them, by the same author, and measured once. 17 of them ask for a summary or for what the file is. One is not answered: "what is the rent of a large stall?" finds the heading "Rent of a stall" and not the row "Large | SSP 95,000", because the names of the columns do not help in a table with two columns. These rules changed no number of `test`, which has no Word or text file.
+
 One author wrote the rules, the papers and the questions. So real questions will do worse. The wordings in Arabic and Juba Arabic have not been checked by a speaker (`OQ-008`).
 
 ## What this does not show
 
 - **Real documents of visitors.** Receipts, stamps, creases, shadows and handwriting were not tested (`OQ-029`).
+- **Files that Word itself wrote.** The tests build Word files by hand, and two came from LibreOffice.
 - **Arabic numbers.** A test page showed that both models for Latin print take the Arabic digit `٥` (5) for a 0, with a confidence of 1.0. So each number that is read from the picture of a document with Arabic text has a doubt. How many of them are right was not measured.
 - **Dinka, Nuer, Bari, Shilluk and Zande.** The models do not know `ɛ`, `ɔ`, `ɣ` and `ŋ`, and misread them with a confidence of 0.95 and more. These languages are not supported (`OQ-028`).
 - **Missed values.** On unseen clean pages, 19 of 404 values were not found as they stand on the page. Six of these are amounts that lost the dash before them. The page says that a value can be missing from the list.

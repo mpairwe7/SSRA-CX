@@ -1,4 +1,4 @@
-"""Start the reading of documents with the production files and check it (ADR-058).
+"""Start the reading of documents with the production files and check it (ADR-058, ADR-063).
 
     uv run python tools/fetch_document_models.py DIR
     uv run python tools/drill_documents.py DIR
@@ -13,9 +13,11 @@ It shares its code with `tools/drill_production_data.py`, and works with Docker 
 from __future__ import annotations
 
 import hashlib
+import io
 import json
 import secrets
 import sys
+import zipfile
 from functools import partial
 from pathlib import Path
 from typing import Any
@@ -43,6 +45,7 @@ from drill_production_data import (
     wait_for,
     write_files,
 )
+from ssra_documents import MEDIA_TYPES, DocumentKind
 
 PROJECT = "ssra-documents-drill"
 SERVICES = ("valkey", "agentgateway", "document-reader", "api")
@@ -132,6 +135,27 @@ def page(*lines: str) -> bytes:
         f"{out}xref\n0 5\n0000000000 65535 f \n{table}"
         f"trailer\n<< /Size 5 /Root 1 0 R >>\nstartxref\n{len(out)}\n%%EOF\n"
     ).encode("latin-1")
+
+
+def word_file(*lines: str) -> bytes:
+    """Return a Word file with one paragraph for each line."""
+    office = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
+    package = "http://schemas.openxmlformats.org/package/2006"
+    main = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
+    text = "".join(f"<w:p><w:r><w:t>{line}</w:t></w:r></w:p>" for line in lines)
+    parts = {
+        "[Content_Types].xml": f'<Types xmlns="{package}/content-types"><Override '
+        f'PartName="/word/document.xml" ContentType="{MEDIA_TYPES[DocumentKind.DOCX]}.main+xml"/>'
+        "</Types>",
+        "_rels/.rels": f'<Relationships xmlns="{package}/relationships"><Relationship Id="rId1" '
+        f'Type="{office}/officeDocument" Target="word/document.xml"/></Relationships>',
+        "word/document.xml": f'<w:document xmlns:w="{main}"><w:body>{text}</w:body></w:document>',
+    }
+    out = io.BytesIO()
+    with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as archive:
+        for name, part in parts.items():
+            archive.writestr(name, part)
+    return out.getvalue()
 
 
 def settings(folder: Path) -> dict[str, str]:
@@ -265,6 +289,16 @@ def check_reading(engine: Engine) -> None:
         and "1,250,000.00" in found.get("amount", ("",))[0],
         str(body),
     )
+    for kind, document in (
+        (DocumentKind.DOCX, word_file(*WORDS_IN_THE_PAGE)),
+        (DocumentKind.TEXT, "\n".join(WORDS_IN_THE_PAGE).encode()),
+    ):
+        status, body = ask(engine, CHECK, document, MEDIA_TYPES[kind])
+        values = [field["value"] for field in body.get("fields", [])]
+        is_read = (status, body.get("kind"), body.get("models")) == (200, kind, {})
+        check(
+            f"A file of the kind {kind} is read too", is_read and "100200300" in values, str(body)
+        )
     status, body = ask(engine, CHECK, page(EICAR.replace("(", r"\(").replace(")", r"\)")))
     check("Malware is refused", (status, body["reason"]) == (422, "malware_found"), str(body))
     engine.must("stop", "--time", "2", f"{PROJECT}-{SCANNER}")

@@ -5,7 +5,9 @@ from __future__ import annotations
 import asyncio
 import gzip
 import hashlib
+import io
 import json
+import zipfile
 from collections.abc import AsyncIterator, Callable, Iterator
 from functools import cache
 from pathlib import Path
@@ -636,6 +638,7 @@ def test_the_gateway_waits_no_longer_than_the_reader_allows(
         "empty_page",
         "image_too_large",
         "unreadable_image",
+        "unreadable_word_file",
         "too_large_to_open",
         "time_limit_exceeded",
         "unreadable_document",
@@ -700,6 +703,68 @@ def test_other_replies_have_a_fixed_translation(
 def _with_other_model(role: str) -> dict[str, Any]:
     models = _reading(PDF)["models"]
     return {**models, role: {**models.get(role, models["latin"]), "sha256": "0" * 64}}
+
+
+def _word_file() -> bytes:
+    out = io.BytesIO()
+    with zipfile.ZipFile(out, "w") as archive:
+        archive.writestr("[Content_Types].xml", "x")
+        archive.writestr("word/document.xml", "x")
+    return out.getvalue()
+
+
+WORD = _word_file()
+STATED = {
+    "application/vnd.openxmlformats-officedocument.wordprocessingml.document": ("docx", WORD),
+    "text/plain": ("text", b"Item,SSP\nRent,5000\n"),
+}
+
+
+def _states(kind: str, **changes: Any) -> Reply:
+    """Answer with the reading of a file that only states its text, with these changes."""
+
+    def reply(request: httpx.Request) -> httpx.Response:
+        reading = _reading(request.content, kind=kind, page_count=1, models={})
+        reading["pages"][0]["origin"] = "native"
+        reading["pages"][0]["lines"] = [{**reading["pages"][0]["lines"][0], "source": "file_only"}]
+        return httpx.Response(200, json=reading | changes)
+
+    return reply
+
+
+@pytest.mark.parametrize("media_type", STATED)
+def test_a_file_without_a_picture_comes_back_without_a_model_and_costs_one_page(
+    monkeypatch: pytest.MonkeyPatch, media_type: str
+) -> None:
+    kind, document = STATED[media_type]
+    reader = FakeReader(_states(kind))
+    gateway = _gateway(reader, replay_store=_with_budget(monkeypatch, 2))
+    answers = [_ask(gateway, document, Content_Type=media_type) for _ in range(3)]
+    assert [answer.status_code for answer in answers] == [200, 200, 429]
+    assert answers[0].json()["models"] == {}
+    assert reader.requests[0].url.params["max_pages"] == "1"
+    assert _ask(gateway, PDF, Content_Type=media_type).status_code == 415
+
+
+@pytest.mark.parametrize("media_type", STATED)
+def test_a_file_without_a_picture_gets_no_other_kind_of_reading(
+    media_type: str, caplog: pytest.LogCaptureFixture
+) -> None:
+    kind, document = STATED[media_type]
+    models = _reading(PDF)["models"]
+    for reply, failure in (
+        (_states(kind, models=models), "other_models"),
+        (_states(kind, page_count=2), "not_a_reading"),
+        (_reads(), "other_kind"),
+        (_reads(models={}), "other_kind"),
+        (_states("text" if kind == "docx" else "docx"), "other_kind"),
+    ):
+        caplog.clear()
+        answer = _ask(_gateway(FakeReader(reply)), document, Content_Type=media_type)
+        assert (answer.status_code, f"failure={failure}" in caplog.text) == (502, True)
+    caplog.clear()
+    assert _ask(_gateway(FakeReader(_states(kind)))).status_code == 502
+    assert "failure=other_kind" in caplog.text
 
 
 UNUSABLE: dict[str, tuple[Reply, str]] = {

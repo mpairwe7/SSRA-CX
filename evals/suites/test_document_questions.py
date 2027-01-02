@@ -1,4 +1,4 @@
-"""How often does a question about a paper get the right row of that paper (ADR-061)?
+"""How often does a question about a paper get the right row of that paper (ADR-061, ADR-063)?
 
 The gates sit just under what was measured, to keep a later change from losing what works. Four things
 may never happen, in either split: a quote that the paper does not have, a quote of another paper, a
@@ -17,10 +17,11 @@ import pytest
 from ssra_documents import (
     AnswerKind,
     DocumentAnswer,
+    DocumentKind,
     DocumentReading,
     DocumentText,
     answer_question,
-    approved_model_versions,
+    models_for,
     text_of,
 )
 
@@ -42,8 +43,10 @@ def _is_arabic(text: str) -> bool:
 class _Page:
     """Turns the rows of a synthetic page into what the reader would return for it."""
 
-    def __init__(self, *, has_arabic: bool) -> None:
-        self._has_arabic = has_arabic
+    def __init__(self, *, has_arabic: bool, is_stated: bool) -> None:
+        self._is_stated = is_stated
+        # Both models for Latin print misread Arabic digits, so none of them counts.
+        self._has_second = not (has_arabic or is_stated)
         self.lines: list[dict[str, Any]] = []
         self.tables: list[dict[str, Any]] = []
         self._printed = self._row = 0
@@ -53,11 +56,10 @@ class _Page:
         self.lines.append(
             {
                 "text": text,
-                # Both models for Latin print misread Arabic digits, so none of them counts.
-                "second_text": None if self._has_arabic else text,
+                "second_text": text if self._has_second else None,
                 "box": {"x1": left, "y1": top, "x2": left + 280, "y2": top + 24},
                 "confidence": 0.99,
-                "source": "ocr_inset",
+                "source": "file_only" if self._is_stated else "ocr_inset",
                 "script": "arabic" if _is_arabic(text) else "latin",
                 "row": self._row,
                 **more,
@@ -68,7 +70,9 @@ class _Page:
         if isinstance(row, dict) and "table" in row:
             self._add_table(row["table"])
             return
-        if isinstance(row, dict):
+        if isinstance(row, dict) and "heading" in row:
+            self._add(row["text"], 0, heading=row["heading"])
+        elif isinstance(row, dict):
             sure = row.get("confidence", 0.99)
             self._add(row["text"], 0, second_text=row["second"], confidence=sure)
         else:
@@ -91,12 +95,12 @@ class _Page:
         self.tables.append({"box": box, "cells": cells, **size})
 
 
-def _reading(pages: Sequence[Sequence[Any]]) -> DocumentReading:
-    """Return the reading of a synthetic paper."""
+def _reading(pages: Sequence[Sequence[Any]], kind: DocumentKind | None = None) -> DocumentReading:
+    """Return the reading of a synthetic paper, or of a file of this kind, which only states its text."""
     has_arabic = _is_arabic(json.dumps(pages, ensure_ascii=False))
     built: list[dict[str, Any]] = []
     for number, rows in enumerate(pages, start=1):
-        page = _Page(has_arabic=has_arabic)
+        page = _Page(has_arabic=has_arabic, is_stated=kind is not None)
         for row in rows:
             page.add_row(row)
         built.append(
@@ -117,10 +121,10 @@ def _reading(pages: Sequence[Sequence[Any]]) -> DocumentReading:
         {
             "reading_id": "rdg_" + "a" * 32,
             "document_sha256": "b" * 64,
-            "kind": "jpeg",
+            "kind": kind or "jpeg",
             "page_count": len(pages),
             "reader_version": "1.0.0",
-            "models": {k: v.model_dump() for k, v in approved_model_versions().items()},
+            "models": {k: v.model_dump() for k, v in models_for(kind or DocumentKind.JPEG).items()},
             "pages": built,
         }
     )
@@ -129,16 +133,19 @@ def _reading(pages: Sequence[Sequence[Any]]) -> DocumentReading:
 def _printed_rows(paper: str) -> dict[tuple[int, str], bool]:
     """Return each row with its page, and whether the paper says that its number was misread."""
     printed: dict[tuple[int, str], bool] = {}
+    gap = " | " if "kind" in _PAPERS[paper] else " "
     for page, rows in enumerate(_PAPERS[paper]["pages"], start=1):
         for row in rows:
             if isinstance(row, str):
                 printed[page, row] = False
             elif isinstance(row, list):
-                printed[page, " ".join(row)] = False
+                printed[page, gap.join(row)] = False
             elif "table" in row:
                 printed |= {
-                    (page, " ".join(t for t in cells if t)): False for cells in row["table"]
+                    (page, gap.join(t for t in cells if t)): False for cells in row["table"]
                 }
+            elif "heading" in row:
+                printed[page, row["text"]] = False
             else:
                 printed[page, row["text"]] = (
                     row["text"] != row["second"] or row.get("confidence", 1) < 0.9
@@ -147,7 +154,9 @@ def _printed_rows(paper: str) -> dict[tuple[int, str], bool]:
 
 
 def _text(paper: str) -> DocumentText:
-    text = text_of(_reading(_PAPERS[paper]["pages"]), language="en")
+    kind = _PAPERS[paper].get("kind")
+    reading = _reading(_PAPERS[paper]["pages"], DocumentKind(kind) if kind else None)
+    text = text_of(reading, language="en")
     assert text is not None
     return text
 
@@ -204,8 +213,8 @@ def test_the_dataset_has_the_papers_and_questions_that_the_decision_names() -> N
     for case in _CASES:
         printed = [{text for _, text in _printed_rows(paper)} for paper in case["files"]]
         for row in case["rows"]:
-            file, _, text = row.rpartition("|")
-            assert text in printed[int(file or 0)], row
+            file, text = row.split("|", 1) if len(printed) > 1 else ("0", row)
+            assert text in printed[int(file)], row
 
 
 @pytest.mark.parametrize("split", _SPLITS)
@@ -234,11 +243,13 @@ def test_what_may_never_happen(split: Split) -> None:
 
 # Least share of right kinds, of right `about`, of answers with every row, of answers with all of that.
 _GATES: dict[Split, tuple[float, float, float, float]] = {
-    # Measured on 2027-01-01: all 81, all 81, all 69, all 81. The rules were written with these.
+    # Measured on 2027-01-01: all 81, all 81, all 69, all 81. The rules were written with these. On
+    # 2027-01-02, with 27 questions about Word and text files: all 108, all 108, 93 of 94, 107 of 108.
     "dev": (0.97, 0.97, 0.97, 0.97),
     # Measured once, after the rules were finished: 78 of 84, 80 of 84, 63 of 70, 77 of 84. After an
     # independent review a question that names a tax always goes to SSRA too. One question here was
     # written for the earlier rule, so since then 79 of 84 have the right `about`, and 76 all of it.
+    # The rules for Word and text files changed none of these numbers.
     "test": (0.92, 0.93, 0.89, 0.90),
 }
 

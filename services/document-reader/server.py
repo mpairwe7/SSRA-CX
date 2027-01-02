@@ -1,4 +1,4 @@
-"""Reads scanned and native documents on this computer's processor (ADR-058).
+"""Reads scanned and native documents on this computer's processor (ADR-058, ADR-063).
 
 Runs in its own container without a way out of the internal network, and only the gateway calls it. It
 keeps nothing: the document lives in memory until the reply is sent. Logs state sizes, times and
@@ -46,8 +46,9 @@ from link import Server, pki_folder, tls
 from reader.assemble import UnreadablePageError, read_page
 from reader.engine import Engine, ModelRefusedError
 from reader.pages import MAX_PAGE_PIXELS
+from reader.plain import letters_in
 
-READER_VERSION = "1.0.0"
+READER_VERSION = "1.1.0"
 MAX_DOCUMENT_BYTES = 10 * 1024 * 1024
 MAX_PAGES = 20
 MAX_HEADER_BYTES = 16 * 1024 * 1024
@@ -60,7 +61,10 @@ _KINDS = {
     b"\x89PNG\r\n\x1a\n": "png",
     b"II*\x00": "tiff",
     b"MM\x00*": "tiff",
+    b"PK\x03\x04": "docx",
 }
+# These files state their text, and no model looks at them.
+_WITHOUT_A_PICTURE = frozenset({"docx", "text"})
 _HERE = Path(__file__).resolve().parent
 log = logging.getLogger("ssra-document-reader")
 
@@ -93,6 +97,8 @@ def kind_of(data: bytes) -> str:
     for start, kind in _KINDS.items():
         if data.startswith(start):
             return kind
+    if letters_in(data) is not None:
+        return "text"
     raise RefusedError(422, "unreadable_document")
 
 
@@ -159,6 +165,11 @@ class Reader:
                 header = json.loads(raw)
                 if "error" in header:
                     raise RefusedError(422, str(header["error"]))
+                if kind in _WITHOUT_A_PICTURE:
+                    # This is the whole page. The gateway checks it against the contract.
+                    count = 1
+                    pages.append(header)
+                    break
                 height, width = int(header["height"]), int(header["width"])
                 # A hostile file may speak for the opener, so its word on the size is not trusted. A
                 # page that was made smaller is rounded up to whole pixels.
@@ -187,7 +198,7 @@ class Reader:
             "kind": kind,
             "page_count": count,
             "reader_version": READER_VERSION,
-            "models": self._engine.versions,
+            "models": {} if kind in _WITHOUT_A_PICTURE else self._engine.versions,
             "pages": pages,
         }
 

@@ -1,7 +1,7 @@
 # Runbook: Reading Documents
 
-**Checked:** 2027-01-01
-**Why it is built this way:** [ADR-058](../adr/0058-documents-read-on-our-own-computers.md)
+**Checked:** 2027-01-02
+**Why it is built this way:** [ADR-058](../adr/0058-documents-read-on-our-own-computers.md), for Word and text files [ADR-063](../adr/0063-word-and-text-files-are-read.md)
 
 Use this runbook to switch the reading of documents on, to keep it healthy, to stop it, and to make drafts for the knowledge base from scanned acts.
 
@@ -9,7 +9,7 @@ Visitors can have a document checked only while this is on. By default it is off
 
 ## Try it in the R&D demo
 
-1. Open [the demo](https://landwind22-ssra-assist.hf.space), choose `+` beside the question, and add a PDF or a photo. Use SSRA's published PDFs or a made-up paper. Never use a real paper of a taxpayer: the demo is public and has no malware scanner.
+1. Open [the demo](https://landwind22-ssra-assist.hf.space), choose `+` beside the question, and add a PDF, a photo, a Word file (`.docx`) or a text file. Use SSRA's published PDFs or a made-up paper. Never use a real paper of a taxpayer: the demo is public and has no malware scanner.
 2. Type a question about the file and send it, for example "What is in this file?", "How much is it?" or "Should I pay?". Ask again, or attach up to three files and compare them. To see all fields of one file, open it in the list and choose **Read this document**. Up to two pages are read, unless `SSRA_DOCUMENT_MAX_PAGES` in the settings of the Space says otherwise. A page takes some seconds, and a dense scan much longer.
 3. Compare each value and each doubt with the paper. What was read is not kept, so write down what was wrong, and how the paper looked.
 
@@ -174,7 +174,7 @@ Each gateway obeys within about 2 seconds. To open it again, use the same comman
 | `failure=certificate`, or `failure=ConnectError` or `ReadError` although the reader runs | The certificate of the gateway or of the reader is missing or has run out, or they are of different authorities | Look for `connection_failed error=` and `certificate_not_loaded` in the log of the reader, and at the dates of both `client.crt` files. New files count at once |
 | `failure=address_without_tls` | `SSRA_DOCUMENT_READER_URL` begins with `http://` outside reference mode | Add `docker-compose.documents.prod.yml` to the command, or correct the address |
 | The reader does not start and names `SSRA_DOCUMENT_READER_PKI_DIR` or the certificates | The folder `document-reader` of `SSRA_PKI_DIR` is missing or incomplete, or the file `docker-compose.documents.prod.yml` was left out | See steps 2 and 5 |
-| `failure=other_models` | The reader has other model files than this version expects | Compare the versions of both images |
+| `failure=other_models` or `other_kind` | The reader has other model files than this version expects, or calls the file another kind. A gateway and a reader of different versions do this too | Compare the versions of both images |
 | The reader does not start: `ModelRefusedError` | A model file is missing or has another digest | Run `uv run python tools/fetch_document_models.py DIR --check-only` |
 | `busy`, or status 429 from the entrance | Another document is being read, or 16 documents are on their way in | Normal. If it stays so, add `--scale document-reader=2` to the start command (not tried yet), or let `SSRA_DOCUMENT_READER_URL` name a faster computer |
 | `daily_limit_reached` | Fewer pages are left of `SSRA_DOCUMENT_PAGES_PER_DAY` than the document may need. A shorter one may still pass | Find out why before you raise it |
@@ -186,16 +186,18 @@ The image of the reader sets four values itself: `SSRA_DOCUMENT_MODELS_DIR` and 
 
 ## Words in an answer
 
-`GET /v1/documents/capability` says whether documents are read. `POST /v1/documents/check?language=en` takes the file itself as the body, with its `Content-Type`, and answers with the values or with a reason. `POST /v1/documents/ask` takes a question with the `sealed_text` of one to three checked files as JSON, and answers with rows of the files. A file that could not be read has `null` in its place, so the numbers of the others stay the same.
+`GET /v1/documents/capability` says whether documents are read. `POST /v1/documents/check?language=en` takes the file itself as the body, with its `Content-Type`, and answers with the values or with a reason. `POST /v1/documents/ask` takes a question with the `sealed_text` of one to three checked files as JSON, and answers with rows of the files. A file that could not be read has `null` in its place, so the numbers of the others stay the same. If all are `null`, the answer is `not_found`, and only `about` counts.
+
+The answer of a check has the `kind` of the file: `pdf`, `jpeg`, `png`, `webp`, `tiff`, `docx` or `text`. The last two have no pages. They count as page 1, `models` is empty, and ` | ` stands between two cells of a table.
 
 **Why a file was refused (`reason`):**
 
 | Word | Status | Meaning |
 |---|---|---|
 | `too_large` | 413 | A file of more than 10 MiB, or a question whose whole body, with the sealed texts, is more than 1 MiB. The words of a question may have 4,096 characters. More than that is a 422 without `reason` |
-| `unsupported_kind`, `kind_differs_from_content_type` | 415 | Not PDF, JPEG, PNG, WebP or TIFF, or not what the header says |
+| `unsupported_kind`, `kind_differs_from_content_type` | 415 | Not PDF, JPEG, PNG, WebP, TIFF, Word (`.docx`) or plain text, or not what the header says. A CSV file is plain text and has to be sent as `text/plain`. The old `.doc` and a Word file with a password are `unsupported_kind` |
 | `malware_found` | 422 | The scanner found malware |
-| `encrypted_or_damaged_pdf`, `no_pages`, `empty_page`, `unreadable_image`, `image_too_large`, `too_large_to_open`, `unreadable_document` | 422 | The reader could not open it safely, or could not read a page in full. A picture that is more than ten times as long as wide is `image_too_large` |
+| `encrypted_or_damaged_pdf`, `no_pages`, `empty_page`, `unreadable_image`, `image_too_large`, `unreadable_word_file`, `too_large_to_open`, `unreadable_document` | 422 | The reader could not open it safely, or could not read a page in full. A picture that is more than ten times as long as wide is `image_too_large`. A Word file that is damaged, or has macros or encrypted parts, is `unreadable_word_file`. A Word or text file with more than 200,000 letters, 3,000 rows or 10,000 cells is `too_large_to_open` |
 | `time_limit_exceeded` | 504 | It took longer than `SSRA_DOCUMENT_TIMEOUT_SECONDS`, which is at most 90. The core API adds 30 seconds for the scan and 20 for the way, the web server waits 150 and the entrance 160 |
 | `busy`, `daily_limit_reached`, `scan_unavailable`, `reading_unavailable` | 503 | See the table above |
 | `idempotency_key_not_supported` | 400 | No answer is kept, so none can be repeated |
@@ -206,7 +208,7 @@ The image of the reader sets four values itself: `SSRA_DOCUMENT_MODELS_DIR` and 
 | Word | Meaning |
 |---|---|
 | `found` | The rows that answer it |
-| `overview` | The most important rows, for "what is this?" |
+| `overview` | The most important rows, for "what is this?" and "summarise it". For a file with at least three headings that is no known paper, these are its headings in order, with amounts, dates and the first words of each part. `is_heading` marks the headings |
 | `compared` | The rows of two or three files side by side |
 | `genuine` | For "is this real?" and "should I pay?": the rows that a person can check. It never says yes or no |
 | `not_found` | No row answers it. The rules know English, Arabic and Juba Arabic only |
@@ -227,10 +229,10 @@ The image of the reader sets four values itself: `SSRA_DOCUMENT_MODELS_DIR` and 
 | `low_confidence` | The model itself was unsure |
 | `identity_value` | It points to a person, a business or an account |
 | `irregular_table` | Its table has rows with different numbers of cells |
-| `hidden_text_on_page` | The page holds text that it does not show |
+| `hidden_text_on_page` | The page holds text that it does not show. In a Word file this can be deleted text of tracked changes, or a header that no page uses |
 | `language_not_supported` | The reader was not tested in this language |
 
-**Whether the page is clear (`legibility`, `advice`):** `legible`, `partly_legible` or `not_legible`, and what to do better: `no_text_found`, `blurred`, `faint_or_dark`, `small_print`, `language_not_supported`, `hidden_text`, `more_pages_than_read`, `more_values_than_shown` (an answer has at most 60 values).
+**Whether the page is clear (`legibility`, `advice`):** `legible`, `partly_legible` or `not_legible`, and what to do better: `no_text_found`, `blurred`, `faint_or_dark`, `small_print`, `language_not_supported`, `hidden_text`, `more_pages_than_read`, `pictures_not_read` (a Word file has pictures, charts or formulas, and nobody looked for words in them), `more_values_than_shown` (an answer has at most 60 values).
 
 ## Make a draft from a scanned act
 

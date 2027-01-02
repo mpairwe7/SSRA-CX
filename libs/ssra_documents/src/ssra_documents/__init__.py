@@ -1,4 +1,4 @@
-"""The contract and the rules for what was read from a document (ADR-058, ADR-061)."""
+"""The contract and the rules for what was read from a document (ADR-058, ADR-061, ADR-063)."""
 
 from ssra_documents.drafts import KnowledgeDraft, draft_as_markdown, make_draft
 from ssra_documents.fields import (
@@ -19,6 +19,7 @@ from ssra_documents.numbers import (
 )
 from ssra_documents.questions import AnswerKind, DocumentAnswer, answer_question
 from ssra_documents.reading import (
+    KINDS_WITHOUT_A_PICTURE,
     MAX_DOCUMENT_BYTES,
     MAX_PAGES,
     MAX_READING_BYTES,
@@ -31,11 +32,13 @@ from ssra_documents.reading import (
     Table,
     TextLine,
     approved_model_versions,
+    models_for,
     sniff_kind,
 )
 from ssra_documents.text import DocumentText, text_of
 
 __all__ = [
+    "KINDS_WITHOUT_A_PICTURE",
     "MAX_DOCUMENT_BYTES",
     "MAX_PAGES",
     "MAX_READING_BYTES",
@@ -67,6 +70,7 @@ __all__ = [
     "is_well_grouped",
     "lookalike_words",
     "make_draft",
+    "models_for",
     "numbers_in",
     "page_is_unreliable",
     "page_legibility",

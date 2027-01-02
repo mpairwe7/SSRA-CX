@@ -259,7 +259,7 @@ class Paper:
         """Look for the name of a paper where a name stands: in a heading or at the top."""
         best: tuple[int, PaperName, Row] | None = None
         for row in self._every:
-            if not row.printed.is_heading or not row.words:
+            if not row.printed.may_name_paper or not row.words:
                 continue
             found = _name_in(row)
             if found is not None and (best is None or found[0] < best[0]):

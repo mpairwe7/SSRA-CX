@@ -14,7 +14,7 @@ import pypdfium2 as pdfium
 import pytest
 from PIL import Image
 
-from conftest import form_with, pdf_with, text_at
+from conftest import form_with, paragraph, pdf_with, run, text_at, word_file, word_table
 
 OPENER = Path(__file__).resolve().parents[1] / "open_pages.py"
 
@@ -48,6 +48,12 @@ def opened(data: bytes, kind: str = "pdf", pages: int = 5) -> list[dict[str, Any
             size = header["height"] * header["width"] * 3
             assert len(out.read(size)) == size
     return headers
+
+
+def page_without_a_picture(data: bytes, kind: str) -> dict[str, Any]:
+    """Return the only line that the opener writes for a Word or text file."""
+    [line] = written(data, kind, 5).readlines()
+    return json.loads(line)
 
 
 def picture(width: int = 400, height: int = 300, kind: str = "PNG") -> bytes:
@@ -103,6 +109,9 @@ def test_a_turned_page_is_read_like_a_scan() -> None:
         (b"%PDF-1.7\nnothing", "pdf", "encrypted_or_damaged_pdf"),
         (b"\x89PNG\r\n\x1a\nnothing", "png", "unreadable_image"),
         (picture(kind="GIF"), "png", "unreadable_image"),
+        (b"PK\x03\x04 nothing", "docx", "unreadable_word_file"),
+        (b"\x00\x01", "text", "unreadable_document"),
+        (b"x" * 200_001, "text", "too_large_to_open"),
     ],
 )
 def test_what_cannot_be_opened_is_refused_with_a_fixed_word(
@@ -250,6 +259,42 @@ def test_a_photo_that_holds_several_pictures_opens_behind_the_lock() -> None:
     views[0].save(out, "MPO", save_all=True, append_images=views[1:])
     headers = opened(out.getvalue(), "jpeg")
     assert [(h["page"], h["width"]) for h in headers] == [(1, 40), (2, 40)]
+
+
+def test_a_word_file_opens_behind_the_lock() -> None:
+    table = word_table(["Tax", "SSP"], ["PIT", "5,000"])
+    data = word_file(paragraph("Total نقدا") + table, more={"word/ee.xml": "<w:p/>"})
+    # An old program writes names with the letters of its own computer.
+    page = page_without_a_picture(data.replace(b"word/ee", b"word/\x82\x82"), "docx")
+    assert [line["text"] for line in page["lines"]] == ["Total نقدا", "Tax", "SSP", "PIT", "5,000"]
+
+
+def test_every_part_of_a_word_file_is_read_behind_the_lock_as_without_it() -> None:
+    """Python loads some modules only when they are first needed, and behind the lock that fails."""
+    from reader.word import word_page
+
+    bold = paragraph(run("Costs", "<w:b/>"))
+    text = paragraph("The desk costs SSP 5,000. " * 30)
+    note = paragraph("As decided.", run("").replace("<w:t", '<w:footnoteReference w:id="2"/><w:t'))
+    section = '<w:sectPr><w:headerReference w:type="default" r:id="header1"/></w:sectPr>'
+    data = word_file(
+        bold + text + word_table(["Tax", "SSP"], ["PIT", "5,000"]) + note + section,
+        header1=paragraph("Letterhead"),
+        footnotes=f'<w:footnote w:id="2">{paragraph("A footnote")}</w:footnote>',
+        styles='<w:style w:type="paragraph" w:styleId="A"><w:name w:val="heading 1"/></w:style>',
+    )
+    page = page_without_a_picture(data, "docx")
+    texts = [line["text"] for line in page["lines"]]
+    assert {"Letterhead", "Costs", "PIT", "A footnote"} <= set(texts)
+    assert [line["text"] for line in page["lines"] if line["heading"]] == ["Costs"]
+    assert page == word_page(data)
+
+
+@pytest.mark.parametrize("encoding", ["utf-8", "utf-8-sig", "utf-16"])
+def test_a_text_file_opens_behind_the_lock(encoding: str) -> None:
+    page = page_without_a_picture("Tax;SSP\r\nنقدا;5,000\r\n".encode(encoding), "text")
+    assert [line["text"] for line in page["lines"]] == ["Tax", "SSP", "نقدا", "5,000"]
+    assert len(page["tables"]) == 1
 
 
 def test_the_part_of_pillow_with_an_open_notice_is_never_loaded() -> None:

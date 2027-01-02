@@ -8,7 +8,7 @@ from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Request, Response
 from fastapi.exceptions import RequestValidationError
-from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from ssra_core import LocaleCode, metrics
 from ssra_documents import (
     MAX_DOCUMENT_BYTES,
@@ -16,6 +16,7 @@ from ssra_documents import (
     SUPPORTED_LANGUAGES,
     Advice,
     DocumentAnswer,
+    DocumentKind,
     ExtractedField,
     Legibility,
 )
@@ -65,6 +66,8 @@ class DocumentCheck(BaseModel):
 
     reading_id: str
     document_sha256: str
+    kind: DocumentKind
+    """A Word or text file counts as one page, and its text has no page numbers."""
     malware_scan: MalwareScan
     legibility: Legibility
     advice: list[Advice]
@@ -80,7 +83,8 @@ class DocumentCheck(BaseModel):
 class DocumentQuestion(BaseModel):
     """A question about documents that were checked before, with the `sealed_text` of each.
 
-    A document without such a text has null in its place, so that "the second file" stays the second.
+    A document without such a text has null in its place, so that "the second file" stays the second. If
+    no document has one, the answer only says whom the question was for.
     """
 
     model_config = ConfigDict(extra="forbid")
@@ -92,13 +96,6 @@ class DocumentQuestion(BaseModel):
         list[Annotated[str, Field(min_length=1, max_length=MAX_SEALED_TEXT)] | None],
         Field(min_length=1, max_length=MAX_FILES),
     ]
-
-    @field_validator("files")
-    @classmethod
-    def _has_a_text(cls, files: list[str | None]) -> list[str | None]:
-        if not any(files):
-            raise ValueError("at least one document needs its sealed text")
-        return files
 
 
 @router.get("/capability", response_model=DocumentCapability)
@@ -210,6 +207,7 @@ async def check_document(
     return DocumentCheck(
         reading_id=reading.reading_id,
         document_sha256=reading.document_sha256,
+        kind=reading.kind,
         malware_scan=checked.malware_scan,
         legibility=checked.legibility,
         advice=checked.advice,

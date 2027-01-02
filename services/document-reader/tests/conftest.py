@@ -6,7 +6,9 @@ PYTHONPATH=libs/ssra_documents/src uv run --no-project --with pydantic==2.14.4 \
 
 from __future__ import annotations
 
+import io
 import sys
+import zipfile
 from pathlib import Path
 
 import pytest
@@ -67,6 +69,87 @@ def pdf_with(content: bytes, *, turned: int = 0, size: tuple[int, int] = (595, 8
 
 def text_at(x: int, y: int, text: str, *, before: str = "", size: float = 14) -> bytes:
     return f"{before} BT /F1 {size} Tf {x} {y} Td ({text}) Tj ET\n".encode()
+
+
+_OFFICE = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
+_PACKAGE = "http://schemas.openxmlformats.org/package/2006"
+_ABOUT_WORD = "application/vnd.openxmlformats-officedocument.wordprocessingml"
+_SPACES = " ".join(
+    f'xmlns:{prefix}="{address}"'
+    for prefix, address in {
+        "w": "http://schemas.openxmlformats.org/wordprocessingml/2006/main",
+        "r": _OFFICE,
+        "mc": "http://schemas.openxmlformats.org/markup-compatibility/2006",
+        "wps": "http://schemas.microsoft.com/office/word/2010/wordprocessingShape",
+        "a": "http://schemas.openxmlformats.org/drawingml/2006/main",
+        "v": "urn:schemas-microsoft-com:vml",
+        "x": "http://example.com/unknown",
+    }.items()
+)
+_ROOTS = {"header": "hdr", "footer": "ftr"}
+
+
+def run(text: str, look: str = "") -> str:
+    return f'<w:r><w:rPr>{look}</w:rPr><w:t xml:space="preserve">{text}</w:t></w:r>'
+
+
+def paragraph(*runs: str, style: str = "", look: str = "") -> str:
+    """Build a paragraph. A run that is no markup is plain text."""
+    named = f'<w:pStyle w:val="{style}"/>' if style else ""
+    inside = "".join(one if one.startswith("<") else run(one) for one in runs)
+    return f"<w:p><w:pPr>{named}{look}</w:pPr>{inside}</w:p>"
+
+
+def word_table(*rows: list[str], look: str = "") -> str:
+    """Build a table. A cell that is no markup is one paragraph, or none if it is empty."""
+    cells = [
+        "".join(
+            f"<w:tc>{cell if cell.startswith('<') else paragraph(cell) if cell else '<w:p/>'}</w:tc>"
+            for cell in row
+        )
+        for row in rows
+    ]
+    return (
+        f"<w:tbl><w:tblPr>{look}</w:tblPr>{''.join(f'<w:tr>{row}</w:tr>' for row in cells)}</w:tbl>"
+    )
+
+
+def zipped(parts: dict[str, str | bytes]) -> bytes:
+    out = io.BytesIO()
+    with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as archive:
+        for name, content in parts.items():
+            archive.writestr(name, content)
+    return out.getvalue()
+
+
+def word_file(
+    body: str,
+    *,
+    relations: str = "",
+    content_type: str = f"{_ABOUT_WORD}.document.main+xml",
+    more: dict[str, str | bytes] | None = None,
+    **parts: str,
+) -> bytes:
+    """Build a Word file from real parts. `header1="<w:p/>"` adds a part with the relation `header1`."""
+    related = "".join(
+        f'<Relationship Id="{name}" Type="{_OFFICE}/{name.rstrip("0123456789")}" '
+        f'Target="{name}.xml"/>'
+        for name in parts
+    )
+    files: dict[str, str | bytes] = {
+        "[Content_Types].xml": f'<Types xmlns="{_PACKAGE}/content-types">'
+        '<Default Extension="xml" ContentType="application/xml"/>'
+        f'<Override PartName="/word/document.xml" ContentType="{content_type}"/></Types>',
+        "_rels/.rels": f'<Relationships xmlns="{_PACKAGE}/relationships"><Relationship Id="rId1" '
+        f'Type="{_OFFICE}/officeDocument" Target="word/document.xml"/></Relationships>',
+        "word/_rels/document.xml.rels": f'<Relationships xmlns="{_PACKAGE}/relationships">'
+        f"{related}{relations}</Relationships>",
+        "word/document.xml": f"<w:document {_SPACES}><w:body>{body}</w:body></w:document>",
+    }
+    for name, content in parts.items():
+        root = _ROOTS.get(name.rstrip("0123456789"), name)
+        files[f"word/{name}.xml"] = f"<w:{root} {_SPACES}>{content}</w:{root}>"
+    return zipped({**files, **(more or {})})
 
 
 @pytest.fixture(scope="session")

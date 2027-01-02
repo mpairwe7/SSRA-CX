@@ -7,7 +7,7 @@ from typing import Any
 import pytest
 from ssra_documents import DocumentText, Doubt, FieldName, extract_fields, text_of
 from ssra_documents.text import MAX_LETTERS, MAX_ROWS, MAX_VALUES, PrintedRow
-from test_fields import reading
+from test_fields import reading, word_reading
 
 
 def rows_of(*lines: str | dict[str, Any], language: str = "en", **page: Any) -> list[PrintedRow]:
@@ -57,6 +57,32 @@ def test_a_row_of_a_table_knows_the_row_with_the_names_of_the_columns() -> None:
     rows = rows_of(*lines, tables=[grid])
     assert texts(rows) == ["Item Quantity Amount", "Rent 1 5,000", "Total 5,000"]
     assert [row.header for row in rows] == [None, 0, None]
+
+
+def test_the_cells_of_a_file_without_a_picture_stay_apart() -> None:
+    """Nobody sees the lines of its table, and 100 200 300 would look like one number."""
+    lines, grid = table(["100", "200", "300"], ["4", "5", "6"])
+    text = text_of(word_reading(*lines, tables=[grid]), language="en")
+    assert text is not None
+    assert texts(text.rows) == ["100 | 200 | 300", "4 | 5 | 6"]
+    beside = text_of(
+        word_reading({"text": "Tax 100", "row": 0}, {"text": "200", "row": 0}), language="en"
+    )
+    assert beside is not None
+    assert texts(beside.rows) == ["Tax 100 | 200"]
+
+
+def test_a_row_knows_whether_it_is_a_heading() -> None:
+    text = text_of(word_reading("Note", {"text": "Fees", "heading": 2}, "Rent"), language="en")
+    assert text is not None
+    assert [row.heading for row in text.rows] == [None, 2, None]
+    large = {"text": "Fees", "box": {"x1": 0, "y1": 0, "x2": 90, "y2": 40}}
+    assert [row.heading for row in rows_of(large, "Rent", "Water", "Light")] == [
+        1,
+        None,
+        None,
+        None,
+    ]
 
 
 def test_a_label_is_joined_with_the_value_that_is_printed_beside_it() -> None:

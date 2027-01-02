@@ -87,6 +87,7 @@ def test_an_answer_quotes_the_row_that_was_read(api: Api) -> None:
                         "file": 0,
                         "page": 1,
                         "text": "Receipt No: RSS/2024-00881",
+                        "is_heading": False,
                         "is_doubted": False,
                         "values": [
                             {
@@ -105,6 +106,7 @@ def test_an_answer_quotes_the_row_that_was_read(api: Api) -> None:
                     "file": 0,
                     "page": 1,
                     "text": "Total SSP 1,250,000",
+                    "is_heading": False,
                     "is_doubted": False,
                     "values": [
                         {
@@ -147,6 +149,28 @@ def test_follow_up_questions_and_three_files(api: Api) -> None:
         assert (general.json()["about"], general.json()["quotes"]) == ("ssra", [])
 
     talk(api, steps)
+
+
+@pytest.mark.parametrize("files", [[None], [None] * 3])
+def test_without_a_file_that_was_read_the_answer_says_whom_the_question_was_for(
+    api: Api, files: list[None]
+) -> None:
+    for question, about in (
+        ("summarise the document", "paper"),
+        ("How do I register for a TIN?", "ssra"),
+    ):
+        response = api.request("POST", ASK, json={**body(question), "files": files})
+        assert (response.status_code, response.json()) == (
+            200,
+            {
+                "kind": "not_found",
+                "about": about,
+                "looks_like": [],
+                "quotes": [],
+                "more": False,
+                "warnings": [],
+            },
+        )
 
 
 def test_the_answer_of_the_check_does_not_show_the_text(api: Api) -> None:
@@ -247,7 +271,7 @@ def test_no_question_is_answered_while_the_reading_is_closed(
         b"[" * 100_000,
         b"\xff\xfe",
         json.dumps({**body("total?", "AAAA"), "files": []}).encode(),
-        json.dumps({**body("total?", "AAAA"), "files": [None, None]}).encode(),
+        json.dumps({**body("total?", "AAAA"), "files": [None] * 4}).encode(),
         json.dumps(body("total?", *["AAAA"] * 4)).encode(),
         json.dumps(body("total?", "A" * 600_001)).encode(),
         json.dumps(body("", "AAAA")).encode(),

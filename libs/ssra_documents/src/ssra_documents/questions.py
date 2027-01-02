@@ -1,4 +1,4 @@
-"""Answers a question about attached files with the rows that are printed in them (ADR-061).
+"""Answers a question about attached files with the rows that are printed in them (ADR-061, ADR-063).
 
 The rules compare words. No model takes part, so nothing in a file can act as an instruction, and the
 answer says nothing of its own: it has quotes, closed words and the doubts of the reading. A question
@@ -22,7 +22,9 @@ from ssra_documents.asking import (
     OF_A_SENDER,
     OVERVIEW,
     SAYS_NOTHING_SHARED,
+    SUBJECT,
     SURELY_GENUINE,
+    TAX_NAMES,
     WHETHER_TO_PAY,
     WHICH_IS_GENUINE,
     Ask,
@@ -40,6 +42,7 @@ from ssra_documents.words import stem
 MAX_FILES = 3
 MAX_QUOTES = 12
 _QUOTES_OF_AN_OVERVIEW = 8
+_LEAST_HEADINGS_OF_AN_OUTLINE = 3
 
 # How much of the question a row must have, and how near it must come to the best row.
 _LEAST_SCORE = 0.45
@@ -80,6 +83,8 @@ class Quote(_Strict):
     file: Annotated[int, Field(ge=0, lt=MAX_FILES)]
     page: int
     text: Annotated[str, Field(min_length=1, max_length=MAX_QUOTE)]
+    is_heading: bool
+    """Whether it names a part of the file, by the style of a Word file or by large print."""
     is_doubted: bool
     values: list[QuotedValue]
 
@@ -305,7 +310,18 @@ def _search(
     return found, False
 
 
-def _key_rows(paper: Paper, *, to_check: bool = False) -> list[Row]:
+def _headings_of(paper: Paper) -> list[Row]:
+    """Return the headings, the main parts first, if the paper has an outline of its own.
+
+    Whoever fills in a receipt or a notice puts everything in known places, and those are shown.
+    """
+    headings = [row for row in paper.rows if row.printed.heading is not None]
+    if paper.name is not None or len(headings) < _LEAST_HEADINGS_OF_AN_OUTLINE:
+        return []
+    return sorted(headings, key=lambda row: (row.printed.heading or 0, row.place))
+
+
+def _key_rows(paper: Paper, *, most: int, to_check: bool = False) -> list[Row]:
     """Return the rows that say most about a paper, the most important first.
 
     With `to_check` these are the rows that show whether it may be real: who wrote it, its numbers, and
@@ -327,6 +343,10 @@ def _key_rows(paper: Paper, *, to_check: bool = False) -> list[Row]:
         unnamed = [row for row in rows if row.has_unnamed_number]
         where_to_pay = [*accounts, *unnamed][:2]
         groups = [title, warned[:3], where_to_pay, phones[:2], numbers[:1], sender, tins[:1]]
+    elif headings := _headings_of(paper):
+        values = [totals[-2:] or amounts[:2], last_days[:1] or dated[:1]]
+        below = [row for row in map(paper.after, headings) if row and row.printed.heading is None]
+        groups = [rows[:1], warned[:2], headings[: most // 2], *values, headings, below]
     else:
         subject = [row for row in rows if row.words[:1] == ["subject"] or row.words[:1] == ["re"]]
         groups = [
@@ -351,6 +371,7 @@ def _quote(row: Row) -> Quote:
         file=row.file,
         page=printed.page,
         text=printed.text,
+        is_heading=printed.heading is not None,
         is_doubted=printed.is_doubted,
         values=printed.values,
     )
@@ -461,6 +482,14 @@ def _about(
     return About.BOTH if is_for_both else About.SSRA
 
 
+def _names_a_tax_that_is_in_no_file(question: Question, papers: Sequence[Paper]) -> bool:
+    """Tell whether it asks for a rule of a tax that no file names, as in "when is PAYE due?"."""
+    taxes = frozenset[str]().union(*(term.meanings for term in question.terms)) & TAX_NAMES
+    if not taxes or question.names_paper or question.asks & {Ask.AMOUNT, Ask.COUNT}:
+        return False
+    return all(taxes.isdisjoint(row.meanings) for paper in papers for row in paper.rows)
+
+
 def _warnings(
     kind: AnswerKind, quoted: Sequence[Row], papers: Sequence[Paper]
 ) -> list[PaperWarning]:
@@ -485,7 +514,9 @@ def _most_important(
     chosen = [
         row
         for paper in papers
-        for row in sorted(_key_rows(paper, to_check=to_check)[:for_each], key=lambda row: row.place)
+        for row in sorted(
+            _key_rows(paper, most=for_each, to_check=to_check)[:for_each], key=lambda row: row.place
+        )
     ]
     return chosen, len(chosen) < sum(len(paper.rows) for paper in papers)
 
@@ -529,11 +560,12 @@ def _answered(
         rows, is_cut = _chosen(found, papers, most=MAX_QUOTES)
         return AnswerKind.FOUND, rows, more or is_cut
     wants_overview = question.names_paper or (just_attached and not question.asks_rule)
-    wants_whole = question.wants_all or question.has(OVERVIEW)
+    wants_whole = question.wants_all or question.has(OVERVIEW | SUBJECT)
     # "What should I do with this letter?", and the letter asks for nothing in words that are known.
     wants_whole = wants_whole or (Ask.ACTION in question.asks and not question.rare_terms)
     if question.page is None and wants_overview and wants_whole:
-        most = _QUOTES_OF_AN_OVERVIEW if len(papers) == 1 else MAX_QUOTES
+        is_short = len(papers) == 1 and not _headings_of(papers[0])
+        most = _QUOTES_OF_AN_OVERVIEW if is_short else MAX_QUOTES
         return AnswerKind.OVERVIEW, *_most_important(papers, most=most)
     return AnswerKind.NOT_FOUND, [], False
 
@@ -543,13 +575,18 @@ def answer_question(
 ) -> DocumentAnswer:
     """Answer a question about one to three files with rows that are printed in them.
 
-    A file that could not be read has None in its place, so that "the second file" stays the second.
+    A file that could not be read has None in its place, so that "the second file" stays the second. If
+    none could be read, the answer only says whom the question was for.
     """
     question = understand(text, language=language, just_attached=just_attached)
     every = [Paper(file, text) for file, text in enumerate(texts) if text is not None]
     papers = _wanted_papers(question, every, count=len(texts))
     if not papers:
-        kind, about, rows, more = AnswerKind.NOT_FOUND, About.PAPER, [], False
+        # Files that were read and do not fit were named, such as "the third file" of two.
+        about = About.PAPER if every or question.names_paper else About.SSRA
+        kind, rows, more = AnswerKind.NOT_FOUND, [], False
+    elif not just_attached and _names_a_tax_that_is_in_no_file(question, papers):
+        kind, about, rows, more = AnswerKind.NOT_FOUND, About.SSRA, [], False
     elif question.is_known or language in SUPPORTED_LANGUAGES:
         kind, rows, more = _answered(question, papers, just_attached=just_attached)
         about = _about(kind, question, papers, just_attached=just_attached)

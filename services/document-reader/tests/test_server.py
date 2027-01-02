@@ -18,7 +18,7 @@ import server
 from reader.engine import Line
 from ssra_documents import DocumentReading, approved_model_versions
 
-from conftest import pdf_with, text_at
+from conftest import paragraph, pdf_with, text_at, word_file
 
 TOKEN = "reader-token"
 SECRET_TEXT = "Payment notice of Nyandeng"
@@ -90,6 +90,21 @@ def test_a_reading_keeps_the_contract(port: int) -> None:
     assert reading.pages[0].lines[0].text == SECRET_TEXT
 
 
+@pytest.mark.parametrize(
+    ("data", "kind"),
+    [(word_file(paragraph(SECRET_TEXT)), "docx"), (SECRET_TEXT.encode(), "text")],
+)
+def test_a_file_without_a_picture_needs_no_model(
+    port: int, engine: StubEngine, data: bytes, kind: str
+) -> None:
+    status, body = send(port, data, path="/v1/read?max_pages=5&timeout_seconds=30")
+    assert status == 200
+    reading = DocumentReading.model_validate(body)
+    assert (reading.kind, reading.page_count, reading.models) == (kind, 1, {})
+    assert [line.text for line in reading.pages[0].lines] == [SECRET_TEXT]
+    assert not engine.entered.is_set()
+
+
 @pytest.mark.parametrize("headers", [{}, {"Authorization": "Bearer other"}])
 def test_only_the_gateway_may_call(port: int, headers: dict[str, str]) -> None:
     assert send(port, NOTICE, headers=headers) == (401, {"error": "not_authorized"})
@@ -98,7 +113,8 @@ def test_only_the_gateway_may_call(port: int, headers: dict[str, str]) -> None:
 @pytest.mark.parametrize(
     ("body", "error"),
     [
-        (b"PK\x03\x04 a zip file", "unreadable_document"),
+        (b"PK\x03\x04 a zip file", "unreadable_word_file"),
+        (b"\x00 no text", "unreadable_document"),
         (b"", "unreadable_document"),
         (b"%PDF-1.7 damaged", "encrypted_or_damaged_pdf"),
     ],

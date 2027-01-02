@@ -9,7 +9,8 @@ Before it looks at the document it gives up files, connections, programs and oth
 `open_pages.py check` only tells whether the lock holds on this computer.
 
 Input: the document on standard input. Output: for each page one line of JSON, followed by the pixels
-(`height * width * 3` bytes, RGB). An error is one line of JSON with the key `error`.
+(`height * width * 3` bytes, RGB). A Word or text file has no picture (ADR-063): its output is one line
+of JSON with the whole page of the contract. An error is one line of JSON with the key `error`.
 """
 
 from __future__ import annotations
@@ -181,6 +182,15 @@ def _load_parsers(kind: str) -> None:
         import pypdfium2.raw  # noqa: F401
 
         codecs.lookup("utf-16-le")  # For the text of a page.
+    elif kind == "docx":
+        import reader.word
+
+        codecs.lookup("cp437")  # For the names in an old zip file.
+    elif kind == "text":
+        import reader.plain  # noqa: F401
+
+        codecs.lookup("utf-8-sig")
+        codecs.lookup("utf-16")
     else:
         from PIL import (  # noqa: F401
             ImageCms,
@@ -221,6 +231,14 @@ def main() -> None:
     try:
         if kind == "pdf":
             _pdf_pages(data, first, max_pages, out)
+        elif kind == "docx":
+            from reader.word import word_page
+
+            _emit(out, word_page(data))
+        elif kind == "text":
+            from reader.plain import text_page
+
+            _emit(out, text_page(data))
         else:
             _image_pages(data, max_pages, out)
     except DocumentRefusedError as exc:

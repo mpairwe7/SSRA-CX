@@ -1,7 +1,22 @@
 {
   "name": "document-questions-jan2027",
-  "description": "Synthetic papers and questions about them in English, Arabic and Juba Arabic (ADR-061). Every name, number, rate, account and phone number is invented and says nothing about the law of South Sudan. A row is one printed line: a string, a list of pieces that stand on one line, or an object with a second reading and a confidence. `rows` of a case are rows that must be among the quotes, with `file|` before them when there are several files. Other quotes are allowed and counted. The papers of `test` are not in `dev`. Written by the coding agent that also wrote the rules, but before the rules. No native speaker has checked the Arabic or the Juba Arabic. `test` was run once, at the end.",
+  "description": "Synthetic papers and questions about them in English, Arabic and Juba Arabic (ADR-061). Every name, number, rate, account and phone number is invented and says nothing about the law of South Sudan. A row is one printed line: a string, a list of pieces that stand on one line, or an object with a second reading and a confidence. A file with a `kind` only states its text (ADR-063): an object may be a heading with its level, and ` | ` stands between two cells. These files and their questions were added to `dev` after the rules for them. `rows` of a case are rows that must be among the quotes, with `file|` before them when there are several files. Other quotes are allowed and counted. The papers of `test` are not in `dev`. Written by the coding agent that also wrote the rules, but before the rules. No native speaker has checked the Arabic or the Juba Arabic. `test` was run once, at the end.",
   "papers": {
+    "market-note-word": {
+      "looks_like": null,
+      "kind": "docx",
+      "pages": [["Directorate of Example Markets", {"heading": 1, "text": "Moving the Example Road market"}, "This note is for the traders who rent a stall.", {"heading": 2, "text": "Why the market moves"}, "The old place has no roof, and it stands under water after each rain.", {"heading": 2, "text": "Rent of a stall"}, {"table": [["Stall", "Rent per month"], ["Small", "SSP 40,000"], ["Large", "SSP 95,000"]]}, "A deposit of SSP 60,000 is paid once.", {"heading": 2, "text": "Dates"}, "The old market closes on 14 March 2026.", "The new market opens on 21 March 2026.", {"heading": 2, "text": "Questions"}, "Ask Achol Deng at the gate of the market."]]
+    },
+    "market-note-ar-word": {
+      "looks_like": null,
+      "kind": "docx",
+      "pages": [[{"heading": 1, "text": "نقل سوق المثال"}, "هذه المذكرة للتجار الذين يستأجرون دكانا.", {"heading": 2, "text": "أسباب النقل"}, "السوق القديم بلا سقف.", {"heading": 2, "text": "الإيجار"}, "إيجار الدكان 40,000 جنيه في الشهر.", {"heading": 2, "text": "المواعيد"}, "يغلق السوق القديم في 14/03/2026"]]
+    },
+    "stock-csv": {
+      "looks_like": null,
+      "kind": "text",
+      "pages": [[{"table": [["Item", "Quantity", "Price in SSP"], ["Exercise books", "120", "1,500"], ["Pens", "300", "400"], ["Chalk", "45", "2,250"]]}]]
+    },
     "receipt-en": {
       "looks_like": "receipt",
       "pages": [["SOUTH SUDAN REVENUE AUTHORITY", "OFFICIAL RECEIPT", ["Receipt No: RSS/2026-00881", "Date: 12/03/2026"], ["Received from:", "Nile Stationery Ltd"], ["TIN:", "100 234 567"], "Being payment of rental tax for February 2026", ["Rental tax", "SSP 45,000"], ["Stamp fee", "SSP 500"], ["Total paid", "SSP 45,500"], "Payment method: Cash", "Cashier: Achol Deng", "Thank you"]]
@@ -131,6 +146,33 @@
     }
   },
   "cases": [
+    {"split": "dev", "language": "en", "question": "summarise the document", "files": ["market-note-word"], "just_attached": true, "kind": "overview", "about": "paper", "rows": ["Moving the Example Road market", "Why the market moves", "Rent of a stall", "Dates", "Questions"]},
+    {"split": "dev", "language": "en", "question": "Can you summarize this for me?", "files": ["market-note-word"], "just_attached": true, "kind": "overview", "about": "paper", "rows": ["Moving the Example Road market", "Why the market moves", "Rent of a stall", "Dates", "Questions"]},
+    {"split": "dev", "language": "en", "question": "give me a summary", "files": ["market-note-word"], "just_attached": false, "kind": "overview", "about": "paper", "rows": ["Moving the Example Road market", "Why the market moves", "Rent of a stall", "Dates", "Questions"]},
+    {"split": "dev", "language": "en", "question": "What is this about?", "files": ["market-note-word"], "just_attached": true, "kind": "overview", "about": "paper", "rows": ["Moving the Example Road market", "Why the market moves", "Rent of a stall", "Dates", "Questions"]},
+    {"split": "dev", "language": "en", "question": "What are the main points?", "files": ["market-note-word"], "just_attached": false, "kind": "overview", "about": "paper", "rows": ["Moving the Example Road market", "Why the market moves", "Rent of a stall", "Dates", "Questions"]},
+    {"split": "dev", "language": "en", "question": "key points please", "files": ["market-note-word"], "just_attached": true, "kind": "overview", "about": "paper", "rows": ["Moving the Example Road market", "Why the market moves", "Rent of a stall", "Dates", "Questions"]},
+    {"split": "dev", "language": "en", "question": "tl;dr", "files": ["market-note-word"], "just_attached": true, "kind": "overview", "about": "paper", "rows": ["Moving the Example Road market", "Why the market moves", "Rent of a stall", "Dates", "Questions"]},
+    {"split": "dev", "language": "en", "question": "Explain this file to me", "files": ["market-note-word"], "just_attached": false, "kind": "overview", "about": "paper", "rows": ["Moving the Example Road market", "Why the market moves", "Rent of a stall", "Dates", "Questions"]},
+    {"split": "dev", "language": "ar", "question": "لخص الملف", "files": ["market-note-word"], "just_attached": true, "kind": "overview", "about": "paper", "rows": ["Moving the Example Road market", "Why the market moves", "Rent of a stall", "Dates", "Questions"]},
+    {"split": "dev", "language": "ar", "question": "ما هي أهم النقاط؟", "files": ["market-note-word"], "just_attached": false, "kind": "overview", "about": "paper", "rows": ["Moving the Example Road market", "Why the market moves", "Rent of a stall", "Dates", "Questions"]},
+    {"split": "dev", "language": "pga", "question": "lakhis waraga de", "files": ["market-note-word"], "just_attached": true, "kind": "overview", "about": "paper", "rows": ["Moving the Example Road market", "Why the market moves", "Rent of a stall", "Dates", "Questions"]},
+    {"split": "dev", "language": "pga", "question": "malaf de bitkalim an shunu?", "files": ["market-note-word"], "just_attached": false, "kind": "overview", "about": "paper", "rows": ["Moving the Example Road market", "Why the market moves", "Rent of a stall", "Dates", "Questions"]},
+    {"split": "dev", "language": "en", "question": "How much is the deposit?", "files": ["market-note-word"], "just_attached": true, "kind": "found", "about": "paper", "rows": ["A deposit of SSP 60,000 is paid once."]},
+    {"split": "dev", "language": "en", "question": "What is the rent of a large stall?", "files": ["market-note-word"], "just_attached": true, "kind": "found", "about": "paper", "rows": ["Large | SSP 95,000"]},
+    {"split": "dev", "language": "en", "question": "When does the old market close?", "files": ["market-note-word"], "just_attached": true, "kind": "found", "about": "paper", "rows": ["The old market closes on 14 March 2026."]},
+    {"split": "dev", "language": "en", "question": "On which day does the new market open, according to this note?", "files": ["market-note-word"], "just_attached": false, "kind": "found", "about": "paper", "rows": ["The new market opens on 21 March 2026."]},
+    {"split": "dev", "language": "en", "question": "How do I register for a TIN?", "files": ["market-note-word"], "just_attached": true, "kind": "not_found", "about": "ssra", "rows": []},
+    {"split": "dev", "language": "en", "question": "Give me a summary of the VAT rules", "files": ["market-note-word"], "just_attached": false, "kind": "not_found", "about": "ssra", "rows": []},
+    {"split": "dev", "language": "ar", "question": "لخص المستند", "files": ["market-note-ar-word"], "just_attached": true, "kind": "overview", "about": "paper", "rows": ["نقل سوق المثال", "أسباب النقل", "الإيجار", "المواعيد"]},
+    {"split": "dev", "language": "ar", "question": "أعطني ملخصًا", "files": ["market-note-ar-word"], "just_attached": false, "kind": "overview", "about": "paper", "rows": ["نقل سوق المثال", "أسباب النقل", "الإيجار", "المواعيد"]},
+    {"split": "dev", "language": "ar", "question": "ما موضوع هذا الملف؟", "files": ["market-note-ar-word"], "just_attached": true, "kind": "overview", "about": "paper", "rows": ["نقل سوق المثال", "أسباب النقل", "الإيجار", "المواعيد"]},
+    {"split": "dev", "language": "ar", "question": "كم إيجار الدكان؟", "files": ["market-note-ar-word"], "just_attached": true, "kind": "found", "about": "paper", "rows": ["إيجار الدكان 40,000 جنيه في الشهر."]},
+    {"split": "dev", "language": "ar", "question": "متى يغلق السوق القديم؟", "files": ["market-note-ar-word"], "just_attached": true, "kind": "found", "about": "paper", "rows": ["يغلق السوق القديم في 14/03/2026"]},
+    {"split": "dev", "language": "en", "question": "What is in this file?", "files": ["stock-csv"], "just_attached": true, "kind": "overview", "about": "paper", "rows": ["Item | Quantity | Price in SSP"]},
+    {"split": "dev", "language": "en", "question": "summarise", "files": ["stock-csv"], "just_attached": true, "kind": "overview", "about": "paper", "rows": ["Item | Quantity | Price in SSP"]},
+    {"split": "dev", "language": "en", "question": "What is the price of the pens?", "files": ["stock-csv"], "just_attached": true, "kind": "found", "about": "paper", "rows": ["Pens | 300 | 400"]},
+    {"split": "dev", "language": "en", "question": "How many exercise books are in the file?", "files": ["stock-csv"], "just_attached": false, "kind": "found", "about": "paper", "rows": ["Exercise books | 120 | 1,500"]},
     {"split": "dev", "language": "en", "question": "What is this?", "files": ["receipt-en"], "just_attached": true, "kind": "overview", "about": "paper", "rows": ["OFFICIAL RECEIPT", "Total paid SSP 45,500"]},
     {"split": "dev", "language": "en", "question": "How much did I pay in total?", "files": ["receipt-en"], "just_attached": true, "kind": "found", "about": "paper", "rows": ["Total paid SSP 45,500"]},
     {"split": "dev", "language": "en", "question": "What is the receipt number?", "files": ["receipt-en"], "just_attached": true, "kind": "found", "about": "paper", "rows": ["Receipt No: RSS/2026-00881 Date: 12/03/2026"]},

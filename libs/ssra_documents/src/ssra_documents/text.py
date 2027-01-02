@@ -1,4 +1,4 @@
-"""The printed rows of a document, as the questions about it need them (ADR-061).
+"""The printed rows of a document, as the questions about it need them (ADR-061, ADR-063).
 
 A row keeps what was read, with the values and doubts that `fields.py` finds. It is data of a stranger:
 the rules compare its words and quote it, and nothing acts on what it says.
@@ -8,7 +8,8 @@ from __future__ import annotations
 
 import re
 from bisect import bisect_left
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
+from itertools import pairwise
 from statistics import median
 from typing import Annotated, Literal
 
@@ -43,6 +44,8 @@ MAX_ROWS = 3_000
 # The first rows of the first page, where a paper says what it is.
 _ROWS_AT_THE_TOP = 8
 _LARGE_PRINT = 1.3
+# Between two cells of a file without a picture. With a space, 100 200 300 would look like one number.
+_BAR = " | "
 
 _BREAKS_RE = re.compile(r"[\x00-\x1f\x7f-\x9f\u2028\u2029]")
 
@@ -66,8 +69,10 @@ class PrintedRow(_Strict):
     text: Annotated[str, Field(min_length=1, max_length=MAX_QUOTE)]
     is_doubted: bool
     values: list[QuotedValue]
-    is_heading: bool = False
+    may_name_paper: bool = False
     """Whether it stands at the top of the first page or is larger than the other print."""
+    heading: int | None = None
+    """The level of a heading, with 1 for the title, the main parts and large print."""
     header: int | None = None
     """For a row of a table with several cells: the place of the row that names its columns."""
 
@@ -173,10 +178,22 @@ def _places_to_cut(text: str, values: list[CheckedValue]) -> Iterator[tuple[int,
 class _Part:
     """A piece of a printed line that is short enough for a quote."""
 
-    def __init__(self, text: str, values: list[CheckedValue], is_doubted: bool) -> None:
+    def __init__(
+        self, text: str, values: list[CheckedValue], is_doubted: bool, column: int | None
+    ) -> None:
         self.text = text
         self.values = values
         self.is_doubted = is_doubted or any(value.doubts for value in values)
+        self.column = column
+        """The cell or the column, if the file states it. Without a picture nobody sees the gap."""
+
+
+def _gap(before: _Part, after: _Part) -> str:
+    return " " if before.column == after.column else _BAR
+
+
+def _joined(parts: Sequence[_Part]) -> str:
+    return parts[0].text + "".join(_gap(a, b) + b.text for a, b in pairwise(parts))
 
 
 def _has_number(text: str) -> bool:
@@ -185,7 +202,7 @@ def _has_number(text: str) -> bool:
 
 def _may_be_misread(line: TextLine, about: PageDoubts) -> tuple[bool, bool]:
     """Say whether the words of a line may be wrong, and whether its numbers may be."""
-    second = line.second_text
+    second = line.confirmation
     words = line.confidence < LOWEST_CONFIDENCE or about.language not in SUPPORTED_LANGUAGES
     if second is not None and not is_same_text(line.text, second):
         words = True
@@ -199,7 +216,11 @@ def _may_be_misread(line: TextLine, about: PageDoubts) -> tuple[bool, bool]:
     return words, numbers
 
 
-def _parts(line: TextLine, about: PageDoubts) -> Iterator[_Part]:
+def _parts(line: TextLine, nth: int, about: PageDoubts) -> Iterator[_Part]:
+    """Yield the parts of a piece of text, which is the nth of its printed line."""
+    column = None
+    if line.source is TextSource.FILE_ONLY:
+        column = nth if line.cell is None else line.cell
     values = list(checked_values(line, about))
     words_doubted, numbers_doubted = _may_be_misread(line, about)
     for start, end, is_cut in _places_to_cut(line.text, values):
@@ -209,6 +230,7 @@ def _parts(line: TextLine, about: PageDoubts) -> Iterator[_Part]:
                 text,
                 [value for value in values if start <= value.start < end],
                 is_cut or words_doubted or (numbers_doubted and _has_number(text)),
+                column,
             )
 
 
@@ -217,11 +239,12 @@ def _quotable(parts: Iterator[_Part]) -> Iterator[list[_Part]]:
     together: list[_Part] = []
     length = 0
     for part in parts:
-        if together and length + 1 + len(part.text) > MAX_QUOTE:
+        gap = len(_gap(together[-1], part)) if together else 0
+        if together and length + gap + len(part.text) > MAX_QUOTE:
             yield together
-            together, length = [], 0
+            together, length, gap = [], 0, 0
         together.append(part)
-        length += len(part.text) + (length > 0)
+        length += gap + len(part.text)
     if together:
         yield together
 
@@ -258,7 +281,10 @@ def text_of(reading: DocumentReading, *, language: str) -> DocumentText | None:
             table = line[0].table
             header = headers.get(table) if table is not None else None
             is_large = max(p.box.y2 - p.box.y1 for p in line) > _LARGE_PRINT * height
-            for together in _quotable(part for piece in line for part in _parts(piece, about)):
+            heading = min((p.heading for p in line if p.heading), default=1 if is_large else None)
+            for together in _quotable(
+                part for nth, piece in enumerate(line) for part in _parts(piece, nth, about)
+            ):
                 places.setdefault(i, len(rows))
                 values += sum(len(part.values) for part in together)
                 if values > MAX_VALUES or len(rows) == MAX_ROWS:
@@ -266,7 +292,7 @@ def text_of(reading: DocumentReading, *, language: str) -> DocumentText | None:
                 rows.append(
                     PrintedRow(
                         page=page.page,
-                        text=" ".join(part.text for part in together),
+                        text=_joined(together),
                         is_doubted=any(part.is_doubted for part in together),
                         values=[
                             QuotedValue(
@@ -279,7 +305,9 @@ def text_of(reading: DocumentReading, *, language: str) -> DocumentText | None:
                             for part in together
                             for value in part.values
                         ],
-                        is_heading=is_large or (page is reading.pages[0] and i < _ROWS_AT_THE_TOP),
+                        may_name_paper=is_large
+                        or (page is reading.pages[0] and i < _ROWS_AT_THE_TOP),
+                        heading=heading,
                         # In a row of two cells the left one is the name of the right one.
                         header=places.get(header)
                         if header is not None

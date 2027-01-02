@@ -241,7 +241,7 @@ def _values_with_second(line: TextLine) -> Iterator[tuple[int, _Value, bool]]:
 
     In "tax SSP 100, penalty SSP 200" the second reading may have the two amounts the other way round.
     """
-    second = _values_in(line.second_text or "")
+    second = _values_in(line.confirmation or "")
     for place, (start, value) in enumerate(_values_in(line.text)):
         yield start, value, place < len(second) and value.is_like(second[place][1])
 
@@ -279,8 +279,8 @@ class CheckedValue(NamedTuple):
 def _doubts(found: _Value, is_confirmed: bool, line: TextLine, about: PageDoubts) -> set[Doubt]:
     name, value, is_part, _ = found
     page = about.page
-    doubts = doubts_about_numbers(value, line.second_text, is_value=True)
-    if line.second_text is not None and not is_confirmed:
+    doubts = doubts_about_numbers(value, line.confirmation, is_value=True)
+    if line.confirmation is not None and not is_confirmed:
         doubts.add(Doubt.SECOND_READING_DIFFERS)
     if is_part:
         doubts.add(Doubt.PART_OF_NUMBER)

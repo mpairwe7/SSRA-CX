@@ -1,6 +1,6 @@
 # ADR-061: Visitors Ask About Their Files in the Chat, and the File Answers in Its Own Words
 
-- **Status:** Accepted for the public R&D demo, where documents are read (ADR-059). Production stays closed (`OQ-012`, `OQ-017`, `OQ-018`).
+- **Status:** Accepted for the public R&D demo, where documents are read (ADR-059). Production stays closed (`OQ-012`, `OQ-017`, `OQ-018`). Since [ADR-063](./0063-word-and-text-files-are-read.md) a text file is read too, and a question for a summary gets the outline of the file. Since [ADR-064](./0064-working-with-files-in-the-chat.md) the service also says whom a question is for when no file can be read, and the page shows rows of one page together.
 - **Date:** 2027-01-01
 - **Deciders:** Product owner (visitors talk about attached files as in other chat products); SSRA Assist engineering (how)
 - **Reversal Cost:** Low. Nothing is stored, and no other service uses the route.
