@@ -5,6 +5,14 @@
 **Current Status:** Phases 0–4 contain reference implementations; Gates R0 and R1 are approved for non-production remediation. Production readiness remains blocked by provider, staff identity, analytics provenance, durable-state questions, artifact/model trust, and later phase gates. Local verification is separate from production approval.
 **Single Source of Truth:** [`docs/00-master-prompt.md`](./00-master-prompt.md)
 
+## 0.86 The Audit Log Names the Exact Knowledge (2027-01-02)
+
+- **Audit (`nodes/egress.py`, `graphs/conversation.py`):** The events of a turn have `knowledge_snapshot_checksum`, also when the answer comes from the cache. Before, they had only the version, and section 0.85 changed the glossary under the same version `2026.10.1`.
+- **Knowledge server (`mcp-servers/knowledge`):** `search_knowledge` returns `snapshot_checksum`. It is empty if the files on disk are not the published ones, so the log never names a snapshot that was not used.
+- **Left as it is:** The version stays `2026.10.1`. It is the version of the sources that SSRA has to approve (`OQ-009`), and no source changed.
+- **Found by CodeRabbit** in the review of section 0.85.
+- **Threat-model delta:** None. The log has one more field, and it holds no personal data.
+
 ## 0.85 No Translation for Other Readers Comes First (2027-01-02)
 
 - **Ranking (`own_language_first` in `libs/ssra_core/src/ssra_core/synonyms.py`; used by the search and by the second ranking in the runtime):** A section can exist in several languages. A translation into a third language no longer stands above the version in the language of the person. Before, "how do i get a tax number" in English was answered in Juba Arabic.

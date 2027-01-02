@@ -64,6 +64,7 @@ def egress_node(
             "citation_ids": [c.id for c in (answer.citations if answer else [])],
             "abstained": answer.abstained if answer else True,
             "knowledge_snapshot": str(state.get("knowledge_snapshot_version") or "2026.10.1"),
+            "knowledge_snapshot_checksum": state.get("knowledge_snapshot_checksum"),
             "prompt_version": PromptRegistry.load_default().version,
             "trace_id": trace_id,
             "generation": state.get("generation_trace"),

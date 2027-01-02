@@ -241,8 +241,8 @@
       },
       "description_sha256": "539f197a5bbdf674e17a8407861c8805862489dcbe3504dd6e45c4503f8d7215",
       "input_schema_sha256": "a5089798fe90a7a70d982e9d914031327932e4a0798c8b786275461d116d20e6",
-      "output_schema_sha256": "b96f18ddafd770628ed17407e77d538b86debd9b714925dce2e939d32164a0da",
-      "combined_sha256": "b43217a917e57b92ebad01dbfdcd29ddc8dd6f2e5719ccfcd1221b4d51e65c53"
+      "output_schema_sha256": "3718477d9c7171c4b5fe1802ea8ef77314d0695df0e709b9d61166878f2d66eb",
+      "combined_sha256": "ee7c1c9edf3d9ddf7089307769ad5684087df6fac445994345846f20d07be286"
     },
     "ledger.get_balance": {
       "server": "ledger",

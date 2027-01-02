@@ -168,6 +168,20 @@ def test_an_edited_knowledge_file_no_longer_matches_the_manifest(tmp_path: Path)
     assert not adapter.verify_manifest_integrity(changed)
 
 
+def test_only_the_published_files_get_the_checksum_of_the_manifest(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    published = json.loads(MANIFEST_JSON.read_text(encoding="utf-8"))["checksum_sha256"]
+    assert KnowledgeCorpusAdapter().snapshot_checksum == published
+    copy = tmp_path / "corpus.json"
+    copy.write_text('{"snapshot_version": "2026.10.1", "chunks": []}', encoding="utf-8")
+    assert KnowledgeCorpusAdapter(corpus_path=copy).snapshot_checksum == ""
+    monkeypatch.setattr(
+        KnowledgeCorpusAdapter, "verify_manifest_integrity", MagicMock(return_value=False)
+    )
+    assert KnowledgeCorpusAdapter().snapshot_checksum == ""
+
+
 def test_the_knowledge_server_does_not_start_on_unsigned_files_in_production(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

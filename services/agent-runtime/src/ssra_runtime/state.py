@@ -80,6 +80,8 @@ class ConversationGraphState(TypedDict, total=False):
     generation_trace: dict[str, Any] | None
     retrieval_diagnostics: dict[str, Any] | None
     knowledge_snapshot_version: str
+    # Two states of the knowledge can have the same version, but never the same checksum.
+    knowledge_snapshot_checksum: str | None
     validator_feedback: str | None
     running_summary: str
     audit_event_hash: str

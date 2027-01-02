@@ -10,6 +10,7 @@
 - `tax-facts.list_tax_facts` takes `keys`, up to 25 in one call. Update the tool gateway before the runtime or together with it.
 - The tool gateway refuses a call that belongs to no plan of a turn, and counts the calls of a plan for all its processes (ADR-062). **Update the gateway and the runtime together.** In reference mode, `SSRA_STEP_GRANTS=observe` only counts such calls, and this is the default there.
 - The parts of a message share its time. A confirmation card that was shown before a change of the policy has to be confirmed again.
+- The audit events of a turn have `knowledge_snapshot_checksum` next to the version, and `knowledge.search_knowledge` returns `snapshot_checksum`. Update the tool gateway and the runtime together.
 - A question in English is no longer answered with the Juba Arabic version of a section. Questions in Arabic that say "tax number" without "TIN" get the section about registration.
 
 ## 2027-01-01
