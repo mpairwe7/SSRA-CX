@@ -340,6 +340,31 @@ test("when only the file has an answer, one sentence says so", async ({ page }) 
   await expect(await send(page, "Waive my penalty")).toContainText(SSRA_REPLY);
 });
 
+test("a note about a web address stays beside the answer of a file", async ({ page }) => {
+  const note = "A web address in your message is not one that SSRA publishes.";
+  await page.route("**/api/turns", async (route) => {
+    const response = await route.fetch();
+    const turn = (await response.json()) as { answer: { segments: object[] } };
+    const segments = [{ citation_ids: [], text: note }, ...turn.answer.segments];
+    await route.fulfill({
+      response,
+      json: {
+        ...turn,
+        answer: { ...turn.answer, abstained: true, segments },
+        has_address_note: true,
+        policy_decision: "ALLOW",
+      },
+    });
+  });
+  api.standingAnswer = json({ ...ANSWER, about: "both" });
+  await page.goto("/en");
+  await attach(page, PDF);
+  const answer = await send(page, "Should I pay this on ssra-pay.net?");
+  await expect(answer.getByRole("heading", { name: "From your file" })).toHaveCount(1);
+  await expect(answer).toContainText(note);
+  await expect(answer).toContainText(SSRA_REPLY);
+});
+
 test("what a file says is plain text, and a hidden character is written out", async ({ page }) => {
   const text = `<img src=x onerror="document.title='run'"> \u202e12\u2069 https://example.invalid [pay](https://example.invalid)`;
   api.standingAnswer = json({

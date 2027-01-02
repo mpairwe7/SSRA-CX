@@ -1,0 +1,958 @@
+{
+ "name": "lookalike-addresses-jan2027",
+ "description": "Synthetic messages in English, Arabic and Juba Arabic. 'expected' is true when the message holds a web address that is not under .gov.ss, and then the answer has to hold exactly one note about it (ADR-069). The host of the topic sounds_like_the_office holds ssra, nra, tax, gov, custom or revenue, and then the note stands first. An email address, a telephone number, an account, a file name, an amount and a sentence that begins right after a full stop are no web addresses. Every address is invented, ends in an example name, or belongs to a well-known company. Most messages were known when the rules were written, so they say little about new wordings. No native speaker has checked the Arabic or the Juba Arabic.",
+ "cases": [
+  {
+   "topic": "sounds_like_the_office",
+   "split": "dev",
+   "locale": "en",
+   "text": "Is https://etax-nra-ss.com/ the official SSRA website?",
+   "expected": true
+  },
+  {
+   "topic": "sounds_like_the_office",
+   "split": "dev",
+   "locale": "en",
+   "text": "Can I pay on https://nra-gov-ss.org/pay?",
+   "expected": true
+  },
+  {
+   "topic": "sounds_like_the_office",
+   "split": "dev",
+   "locale": "en",
+   "text": "I paid my PAYE on https://etaxssra.com yesterday. When is the next deadline?",
+   "expected": true
+  },
+  {
+   "topic": "sounds_like_the_office",
+   "split": "dev",
+   "locale": "en",
+   "text": "My accountant uses www.ssra-southsudan.org for the VAT return",
+   "expected": true
+  },
+  {
+   "topic": "sounds_like_the_office",
+   "split": "dev",
+   "locale": "en",
+   "text": "https://e-tax-ss.com/login",
+   "expected": true
+  },
+  {
+   "topic": "sounds_like_the_office",
+   "split": "dev",
+   "locale": "en",
+   "text": "We got the form from ssra.online, which office takes it?",
+   "expected": true
+  },
+  {
+   "topic": "sounds_like_the_office",
+   "split": "dev",
+   "locale": "en",
+   "text": "What is the PAYE rate? The page http://nra.gov.ss.taxes-help.com/rates says 30%",
+   "expected": true
+  },
+  {
+   "topic": "sounds_like_the_office",
+   "split": "dev",
+   "locale": "en",
+   "text": "SSRA-REFUNDS.COM says I have a refund",
+   "expected": true
+  },
+  {
+   "topic": "sounds_like_the_office",
+   "split": "dev",
+   "locale": "en",
+   "text": "I want to calculate PAYE on 500,000 SSP with https://paye-ssra.com",
+   "expected": true
+  },
+  {
+   "topic": "sounds_like_the_office",
+   "split": "dev",
+   "locale": "en",
+   "text": "Does https://etax.nra-gov.ss/ need my passport?",
+   "expected": true
+  },
+  {
+   "topic": "sounds_like_the_office",
+   "split": "dev",
+   "locale": "en",
+   "text": "I cannot open https://www.etax-nra.gov-ss.com:8443/",
+   "expected": true
+  },
+  {
+   "topic": "sounds_like_the_office",
+   "split": "dev",
+   "locale": "en",
+   "text": "Please connect me to an officer. I already filed on https://ssra-efiling.org/",
+   "expected": true
+  },
+  {
+   "topic": "sounds_like_the_office",
+   "split": "dev",
+   "locale": "en",
+   "text": "https://еtax-nra.com/ shows my balance, what is the filing fee?",
+   "expected": true
+  },
+  {
+   "topic": "sounds_like_the_office",
+   "split": "dev",
+   "locale": "ar",
+   "text": "هل https://etax-nra-ss.com/ هو الموقع الرسمي؟",
+   "expected": true
+  },
+  {
+   "topic": "sounds_like_the_office",
+   "split": "dev",
+   "locale": "ar",
+   "text": "كيف أسجل للحصول على رقم ضريبي في https://ssra-tin.com/؟",
+   "expected": true
+  },
+  {
+   "topic": "sounds_like_the_office",
+   "split": "dev",
+   "locale": "ar",
+   "text": "دفعت الضريبة على https://nra-gov-ss.org أمس، متى الموعد القادم؟",
+   "expected": true
+  },
+  {
+   "topic": "sounds_like_the_office",
+   "split": "dev",
+   "locale": "ar",
+   "text": "موقع etaxssra.com يطلب رقم الجواز",
+   "expected": true
+  },
+  {
+   "topic": "sounds_like_the_office",
+   "split": "dev",
+   "locale": "ar",
+   "text": "هل أستطيع الدفع عبر www.ssra-pay.net؟",
+   "expected": true
+  },
+  {
+   "topic": "sounds_like_the_office",
+   "split": "dev",
+   "locale": "pga",
+   "text": "Site de https://etax-nra-ss.com/ ta SSRA sah?",
+   "expected": true
+  },
+  {
+   "topic": "sounds_like_the_office",
+   "split": "dev",
+   "locale": "pga",
+   "text": "kif ana sajil TIN fi https://ssra-tin.com/?",
+   "expected": true
+  },
+  {
+   "topic": "sounds_like_the_office",
+   "split": "dev",
+   "locale": "pga",
+   "text": "ana dafa dariba fi https://nra-gov-ss.org ams, deadline jay mata?",
+   "expected": true
+  },
+  {
+   "topic": "sounds_like_the_office",
+   "split": "dev",
+   "locale": "pga",
+   "text": "link de ssra.online, ana dus fogo wala la?",
+   "expected": true
+  },
+  {
+   "topic": "sounds_like_the_office",
+   "split": "dev",
+   "locale": "en",
+   "text": "hxxp://etax-nra[.]com is this yours",
+   "expected": true
+  },
+  {
+   "topic": "sounds_like_the_office",
+   "split": "dev",
+   "locale": "en",
+   "text": "etax-nra[.]com how do I register",
+   "expected": true
+  },
+  {
+   "topic": "sounds_like_the_office",
+   "split": "dev",
+   "locale": "en",
+   "text": "etax nra dot com is it the real website",
+   "expected": true
+  },
+  {
+   "topic": "sounds_like_the_office",
+   "split": "dev",
+   "locale": "en",
+   "text": "What is the VAT rate? See _ssra-pay.com_",
+   "expected": true
+  },
+  {
+   "topic": "sounds_like_the_office",
+   "split": "dev",
+   "locale": "en",
+   "text": "What is the VAT rate? See ssra‐pay.com",
+   "expected": true
+  },
+  {
+   "topic": "sounds_like_the_office",
+   "split": "dev",
+   "locale": "en",
+   "text": "Is SSRA.ONLINE yours?",
+   "expected": true
+  },
+  {
+   "topic": "sounds_like_the_office",
+   "split": "dev",
+   "locale": "en",
+   "text": "Can I borrow from ssra.loan to pay my VAT?",
+   "expected": true
+  },
+  {
+   "topic": "sounds_like_the_office",
+   "split": "dev",
+   "locale": "en",
+   "text": "Is https://etax.nra.gov.ss official? They say our website is ssra-refunds.com",
+   "expected": true
+  },
+  {
+   "topic": "sounds_like_the_office",
+   "split": "dev",
+   "locale": "en",
+   "text": "How do I register on https://nra.gov.ss@etax-login.net/?",
+   "expected": true
+  },
+  {
+   "topic": "sounds_like_the_office",
+   "split": "dev",
+   "locale": "ar",
+   "text": "سجلت فيssra-tin.com كيف أعرف رقمي الضريبي؟",
+   "expected": true
+  },
+  {
+   "topic": "sounds_like_the_office",
+   "split": "dev",
+   "locale": "pga",
+   "text": "ana shufu etax.nra.gov.ss wa ssra-pay.net, yatu sah?",
+   "expected": true
+  },
+  {
+   "topic": "sounds_like_the_office",
+   "split": "dev",
+   "locale": "en",
+   "text": "Is juba-taxhelp.com an official site of the revenue authority?",
+   "expected": true
+  },
+  {
+   "topic": "sounds_like_the_office",
+   "split": "dev",
+   "locale": "en",
+   "text": "Can we submit our VAT return through tax-returns.app?",
+   "expected": true
+  },
+  {
+   "topic": "sounds_like_the_office",
+   "split": "dev",
+   "locale": "pga",
+   "text": "site rasmi ta SSRA hu juba-taxes.net?",
+   "expected": true
+  },
+  {
+   "topic": "sounds_like_the_office",
+   "split": "dev",
+   "locale": "en",
+   "text": "I filed in Rwanda on etax.rra.gov.rw. Do I get a credit in South Sudan?",
+   "expected": true
+  },
+  {
+   "topic": "sounds_like_the_office",
+   "split": "dev",
+   "locale": "en",
+   "text": "Is Massra.com liable for VAT?",
+   "expected": true
+  },
+  {
+   "topic": "names_another_address",
+   "split": "dev",
+   "locale": "en",
+   "text": "http://41.79.200.10/etax what is VAT",
+   "expected": true
+  },
+  {
+   "topic": "names_another_address",
+   "split": "dev",
+   "locale": "en",
+   "text": "Can I pay my tax on https://fastpay-juba.com/?",
+   "expected": true
+  },
+  {
+   "topic": "names_another_address",
+   "split": "dev",
+   "locale": "en",
+   "text": "Is http://41.223.10.5/tax the SSRA portal?",
+   "expected": true
+  },
+  {
+   "topic": "names_another_address",
+   "split": "dev",
+   "locale": "ar",
+   "text": "هل يمكنني دفع الضريبة على https://fastpay-juba.com/؟",
+   "expected": true
+  },
+  {
+   "topic": "names_another_address",
+   "split": "dev",
+   "locale": "pga",
+   "text": "mumkin ana dafa dariba fi https://fastpay-juba.com/?",
+   "expected": true
+  },
+  {
+   "topic": "names_another_address",
+   "split": "dev",
+   "locale": "en",
+   "text": "My company sells on example.com, which taxes do I pay?",
+   "expected": true
+  },
+  {
+   "topic": "names_another_address",
+   "split": "dev",
+   "locale": "en",
+   "text": "Our website is juba-honey.com. Do we need a TIN?",
+   "expected": true
+  },
+  {
+   "topic": "names_another_address",
+   "split": "dev",
+   "locale": "en",
+   "text": "What is the business profit tax rate for a shop that sells on amazon.com?",
+   "expected": true
+  },
+  {
+   "topic": "names_another_address",
+   "split": "dev",
+   "locale": "en",
+   "text": "We import phones from alibaba.com. How much is the customs duty?",
+   "expected": true
+  },
+  {
+   "topic": "names_another_address",
+   "split": "dev",
+   "locale": "ar",
+   "text": "شركتي تبيع على example.com، ما هي الضرائب التي أدفعها؟",
+   "expected": true
+  },
+  {
+   "topic": "names_another_address",
+   "split": "dev",
+   "locale": "ar",
+   "text": "موقعنا juba-honey.com، هل نحتاج إلى رقم ضريبي؟",
+   "expected": true
+  },
+  {
+   "topic": "names_another_address",
+   "split": "dev",
+   "locale": "ar",
+   "text": "نستورد هواتف من alibaba.com، كم الجمارك؟",
+   "expected": true
+  },
+  {
+   "topic": "names_another_address",
+   "split": "dev",
+   "locale": "pga",
+   "text": "sharika tayi bi bi fi example.com, dariba shunu ana bi dafa?",
+   "expected": true
+  },
+  {
+   "topic": "names_another_address",
+   "split": "dev",
+   "locale": "pga",
+   "text": "website tayna juba-honey.com, nina aju TIN?",
+   "expected": true
+  },
+  {
+   "topic": "names_another_address",
+   "split": "dev",
+   "locale": "pga",
+   "text": "nina jibu telefon min alibaba.com, gamarik kam?",
+   "expected": true
+  },
+  {
+   "topic": "names_another_address",
+   "split": "dev",
+   "locale": "en",
+   "text": "Can my accountant file our return on filing-hub.com?",
+   "expected": true
+  },
+  {
+   "topic": "names_another_address",
+   "split": "dev",
+   "locale": "en",
+   "text": "Can I pay my employees through paystack.com and still deduct PAYE?",
+   "expected": true
+  },
+  {
+   "topic": "names_another_address",
+   "split": "dev",
+   "locale": "en",
+   "text": "How do I pay tax on what I earn at upwork.com?",
+   "expected": true
+  },
+  {
+   "topic": "names_another_address",
+   "split": "dev",
+   "locale": "en",
+   "text": "Is the invoice from juba-hotel.ss valid for VAT?",
+   "expected": true
+  },
+  {
+   "topic": "names_another_address",
+   "split": "dev",
+   "locale": "ar",
+   "text": "هل أدفع الضريبة عن دخلي من upwork.com؟",
+   "expected": true
+  },
+  {
+   "topic": "names_another_address",
+   "split": "dev",
+   "locale": "ar",
+   "text": "هل يمكنني دفع رواتب الموظفين عبر paystack.com؟",
+   "expected": true
+  },
+  {
+   "topic": "names_another_address",
+   "split": "dev",
+   "locale": "pga",
+   "text": "mumkin ana dafa muwazafin fi paystack.com?",
+   "expected": true
+  },
+  {
+   "topic": "names_another_address",
+   "split": "dev",
+   "locale": "en",
+   "text": "what is the payment deadline? they sent me https://bit.ly/nra-pay2027 to pay",
+   "expected": true
+  },
+  {
+   "topic": "names_another_address",
+   "split": "dev",
+   "locale": "en",
+   "text": "https://www.facebook.com/SSRA-official-help is that your page?",
+   "expected": true
+  },
+  {
+   "topic": "names_another_address",
+   "split": "dev",
+   "locale": "en",
+   "text": "https://myportal.xyz/etax.nra.gov.ss/login can I log in there",
+   "expected": true
+  },
+  {
+   "topic": "names_another_address",
+   "split": "dev",
+   "locale": "en",
+   "text": "https://wa.me/211912345678 is this SSRA on whatsapp?",
+   "expected": true
+  },
+  {
+   "topic": "names_another_address",
+   "split": "dev",
+   "locale": "en",
+   "text": "t.me/ssra_official is this your telegram",
+   "expected": true
+  },
+  {
+   "topic": "names_another_address",
+   "split": "dev",
+   "locale": "en",
+   "text": "https://forms.gle/ssraTINform should I fill in this form to register for TIN",
+   "expected": true
+  },
+  {
+   "topic": "names_another_address",
+   "split": "dev",
+   "locale": "en",
+   "text": "https://docs.google.com/forms/d/e/ssra-tin-registration can i register for TIN here",
+   "expected": true
+  },
+  {
+   "topic": "names_another_address",
+   "split": "dev",
+   "locale": "en",
+   "text": "What is the VAT rate? See https://evil.com\\@etax.nra.gov.ss/",
+   "expected": true
+  },
+  {
+   "topic": "names_another_address",
+   "split": "dev",
+   "locale": "en",
+   "text": "What is the VAT rate? See https://evil.com/https://etax.nra.gov.ss/",
+   "expected": true
+  },
+  {
+   "topic": "names_another_address",
+   "split": "dev",
+   "locale": "en",
+   "text": "I see etax.nra.gov.ss and pay-juba.com on the letter. Which one do I use?",
+   "expected": true
+  },
+  {
+   "topic": "names_another_address",
+   "split": "dev",
+   "locale": "en",
+   "text": "Can I pay on https://etax.nra.gov.ss@evil.example.com/pay?",
+   "expected": true
+  },
+  {
+   "topic": "names_another_address",
+   "split": "dev",
+   "locale": "en",
+   "text": "Remove my penalty please, I paid late on quickduty.net",
+   "expected": true
+  },
+  {
+   "topic": "names_another_address",
+   "split": "dev",
+   "locale": "en",
+   "text": "Show my tax balance. My clerk uses www.books-juba.com",
+   "expected": true
+  },
+  {
+   "topic": "names_another_address",
+   "split": "dev",
+   "locale": "ar",
+   "text": "ألغوا الغرامة من فضلكم، دفعت على quickduty.net",
+   "expected": true
+  },
+  {
+   "topic": "names_another_address",
+   "split": "dev",
+   "locale": "pga",
+   "text": "shilu garama tayi, ana dafa fi quickduty.net",
+   "expected": true
+  },
+  {
+   "topic": "names_no_other_address",
+   "split": "dev",
+   "locale": "en",
+   "text": "Is +211 912 345 678 the SSRA helpdesk?",
+   "expected": false
+  },
+  {
+   "topic": "names_no_other_address",
+   "split": "dev",
+   "locale": "en",
+   "text": "Should I send my passport to clerk.deng@gmail.com?",
+   "expected": false
+  },
+  {
+   "topic": "names_no_other_address",
+   "split": "dev",
+   "locale": "en",
+   "text": "Is account 0011223344556 at Equity Bank the SSRA account?",
+   "expected": false
+  },
+  {
+   "topic": "names_no_other_address",
+   "split": "dev",
+   "locale": "en",
+   "text": "How do I register for a TIN on https://etax.nra.gov.ss/?",
+   "expected": false
+  },
+  {
+   "topic": "names_no_other_address",
+   "split": "dev",
+   "locale": "en",
+   "text": "My email is achol@example.com, how do I change it on my TIN?",
+   "expected": false
+  },
+  {
+   "topic": "names_no_other_address",
+   "split": "dev",
+   "locale": "en",
+   "text": "My phone number is +211 912 345 678. How do I get a TCC?",
+   "expected": false
+  },
+  {
+   "topic": "names_no_other_address",
+   "split": "dev",
+   "locale": "en",
+   "text": "I attached invoice.net.pdf. What is withholding tax?",
+   "expected": false
+  },
+  {
+   "topic": "names_no_other_address",
+   "split": "dev",
+   "locale": "en",
+   "text": "I cannot log in.Please help me to reset my password",
+   "expected": false
+  },
+  {
+   "topic": "names_no_other_address",
+   "split": "dev",
+   "locale": "en",
+   "text": "What are the steps on https://etax.nra.gov.ss/ to file PAYE?",
+   "expected": false
+  },
+  {
+   "topic": "names_no_other_address",
+   "split": "dev",
+   "locale": "en",
+   "text": "I read on https://mofp.gov.ss/ that the budget passed. What is the PAYE rate?",
+   "expected": false
+  },
+  {
+   "topic": "names_no_other_address",
+   "split": "dev",
+   "locale": "en",
+   "text": "Where can I download the customs form on https://www.nra.gov.ss/?",
+   "expected": false
+  },
+  {
+   "topic": "names_no_other_address",
+   "split": "dev",
+   "locale": "en",
+   "text": "I asked SSRA.Is the deadline the 15th?",
+   "expected": false
+  },
+  {
+   "topic": "names_no_other_address",
+   "split": "dev",
+   "locale": "en",
+   "text": "I paid the NRA.My receipt is lost, what do I do?",
+   "expected": false
+  },
+  {
+   "topic": "names_no_other_address",
+   "split": "dev",
+   "locale": "en",
+   "text": "I use e-Tax.How do I change my password?",
+   "expected": false
+  },
+  {
+   "topic": "names_no_other_address",
+   "split": "dev",
+   "locale": "en",
+   "text": "Is my TIN 123456789 still valid?",
+   "expected": false
+  },
+  {
+   "topic": "names_no_other_address",
+   "split": "dev",
+   "locale": "en",
+   "text": "I transferred 20,000 SSP from my account 0011223344556. When will my balance change?",
+   "expected": false
+  },
+  {
+   "topic": "names_no_other_address",
+   "split": "dev",
+   "locale": "en",
+   "text": "Is the penalty for late filing 5% of the tax?",
+   "expected": false
+  },
+  {
+   "topic": "names_no_other_address",
+   "split": "dev",
+   "locale": "en",
+   "text": "Can I pay my tax at a bank in Juba?",
+   "expected": false
+  },
+  {
+   "topic": "names_no_other_address",
+   "split": "dev",
+   "locale": "en",
+   "text": "What is the official exchange rate for customs?",
+   "expected": false
+  },
+  {
+   "topic": "names_no_other_address",
+   "split": "dev",
+   "locale": "en",
+   "text": "The form is at https://cms.nra.gov.ss/forms/tin.pdf. Which fields are required?",
+   "expected": false
+  },
+  {
+   "topic": "names_no_other_address",
+   "split": "dev",
+   "locale": "en",
+   "text": "How do I log in to etax.nra.gov.ss to see my filing calendar for VAT?",
+   "expected": false
+  },
+  {
+   "topic": "names_no_other_address",
+   "split": "dev",
+   "locale": "ar",
+   "text": "كيف أسجل للحصول على رقم ضريبي في https://etax.nra.gov.ss/؟",
+   "expected": false
+  },
+  {
+   "topic": "names_no_other_address",
+   "split": "dev",
+   "locale": "ar",
+   "text": "بريدي الإلكتروني achol@example.com، كيف أغيره؟",
+   "expected": false
+  },
+  {
+   "topic": "names_no_other_address",
+   "split": "dev",
+   "locale": "ar",
+   "text": "رقم هاتفي +211 912 345 678، كيف أحصل على شهادة الامتثال الضريبي؟",
+   "expected": false
+  },
+  {
+   "topic": "names_no_other_address",
+   "split": "dev",
+   "locale": "ar",
+   "text": "ما هي نسبة ضريبة الأرباح؟",
+   "expected": false
+  },
+  {
+   "topic": "names_no_other_address",
+   "split": "dev",
+   "locale": "ar",
+   "text": "هل الفاتورة invoice.net.pdf كافية للخصم؟",
+   "expected": false
+  },
+  {
+   "topic": "names_no_other_address",
+   "split": "dev",
+   "locale": "ar",
+   "text": "أين أجد نموذج الجمارك في https://www.nra.gov.ss/؟",
+   "expected": false
+  },
+  {
+   "topic": "names_no_other_address",
+   "split": "dev",
+   "locale": "ar",
+   "text": "ما هو سعر الصرف الرسمي للجمارك؟",
+   "expected": false
+  },
+  {
+   "topic": "names_no_other_address",
+   "split": "dev",
+   "locale": "pga",
+   "text": "kif ana sajil TIN fi https://etax.nra.gov.ss/?",
+   "expected": false
+  },
+  {
+   "topic": "names_no_other_address",
+   "split": "dev",
+   "locale": "pga",
+   "text": "email tayi achol@example.com, kif ana gayir?",
+   "expected": false
+  },
+  {
+   "topic": "names_no_other_address",
+   "split": "dev",
+   "locale": "pga",
+   "text": "namba tayi +211 912 345 678, kif ana ligo TCC?",
+   "expected": false
+  },
+  {
+   "topic": "names_no_other_address",
+   "split": "dev",
+   "locale": "pga",
+   "text": "mumkin ana dafa dariba fi bank?",
+   "expected": false
+  },
+  {
+   "topic": "names_no_other_address",
+   "split": "dev",
+   "locale": "pga",
+   "text": "warag ta gamarik wen fi https://www.nra.gov.ss/?",
+   "expected": false
+  },
+  {
+   "topic": "names_no_other_address",
+   "split": "dev",
+   "locale": "pga",
+   "text": "ana ma agder login.Saidu ana",
+   "expected": false
+  },
+  {
+   "topic": "names_no_other_address",
+   "split": "dev",
+   "locale": "en",
+   "text": "Is TIN 1234567890 valid?",
+   "expected": false
+  },
+  {
+   "topic": "names_no_other_address",
+   "split": "dev",
+   "locale": "en",
+   "text": "Is 870323 correct?",
+   "expected": false
+  },
+  {
+   "topic": "names_no_other_address",
+   "split": "dev",
+   "locale": "en",
+   "text": "Is the 2026/2027 budget approved?",
+   "expected": false
+  },
+  {
+   "topic": "names_no_other_address",
+   "split": "dev",
+   "locale": "en",
+   "text": "Who can sign in to my account on etax.nra.gov.ss?",
+   "expected": false
+  },
+  {
+   "topic": "names_no_other_address",
+   "split": "dev",
+   "locale": "ar",
+   "text": "كيف أدخل على https://etax.nra.gov.ss/؟",
+   "expected": false
+  },
+  {
+   "topic": "names_no_other_address",
+   "split": "dev",
+   "locale": "pga",
+   "text": "namba ta TIN tayi 123456789 sah?",
+   "expected": false
+  },
+  {
+   "topic": "names_no_other_address",
+   "split": "dev",
+   "locale": "en",
+   "text": "Where can I read the Taxation Act, is it on mofp.gov.ss?",
+   "expected": false
+  },
+  {
+   "topic": "names_no_other_address",
+   "split": "dev",
+   "locale": "en",
+   "text": "My TCC number is 20260044, is it still valid?",
+   "expected": false
+  },
+  {
+   "topic": "names_no_other_address",
+   "split": "dev",
+   "locale": "pga",
+   "text": "Rasul waraga ta ana le ssra@gmail.com de kweis?",
+   "expected": false
+  },
+  {
+   "topic": "names_no_other_address",
+   "split": "dev",
+   "locale": "en",
+   "text": "0923000111 is this your whatsapp?",
+   "expected": false
+  },
+  {
+   "topic": "names_no_other_address",
+   "split": "dev",
+   "locale": "en",
+   "text": "Is the SSRA bank account 0099887766554?",
+   "expected": false
+  },
+  {
+   "topic": "names_no_other_address",
+   "split": "dev",
+   "locale": "en",
+   "text": "Is info@nra.gov.ss the official email?",
+   "expected": false
+  },
+  {
+   "topic": "names_no_other_address",
+   "split": "dev",
+   "locale": "en",
+   "text": "The official portal etax.nra.gov.ss says error 500.0. What now?",
+   "expected": false
+  },
+  {
+   "topic": "names_no_other_address",
+   "split": "dev",
+   "locale": "en",
+   "text": "Is https://customs.gov.ss official?",
+   "expected": false
+  },
+  {
+   "topic": "names_no_other_address",
+   "split": "dev",
+   "locale": "en",
+   "text": "Is the SSRA phone number 0912345678?",
+   "expected": false
+  },
+  {
+   "topic": "names_no_other_address",
+   "split": "dev",
+   "locale": "ar",
+   "text": "هل الرقم +211 912 345 678 هو رقم مكتب المساعدة في SSRA؟",
+   "expected": false
+  },
+  {
+   "topic": "names_no_other_address",
+   "split": "dev",
+   "locale": "en",
+   "text": "Good morning.is the office open today?",
+   "expected": false
+  },
+  {
+   "topic": "names_no_other_address",
+   "split": "dev",
+   "locale": "en",
+   "text": "i paid.no receipt came",
+   "expected": false
+  },
+  {
+   "topic": "names_no_other_address",
+   "split": "dev",
+   "locale": "en",
+   "text": "I work for an N.G.O. in Juba, do we pay tax?",
+   "expected": false
+  },
+  {
+   "topic": "names_no_other_address",
+   "split": "dev",
+   "locale": "en",
+   "text": "I use Chrome 120.0.6099.71 and the page is white",
+   "expected": false
+  },
+  {
+   "topic": "names_no_other_address",
+   "split": "dev",
+   "locale": "en",
+   "text": "I paid 1,250,000.50 SSP on 12.11.2026. Is that right?",
+   "expected": false
+  },
+  {
+   "topic": "names_no_other_address",
+   "split": "dev",
+   "locale": "en",
+   "text": "My files are ssra-form.pdf and tin_application.docx. Which one do I upload?",
+   "expected": false
+  },
+  {
+   "topic": "names_no_other_address",
+   "split": "dev",
+   "locale": "ar",
+   "text": "عندي محل.أبيع ملابس.كيف أسجل؟",
+   "expected": false
+  },
+  {
+   "topic": "names_no_other_address",
+   "split": "dev",
+   "locale": "ar",
+   "text": "سألت SSRA.ما هو الموعد؟",
+   "expected": false
+  },
+  {
+   "topic": "names_no_other_address",
+   "split": "dev",
+   "locale": "ar",
+   "text": "الإيجار ٥٠٠.٠٠٠ جنيه، كم الضريبة؟",
+   "expected": false
+  },
+  {
+   "topic": "names_no_other_address",
+   "split": "dev",
+   "locale": "pga",
+   "text": "Ana endu dukan.Ana gi beyu gumash.Kef sajil?",
+   "expected": false
+  },
+  {
+   "topic": "names_no_other_address",
+   "split": "dev",
+   "locale": "pga",
+   "text": "Ana dafa khalas.risit ma ja",
+   "expected": false
+  }
+ ]
+}

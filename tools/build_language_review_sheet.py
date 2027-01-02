@@ -146,13 +146,16 @@ def _glossary() -> Iterator[Row]:
 
 
 def _test_messages() -> Iterator[Row]:
-    name = "contact-scams-and-officer-requests-dec2026.json"
-    cases = json.loads((ROOT / "evals" / "datasets" / name).read_text(encoding="utf-8"))["cases"]
-    for number, case in enumerate(cases, start=1):
-        language = LANGUAGES.get(LocaleCode(case["locale"]))
-        if language:
-            meaning = f"written for: {case['topic']}, expected: {case['expected']}"
-            yield Row(language, "test message", f"{name} case {number}", meaning, case["text"])
+    for name in (
+        "contact-scams-and-officer-requests-dec2026.json",
+        "lookalike-addresses-jan2027.json",
+    ):
+        cases = json.loads((ROOT / "evals" / "datasets" / name).read_text(encoding="utf-8"))
+        for number, case in enumerate(cases["cases"], start=1):
+            language = LANGUAGES.get(LocaleCode(case["locale"]))
+            if language:
+                meaning = f"written for: {case['topic']}, expected: {case['expected']}"
+                yield Row(language, "test message", f"{name} case {number}", meaning, case["text"])
 
 
 def review_rows() -> list[Row]:

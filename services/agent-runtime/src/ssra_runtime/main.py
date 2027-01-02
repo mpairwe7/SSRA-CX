@@ -22,6 +22,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import ConfigDict, Field, model_validator
 from ssra_core import (
+    MAX_SPOKEN_SENTENCES,
     METRICS_CONTENT_TYPE,
     AuthLevel,
     ChannelName,
@@ -76,6 +77,7 @@ from ssra_voice import (
 )
 from ssra_voice.access import VoicePurpose
 
+from ssra_runtime.address_note import is_address_note
 from ssra_runtime.caller_identity import CallerIdentity, CallerIdentityPolicy
 from ssra_runtime.field_officer import (
     FieldOfficerAssistRequest,
@@ -1152,6 +1154,9 @@ def create_runtime_app(
                 spoken_reply = sess.prepare_spoken_answer(
                     raw_answer,
                     offer_officer=rt_turn.handoff_ticket is not None,
+                    # The note about a web address is one sentence, and it takes no other one away.
+                    max_sentences=MAX_SPOKEN_SENTENCES
+                    + sum(map(is_address_note, rt_turn.answer.segments)),
                 )
             elif (
                 not spoken_reply

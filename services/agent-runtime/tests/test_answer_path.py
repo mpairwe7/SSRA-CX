@@ -1364,7 +1364,12 @@ def test_a_long_run_of_spaces_in_a_list_is_read_fast() -> None:
 
 def test_every_safety_reply_exists_in_english_or_comes_from_the_registry() -> None:
     registry = MockOfficialChannelsAdapter()
-    in_juba_arabic = {SafetyReply.SENDER_NOT_CONFIRMED, SafetyReply.SENDER_NOT_CONFIRMED_SHORT}
+    in_juba_arabic = {
+        SafetyReply.SENDER_NOT_CONFIRMED,
+        SafetyReply.SENDER_NOT_CONFIRMED_SHORT,
+        SafetyReply.ADDRESS_NOTE,
+        SafetyReply.ADDRESS_NOTE_SHORT,
+    }
     for reply in set(SafetyReply) - {SafetyReply.NOT_IN_REGISTRY}:
         english = safety_reply(reply, LocaleCode.EN)
         assert (safety_reply(reply, LocaleCode.PGA) != english) is (reply in in_juba_arabic)

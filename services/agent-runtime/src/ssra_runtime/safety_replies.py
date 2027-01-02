@@ -32,17 +32,22 @@ class SafetyReply(StrEnum):
     SENDER_NOT_CONFIRMED_SHORT = "sender_not_confirmed_short"
     NOT_IN_REGISTRY = "not_in_registry"
     PERSONAL_DATA_CLOSED = "personal_data_closed"
+    ADDRESS_NOTE = "address_note"
+    ADDRESS_NOTE_SHORT = "address_note_short"
 
 
-# The Arabic of these two waits for a review by a native speaker (OQ-008).
+# The Arabic of these three waits for a review by a native speaker (OQ-008).
+NOT_PASSED_ON: dict[LocaleCode, str] = {
+    LocaleCode.EN: "This assistant cannot pass your request to an officer yet.",
+    LocaleCode.AR: "لا يستطيع هذا المساعد حالياً إحالة طلبك إلى موظف.",
+}
 _CONTACT_SSRA: dict[LocaleCode, str] = {
     LocaleCode.EN: (
-        "This assistant cannot pass your request to an officer yet. "
+        f"{NOT_PASSED_ON[LocaleCode.EN]} "
         "Please contact SSRA yourself through https://etax.nra.gov.ss/."
     ),
     LocaleCode.AR: (
-        "لا يستطيع هذا المساعد حالياً إحالة طلبك إلى موظف. "
-        "تواصل مع الهيئة بنفسك عبر https://etax.nra.gov.ss/."
+        f"{NOT_PASSED_ON[LocaleCode.AR]} تواصل مع الهيئة بنفسك عبر https://etax.nra.gov.ss/."
     ),
 }
 # At most 160 characters in each language, so that a reply by SMS holds all of it.
@@ -202,6 +207,28 @@ _REPLIES: dict[SafetyReply, dict[LocaleCode, str]] = {
             "استخدم دائماً https://etax.nra.gov.ss/ وأبلغ عن أي احتيال تشك فيه."
         ),
     },
+    # Beside the answer to a message with a web address that is not under .gov.ss (`address_note.py`).
+    # It never repeats that address. The Arabic and the Juba Arabic wait for a review (OQ-008).
+    SafetyReply.ADDRESS_NOTE: {
+        LocaleCode.EN: (
+            "A web address in your message is not one that SSRA publishes. "
+            "Pay, sign in and send documents only through https://etax.nra.gov.ss/."
+        ),
+        LocaleCode.AR: (
+            "في رسالتك عنوان موقع لا تنشره هيئة الإيرادات (SSRA). "
+            "ادفع وسجّل الدخول وأرسل المستندات فقط عبر https://etax.nra.gov.ss/."
+        ),
+        LocaleCode.PGA: (
+            "Fi risala taki fi web address al SSRA ma nashru. "
+            "Adfa, sajil dukhul wa arsil waraga bas fi https://etax.nra.gov.ss/."
+        ),
+    },
+    # At most 70 characters, the shortest message of any channel, and one sentence of a call.
+    SafetyReply.ADDRESS_NOTE_SHORT: {
+        LocaleCode.EN: ("A website you named is not SSRA's: use only https://etax.nra.gov.ss/."),
+        LocaleCode.AR: "موقع ذكرته ليس تابعاً لـ SSRA: استخدم فقط https://etax.nra.gov.ss/.",
+        LocaleCode.PGA: "Site fi risala de ma bita SSRA: adfa bas fi https://etax.nra.gov.ss/.",
+    },
 }
 
 
@@ -209,6 +236,11 @@ def safety_reply(reply: SafetyReply, locale: LocaleCode) -> str:
     """Return the reply in *locale*, or in English when that text does not exist yet."""
     texts = _REPLIES[reply]
     return texts.get(locale) or texts[LocaleCode.EN]
+
+
+def gives_a_warning(text: str) -> bool:
+    """Tell whether *text* opens as each warning of a fraud or of an unconfirmed contact does."""
+    return text.lstrip().startswith(("UNVERIFIED_OR_SCAM: ", "WARNING", "تحذير", "Tahzir"))
 
 
 def fit_officer_reply(text: str, *, locale: LocaleCode, max_len: int, short: str = "") -> str:

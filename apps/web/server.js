@@ -4878,7 +4878,9 @@ function renderPwaShellHtml(locale, nonce, { attachmentsOn = true } = {}) {
               is_estimate: data.answer.is_estimate === true,
               ui_component: data.answer.ui_component || null,
               needs_sign_in: Boolean(data.pending_confirmation),
-              has_no_answer: data.answer.abstained === true && data.policy_decision === "ALLOW",
+              // With a note about a web address, the answer of SSRA says something in any case (ADR-069).
+              has_no_answer:
+                data.answer.abstained === true && data.policy_decision === "ALLOW" && data.has_address_note !== true,
               citations: answerCitations.length > 0 ? answerCitations : Array.isArray(data.citations) ? data.citations : [],
               thread_id: typeof data.thread_id === "string" ? data.thread_id : conv.id,
             },

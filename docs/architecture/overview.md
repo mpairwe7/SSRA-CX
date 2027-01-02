@@ -306,7 +306,7 @@ We detail Level 3 components for the four most critical containers in the reques
     - **Cross-subject & PII check:** No unmasked TINs or other-subject data.
     - **Neutrality & non-promise check:** Blocks political commentary or prohibited promises (e.g., *"your penalty will be waived"*).
     - On failure: regenerates at most once with validator feedback; if still failing, emits a safe abstention fallback that says an officer has to handle the request.
-11. **Egress Node (`nodes/egress.py`):** Streams final AG-UI events or dispatches channel reply, updates running thread summary, writes a hash-chained `AuditEvent` with its redacted payload ([ADR-047](../adr/0047-truthful-replies-and-a-readable-audit-log.md)), and records OTel GenAI spans.
+11. **Egress Node (`nodes/egress.py`):** Streams final AG-UI events or dispatches channel reply, updates running thread summary, writes a hash-chained `AuditEvent` with its redacted payload ([ADR-047](../adr/0047-truthful-replies-and-a-readable-audit-log.md)), and records OTel GenAI spans. After it, every turn ends in `_end_turn` (`graphs/conversation.py`), also one from the cache or in safe mode. If the message names a web address outside `.gov.ss`, the note about it is added there, and the cache never holds it ([ADR-069](../adr/0069-a-note-about-a-web-address-that-ssra-does-not-publish.md)).
 
 #### C4 Level 3 Diagram — `services/agent-runtime` (Mermaid)
 
