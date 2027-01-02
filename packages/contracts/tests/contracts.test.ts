@@ -62,7 +62,7 @@ describe("@ssra/contracts schemas", () => {
           id: "cit_1",
           snapshot_version: "2026.10.1",
           doc_title: "South Sudan Taxation Act 2009 (as amended)",
-          section_anchor: "Part-IV-Sec-18",
+          section_anchor: "Part-IV-Sec-18-PAYE-Filing",
           effective_from: "2024-07-01",
         },
       ],

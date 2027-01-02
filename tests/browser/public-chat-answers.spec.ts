@@ -42,6 +42,13 @@ test("public chat offers no action confirmation it cannot perform", async ({ pag
   await expect(page.locator("[data-confirm-token]")).toHaveCount(0);
 });
 
+test("a receipt shows its number and no approved source", async ({ page }) => {
+  const receipt = await askScenario(page, "synthetic-scenario:receipt");
+  await expect(receipt).toContainText("SYNTHETIC-REF-7");
+  await expect(receipt).toContainText("No source cited");
+  await expect(receipt).not.toContainText(/approved source/i);
+});
+
 test("estimates render only with an approved source and an estimate label", async ({ page }) => {
   const cited = await askScenario(page, "synthetic-scenario:estimate-with-source");
   await expect(cited).toContainText("Estimate only. It is not an official assessment.");

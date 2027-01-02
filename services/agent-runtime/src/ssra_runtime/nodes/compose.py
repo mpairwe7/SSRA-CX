@@ -8,6 +8,7 @@ from ssra_core import (
     Answer,
     AnswerSegment,
     ChannelCapabilities,
+    ChannelName,
     Citation,
     GenerativeUIComponent,
     GenerativeUIComponentName,
@@ -22,13 +23,17 @@ from ssra_core import (
 from ssra_llm import PromptRegistry
 
 from ssra_runtime.guardrails.eq_detector import build_empathetic_preamble
+from ssra_runtime.legal_sections import LegalSection, cite, cite_if_published
+from ssra_runtime.nodes.channel_checks import (
+    channel_check_text,
+    find_channel_check,
+    is_warning,
+)
 from ssra_runtime.nodes.llm_compose import compose_with_llm
 from ssra_runtime.nodes.planner import ROOM_FOR_SEVERAL
+from ssra_runtime.nodes.receipts import receipt_text
 from ssra_runtime.safety_replies import (
-    NOT_RECEIVED_SHORT,
-    NOT_SAVED_SHORT,
     SafetyReply,
-    channel_guidance,
     fit_officer_reply,
     safety_reply,
 )
@@ -230,16 +235,7 @@ def compose_node(state: ConversationGraphState) -> dict[str, Any]:
         duty_comp = next((a for a in artifacts if a.tool == "estimate_duties"), None)
         if duty_comp is not None:
             dsc = duty_comp.structured_content
-            cits_out.append(
-                Citation(
-                    id="cit_customs_act",
-                    snapshot_version="2026.10.1",
-                    doc_title="Customs Service Act 2013 & Financial Act 2024/2025 Tariff Schedule",
-                    section_anchor="Part-V-Sec-12-Customs-Valuation-FX",
-                    effective_from="2024-12-02",
-                    url="https://customs.eservices.gov.ss/",
-                )
-            )
+            cits_out.append(cite(LegalSection.CUSTOMS_VALUATION, "cit_customs_act"))
             c_usd = str(dsc["cif_value_usd"])
             c_fx = str(dsc["boss_official_fx_rate_ssp_per_usd"])
             c_ssp = str(dsc["customs_value_ssp"])
@@ -282,16 +278,7 @@ def compose_node(state: ConversationGraphState) -> dict[str, Any]:
         tariff_comp = next((a for a in artifacts if a.tool == "lookup_tariff"), None)
         if tariff_comp is not None:
             tsc = tariff_comp.structured_content
-            cits_out.append(
-                Citation(
-                    id="cit_customs_tariff",
-                    snapshot_version="2026.10.1",
-                    doc_title="Customs Service Act 2013 & Financial Act 2024/2025 Tariff Schedule",
-                    section_anchor="Part-V-Sec-12-Customs-Valuation-FX",
-                    effective_from="2024-12-02",
-                    url="https://customs.eservices.gov.ss/",
-                )
-            )
+            cits_out.append(cite(LegalSection.CUSTOMS_VALUATION, "cit_customs_tariff"))
             t_duty = str(tsc["duty_rate_percent"])
             t_exc = str(tsc["excise_rate_percent"])
             t_fx = str(tsc["boss_official_fx_rate_ssp_per_usd"])
@@ -326,16 +313,7 @@ def compose_node(state: ConversationGraphState) -> dict[str, Any]:
     if paye_art is not None:
         sc = paye_art.structured_content
         if not citations:
-            citations = [
-                Citation(
-                    id="cit_paye_act",
-                    snapshot_version=str(sc.get("snapshot_version", "2026.10.1")),
-                    doc_title="Taxation Act 2009 (as amended by Financial Act 2024/2025)",
-                    section_anchor="Part-IV-Sec-18-PAYE",
-                    effective_from="2024-07-01",
-                    url="https://etax.nra.gov.ss/",
-                )
-            ]
+            citations = [cite(LegalSection.PAYE, "cit_paye_act")]
         numbers = [NumericClaim.model_validate(n) for n in sc.get("numeric_claims", [])]
         gross = sc["gross_monthly_ssp"]
         tax = sc["estimated_tax_ssp"]
@@ -360,14 +338,7 @@ def compose_node(state: ConversationGraphState) -> dict[str, Any]:
         wht_comp = next((a for a in artifacts if a.tool == "calculate_withholding_estimate"), None)
         if wht_comp is not None:
             wsc = wht_comp.structured_content
-            wht_cit = Citation(
-                id="cit_wht_act",
-                snapshot_version=str(wsc.get("snapshot_version", "2026.10.1")),
-                doc_title="Taxation Act 2009 (as amended by Financial Act 2024/2025)",
-                section_anchor="Part-IX-Withholding-Tax",
-                effective_from="2024-07-01",
-                url="https://etax.nra.gov.ss/",
-            )
+            wht_cit = cite(LegalSection.WITHHOLDING_TAX, "cit_wht_act")
             citations.append(wht_cit)
             numbers.extend(NumericClaim.model_validate(n) for n in wsc.get("numeric_claims", []))
             text += (
@@ -414,16 +385,7 @@ def compose_node(state: ConversationGraphState) -> dict[str, Any]:
     wht_art = next((a for a in artifacts if a.tool == "calculate_withholding_estimate"), None)
     if wht_art is not None:
         sc = wht_art.structured_content
-        wht_cits = [
-            Citation(
-                id="cit_wht_act",
-                snapshot_version=str(sc.get("snapshot_version", "2026.10.1")),
-                doc_title="Taxation Act 2009 (as amended by Financial Act 2024/2025)",
-                section_anchor="Part-IX-Withholding-Tax",
-                effective_from="2024-07-01",
-                url="https://etax.nra.gov.ss/",
-            )
-        ]
+        wht_cits = [cite(LegalSection.WITHHOLDING_TAX, "cit_wht_act")]
         numbers = [NumericClaim.model_validate(n) for n in sc.get("numeric_claims", [])]
         gross = sc["gross_amount_ssp"]
         rate = sc["rate_percent"]
@@ -466,14 +428,7 @@ def compose_node(state: ConversationGraphState) -> dict[str, Any]:
     duty_art = next((a for a in artifacts if a.tool == "estimate_duties"), None)
     if duty_art is not None:
         sc = duty_art.structured_content
-        cit = Citation(
-            id="cit_customs_act",
-            snapshot_version="2026.10.1",
-            doc_title="Customs Service Act 2013 & Financial Act 2024/2025 Tariff Schedule",
-            section_anchor="Part-V-Sec-12-Customs-Valuation-FX",
-            effective_from="2024-12-02",
-            url="https://customs.eservices.gov.ss/",
-        )
+        cit = cite(LegalSection.CUSTOMS_VALUATION, "cit_customs_act")
         cif_usd = str(sc["cif_value_usd"])
         fx_rate = str(sc["boss_official_fx_rate_ssp_per_usd"])
         cif_ssp = str(sc["customs_value_ssp"])
@@ -540,14 +495,7 @@ def compose_node(state: ConversationGraphState) -> dict[str, Any]:
     tariff_art = next((a for a in artifacts if a.tool == "lookup_tariff"), None)
     if tariff_art is not None:
         sc = tariff_art.structured_content
-        cit = Citation(
-            id="cit_customs_tariff",
-            snapshot_version="2026.10.1",
-            doc_title="Customs Service Act 2013 & Financial Act 2024/2025 Tariff Schedule",
-            section_anchor="Part-V-Sec-12-Customs-Valuation-FX",
-            effective_from="2024-12-02",
-            url="https://customs.eservices.gov.ss/",
-        )
+        cit = cite(LegalSection.CUSTOMS_VALUATION, "cit_customs_tariff")
         duty_rate = str(sc["duty_rate_percent"])
         excise_rate = str(sc["excise_rate_percent"])
         fx_rate = str(sc["boss_official_fx_rate_ssp_per_usd"])
@@ -597,43 +545,30 @@ def compose_node(state: ConversationGraphState) -> dict[str, Any]:
         }
 
     # 4. Official channel verification (`PaymentInstructionsCard`)
-    verify_art = next(
-        (a for a in artifacts if a.tool in ("verify_payment_account", "verify_sender")),
-        None,
-    )
-    if verify_art is not None:
-        sc = verify_art.structured_content
-        guidance = channel_guidance(
-            identifier=sc["identifier"], status=sc["status"], guidance=sc["guidance"], locale=locale
+    if (check := find_channel_check(artifacts)) is not None:
+        text = channel_check_text(
+            check,
+            locale=locale,
+            channel=state.get("channel", ChannelName.WEB),
+            max_len=capabilities.max_len,
         )
-        cit = Citation(
-            id="cit_cashfree_2026",
-            snapshot_version="2026.10.1",
-            doc_title="March 2026 Directive on Exclusive National e-Tax & Cash-Free Bank Collection",
-            section_anchor="Sec-1-Cash-Free-Collection",
-            effective_from="2026-03-01",
-            url="https://etax.nra.gov.ss/",
+        section, cit_id = LegalSection.CASH_FREE_COLLECTION, "cit_cashfree_2026"
+        # That a channel is official rests on the section. The warning of a fraud must always be given.
+        citations = (
+            cite_if_published(section, cit_id) if is_warning(check) else [cite(section, cit_id)]
         )
         return {
-            "citations": [cit],
+            "citations": citations,
             "answer": Answer(
-                segments=[
-                    AnswerSegment(
-                        text=fit_and_structure_answer_text(
-                            f"{sc['status']}: {guidance}",
-                            capabilities.max_len,
-                        ),
-                        citation_ids=[cit.id],
-                    )
-                ],
-                citations=[cit],
+                segments=[AnswerSegment(text=text, citation_ids=[c.id for c in citations])],
+                citations=citations,
                 numbers=[],
                 ui_component=GenerativeUIComponent(
                     name=GenerativeUIComponentName.PAYMENT_INSTRUCTIONS_CARD,
                     props={
-                        "identifier": sc["identifier"],
-                        "status": sc["status"],
-                        "guidance": guidance,
+                        "identifier": check["identifier"],
+                        "status": check["status"],
+                        "guidance": text.removeprefix(f"{check['status']}: "),
                         "official_portal": "https://etax.nra.gov.ss/",
                     },
                 )
@@ -969,103 +904,13 @@ def compose_node(state: ConversationGraphState) -> dict[str, Any]:
             ),
         }
 
-    # 6. Confirmed T2 write actions (`report_scam`, `book_appointment`, or `create_case`)
-    scam_art = next((a for a in artifacts if a.tool == "report_scam"), None)
-    if scam_art is not None:
-        sc = scam_art.structured_content
-        cit = Citation(
-            id="cit_scam_case",
-            snapshot_version="2026.10.1",
-            doc_title="SSRA SecOps Anti-Impersonation Registry",
-            section_anchor="Sec-Scam-Intake",
-            effective_from="2026-03-01",
-            url="https://etax.nra.gov.ss/",
-        )
+    # 6. Receipt of a confirmed T2 write (`report_scam`, `book_appointment`, or `create_case`)
+    receipt = receipt_text(artifacts, max_len=capabilities.max_len)
+    if receipt is not None:
         return {
-            "citations": [cit],
             "answer": Answer(
-                segments=[
-                    AnswerSegment(
-                        text=fit_officer_reply(
-                            f"Scam report {sc['report_id']} was not saved, and SSRA has not "
-                            "received it. "
-                            f"{safety_reply(SafetyReply.OFFICER_NOTICE, LocaleCode.EN)}",
-                            locale=LocaleCode.EN,
-                            max_len=capabilities.max_len,
-                            short=NOT_SAVED_SHORT,
-                        ),
-                        citation_ids=[cit.id],
-                    )
-                ],
-                citations=[cit],
-                numbers=[],
-                is_estimate=False,
-                abstained=False,
-            ),
-        }
-
-    appt_art = next((a for a in artifacts if a.tool == "book_appointment"), None)
-    if appt_art is not None:
-        sc = appt_art.structured_content
-        cit = Citation(
-            id="cit_appt_confirm",
-            snapshot_version="2026.10.1",
-            doc_title="SSRA Taxpayer Scheduling Service",
-            section_anchor="Sec-Appointments",
-            effective_from=str(sc.get("as_of", "2026-03-01")),
-            url="https://etax.nra.gov.ss/",
-        )
-        return {
-            "citations": [cit],
-            "answer": Answer(
-                segments=[
-                    AnswerSegment(
-                        text=fit_officer_reply(
-                            f"Appointment {sc['appointment_id']} at office {sc['office_code']} "
-                            "is saved in this assistant only: SSRA has not received it. "
-                            f"{safety_reply(SafetyReply.OFFICER_NOTICE, LocaleCode.EN)}",
-                            locale=LocaleCode.EN,
-                            max_len=capabilities.max_len,
-                            short=NOT_RECEIVED_SHORT,
-                        ),
-                        citation_ids=[cit.id],
-                    )
-                ],
-                citations=[cit],
-                numbers=[],
-                is_estimate=False,
-                abstained=False,
-            ),
-        }
-
-    case_art = next((a for a in artifacts if a.tool == "create_case"), None)
-    if case_art is not None:
-        sc = case_art.structured_content
-        cit = Citation(
-            id="cit_case_confirm",
-            snapshot_version="2026.10.1",
-            doc_title="SSRA Taxpayer Case Service",
-            section_anchor="Sec-Cases",
-            effective_from=str(sc.get("as_of", "2026-03-01")),
-            url="https://etax.nra.gov.ss/",
-        )
-        return {
-            "citations": [cit],
-            "answer": Answer(
-                segments=[
-                    AnswerSegment(
-                        text=fit_officer_reply(
-                            f"Support case {sc['case_id']} ({sc['case_type']}) exists only in this "
-                            "assistant: SSRA has not received it. "
-                            f"{safety_reply(SafetyReply.OFFICER_NOTICE, LocaleCode.EN)}",
-                            locale=LocaleCode.EN,
-                            max_len=capabilities.max_len,
-                            short=NOT_RECEIVED_SHORT,
-                        ),
-                        citation_ids=[cit.id],
-                    )
-                ],
-                citations=[cit],
+                segments=[AnswerSegment(text=receipt, citation_ids=[])],
+                citations=[],
                 numbers=[],
                 is_estimate=False,
                 abstained=False,

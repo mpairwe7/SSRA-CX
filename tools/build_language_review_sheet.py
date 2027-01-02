@@ -22,7 +22,7 @@ from typing import NamedTuple
 import yaml
 from ssra_adapters import MockOfficialChannelsAdapter
 from ssra_core import LocaleCode
-from ssra_runtime.safety_replies import UNVERIFIED_CONTACT, SafetyReply, safety_reply
+from ssra_runtime.safety_replies import SafetyReply, safety_reply
 
 ROOT = Path(__file__).resolve().parents[1]
 RUNTIME = ROOT / "services" / "agent-runtime" / "src" / "ssra_runtime"
@@ -46,21 +46,16 @@ class Row(NamedTuple):
 
 
 def _safety_replies() -> Iterator[Row]:
-    # The English of these two lives in the registry of official channels.
-    registry = MockOfficialChannelsAdapter()
-    in_registry = {
-        SafetyReply.SENDER_NOT_CONFIRMED: UNVERIFIED_CONTACT,
-        SafetyReply.NOT_IN_REGISTRY: "synthetic-unknown-channel",
-    }
     for reply in SafetyReply:
-        contact = in_registry.get(reply)
+        # The English of this one lives in the registry of official channels, and it has no Juba Arabic.
+        in_registry = reply == SafetyReply.NOT_IN_REGISTRY
         english = (
-            registry.verify_identifier(contact).guidance
-            if contact
+            MockOfficialChannelsAdapter().verify_identifier("synthetic-unknown-channel").guidance
+            if in_registry
             else safety_reply(reply, LocaleCode.EN)
         )
         for locale, language in LANGUAGES.items():
-            translated = not contact or locale == LocaleCode.AR
+            translated = not in_registry or locale == LocaleCode.AR
             text = safety_reply(reply, locale) if translated else ""
             where = f"safety_replies.py {reply.name}"
             yield Row(language, "safety reply", where, english, "" if text == english else text)

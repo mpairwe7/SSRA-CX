@@ -19,9 +19,6 @@ _DETERMINISTIC_TOOL_CITATION_IDS: frozenset[str] = frozenset(
         "cit_etax_ledger",
         "cit_etax_filing",
         "cit_etax_tcc",
-        "cit_scam_case",
-        "cit_appt_confirm",
-        "cit_case_confirm",
         "cit_help_etax",
         "cit_ussd_etax",
         "cit_l5_static_faq",
@@ -130,12 +127,19 @@ def validate_grounding(
     *,
     tool_artifacts: list[dict[str, Any]] | None = None,
     as_of: date | None = None,
+    text_without_source: str | None = None,
 ) -> GroundingResult:
-    """Ensure every non-abstained Answer cites valid, temporally active sources matching turn evidence (ClaimRAG-Law 2026)."""
+    """Ensure every non-abstained Answer cites valid, temporally active sources matching turn evidence (ClaimRAG-Law 2026).
+
+    *text_without_source* is the receipt or the warning of this turn. Only an answer with exactly these
+    words may cite nothing.
+    """
     if answer.abstained:
         return GroundingResult(passed=True)
 
     if not answer.citations:
+        if [segment.text for segment in answer.segments] == [text_without_source]:
+            return GroundingResult(passed=True)
         return GroundingResult(
             passed=False,
             reason="Non-abstained answer has zero citations (Principle 1: Grounded or silent)",

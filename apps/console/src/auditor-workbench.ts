@@ -40,6 +40,8 @@ export interface ReconstructedTurnItem {
   }[];
   readonly output_text: string;
   readonly abstained: boolean;
+  /** The receipt of a confirmed action. It has no source to cite. */
+  readonly is_receipt: boolean;
   readonly safety_flags: readonly string[];
   readonly audit_event_hash: string;
 }
@@ -80,7 +82,7 @@ export function buildForensicReplayTimelineView(params: {
       ? `${t.audit_event_hash.slice(0, 10)}…`
       : "unverified";
     const hasSafetyTrigger = t.safety_flags.length > 0;
-    const isUncitedNonAbstained = !t.abstained && t.citations.length === 0;
+    const isUncitedNonAbstained = !t.abstained && !t.is_receipt && t.citations.length === 0;
     const hasUnattributedNumber = t.numbers.some(
       (n) => !n.source_ref || n.source_ref.trim().length === 0,
     );

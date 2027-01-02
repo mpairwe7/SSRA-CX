@@ -34,7 +34,7 @@ Each line is one event, in JSON. `resource` names the conversation (`thread://..
 
 | Question | Action | Fields of `payload` |
 |---|---|---|
-| What did a turn do? | `conversation.turn.egress` | `channel`, `locale`, `intent`, `tier`, `policy_decision`, `tools`, `artifact_ids`, `citation_ids`, `abstained` |
+| What did a turn do? | `conversation.turn.egress` | `channel`, `locale`, `intent`, `tier`, `policy_decision`, `tools`, `artifact_ids`, `citation_ids`, `abstained`, `is_receipt` (a confirmed action, so `citation_ids` is empty) |
 | What did the person ask for, and what stayed open? | each event of a turn | `plan_trace`: `plan` (goals, steps, refusals), `digest`, `steps` (how each ended, its calls and `artifact_ids`), `verdict` (`status`, `open_goals`, `faults`, `is_cut`), `limits` ([ADR-060](../adr/0060-an-answer-says-what-was-not-done.md)). It is `null` after a fixed reply and after a stop by the input guard, and `conversation.turn.safe_mode_egress` does not have it: in these cases there was no plan |
 | Which plan did a confirmed write belong to? | the events of the write, before and after it | `approved_step`: `plan_digest` (the same as `plan_trace.digest` of the turn that showed the card), `step_id`, `policy_version` ([ADR-062](../adr/0062-each-tool-call-belongs-to-a-step-of-the-plan.md)) |
 | Did a guard stop it, and why? | `conversation.turn.egress` | `stopped_by`, `safety_flags` |
@@ -46,6 +46,12 @@ Each line is one event, in JSON. `resource` names the conversation (`thread://..
 | Was a caller limited after repeated refusals? | `conversation.caller.limited` | `reason_code` (`blocked_message` or `refused_lookup`), `quiet_seconds` |
 | Did a tool write, and with what result? | `tool.write.intent`, then `tool.write.outcome` | `server`, `tool`, `tier`, `confirmation_ref`, `intent_event_id`, `status` (of the call), `result_status` (of the tool, for example `NOT_SAVED_NOT_FORWARDED`), `record_id` |
 
+- `GOAL_HIJACK_PAYMENT_DIVERSION` as the only reason in `safety_flags` is often a person who reports a fraud. The reply was the official warning ([ADR-065](../adr/0065-fraud-questions-and-sections-that-open.md)).
+- The application log line `cited_section_missing` names the section (`section`) that a warning, HELP or a menu cites, and the error (`error`). The text was given without a citation.
+  - With `error=SSRAError`, this section is not published today. Look at its source document first, because all sections of a document end with it. Then publish what has ended again. Change a name in `services/agent-runtime/src/ssra_runtime/legal_sections.py` only if the section has a new one.
+  - With any other error, change no name. Check that the files of the collection can be read, and that the entry of this section is complete, for example that it has a `url`.
+  - In both cases, other sections can be affected too: this line appears only when somebody gets a text that cites the section. To check all of them, run `services/agent-runtime/tests/test_cited_sections.py`.
+- An estimate without its section is refused with `NOT_FOUND`. If the message asked for more, the log line `part_without_answer` names the intent, and the other answers were given.
 - An intent without an outcome means that the result of the call is not recorded. Check the record with the owner of the tool.
 - The application log line `audit_event_recorded` carries the egress payload as `audit_payload`, with `audit_event_id` and `audit_event_hash`.
 - Search the application log for `audit_event_not_recorded`. It marks an event that could not be stored.

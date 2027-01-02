@@ -90,9 +90,8 @@ def _text(result: dict[str, Any]) -> str:
 @pytest.mark.parametrize("locale", LOCALES)
 def test_no_safety_reply_makes_a_promise(locale: LocaleCode) -> None:
     for reply in SafetyReply:
-        from_registry = reply in (SafetyReply.SENDER_NOT_CONFIRMED, SafetyReply.NOT_IN_REGISTRY)
-        if from_registry and locale == LocaleCode.EN:
-            continue  # the registry of official channels holds the English of these two
+        if reply == SafetyReply.NOT_IN_REGISTRY and locale == LocaleCode.EN:
+            continue  # the registry of official channels holds its English
         _assert_no_promise(safety_reply(reply, locale))
 
 

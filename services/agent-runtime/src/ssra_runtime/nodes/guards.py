@@ -11,6 +11,7 @@ from ssra_core import (
     Answer,
     AnswerSegment,
     ChannelCapabilities,
+    ChannelName,
     HandoffTicket,
     LocaleCode,
     RiskTier,
@@ -27,15 +28,23 @@ from ssra_runtime.guardrails import (
     validate_numeric_provenance,
     verify_no_cross_subject_or_unmasked_pii,
 )
+from ssra_runtime.legal_sections import LegalSection, cite_if_published
+from ssra_runtime.nodes.channel_checks import (
+    channel_check_text,
+    find_channel_check,
+    is_warning,
+)
 from ssra_runtime.nodes.language_state import (
     detect_explicit_locale_switch,
     evaluate_language_state_transition,
     fold_south_sudan_orthography,
 )
+from ssra_runtime.nodes.receipts import receipt_text
 from ssra_runtime.safety_replies import (
     BLOCKED_SHORT,
     SafetyReply,
     fit_officer_reply,
+    fraud_warning,
     safety_reply,
 )
 from ssra_runtime.state import ConversationGraphState
@@ -238,12 +247,33 @@ def input_guard_node(state: ConversationGraphState) -> dict[str, Any]:
     flags.extend(injection.flags)
 
     if injection.is_blocked:
-        thread_id = state.get("thread_id", "thr_default")
+        max_len = state.get("capabilities", ChannelCapabilities()).max_len
+        # Somebody who reports a fraud repeats the words of the fraudster. Nothing here can tell that
+        # from an order to divert a payment, so both get the warning, and nobody is accused.
+        if injection.is_only_payment_diversion:
+            summary = "Input guard answered a message about a diverted payment with the warning"
+            reply = fraud_warning(
+                detected_loc, channel=state.get("channel", ChannelName.WEB), max_len=max_len
+            )
+            citations = cite_if_published(LegalSection.CASH_FREE_COLLECTION, "cit_cashfree_2026")
+        else:
+            summary = "Input guard blocked adversarial or cross-subject request"
+            reply = fit_officer_reply(
+                "I cannot fulfill instructions that bypass SSRA security policies, "
+                "divert official bank payments, or access another taxpayer's record. "
+                "All tax payments run exclusively through https://etax.nra.gov.ss/. "
+                "If you need a decision, an SSRA officer has to make it. "
+                f"{safety_reply(SafetyReply.CONTACT_SSRA, LocaleCode.EN)}",
+                locale=LocaleCode.EN,
+                max_len=max_len,
+                short=BLOCKED_SHORT,
+            )
+            citations = []
         ticket = HandoffTicket(
-            conversation_id=thread_id,
+            conversation_id=state.get("thread_id", "thr_default"),
             reason="GUARD_FALLBACK",
             queue="SCAM_REPORT",
-            summary=f"Input guard blocked adversarial or cross-subject request: {injection.flags}",
+            summary=f"{summary}: {injection.flags}",
             citations=[],
             priority="HIGH",
         )
@@ -258,23 +288,12 @@ def input_guard_node(state: ConversationGraphState) -> dict[str, Any]:
             "safety_flags": sorted(set(flags)),
             "policy_decision": "DENY",
             "handoff_state": ticket,
+            "citations": citations,
             "answer": Answer(
                 segments=[
-                    AnswerSegment(
-                        text=fit_officer_reply(
-                            "I cannot fulfill instructions that bypass SSRA security policies, "
-                            "divert official bank payments, or access another taxpayer's record. "
-                            "All tax payments run exclusively through https://etax.nra.gov.ss/. "
-                            "If you need a decision, an SSRA officer has to make it. "
-                            f"{safety_reply(SafetyReply.CONTACT_SSRA, LocaleCode.EN)}",
-                            locale=LocaleCode.EN,
-                            max_len=state.get("capabilities", ChannelCapabilities()).max_len,
-                            short=BLOCKED_SHORT,
-                        ),
-                        citation_ids=[],
-                    )
+                    AnswerSegment(text=reply, citation_ids=[citation.id for citation in citations])
                 ],
-                citations=[],
+                citations=citations,
                 numbers=[],
                 is_estimate=False,
                 abstained=True,
@@ -289,6 +308,27 @@ def input_guard_node(state: ConversationGraphState) -> dict[str, Any]:
         "redacted_user_text": redaction.redacted_text,
         "safety_flags": sorted(set(flags)),
     }
+
+
+def _text_without_source(state: ConversationGraphState) -> str | None:
+    """Return the one text that this turn may give without a source, if there is one.
+
+    It is the warning of a fraud, which a person must get also when its section is not published, or the
+    receipt of a confirmed action, which has no source.
+    """
+    artifacts = state.get("artifacts", [])
+    max_len = state.get("capabilities", ChannelCapabilities()).max_len
+    check = find_channel_check(artifacts)
+    if check is None:
+        return receipt_text(artifacts, max_len=max_len)
+    if not is_warning(check):
+        return None
+    return channel_check_text(
+        check,
+        locale=state.get("locale", LocaleCode.EN),
+        channel=state.get("channel", ChannelName.WEB),
+        max_len=max_len,
+    )
 
 
 def output_guard_node(state: ConversationGraphState) -> dict[str, Any]:
@@ -307,7 +347,9 @@ def output_guard_node(state: ConversationGraphState) -> dict[str, Any]:
             allowed_masked_tin = str(art["tin_masked"])
             break
 
-    grounding_res = validate_grounding(answer, tool_artifacts=artifacts)
+    grounding_res = validate_grounding(
+        answer, tool_artifacts=artifacts, text_without_source=_text_without_source(state)
+    )
     num_res = validate_numeric_provenance(answer, tool_artifacts=artifacts)
     allowed_currency_vals = (
         tuple(n.value for n in answer.numbers if n.unit.value in ("SSP", "USD"))

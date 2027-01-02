@@ -10,7 +10,7 @@
    - Never write a rate, a deadline or a rule in a label.
    - Do not add Arabic or Juba Arabic display names. They belong in `ai/termbase/glossary.yaml` after review (OQ-008).
    - For a topic with no approved source, set `evidencedBy` to `[]`.
-2. When a new corpus section is published, add its `section_anchor` to a topic. A test fails until every section has one.
+2. When a new corpus section is published, add its `section_anchor` to a topic. A test fails until every section has one. When a section gets a new name or an end date, look for it in `services/agent-runtime/src/ssra_runtime/legal_sections.py` too: fixed answers cite it from there, and `test_cited_sections.py` fails until it fits ([ADR-065](../adr/0065-fraud-questions-and-sections-that-open.md)).
 3. Measure: `SSRA_RUNTIME_MODE=reference uv run python tools/eval_retrieval.py`. Look at misses in the `dev` half only. Do not read the `test` questions, or they stop measuring anything.
 4. Raise `version` in the file and run `task gen` to sign the new manifest.
 5. Run `uv run pytest evals/suites/test_tax_ontology_retrieval.py`. It fails when the manifest is older than the file.

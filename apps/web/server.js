@@ -7,7 +7,7 @@
  *   `#0F47AF` White Nile Azure, `#F4C430` Guiding Star Gold, and `#DA121A` Sovereign Crimson)
  * - Shared-device Zero-PII storage hygiene (`T0`-only persistence in `localStorage`, PII scrubbing, `SSRA_LOGOUT_PURGE` dispatch)
  * - W3C Trusted Types (`setSafeHtml`) + 6-char `escapeHtml` (`&`, `<`, `>`, `"`, `'`, `` ` ``)
- * - Deterministic Offline Statutory Resilience Pack (`Part-IV-Sec-18-PAYE`, WHT, `etax.nra.gov.ss` verifier, SSRA Office Directory)
+ * - Deterministic Offline Statutory Resilience Pack (`Part-IV-Sec-18-PAYE-Filing`, WHT, `etax.nra.gov.ss` verifier, SSRA Office Directory)
  *   + Network Information API 2G `lowDataMode` auto-detection
  * - All 7 Generative UI Card renderers (`BalanceCard`, `FilingStatusTimeline`, `PaymentInstructionsCard`, `CalculatorForm`,
  *   `CitationList`, `ConfirmActionSheet`, `HandoffCard`) + reviewed UI strings for `en`, `pga`, and `ar` (RTL); the other

@@ -10,9 +10,11 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools"))
 
 from build_language_review_sheet import (  # pyright: ignore[reportMissingImports]
+    LANGUAGES,
     review_rows,
 )
 from ssra_core import LocaleCode
+from ssra_runtime import safety_replies
 from ssra_runtime.safety_replies import SafetyReply, safety_reply
 
 TOOL = Path(__file__).resolve().parents[2] / "tools" / "build_language_review_sheet.py"
@@ -24,6 +26,17 @@ def test_every_safety_reply_is_listed_with_its_english_in_both_languages() -> No
     assert all(row.english for row in rows)
     arabic = {row.text for row in rows if row.language == "Arabic"}
     assert arabic == {safety_reply(reply, LocaleCode.AR) for reply in SafetyReply}
+
+
+def test_every_translated_safety_reply_is_in_the_sheet() -> None:
+    written = {
+        (language, text)
+        for texts in safety_replies._REPLIES.values()  # pyright: ignore[reportPrivateUsage]
+        for locale, language in LANGUAGES.items()
+        if (text := texts.get(locale))
+    }
+    assert {language for language, _ in written} == {"Arabic", "Juba Arabic"}
+    assert written <= {(row.language, row.text) for row in review_rows()}
 
 
 def test_sentences_written_in_code_are_listed_under_their_language() -> None:

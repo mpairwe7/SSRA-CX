@@ -233,7 +233,7 @@ def test_pii_currency_exemption_and_numeric_provenance_oq_guards() -> None:
         id="c1",
         snapshot_version="2026.10.1",
         doc_title="SSRA Directive",
-        section_anchor="Sec-1-Cash-Free-Collection",
+        section_anchor="Sec-1-Cash-Free-Collection-And-BoSS-Block-Accounts",
         effective_from="2026-03-01",
     )
     ans_ok = Answer(

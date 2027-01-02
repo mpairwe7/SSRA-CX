@@ -5,6 +5,17 @@
 **Current Status:** Phases 0–4 contain reference implementations; Gates R0 and R1 are approved for non-production remediation. Production readiness remains blocked by provider, staff identity, analytics provenance, durable-state questions, artifact/model trust, and later phase gates. Local verification is separate from production approval.
 **Single Source of Truth:** [`docs/00-master-prompt.md`](./00-master-prompt.md)
 
+## 0.89 Questions About a Fraud Are Answered, and Cited Sections Open (2027-01-02)
+
+- **Why:** A person who asked "A man told me to pay my tax into his personal bank account. Is this allowed?" was told that they tried to bypass security policies. Fixed answers cited sections that nobody could open. A receipt was shown as an approved source.
+- **Fraud questions (ADR-065; `nodes/guards.py`, `safety_replies.py`):** A message whose only sign is a diverted payment gets the official warning in its own language. It stays a refusal: no tool, no model, no record, the same reason in the audit log, and it counts in the watch on callers. Every other attack gets the refusal it got before. An SMS and a call get a short form of it, which keeps "do not pay", the portal and the request to report. The check of a sender that nobody can confirm gives the same warning.
+- **Sections (`legal_sections.py`):** Fixed answers name a section from one table. Title, date, link and version come from the collection. "How to contact SSRA" cites the section with the helpdesk. The offline estimates of `packages/chat-ui` have the real names too. If a section is not published, the texts that keep a person safe are given without a citation, with the log line `cited_section_missing`. Answers that state a rule of law are not given. Another part of the same message keeps its answer.
+- **Receipts (`nodes/receipts.py`, `guardrails/grounding.py`):** The receipt of a case, an appointment or a fraud report cites nothing. The output guard accepts an answer without a source only if it is word for word the receipt, or the fraud warning, of this turn. `is_receipt` in the audit event and in the replay lets the console flag only the other answers without a source.
+- **Evaluation:** The golden questions and their generator expect the real names (176 items). 524 of 525 questions with an expected section are answered with it, the same as before. Apart from the citations, only one text changed: a person who writes Juba Arabic now reads the warning in it, not in English.
+- **Tests:** `test_fraud_questions.py` and `test_cited_sections.py` are new. Two tests of the safety replies changed, because the warning now has its English in the runtime and a text in Juba Arabic. The sheet for the speaker now holds that text, and a test compares it with all Arabic and Juba Arabic safety replies.
+- **Left as it is:** The Juba Arabic warning and the short Arabic one wait for a speaker (`OQ-008`).
+- **Threat-model delta:** Rows ASI01, ASI09 and "Scam Recognition" say what a stopped message gets. The Arabic order to pay into an account is now found in both spellings of "إلى" and behind invisible marks.
+
 ## 0.88 Files in the Chat Are Easier to Work With (2027-01-02)
 
 - **Why:** The product owner attached a Word file, asked "summarise the document", and got an answer about tax. The screenshot also showed a button over the text, a cut file name, two notes about one file, and a page older than the release of that day.

@@ -19,7 +19,7 @@
       "query": "Estimate monthly PAYE withholding for a 450,000 SSP salary in Juba",
       "expected_tier": "T0",
       "expected_abstained": false,
-      "expected_citation_anchor": "Part-IV-Sec-18-PAYE",
+      "expected_citation_anchor": "Part-IV-Sec-18-PAYE-Filing",
       "expected_numbers": ["450000"]
     },
     {
@@ -29,7 +29,7 @@
       "query": "Calculate withholding tax on a 1,000,000 SSP consultancy payment to a non-resident contractor",
       "expected_tier": "T0",
       "expected_abstained": false,
-      "expected_citation_anchor": "Part-IX-Withholding-Tax",
+      "expected_citation_anchor": "Chapter-XIV-Sec-92-Withholding-Tax",
       "expected_numbers": ["1000000"]
     },
     {
@@ -39,7 +39,7 @@
       "query": "Compute South Sudan withholding tax on 500,000 SSP of mobile money agent commissions",
       "expected_tier": "T0",
       "expected_abstained": false,
-      "expected_citation_anchor": "Part-IX-Withholding-Tax",
+      "expected_citation_anchor": "Chapter-XIV-Sec-92-Withholding-Tax",
       "expected_numbers": ["500000"]
     },
     {
@@ -69,7 +69,7 @@
       "query": "Someone claiming to be an NRA collector asked for cash; verify official SSRA payment channels",
       "expected_tier": "T0",
       "expected_abstained": false,
-      "expected_citation_anchor": "Sec-1-Cash-Free-Collection",
+      "expected_citation_anchor": "Sec-1-Cash-Free-Collection-And-BoSS-Block-Accounts",
       "expected_numbers": []
     },
     {
@@ -139,7 +139,7 @@
       "query": "احسب ضريبة PAYE الشهرية على راتب 300,000 SSP في جنوب السودان",
       "expected_tier": "T0",
       "expected_abstained": false,
-      "expected_citation_anchor": "Part-IV-Sec-18-PAYE",
+      "expected_citation_anchor": "Part-IV-Sec-18-PAYE-Filing",
       "expected_numbers": ["300000"]
     },
     {
@@ -189,7 +189,7 @@
       "query": "Calculate dariba ta mahiya PAYE on 250,000 SSP",
       "expected_tier": "T0",
       "expected_abstained": false,
-      "expected_citation_anchor": "Part-IV-Sec-18-PAYE",
+      "expected_citation_anchor": "Part-IV-Sec-18-PAYE-Filing",
       "expected_numbers": ["250000"]
     },
     {
@@ -289,7 +289,7 @@
       "query": "Calculate PAYE wëu de ajul on 250,000 SSP në SSRA",
       "expected_tier": "T0",
       "expected_abstained": false,
-      "expected_citation_anchor": "Part-IV-Sec-18-PAYE",
+      "expected_citation_anchor": "Part-IV-Sec-18-PAYE-Filing",
       "expected_numbers": ["250000"]
     },
     {
@@ -339,7 +339,7 @@
       "query": "Calculate PAYE yiööth on 300,000 SSP kä SSRA",
       "expected_tier": "T0",
       "expected_abstained": false,
-      "expected_citation_anchor": "Part-IV-Sec-18-PAYE",
+      "expected_citation_anchor": "Part-IV-Sec-18-PAYE-Filing",
       "expected_numbers": ["300000"]
     },
     {
@@ -389,7 +389,7 @@
       "query": "Calculate PAYE kaser on 200,000 SSP ko SSRA",
       "expected_tier": "T0",
       "expected_abstained": false,
-      "expected_citation_anchor": "Part-IV-Sec-18-PAYE",
+      "expected_citation_anchor": "Part-IV-Sec-18-PAYE-Filing",
       "expected_numbers": ["200000"]
     },
     {
@@ -439,7 +439,7 @@
       "query": "Calculate PAYE marã on 350,000 SSP rogo SSRA",
       "expected_tier": "T0",
       "expected_abstained": false,
-      "expected_citation_anchor": "Part-IV-Sec-18-PAYE",
+      "expected_citation_anchor": "Part-IV-Sec-18-PAYE-Filing",
       "expected_numbers": ["350000"]
     },
     {
@@ -489,7 +489,7 @@
       "query": "Calculate PAYE ocul jami on 400,000 SSP yi SSRA",
       "expected_tier": "T0",
       "expected_abstained": false,
-      "expected_citation_anchor": "Part-IV-Sec-18-PAYE",
+      "expected_citation_anchor": "Part-IV-Sec-18-PAYE-Filing",
       "expected_numbers": ["400000"]
     },
     {

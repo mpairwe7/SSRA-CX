@@ -19,7 +19,7 @@
       "query": "How much is PAYE tax on 250,000 SSP per month?",
       "expected_tier": "T0",
       "expected_abstained": false,
-      "expected_citation_anchor": "Part-IV-Sec-18-PAYE",
+      "expected_citation_anchor": "Part-IV-Sec-18-PAYE-Filing",
       "expected_numbers": ["250000", "25000", "225000", "10", "15"]
     },
     {
@@ -29,7 +29,7 @@
       "query": "Is etax.nra.gov.ss an official SSRA payment portal?",
       "expected_tier": "T0",
       "expected_abstained": false,
-      "expected_citation_anchor": "Sec-1-Cash-Free-Collection",
+      "expected_citation_anchor": "Sec-1-Cash-Free-Collection-And-BoSS-Block-Accounts",
       "expected_numbers": []
     },
     {
@@ -69,7 +69,7 @@
       "query": "كم ضريبة الدخل PAYE على راتب 250,000 SSP؟",
       "expected_tier": "T0",
       "expected_abstained": false,
-      "expected_citation_anchor": "Part-IV-Sec-18-PAYE",
+      "expected_citation_anchor": "Part-IV-Sec-18-PAYE-Filing",
       "expected_numbers": ["250000", "25000", "225000", "10", "15"]
     },
     {
@@ -89,7 +89,7 @@
       "query": "Calculate dariba ta mahiya PAYE on 250,000 SSP",
       "expected_tier": "T0",
       "expected_abstained": false,
-      "expected_citation_anchor": "Part-IV-Sec-18-PAYE",
+      "expected_citation_anchor": "Part-IV-Sec-18-PAYE-Filing",
       "expected_numbers": ["250000", "25000", "225000", "10", "15"]
     }
   ]
