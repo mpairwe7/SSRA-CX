@@ -5,6 +5,20 @@
 **Current Status:** Phases 0–4 contain reference implementations; Gates R0 and R1 are approved for non-production remediation. Production readiness remains blocked by provider, staff identity, analytics provenance, durable-state questions, artifact/model trust, and later phase gates. Local verification is separate from production approval.
 **Single Source of Truth:** [`docs/00-master-prompt.md`](./00-master-prompt.md)
 
+## 0.92 A Note About a Web Address That SSRA Does Not Publish (2027-01-02)
+
+- **Why:** "How do I register for a TIN on etax-nra-ss.com?" got the steps to register, and no word about the address.
+- **Note (ADR-069; `address_note.py`, `safety_replies.py`):** If a message names a web address that is not under `.gov.ss`, the finished answer gets one more paragraph. It says that SSRA does not publish the address, and that paying, signing in and sending documents happen only on the official portal. It does not repeat the address. An answer that already warns gets none.
+- **Reading an address (`nodes/web_addresses.py`):** No address is taken apart. Each name with a dot is looked at, and only one that ends in `.gov.ss` is the government's. Without "https://" the ending has to be in the list of IANA, and most endings need one more sign of an address (`web_endings.txt`: version 2027010200, read on 2027-01-02 from `data.iana.org`, 1,435 endings). Nothing reads what the person wants with the address. The slowest text of 4,000 characters took 26 ms.
+- **Page:** If a file answers and SSRA has no answer, the reply of SSRA stays whole when it has the note (`has_address_note`).
+- **Every turn ends in one place (`_end_turn` in `graphs/conversation.py`):** Answers, refusals, abstentions, cards, safe mode and the cache pass it. The cache and the memory never hold the note.
+- **Short messages and calls:** A short form of at most 70 characters, which is never cut. An SMS has that much less room for its answer. A call says one sentence more.
+- **Audit log:** The event of a turn has the new field `names_foreign_address`, without the address.
+- **Checked:** 8,358 turns with and without the note were the same in everything else, before the finder got its present rule. None of the 1,638 open questions of the datasets got a note.
+- **Tests:** `test_address_notes.py` and `test_address_notes_dataset.py` are new, with 136 made-up messages in `evals/datasets/lookalike-addresses-jan2027.json`. An older test changed, because two more fixed texts exist in Juba Arabic.
+- **Left as it is:** Telephone numbers and accounts are treated as before. The Arabic and Juba Arabic wording waits for a speaker (`OQ-008`).
+- **Threat-model delta:** The rows ASI09 and "Scam Recognition" name the note. No risk tier changed.
+
 ## 0.91 Policy Decides What a Skill May Use (2027-01-02)
 
 - **Skills (ADR-067; `ai/policies/capabilities.yaml`, `capability.rego`, `skill_policy.py`):** One file says which intents, tools, numbers of calls and flows each skill has. The assistant uses 15 tools. The other 26 are closed, and nothing calls them in any mode, also where the tools run inside the runtime. The runtime asks this policy before each call, and the gateway asks it again. A key that stands twice in this file or in `risk-tiers.yaml` stops the start and CI.

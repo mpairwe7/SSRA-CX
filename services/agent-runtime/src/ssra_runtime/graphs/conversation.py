@@ -58,6 +58,7 @@ from ssra_security import (
     redact_pii,
 )
 
+from ssra_runtime.address_note import with_address_note, without_address_note
 from ssra_runtime.caller_watch import Signal
 from ssra_runtime.graphs.parts import run_parts, was_model_called
 from ssra_runtime.guardrails.injection import check_prompt_injection
@@ -77,6 +78,7 @@ from ssra_runtime.nodes.llm_compose import compose_mode
 from ssra_runtime.nodes.planner import MAX_WORKFLOW_STACK_DEPTH
 from ssra_runtime.nodes.receipts import is_receipt
 from ssra_runtime.nodes.understand import CALCULATION_SLOT_KEYS
+from ssra_runtime.nodes.web_addresses import place_of_address_note
 from ssra_runtime.plan import PlanRun, StepOutcome
 from ssra_runtime.plan_trace import plan_trace, rebuild_plan
 from ssra_runtime.replay import ConversationReplayStore, ReconstructedTurnRecord
@@ -248,11 +250,12 @@ def compute_turn_faithfulness(resp: RuntimeTurnResponse) -> TurnFaithfulness:
         if has_guard_failure:
             return TurnFaithfulness(0.0, 0.0, "guard_rejected")
         return TurnFaithfulness(None, 1.0, "abstained")
-    segs = resp.answer.segments
+    answer = without_address_note(resp.answer)
+    segs = answer.segments
     cited_segs = sum(1 for seg in segs if seg.citation_ids)
     seg_ratio = cited_segs / len(segs) if segs else 0.0
-    has_citations = bool(resp.citations or resp.answer.citations)
-    if is_receipt(resp.answer, resp.artifacts):
+    has_citations = bool(resp.citations or answer.citations)
+    if is_receipt(answer, resp.artifacts):
         return TurnFaithfulness(None, 1.0, "receipt")
     if not has_citations or seg_ratio == 0.0:
         return TurnFaithfulness(0.0, 0.0, "ungrounded")
@@ -746,6 +749,54 @@ class SSRAConversationRuntime:
         with self._writing(record["thread_id"], record["subject_ref"]):
             self.replay_store.record_turn(**record)
 
+    def _end_turn(
+        self,
+        resp: RuntimeTurnResponse,
+        *,
+        subject_ref: str | None,
+        note_place: Literal["first", "last"] | None,
+        max_len: int,
+        **record: Any,
+    ) -> RuntimeTurnResponse:
+        """Record a turn as the person reads it, and return it.
+
+        Every answer leaves here, also one from the cache or in safe mode, so none can miss the note
+        about a web address. What was done before with the answer, such as keeping it in the cache, was
+        done without the note.
+        """
+        shown = with_address_note(resp, note_place, max_len=max_len)
+        self._record_turn(
+            thread_id=shown.thread_id,
+            channel=shown.channel,
+            locale=shown.locale,
+            auth_level=shown.auth_level,
+            subject_ref=subject_ref,
+            risk_tier=shown.tier,
+            policy_decision=shown.policy_decision,
+            prompt_version=PromptRegistry.load_default().version,
+            tool_calls=[
+                {
+                    "id": a.id,
+                    "server": a.server,
+                    "tool": a.tool,
+                    "provenance": a.provenance,
+                }
+                for a in shown.artifacts
+            ],
+            citations=[c.section_anchor for c in shown.citations],
+            numbers=[
+                {"value": n.value, "unit": n.unit.value, "source_ref": n.source_ref}
+                for n in shown.answer.numbers
+            ],
+            output_text=" ".join(s.text for s in shown.answer.segments),
+            abstained=shown.answer.abstained,
+            is_receipt=is_receipt(resp.answer, resp.artifacts),
+            safety_flags=shown.safety_flags,
+            audit_event_hash=shown.audit_event_hash,
+            **record,
+        )
+        return shown
+
     def _enter_thread(
         self, safe_thread_id: str, *, auth_level: AuthLevel, subject_ref: str | None
     ) -> bool:
@@ -799,6 +850,7 @@ class SSRAConversationRuntime:
         self.model_router.set_degradation_level(stops.service_level)
         text_parts = [p.value for p in event.data.parts if p.kind == "text"]
         user_text = " ".join(text_parts).strip()
+        note_place = place_of_address_note(user_text)
 
         # Hydrate consented accessibility/low-data preferences & 4-tier active goals if stored for subject_ref (Section 6.5)
         capabilities = event.data.capabilities
@@ -876,6 +928,7 @@ class SSRAConversationRuntime:
                     "reason": reason_code,
                     "channel": event.data.channel.value,
                     "is_spoken": is_spoken,
+                    "names_foreign_address": note_place is not None,
                 },
             )
             route_decision = self.model_router.select_route(node_name="compose", tier=RiskTier.T0)
@@ -895,33 +948,22 @@ class SSRAConversationRuntime:
                 safety_flags=[reason_code],
                 audit_event_hash=aud_ev.hash,
             )
-            self._record_turn(
-                thread_id=resp.thread_id,
-                channel=resp.channel,
-                locale=resp.locale,
-                auth_level=resp.auth_level,
+            shown = self._end_turn(
+                resp,
                 subject_ref=subject_ref,
+                note_place=note_place,
+                max_len=capabilities.max_len,
                 redacted_input=redact_pii(user_text).redacted_text,
                 intent_name="safe_mode_fallback",
-                risk_tier=resp.tier,
-                policy_decision=resp.policy_decision,
-                prompt_version=PromptRegistry.load_default().version,
                 model_route=route_decision.selected_model,
                 knowledge_snapshot_version="2026.10.1",
-                tool_calls=[],
-                citations=[citation.section_anchor for citation in faq_citations],
-                numbers=[],
-                output_text=fallback_text,
-                abstained=True,
-                safety_flags=[reason_code],
-                audit_event_hash=aud_ev.hash,
             )
             self._emit_turn_telemetry(
                 resp,
                 model_route=route_decision.selected_model,
                 snapshot="2026.10.1",
             )
-            return resp
+            return shown
 
         # Restore pending confirmation context & check stateless T0 cache (bi-temporal + anti-poisoning)
         restored_pending: PendingConfirmation | None = None
@@ -1062,6 +1104,7 @@ class SSRAConversationRuntime:
                     payload={
                         "channel": event.data.channel.value,
                         "is_spoken": is_spoken,
+                        "names_foreign_address": note_place is not None,
                         "locale": cached_locale.value,
                         "intent": cached_intent.intent.value if cached_intent else "knowledge_qa",
                         "tier": RiskTier.T0.value,
@@ -1072,39 +1115,6 @@ class SSRAConversationRuntime:
                         "cache_hit": True,
                         "plan_trace": cached_trace,
                     },
-                )
-                self._record_turn(
-                    thread_id=safe_thread_id,
-                    channel=event.data.channel,
-                    locale=cached_locale,
-                    auth_level=AuthLevel.ANONYMOUS,
-                    subject_ref=None,
-                    redacted_input=redact_pii(user_text).redacted_text,
-                    intent_name=cached_intent.intent.value if cached_intent else "knowledge_qa",
-                    risk_tier=RiskTier.T0,
-                    policy_decision="ALLOW",
-                    prompt_version=PromptRegistry.load_default().version,
-                    model_route="cache:t0-verified-bundle",
-                    knowledge_snapshot_version=cached_snap,
-                    tool_calls=[
-                        {
-                            "id": a.id,
-                            "server": a.server,
-                            "tool": a.tool,
-                            "provenance": a.provenance,
-                        }
-                        for a in cached_artifacts
-                    ],
-                    citations=[c.section_anchor for c in cached_citations],
-                    numbers=[
-                        {"value": n.value, "unit": n.unit.value, "source_ref": n.source_ref}
-                        for n in cached_answer.numbers
-                    ],
-                    output_text=" ".join(s.text for s in cached_answer.segments),
-                    abstained=cached_answer.abstained,
-                    safety_flags=[],
-                    audit_event_hash=aud_ev.hash,
-                    plan_trace=cached_trace,
                 )
                 cached_resp = RuntimeTurnResponse(
                     thread_id=safe_thread_id,
@@ -1125,6 +1135,17 @@ class SSRAConversationRuntime:
                     safety_flags=[],
                     audit_event_hash=aud_ev.hash,
                 )
+                shown = self._end_turn(
+                    cached_resp,
+                    subject_ref=None,
+                    note_place=note_place,
+                    max_len=capabilities.max_len,
+                    redacted_input=redact_pii(user_text).redacted_text,
+                    intent_name=cached_intent.intent.value if cached_intent else "knowledge_qa",
+                    model_route="cache:t0-verified-bundle",
+                    knowledge_snapshot_version=cached_snap,
+                    plan_trace=cached_trace,
+                )
                 if _is_about_tax(cached_answer, cached_artifacts):
                     with self._writing(safe_thread_id, subject_ref):
                         checkpoint = self._checkpoint_state_by_thread.setdefault(safe_thread_id, {})
@@ -1135,12 +1156,13 @@ class SSRAConversationRuntime:
                     model_route="semantic_cache_t0",
                     snapshot=cached_snap,
                 )
-                return cached_resp
+                return shown
 
         initial_state: ConversationGraphState = {
             "thread_id": safe_thread_id,
             "channel": event.data.channel,
             "is_spoken": is_spoken,
+            "names_foreign_address": note_place is not None,
             "locale": event.data.locale,
             "capabilities": capabilities,
             "auth_level": auth_level,
@@ -1376,41 +1398,18 @@ class SSRAConversationRuntime:
                 bundle=bundle_payload,
             ):
                 self._last_cached_snapshot = active_snapshot
-        self._record_turn(
-            thread_id=resp.thread_id,
-            channel=resp.channel,
-            locale=resp.locale,
-            auth_level=resp.auth_level,
+        shown = self._end_turn(
+            resp,
             subject_ref=subject_ref,
+            note_place=note_place,
+            max_len=capabilities.max_len,
             redacted_input=final_state.get("redacted_user_text", user_text),
             intent_name=resp.intent.intent.value if resp.intent else "deterministic",
-            risk_tier=resp.tier,
-            policy_decision=resp.policy_decision,
-            prompt_version=PromptRegistry.load_default().version,
             model_route=str(
                 (final_state.get("generation_trace") or {}).get("model_route")
                 or route_decision.selected_model
             ),
             knowledge_snapshot_version=active_snapshot,
-            tool_calls=[
-                {
-                    "id": a.id,
-                    "server": a.server,
-                    "tool": a.tool,
-                    "provenance": a.provenance,
-                }
-                for a in resp.artifacts
-            ],
-            citations=[c.section_anchor for c in resp.citations],
-            numbers=[
-                {"value": n.value, "unit": n.unit.value, "source_ref": n.source_ref}
-                for n in resp.answer.numbers
-            ],
-            output_text=" ".join(s.text for s in resp.answer.segments),
-            abstained=resp.answer.abstained,
-            is_receipt=is_receipt(resp.answer, resp.artifacts),
-            safety_flags=resp.safety_flags,
-            audit_event_hash=resp.audit_event_hash,
             plan_trace=final_state.get("plan_trace"),
         )
         self._emit_turn_telemetry(
@@ -1422,4 +1421,4 @@ class SSRAConversationRuntime:
             snapshot=active_snapshot,
             was_model_called=was_model_called(final_state.get("generation_trace")),
         )
-        return resp
+        return shown

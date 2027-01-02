@@ -55,6 +55,7 @@ def egress_node(
         payload={
             "channel": str(state.get("channel")),
             "is_spoken": state.get("is_spoken", False),
+            "names_foreign_address": state.get("names_foreign_address", False),
             "locale": str(state.get("locale")),
             "intent": intent.intent.value if intent else "deterministic",
             "tier": tier.value if tier else "T0",

@@ -124,6 +124,8 @@ class RuntimeTurnResponse(BaseModel):
     outcome_verified: bool | None = None
     """True when everything that was asked is done. Nothing when there was nothing to verify."""
     safety_flags: list[str] = Field(default_factory=list)
+    has_address_note: bool = False
+    """True when the answer says that a web address in the message is not one of SSRA (ADR-069)."""
     speech_proof: str | None = None
     """Lets `/v1/voice/tts` read this answer aloud for a few minutes: the texts of its segments joined
     with one space, in `locale`."""
